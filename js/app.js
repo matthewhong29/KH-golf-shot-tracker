@@ -662,8 +662,24 @@
     $$('nav.tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === ui.tab)));
     fitTabs();
     $$('section.view').forEach((v) => { v.hidden = v.dataset.view !== ui.tab; });
+    pageHead();
     ({ stats: renderStats, progress: renderProgress, tips: renderTips, game: renderGame, sessions: renderSessions })[ui.tab]();
     lvSync();
+  }
+  // The page's title on a computer (the tab bar does this job on a phone).
+  const PAGE_HEADS = {
+    stats: ['Stats', 'Every number from the range screens, club by club.'],
+    progress: ['Progress', 'How each club has changed since the baseline.'],
+    tips: ['Practice', 'What to aim for at the range, swing reviews and drills.'],
+    game: ['Game', 'Play a real course with your own range shots.'],
+    sessions: ['Sessions', 'Every range session, and the numbers behind it.']
+  };
+  function pageHead() {
+    const h = PAGE_HEADS[ui.tab], k = $('#phKicker'), t = $('#phTitle'), sub = $('#phSub');
+    if (!h || !k || !t || !sub) return;
+    k.textContent = playerName();
+    t.textContent = h[0];
+    sub.textContent = h[1];
   }
   // Five tabs: when a tab's name won't fit (a narrow phone, or a wide font), only the tab
   // you're on shows its name; the others keep their icons, and their names for screen readers.
@@ -1143,8 +1159,8 @@
     const items = hl.filter((h) => !skip.has(h.id));
     const sub = isAll ? `${plural(sc.sessions.length, 'session')} with shots` : sc.session ? `${longDate(sc.session.date)} · ${deviceLine(sc.session)}` : '';
     return `<div class="card summary">
-      <div class="card-head"><span class="head-ico">${icon(isAll ? 'stack' : 'calendar')}</span><div><h3 class="card-title">${isAll ? 'All sessions' : 'Session summary'}</h3>${sub ? `<p class="sum-sub">${esc(sub)}</p>` : ''}</div></div>
-      ${tiles.length ? `<div class="kpis four">${tiles.join('')}</div>` : ''}
+      <div class="sum-hero"><div class="card-head"><span class="head-ico">${icon(isAll ? 'stack' : 'calendar')}</span><div><h3 class="card-title">${isAll ? 'All sessions' : 'Session summary'}</h3>${sub ? `<p class="sum-sub">${esc(sub)}</p>` : ''}</div></div>
+      ${tiles.length ? `<div class="kpis four">${tiles.join('')}</div>` : ''}</div>
       ${workBox(work)}
       ${items.length ? `<h4 class="sum-h">Highlights</h4><ul class="hl">${items.map((h) => `<li>${esc(h.text)}</li>`).join('')}</ul>` : ''}
     </div>`;
@@ -2225,9 +2241,9 @@
     return `${going}
       <h2>${round && next ? 'Or start a new round' : 'Play a round'}</h2>
       <div class="card gm-setup">
-        <div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title">${esc(course.name)}</h3></div>
+        <div class="gm-hero"><div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title">${esc(course.name)}</h3></div>
         ${COURSES.list.length > 1 ? `<div class="chips gm-courses" role="group" aria-label="Course">${COURSES.list.map((c) => gmChip('course', c.id, esc(c.name), set.course)).join('')}</div>` : ''}
-        <p class="note">${esc(course.place)} · par ${COURSES.par(course)}. ${esc(course.blurb)}</p>
+        <p class="note">${esc(course.place)} · par ${COURSES.par(course)}. ${esc(course.blurb)}</p></div>
         <ul class="gm-how">
           ${allChart ? '' : '<li>Every shot flies like your real range shots with that club: its distance, its height and your usual shape.</li>'}
           ${charted.length ? `<li>${allChart ? 'Every club plays its numbers from your yardage chart' : `Clubs on your yardage chart (${esc(charted.join(', '))}) play its numbers`} until a range session from ${esc(C.fmtDate(data.yardageChart.date, { short: true }))} on has them. Your swing still sends them left or right, and a badly timed one is a mis-hit.</li>` : ''}
@@ -2246,7 +2262,7 @@
             : `A swing like a real one: your tempo sets the clubface and the way you swipe sets the path, so you see what starts a ball left or right and what curves it. ${plays}${charted.length ? '' : ', with your usual shape'}: ${esc(clubs.join(', '))}.`}</p></div>
         ${live ? '' : `<label class="gm-check"><input type="checkbox" data-change="gm-easy"${set.easy ? ' checked' : ''}> Easy: more room for error</label>
         <label class="gm-check"><input type="checkbox" data-change="gm-hand"${lefty ? ' checked' : ''}> I play left-handed</label>`}
-        <div class="row-actions"><button class="btn block" data-action="gm-start">${icon('flag')}<span>Tee off</span></button></div>
+        <div class="row-actions"><button class="btn block gold" data-action="gm-start">${icon('flag')}<span>Tee off</span></button></div>
         <p class="gm-src">Pars and yardages come from the course scorecard, and the holes from OpenStreetMap’s map of the course: its fairways, greens, tee boxes and bunkers, ${esc(course.water)} and the boundary. The trees are placed between the holes. The most a hole can cost is double par.</p>
         ${GM_MAP_CREDIT}
       </div>
@@ -4243,7 +4259,7 @@
       <div class="row-between"><h2>Sessions</h2>${ui.newSession ? '' : '<button class="btn small" data-action="new-session">+ New session</button>'}</div>
       <button class="setting-row data-link" data-action="open-data"><span class="head-ico">${icon('data')}</span><span class="set-text"><span class="set-title">Data &amp; backup</span><span class="set-desc">Player, baseline, GitHub key and backups</span></span>${icon('chevron', 'chev')}</button>
       ${ui.newSession ? newSessionForm() : ''}
-      ${data.sessions.length ? data.sessions.slice().reverse().map(sessionCard).join('') : emptyState(true)}
+      ${data.sessions.length ? `<div class="session-list">${data.sessions.slice().reverse().map(sessionCard).join('')}</div>` : emptyState(true)}
     `;
   }
   function sessionCard(s) {
