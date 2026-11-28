@@ -734,8 +734,8 @@
       return;
     }
     if (!goals.length) {
-      el.innerHTML = `<div class="gb gb-empty">${title}<span class="gb-note">Add a goal from a coach, or one of your own, to keep it here as a reminder.</span>
-        <button class="btn small ghost" data-action="goals-edit">+ Add a goal</button></div>`;
+      el.innerHTML = `<div class="gb gb-empty"><div class="gb-head">${title}<button class="btn small ghost" data-action="goals-edit">+ Add a goal</button></div>
+        <p class="gb-note">Add a goal from a coach, or one of your own, to keep it here as a reminder.</p></div>`;
       return;
     }
     const shown = ui.goalsAll ? active : active.slice(0, GOALS_SHOWN);
@@ -1013,13 +1013,14 @@
   function yds(n) { return n === '1' ? n + ' yd' : n + ' yds'; }
   function goalRow(g) {
     let target, now;
-    if (g.id === 'carry') { target = `${g.lo}–${g.hi} yds`; now = `${g.n} of ${plural(g.of, 'shot')} landed in it (goal: 7 of 10)`; }
+    if (g.id === 'carry') { target = `${g.lo}–\u2060${g.hi} yds`; now = `${g.n} of ${plural(g.of, 'shot')} landed in it (goal: 7 of 10)`; }
     else if (g.id === 'line') { target = 'Within 10 yds of your target'; now = `${g.n} of ${plural(g.of, 'shot')} (goal: 8 of 10)`; }
-    else if (g.id === 'launch') { target = `${g.lo}–${g.hi}°`; now = `${C.fmtNum(g.avg, 1)}° average${g.status === 'high' ? ', a bit high' : g.status === 'low' ? ', a bit low' : ''}`; }
+    else if (g.id === 'launch') { target = `${g.lo}–\u2060${g.hi}°`; now = `${C.fmtNum(g.avg, 1)}° average${g.status === 'high' ? ', a bit high' : g.status === 'low' ? ', a bit low' : ''}`; }
     else { target = '9 of 10 swings'; now = `${g.n} of ${g.of} solid`; }
     const note = g.id === 'carry' ? `<span class="g-note">The same distance every time: within ${Math.round((g.hi - g.lo) / 2)} yds of your typical ${g.typical}.${C.isNum(g.pureCarry) ? ` A pure strike carries about ${g.pureCarry}.` : ''}</span>` : '';
-    return `<li class="goal${g.met ? ' met' : ''}"><div class="g-main"><span class="g-label">${esc(g.label)}</span><span class="g-target">${esc(target)}</span>${note}</div>
-      <div class="g-now"><span class="g-state">${g.few ? 'Too few shots to judge' : g.met ? '✓ On target' : 'Keep working'}</span><span>${esc(now)}</span></div></li>`;
+    // The state sits in the top corner and the words wrap round it, so a narrow phone keeps the width.
+    return `<li class="goal${g.met ? ' met' : ''}"><div class="g-main"><span class="g-state">${g.few ? 'Too few shots to judge' : g.met ? '✓ On target' : 'Keep working'}</span><span class="g-label">${esc(g.label)}</span><span class="g-target">${esc(target)}</span>${note}</div>
+      <p class="g-now">${esc(now)}</p></li>`;
   }
   function statRow(label, desc, value, sub, flagged) {
     return `<div class="stat-row${flagged ? ' work' : ''}"><dt><span class="sl">${esc(label)}</span><span class="sd">${esc(desc)}</span>${flagged ? NW_PILL : ''}</dt>
@@ -1698,7 +1699,7 @@
       }
       return `<tr><th scope="row">${esc(m.label)}${m.unit ? `<span class="u">${esc(unitLabel(m))}</span>` : ''}</th><td>${statCell(m, a)}</td><td>${statCell(m, c)}${trendBadge(t)}${change ? `<span class="chg">${esc(change)}</span>` : ''}</td></tr>`;
     }).join('');
-    const head = (r, label) => `${label}<span class="u">${esc(sessName(r.session))}</span>`;
+    const head = (r, label) => `${label}<span class="u">${esc([C.fmtDate(r.session.date, { short: true }), C.shortDevice(r.session.device), sessTag(r.session)].filter(Boolean).join(' · '))}</span>`;
     return `<div class="table-wrap"><table class="matrix cmp"><thead><tr><th scope="col">Metric</th><th scope="col">${head(b, 'Baseline')}</th><th scope="col">${head(l, 'Latest')}</th></tr></thead><tbody>${solidRow}${rows}</tbody></table></div>
       <p class="hint trend-key"><span class="trend better l2">${trendIcon({ dir: 'better', level: 2 })}<span aria-hidden="true">Better</span></span> <span class="trend worse l2">${trendIcon({ dir: 'worse', level: 2 })}<span aria-hidden="true">Worse</span></span>
         Up arrows mean better since the baseline and down arrows worse: one arrow is a small change, three a big one. An arrow shows only when the change is bigger than the spread of his shots could make by luck, so a few more shots one way don’t count as better or worse. Launch is better when it moves toward the club’s target window; curve and offline when shots finish closer to the line on average. When the baseline kept only ranges, the longest shots are set side by side with no arrow, since a longer list of shots has a longer longest. Peak height, landing and hang time get no arrow, since higher isn’t always better.</p>
@@ -4371,9 +4372,16 @@
       return `<details class="club-group" open><summary>${esc(c)} · ${plural(items.length, 'shot')}</summary>${items.join('')}</details>`;
     }).join('');
   }
+  const SHOT_TAGS = {
+    mis: 'Likely mis-hit, left out of the numbers',
+    out: 'Outlier: far off the usual carry, left out of the numbers but still solid contact',
+    'warm-up': 'Warm-up swing, left out of the numbers (not a mis-hit)',
+    partial: 'Half swing or drill ball, left out of the numbers'
+  };
   function shotRow(x, idx, kind) {
+    const span = (v) => `<span>${esc(v)}</span>`;
     const main = [x.time, C.isNum(x.carry_yds) ? C.fmtRaw(x.carry_yds) + ' carry' : null, C.isNum(x.total_yds) ? C.fmtRaw(x.total_yds) + ' total' : null,
-      C.isNum(x.offline_ft) ? 'offline ' + dirU(x.offline_ft, 'ft') : null].filter(Boolean).join(' · ');
+      C.isNum(x.offline_ft) ? 'offline ' + dirU(x.offline_ft, 'ft') : null].filter(Boolean).map(span).join('');
     const sub = [
       C.isNum(x.ball_speed_mph) ? C.fmtRaw(x.ball_speed_mph) + ' mph' : null,
       C.isNum(x.launch_deg) ? C.fmtRaw(x.launch_deg) + '° launch' : null,
@@ -4382,13 +4390,10 @@
       C.isNum(x.curve_ft) ? 'curve ' + dirU(x.curve_ft, 'ft') : null,
       C.isNum(x.hang_time_s) ? C.fmtRaw(x.hang_time_s) + ' s hang' : null,
       C.isNum(x.club_speed_mph) ? C.fmtRaw(x.club_speed_mph) + ' mph club' : null,
-      C.isNum(x.spin_rpm) ? C.fmtRaw(x.spin_rpm) + ' rpm' : null,
-      kind === 'mis' ? 'likely mis-hit (left out of the numbers)' : null,
-      kind === 'out' ? 'outlier: far off the usual carry (left out of the numbers, still solid contact)' : null,
-      kind === 'warm-up' ? 'warm-up swing (left out of the numbers, not a mis-hit)' : null,
-      kind === 'partial' ? 'half swing or drill ball (left out of the numbers)' : null
-    ].filter(Boolean).join(' · ');
-    return `<div class="shot"><div class="main">${esc(main)}</div><div class="meta">${esc(sub)}${x.note ? ' — ' + esc(x.note) : ''}</div>
+      C.isNum(x.spin_rpm) ? C.fmtRaw(x.spin_rpm) + ' rpm' : null
+    ].filter(Boolean).map(span).join('');
+    const tag = SHOT_TAGS[kind];
+    return `<div class="shot${tag ? ' ' + kind : ''}"><div class="main">${main}</div>${sub ? `<div class="meta">${sub}</div>` : ''}${tag ? `<p class="shot-tag">${esc(tag)}</p>` : ''}${x.note ? `<p class="shot-note">${esc(x.note)}</p>` : ''}
       <button class="icon-btn" data-action="delete-shot" data-idx="${idx}" aria-label="Delete shot ${esc(x.club)} ${esc(x.time || '')}">×</button></div>`;
   }
 
