@@ -1,0 +1,210 @@
+// GolfBook: the stat book for real rounds on the course, the way golfers keep one: for each
+// hole, where the drive went, the approach's yardage and whether it found the green (or which
+// side it missed), the chips, bunker shots, putts and penalties. From those it works out the
+// usual numbers (fairways, greens in regulation, putts, scrambling, sand saves) and where the
+// strokes over par went. No DOM; the node tests load it.
+//
+// Where the strokes went: each hole's strokes over par split four ways, adding up exactly to
+// the score, using nothing but the player's own card (no benchmarks):
+//   off the tee   penalties off the tee, and extra full shots after a missed drive
+//   approach      a missed green (the shot it takes to get on), other penalties, other
+//                 extra full shots (and a green reached early, a par 5 in two, counts back)
+//   around green  chips and bunker shots beyond the one a missed green needs
+//   putting       putts over two (a chip-in's saving counts to the chip, not the putter)
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.GolfBook = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+  function isNum(v) { return typeof v === 'number' && isFinite(v); }
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function n0(v) { return isNum(v) ? v : 0; }
+
+  // Where a drive finished, from a tap on the fairway drawing: x across it (−1 the left
+  // edge of the drawing, 1 the right), the fairway between ±FAIRWAY.
+  var FAIRWAY = 0.36;
+  function driveZone(x) { return Math.abs(x) <= FAIRWAY ? 'fairway' : x < 0 ? 'left' : 'right'; }
+  // Where an approach finished, from a tap on the green drawing: x left (−) or right (+) of
+  // the middle, y short (−) or long (+), in green radii; on it inside 1. Off it, one of eight
+  // sides (straight short, long, left or right within 22.5° of the line, the corners between).
+  var MISS = ['right', 'long-right', 'long', 'long-left', 'left', 'short-left', 'short', 'short-right'];
+  function greenZone(x, y) {
+    if (x * x + y * y <= 1) return 'green';
+    var a = Math.atan2(y, x), i = Math.round(a / (Math.PI / 4));
+    return MISS[(i % 8 + 8) % 8];
+  }
+  // Which way a miss went, as parts: 'short-left' is short and left.
+  function missParts(to) {
+    if (!to || to === 'green') return { short: 0, long: 0, left: 0, right: 0 };
+    return { short: /short/.test(to) ? 1 : 0, long: /long/.test(to) ? 1 : 0, left: /left/.test(to) ? 1 : 0, right: /right/.test(to) ? 1 : 0 };
+  }
+
+  // A new round: o { course (an id from GolfCourses, or null), name, tee, teeName, date,
+  // holes: [{ n, par, yds }] }.
+  function newRound(o) {
+    var d = o.date || '';
+    return {
+      v: 1, id: 'r-' + d.replace(/-/g, '') + '-' + (o.seq || 1), date: d, course: o.course || null, name: o.name || 'A course', tee: o.tee || null, teeName: o.teeName || '',
+      cards: (o.holes || []).map(function (h) { return { n: h.n, par: h.par, yds: isNum(h.yds) ? h.yds : null }; }), idx: 0, done: false
+    };
+  }
+  // The score the card adds up to: the full shots a par asks for (one on a par 3, two on a
+  // par 4, three on a par 5) and any extra he's added (a punch-out, a lost ball played
+  // again: + ; a par 5 reached in two: −), plus the chips, bunker shots, putts and
+  // penalties he's marked. Null until he's marked the putts.
+  function autoScore(c) {
+    if (!isNum(c.putts)) return null;
+    return Math.max(1, Math.max(1, c.par - 2) + n0(c.extra)) + n0(c.chips) + n0(c.sand) + c.putts + n0(c.pen);
+  }
+  function scoreOf(c) { return isNum(c.score) ? c.score : autoScore(c); }
+  function teePens(c) { return c.tee && c.tee.pen ? (c.tee.pen === 'both' ? 2 : 1) : 0; }
+
+  // What one hole's card says.
+  function holeParts(c) {
+    var par = c.par, score = scoreOf(c), putts = isNum(c.putts) ? c.putts : null, chips = n0(c.chips), sand = n0(c.sand), pen = Math.max(n0(c.pen), teePens(c));
+    var teeTo = par >= 4 && c.tee && c.tee.to ? c.tee.to : null, tp = teePens(c);
+    var appTo = c.app && c.app.to ? c.app.to : null;
+    var out = { n: c.n, par: par, score: score, putts: putts, done: isNum(score) && putts !== null, teeTo: teeTo, appTo: appTo, pen: pen, teePen: tp };
+    out.fir = par >= 4 && (teeTo || tp) ? teeTo === 'fairway' && !tp : null;
+    if (!out.done) return out;
+    var full = score - putts - chips - sand - pen;
+    out.full = full;
+    out.gir = score - putts <= par - 2;
+    // the approach missed the green when he marked it so; unmarked, when he chipped
+    var missed = appTo ? appTo !== 'green' : !out.gir && chips + sand > 0;
+    out.missedGreen = missed;
+    out.scramble = out.gir ? null : score <= par;
+    out.sandSave = sand > 0 ? sand === 1 && chips === 0 && putts <= 1 : null;
+    out.threePutt = putts >= 3;
+    out.onePutt = putts === 1;
+    // where the strokes over par went (they add up to score − par exactly)
+    var extra = full - (par - 2), m = missed ? 1 : 0, teeMiss = (teeTo && teeTo !== 'fairway') || tp > 0;
+    var b = { tee: tp, approach: m + (pen - tp), short: chips + sand - m, putting: putts - 2 };
+    if (extra > 0) { if (teeMiss) b.tee += extra; else b.approach += extra; } else b.approach += extra;
+    if (putts === 0) { if (chips + sand > 0) b.short -= 2; else b.approach -= 2; b.putting = 0; }
+    out.over = score - par;
+    out.parts = b;
+    return out;
+  }
+
+  // The numbers for a set of holes (one round, or many): counts, rates and where the
+  // strokes went, per round on average when there are several.
+  function stats(rounds) {
+    rounds = (rounds || []).filter(Boolean);
+    var holes = [], S = { rounds: rounds.length };
+    rounds.forEach(function (r) { (r.cards || []).forEach(function (c) { var p = holeParts(c); if (p.done) holes.push(p); }); });
+    S.holes = holes.length;
+    S.played = rounds.map(function (r) { return (r.cards || []).filter(function (c) { return holeParts(c).done; }).length; });
+    if (!holes.length) return S;
+    var sum = function (f) { return holes.reduce(function (t, h) { return t + n0(f(h)); }, 0); };
+    S.score = sum(function (h) { return h.score; });
+    S.par = sum(function (h) { return h.par; });
+    S.over = S.score - S.par;
+    S.putts = sum(function (h) { return h.putts; });
+    var drives = holes.filter(function (h) { return h.fir !== null && h.fir !== undefined; });
+    S.fairways = { hit: drives.filter(function (h) { return h.fir; }).length, of: drives.length, left: drives.filter(function (h) { return h.teeTo === 'left'; }).length,
+      right: drives.filter(function (h) { return h.teeTo === 'right'; }).length, short: drives.filter(function (h) { return h.teeTo === 'short'; }).length, pen: drives.filter(function (h) { return h.teePen; }).length };
+    S.greens = { hit: holes.filter(function (h) { return h.gir; }).length, of: holes.length };
+    var misses = holes.filter(function (h) { return h.appTo && h.appTo !== 'green'; }), mp = { short: 0, long: 0, left: 0, right: 0 };
+    misses.forEach(function (h) { var q = missParts(h.appTo); mp.short += q.short; mp.long += q.long; mp.left += q.left; mp.right += q.right; });
+    S.misses = { n: misses.length, short: mp.short, long: mp.long, left: mp.left, right: mp.right };
+    var sc = holes.filter(function (h) { return h.scramble !== null; });
+    S.scramble = { made: sc.filter(function (h) { return h.scramble; }).length, of: sc.length };
+    var ss = holes.filter(function (h) { return h.sandSave !== null; });
+    S.sand = { saved: ss.filter(function (h) { return h.sandSave; }).length, of: ss.length };
+    S.threePutts = holes.filter(function (h) { return h.threePutt; }).length;
+    S.onePutts = holes.filter(function (h) { return h.onePutt; }).length;
+    var gh = holes.filter(function (h) { return h.gir; });
+    S.puttsPerGir = gh.length ? gh.reduce(function (t, h) { return t + h.putts; }, 0) / gh.length : null;
+    S.pens = { all: sum(function (h) { return h.pen; }), tee: sum(function (h) { return h.teePen; }) };
+    S.byPar = {};
+    [3, 4, 5].forEach(function (p) {
+      var hs = holes.filter(function (h) { return h.par === p; });
+      if (hs.length) S.byPar[p] = { n: hs.length, avg: hs.reduce(function (t, h) { return t + h.score; }, 0) / hs.length };
+    });
+    S.kinds = { eagle: 0, birdie: 0, par: 0, bogey: 0, double: 0, worse: 0 };
+    holes.forEach(function (h) { var d = h.over; S.kinds[d <= -2 ? 'eagle' : d === -1 ? 'birdie' : d === 0 ? 'par' : d === 1 ? 'bogey' : d === 2 ? 'double' : 'worse']++; });
+    var parts = { tee: 0, approach: 0, short: 0, putting: 0 };
+    holes.forEach(function (h) { Object.keys(parts).forEach(function (k) { parts[k] += h.parts[k]; }); });
+    S.parts = parts;
+    // the first putt's length, where he marked it: how often it dropped, by distance
+    var fp = [];
+    rounds.forEach(function (r) { (r.cards || []).forEach(function (c) { var p = holeParts(c); if (p.done && isNum(c.first) && p.putts > 0) fp.push({ ft: c.first, made: p.putts === 1, three: p.putts >= 3 }); }); });
+    S.firstPutts = [[0, 5, 'Inside 6 ft'], [6, 15, '6–15 ft'], [16, 999, '16 ft and more']].map(function (b) {
+      var xs = fp.filter(function (q) { return q.ft >= b[0] && q.ft <= b[1]; });
+      return { label: b[2], n: xs.length, made: xs.filter(function (q) { return q.made; }).length, three: xs.filter(function (q) { return q.three; }).length };
+    });
+    // approach yardages, where he wrote them: how often each band found the green
+    var ap = [];
+    rounds.forEach(function (r) { (r.cards || []).forEach(function (c) { var p = holeParts(c); if (p.done && c.app && isNum(c.app.yds) && c.app.to) ap.push({ yds: c.app.yds, on: c.app.to === 'green' }); }); });
+    S.approaches = [[0, 99, 'Under 100 yds'], [100, 149, '100–149 yds'], [150, 199, '150–199 yds'], [200, 999, '200 yds and more']].map(function (b) {
+      var xs = ap.filter(function (q) { return q.yds >= b[0] && q.yds <= b[1]; });
+      return { label: b[2], n: xs.length, on: xs.filter(function (q) { return q.on; }).length };
+    });
+    return S;
+  }
+
+  // The part of his game that cost the most, in plain words, or null when nothing stands out.
+  var PART_NAMES = { tee: 'Off the tee', approach: 'Approach shots', short: 'Around the green', putting: 'Putting' };
+  function weakness(S) {
+    if (!S || !S.holes || !S.parts) return null;
+    var ks = Object.keys(S.parts).sort(function (a, b) { return S.parts[b] - S.parts[a]; }), k = ks[0], v = S.parts[k];
+    if (v <= 0) return null;
+    // parts that cost just as much are named together
+    var tied = ks.filter(function (x) { return Math.abs(S.parts[x] - v) < 1e-9; });
+    return { key: k, name: PART_NAMES[k], tied: tied, names: tied.map(function (x) { return PART_NAMES[x]; }), strokes: v, perRound: S.rounds ? v / S.rounds : v,
+      share: S.over > 0 ? v / S.over : 1, clear: v >= 2 && (ks.length < 2 || v >= S.parts[ks[1]] + 1) };
+  }
+
+  // What stands out, in a sentence or two each, only where the card shows it clearly.
+  function pct(a, b) { return b ? Math.round(100 * a / b) : 0; }
+  function callouts(S) {
+    var out = [];
+    if (!S || !S.holes) return out;
+    var f = S.fairways, m = S.misses, k;
+    if (f && f.left + f.right >= 3) {
+      var side = f.right > f.left ? 'right' : 'left', n = Math.max(f.left, f.right);
+      if (n >= 0.7 * (f.left + f.right)) out.push({ key: 'drive-side', text: 'Missed drives go ' + side + ': ' + n + ' of ' + (f.left + f.right) + '.' });
+    }
+    if (m && m.n >= 3) {
+      var dirs = [['short', 'short', 'take one more club'], ['long', 'long', 'take one less club'], ['left', 'left', null], ['right', 'right', null]];
+      dirs.forEach(function (d) { if (m[d[0]] >= 0.6 * m.n && m[d[0]] >= 3) out.push({ key: 'miss-' + d[0], text: 'Most missed greens were ' + d[1] + ': ' + m[d[0]] + ' of ' + m.n + (d[2] ? '. Next time, ' + d[2] + '.' : '.') }); });
+    }
+    if (S.threePutts >= 2) out.push({ key: 'three-putts', text: S.threePutts + ' three-putts' + (S.rounds > 1 ? ' in ' + S.rounds + ' rounds' : '') + '.' });
+    var short = S.firstPutts && S.firstPutts[0];
+    if (short && short.n >= 3 && short.made <= short.n - 2) out.push({ key: 'short-putts', text: 'Holed ' + short.made + ' of ' + short.n + ' first putts inside 6 ft.' });
+    if (S.pens && S.pens.all >= 2) out.push({ key: 'penalties', text: S.pens.all + ' penalty strokes' + (S.pens.tee ? ', ' + S.pens.tee + ' off the tee' : '') + '.' });
+    if (S.scramble && S.scramble.of >= 4) out.push({ key: 'scramble', text: 'Saved par after missing the green ' + S.scramble.made + ' of ' + S.scramble.of + ' times.' });
+    if (S.byPar) {
+      var worst = null;
+      for (k in S.byPar) { var o = S.byPar[k].avg - k; if (S.byPar[k].n >= 2 && (!worst || o > worst.o)) worst = { p: +k, o: o }; }
+      var others = Object.keys(S.byPar).filter(function (p) { return +p !== (worst && worst.p) && S.byPar[p].n >= 2; });
+      if (worst && others.length && others.every(function (p) { return S.byPar[p].avg - p <= worst.o - 0.5; })) out.push({ key: 'par-' + worst.p, text: 'Par ' + worst.p + 's are the hardest: ' + (worst.o >= 0 ? '+' : '') + worst.o.toFixed(1) + ' a hole.' });
+    }
+    return out;
+  }
+
+  // A round's card checked (for a copy saved anywhere but this page): messages for what's wrong.
+  function check(r) {
+    var errs = [];
+    if (!r || typeof r !== 'object') return ['not a round'];
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date || '')) errs.push('date should be YYYY-MM-DD');
+    if (!Array.isArray(r.cards) || !r.cards.length) errs.push('no holes');
+    (r.cards || []).forEach(function (c) {
+      var w = 'hole ' + c.n + ': ';
+      if (!(c.par >= 3 && c.par <= 6)) errs.push(w + 'par should be 3 to 6');
+      if (c.putts != null && !(Number.isInteger(c.putts) && c.putts >= 0 && c.putts <= 9)) errs.push(w + 'putts should be 0 to 9');
+      ['chips', 'sand', 'pen'].forEach(function (k) { if (c[k] != null && !(Number.isInteger(c[k]) && c[k] >= 0 && c[k] <= 9)) errs.push(w + k + ' should be 0 to 9'); });
+      if (c.score != null && !(Number.isInteger(c.score) && c.score >= 1 && c.score <= 20)) errs.push(w + 'score should be 1 to 20');
+      if (c.extra != null && !(Number.isInteger(c.extra) && c.extra >= 3 - c.par && c.extra <= 9)) errs.push(w + 'extra full shots should be ' + (3 - c.par) + ' to 9');
+      var p = holeParts(c);
+      if (p.done && p.full < 1) errs.push(w + 'the score is less than the putts, chips, bunker shots and penalties marked');
+      if (c.tee && c.tee.to && !/^(fairway|left|right|short)$/.test(c.tee.to)) errs.push(w + 'the drive went ' + c.tee.to + '?');
+      if (c.app && c.app.to && c.app.to !== 'green' && MISS.indexOf(c.app.to) < 0) errs.push(w + 'the approach went ' + c.app.to + '?');
+    });
+    return errs;
+  }
+
+  return { FAIRWAY: FAIRWAY, MISS: MISS, PART_NAMES: PART_NAMES, driveZone: driveZone, greenZone: greenZone, missParts: missParts, newRound: newRound,
+    autoScore: autoScore, scoreOf: scoreOf, holeParts: holeParts, stats: stats, weakness: weakness, callouts: callouts, check: check, pct: pct };
+});

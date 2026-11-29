@@ -46,7 +46,7 @@
   let local = null;             // this player's edits on this device
   let data = null;              // merged view
   // The tab open before a reload, kept for this browser tab only (a new visit opens on Stats).
-  const TAB_KEY = LS + '.tab', TAB_IDS = ['stats', 'progress', 'tips', 'game', 'sessions'];
+  const TAB_KEY = LS + '.tab', TAB_IDS = ['stats', 'progress', 'tips', 'rounds', 'game', 'sessions'];
   function savedTab() { try { const t = sessionStorage.getItem(TAB_KEY); return TAB_IDS.indexOf(t) >= 0 ? t : 'stats'; } catch (e) { return 'stats'; } }
   function saveTab(t) { try { sessionStorage.setItem(TAB_KEY, t); } catch (e) { /* private mode: it just opens on Stats */ } }
   const ui = freshUI();
@@ -56,6 +56,7 @@
       tab: savedTab(), scope: null, dispClub: 'All', progClub: null, progMetric: 'carry_yds', statClub: null, openTip: null,
       rp: { club: 'All', idx: 0, speed: 1, view: 'tee', best: false },
       game: { setup: false, card: false, dir: null },
+      book: { setup: false, open: null, set: null },
       goalsEdit: false, goalsAll: false, goalSrc: 'me', practiceClub: null, check: {}, practiceView: 'range', rvFrame: {}, rvMarks: true,
       sessionsView: 'list', sessionId: null, newSession: false, addMode: null, editNotes: false,
       entry: { club: null, other: false, dir: { curve_ft: null, offline_ft: null } },
@@ -663,7 +664,7 @@
     fitTabs();
     $$('section.view').forEach((v) => { v.hidden = v.dataset.view !== ui.tab; });
     pageHead();
-    ({ stats: renderStats, progress: renderProgress, tips: renderTips, game: renderGame, sessions: renderSessions })[ui.tab]();
+    ({ stats: renderStats, progress: renderProgress, tips: renderTips, rounds: renderRounds, game: renderGame, sessions: renderSessions })[ui.tab]();
     lvSync();
   }
   // The page's title on a computer (the tab bar does this job on a phone).
@@ -671,6 +672,7 @@
     stats: ['Stats', 'Every number from the range screens, club by club.'],
     progress: ['Progress', 'How each club has changed since the baseline.'],
     tips: ['Practice', 'What to aim for at the range, swing reviews and drills.'],
+    rounds: ['Rounds', 'Your stat book on the course: where each shot went, and where the strokes go.'],
     game: ['Game', 'Play a real course with your own range shots.'],
     sessions: ['Sessions', 'Every range session, and the numbers behind it.']
   };
@@ -681,7 +683,7 @@
     t.textContent = h[0];
     sub.textContent = h[1];
   }
-  // Five tabs: when a tab's name won't fit (a narrow phone, or a wide font), only the tab
+  // Six tabs: when a tab's name won't fit (a narrow phone, or a wide font), only the tab
   // you're on shows its name; the others keep their icons, and their names for screen readers.
   function fitTabs() {
     const nav = $('nav.tabs');
@@ -4866,6 +4868,496 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Rounds: a stat book for real rounds on the course
+  // ---------------------------------------------------------------------------
+  // Each hole is a page, the way golfers keep a stat book: the drive marked where it finished
+  // on a drawing of the fairway (how far up it is gives the yardage), the approach's yardage
+  // and club, where it finished on a drawing of the green (on it, or the side it missed), the
+  // chips, bunker shots, putts and penalties. The score adds itself up. GolfBook does the
+  // sums: fairways, greens, putts, scrambling, and where the strokes over par went. Rounds
+  // are kept on this phone, not in the data files.
+  const BK = window.GolfBook;
+  const BK_FOCUS = { tee: ['straight', 'strike', 'games'], approach: ['contact', 'fit', 'speed', 'strike'], short: ['short'], putting: ['short'] };
+  const BK_SEARCH = { tee: 'golf driving accuracy drills', approach: 'golf approach shot distance control drills', short: 'golf chipping up and down drills', putting: 'golf putting drills' };
+  const BK_FIRST = [[3, '3 ft or less'], [5, '5'], [8, '8'], [12, '12'], [20, '20'], [30, '30'], [45, '40+']];
+  // The fairway drawing (200 × 244): the tee at y 230, 320 yds up at y 10. The green
+  // drawing (240 × 210): the green's middle at (120, 105), 58 across and 46 deep.
+  const BK_FW = { w: 200, h: 244, tee: 230, top: 10, yds: 320 }, BK_GR = { w: 240, h: 210, cx: 120, cy: 105, rx: 58, ry: 46 };
+  const BK_ARROW = { short: '↓', long: '↑', left: '←', right: '→', 'short-left': '↙', 'short-right': '↘', 'long-left': '↖', 'long-right': '↗' };
+  function bkState() {
+    const s = loadJSON(key('book'));
+    return s && typeof s === 'object' && Array.isArray(s.rounds) ? s : { v: 1, rounds: [] };
+  }
+  function bkStore(s) { if (!saveJSON(key('book'), s)) toast('Couldn’t save the round on this phone'); }
+  function bkCur(s) { return s.rounds.find((r) => r.id === s.cur && !r.done) || null; }
+  function bkRound(s, id) { return s.rounds.find((r) => r.id === id) || null; }
+  function bkClamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function bkPlayed(r) { return r.cards.filter((c) => BK.holeParts(c).done).length; }
+  // His clubs, longest first: the ones in his bag and the ones he's hit at the range.
+  function bkClubs() {
+    const have = new Set(Object.keys(data.clubs || {}).concat(Object.keys((data.equipment && data.equipment.bag) || {})));
+    return C.sortClubs([...have]).reverse();
+  }
+  // The club for a yardage: the one whose typical carry (his range shots, or his yardage
+  // chart) is nearest, within 20 yds.
+  function bkSuggest(yds) {
+    if (!C.isNum(yds) || !GM) return null;
+    let pools = {};
+    try { pools = gmPools(); } catch (e) { return null; }
+    let best = null;
+    Object.keys(pools).forEach((c) => {
+      const v = pools[c] && pools[c].carry;
+      if (!C.isNum(v) || (c === 'Driver' && yds < 200)) return;
+      const d = Math.abs(v - yds);
+      if (!best || d < best.d) best = { c, d };
+    });
+    return best && best.d <= 20 ? best.c : null;
+  }
+  // The approach's yardage: what he set, or the hole's yardage less the drive's.
+  function bkAppYds(c) {
+    const a = c.app || {};
+    if (C.isNum(a.yds)) return a.yds;
+    if (c.par === 3) return C.isNum(c.yds) ? c.yds : null;
+    const t = c.tee || {};
+    return C.isNum(c.yds) && C.isNum(t.yds) && t.to !== 'short' ? Math.max(0, Math.round((c.yds - t.yds) / 5) * 5) : null;
+  }
+  function bkAppClub(c) { const a = c.app || {}; return a.club || bkSuggest(bkAppYds(c)); }
+  function bkScoreWord(score, par) { return GM && GM.scoreName ? GM.scoreName(score, par) : (score - par > 0 ? '+' : '') + (score - par); }
+  function bkToPar(v) { return v === 0 ? 'Even' : (v > 0 ? '+' : '') + v; }
+  // “Off the tee and approach shots”: the first as written, the rest in lower case.
+  function bkAnd(names) { const xs = names.map((x, i) => (i ? x.charAt(0).toLowerCase() + x.slice(1) : x)); return xs.length > 1 ? xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1] : xs[0] || ''; }
+  function bkDate(iso) { const p = dateParts(iso); return p ? `${p.weekday}, ${p.mon} ${p.day}` : iso; }
+  function bkChip(k, v, label, cur) {
+    return `<button type="button" class="chip" data-action="bk-set" data-k="${k}" data-v="${esc(v)}" aria-pressed="${String(v) === String(cur)}">${label}</button>`;
+  }
+  function bkPick(act, v, label, on, extra) {
+    return `<button type="button" class="chip" data-action="${act}" data-v="${esc(v)}" aria-pressed="${!!on}"${extra || ''}>${label}</button>`;
+  }
+  function bkStep(f, v, label) {
+    return `<div class="bk-step"><button type="button" class="bk-sb" data-action="bk-step" data-f="${f}" data-d="-1" aria-label="${esc(label)}: one less"${v > 0 || f === 'score' ? '' : ' disabled'}>−</button>
+      <output aria-label="${esc(label)}">${C.isNum(v) ? v : '–'}</output><button type="button" class="bk-sb" data-action="bk-step" data-f="${f}" data-d="1" aria-label="${esc(label)}: one more">+</button></div>`;
+  }
+
+  function renderRounds() {
+    const el = $('#view-rounds');
+    if (!BK) { el.innerHTML = '<div class="card"><p class="empty">The stat book didn’t load. Reload the page to try again.</p></div>'; return; }
+    const s = bkState(), cur = bkCur(s);
+    if (ui.book.setup) { el.innerHTML = bkSetupHtml(s); return; }
+    if (ui.book.open) {
+      const r = bkRound(s, ui.book.open);
+      if (r) { el.innerHTML = bkSummaryHtml(r); return; }
+      ui.book.open = null;
+    }
+    if (cur) { el.innerHTML = bkHoleHtml(cur); bkThumb(cur); bkClubsInView(); return; }
+    el.innerHTML = bkMainHtml(s);
+  }
+
+  // ----- The tab: start a round, where the strokes go, the rounds so far -----
+  function bkDone(s) {
+    return s.rounds.filter((r) => bkPlayed(r) > 0 && (r.done || r.id !== s.cur))
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1));
+  }
+  function bkMainHtml(s) {
+    const done = bkDone(s), recent = done.slice(0, 5), S = BK.stats(recent);
+    const hero = `<div class="card bk-hero">
+        <p class="bk-kick">${done.length ? 'Your stat book' : 'Stat book'}</p>
+        <h3>${done.length ? 'Playing today?' : 'Keep a stat book on the course'}</h3>
+        <p>${done.length ? 'Mark each hole as you go, and see where the strokes went.' : 'Mark each hole as you play: where the drive finished, the approach’s yardage and whether it found the green, then the chips and the putts. After the round it shows where the strokes went.'}</p>
+        <button class="btn block gold" data-action="bk-new">${icon('flag')}<span>Start a round</span></button>
+      </div>`;
+    if (!done.length) return hero + `<p class="hint bk-keep">Rounds are kept on this phone.</p>`;
+    return `${hero}
+      <h2>Where your strokes go</h2>
+      ${bkStrokesHtml(S, recent.length > 1 ? `Your last ${recent.length} rounds` : 'Your round')}
+      ${bkKpisHtml(S)}
+      <h2>Your rounds</h2>
+      <div class="bk-list">${done.map(bkRowHtml).join('')}</div>
+      <p class="hint bk-keep">Rounds are kept on this phone. <button type="button" class="link-btn" data-action="bk-export">Save a copy</button></p>`;
+  }
+  function bkRowHtml(r) {
+    const S = BK.stats([r]), p = dateParts(r.date), played = S.holes;
+    return `<button type="button" class="session-card bk-row" data-action="bk-open" data-id="${esc(r.id)}">
+      <span class="sc-cal" aria-hidden="true"><span class="sc-mon">${p ? p.mon : ''}</span><span class="sc-day">${p ? p.day : ''}</span></span>
+      <span class="sc-body"><span class="sc-title">${esc(r.name)}</span>
+        <span class="sc-meta">${esc([r.teeName ? r.teeName + ' tees' : '', played < r.cards.length ? `${played} of ${r.cards.length} holes` : plural(played, 'hole')].filter(Boolean).join(' · '))}</span>
+        <span class="sc-meta">${S.fairways.of ? `Fairways ${S.fairways.hit}/${S.fairways.of} · ` : ''}Greens ${S.greens.hit}/${S.greens.of} · ${plural(S.putts, 'putt')}</span></span>
+      <span class="bk-row-score"><span class="bk-row-v">${S.score}</span><span class="bk-row-p">${bkToPar(S.over)}</span></span>
+    </button>`;
+  }
+  // Where the strokes over par went, the part that cost most, what stands out, and the drills.
+  function bkStrokesHtml(S, title) {
+    if (!S.holes) return '';
+    const w = BK.weakness(S), n = S.rounds || 1, per = (v) => (n > 1 ? Math.round(10 * v / n) / 10 : v);
+    const max = Math.max(1, ...Object.values(S.parts).map((v) => Math.abs(per(v))));
+    const bars = [['tee', 'Off the tee'], ['approach', 'Approach shots'], ['short', 'Around the green'], ['putting', 'Putting']].map(([k, label]) => {
+      const v = per(S.parts[k]), wd = Math.round(100 * Math.abs(v) / max), cls = v > 0 ? 'lost' : v < 0 ? 'won' : 'even';
+      return `<li class="bk-bar ${cls}"><span class="bk-bar-l">${label}</span><span class="bk-bar-t" aria-hidden="true"><span style="width:${wd}%"></span></span>
+        <span class="bk-bar-v">${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)}</span></li>`;
+    }).join('');
+    const lead = !w ? (S.over <= 0 ? 'No strokes over par: a clean card.' : 'Nothing stands out yet. A few more holes will show the pattern.')
+      : w.tied.length > 1 ? `<strong>${esc(bkAnd(w.names))}</strong> cost the most: ${per(w.strokes)} ${per(w.strokes) === 1 ? 'stroke' : 'strokes'} each${n > 1 ? ' a round' : ''}${S.over > 0 ? `, of the ${per(S.over)} over par` : ''}.`
+      : `<strong>${esc(w.name)}</strong> cost the most: ${per(w.strokes)} ${per(w.strokes) === 1 ? 'stroke' : 'strokes'}${n > 1 ? ' a round' : ''}${S.over > 0 ? ` of the ${per(S.over)} over par` : ''}.`;
+    const calls = BK.callouts(S);
+    return `<div class="card bk-strokes">
+      <div class="card-head"><span class="head-ico">${icon('target')}</span><h3 class="card-title">${esc(title)}</h3></div>
+      <p class="bk-lead">${lead}</p>
+      <ul class="bk-bars" aria-label="Strokes over par by part of the game${n > 1 ? ', a round' : ''}">${bars}</ul>
+      <p class="hint">Strokes over par${n > 1 ? ', a round on average' : ''}: a missed green counts one to the approach, chips and bunker shots after it count to the short game, putts over two to putting.</p>
+      ${calls.length ? `<ul class="bk-calls">${calls.map((c) => `<li>${esc(c.text)}</li>`).join('')}</ul>` : ''}
+      ${w ? bkWorkHtml(w) : ''}
+    </div>`;
+  }
+  function bkWorkHtml(w) {
+    const t = TIPS[playerId], focus = t && Array.isArray(t.focus) ? (BK_FOCUS[w.key] || []).map((id) => t.focus.find((x) => x.id === id)).find(Boolean) : null;
+    if (focus) {
+      return `<div class="bk-work"><p><strong>Work on it:</strong> ${esc(fillText(focus.title || focus.name || ''))}.</p>
+        <button class="btn small ghost" data-action="goto-tip" data-goto="${esc(focus.id)}">See the drills ${icon('chevron')}</button></div>`;
+    }
+    return `<div class="bk-work"><p><strong>Work on it:</strong> ${esc(w.name.toLowerCase())}.</p>
+      <a class="btn small ghost" href="${esc(C.youtubeSearchUrl(BK_SEARCH[w.key]))}" target="_blank" rel="noopener">Drills on YouTube ${icon('chevron')}</a></div>`;
+  }
+  function bkKpisHtml(S) {
+    if (!S.holes) return '';
+    const n = S.rounds || 1, avg = (v, d) => (n > 1 ? (Math.round(Math.pow(10, d || 1) * v / n) / Math.pow(10, d || 1)).toString() : String(v));
+    const f = S.fairways, g = S.greens, sc = S.scramble, sd = S.sand;
+    const tiles = [
+      kpi({ label: n > 1 ? 'Score, a round' : 'Score', value: avg(S.score), sub: bkToPar(n > 1 ? Math.round(10 * S.over / n) / 10 : S.over) + (n > 1 ? ' on average' : ' to par') }),
+      f.of ? kpi({ label: 'Fairways', value: BK.pct(f.hit, f.of) + '%', sub: `${f.hit} of ${f.of}${f.left + f.right ? ` · missed ${f.left} left, ${f.right} right` : ''}`, meter: BK.pct(f.hit, f.of) }) : '',
+      kpi({ label: 'Greens in regulation', value: BK.pct(g.hit, g.of) + '%', sub: `${g.hit} of ${g.of}`, meter: BK.pct(g.hit, g.of) }),
+      kpi({ label: n > 1 ? 'Putts, a round' : 'Putts', value: avg(S.putts), sub: [C.isNum(S.puttsPerGir) ? `${(Math.round(S.puttsPerGir * 10) / 10).toFixed(1)} a green hit` : '', S.threePutts ? plural(S.threePutts, 'three-putt') : ''].filter(Boolean).join(' · ') }),
+      sc.of ? kpi({ label: 'Saved par after a missed green', value: BK.pct(sc.made, sc.of) + '%', sub: `${sc.made} of ${sc.of}${sd.of ? ` · sand saves ${sd.saved} of ${sd.of}` : ''}` }) : '',
+      kpi({ label: n > 1 ? 'Penalties, a round' : 'Penalty strokes', value: avg(S.pens.all), sub: S.pens.tee ? `${S.pens.tee} off the tee` : S.pens.all ? '' : 'None' })
+    ].filter(Boolean);
+    const bands = S.approaches.filter((b) => b.n), putts = S.firstPutts.filter((b) => b.n);
+    return `<div class="kpis">${tiles.join('')}</div>
+      ${bands.length || putts.length ? `<div class="card bk-bands">
+        ${bands.length ? `<h3 class="card-title">Greens hit, by the approach’s yardage</h3><ul class="bk-band">${bands.map((b) => `<li><span>${esc(b.label)}</span><span>${b.on} of ${b.n}</span><span class="bk-band-p">${BK.pct(b.on, b.n)}%</span></li>`).join('')}</ul>` : ''}
+        ${putts.length ? `<h3 class="card-title">First putts holed, by length</h3><ul class="bk-band">${putts.map((b) => `<li><span>${esc(b.label)}</span><span>${b.made} of ${b.n}</span><span class="bk-band-p">${BK.pct(b.made, b.n)}%</span></li>`).join('')}</ul>` : ''}
+      </div>` : ''}`;
+  }
+
+  // ----- Starting a round -----
+  // The setup's choices: the last round's course, tees and holes, then any picked just now.
+  function bkSet(s) {
+    const last = s.last || {}, out = { course: COURSES && COURSES.list.length ? COURSES.list[0].id : '', tee: 'white', holes: 'all', name: '', date: todayISO() };
+    ['course', 'tee', 'holes', 'name'].forEach((k) => { if (typeof last[k] === 'string') out[k] = last[k]; });
+    return Object.assign(out, ui.book.set || {});
+  }
+  function bkSetupHtml(s) {
+    const set = bkSet(s), list = COURSES ? COURSES.list : [], course = set.course ? list.find((c) => c.id === set.course) : null;
+    const tee = course ? (course.tees.some((t) => t.id === set.tee) ? set.tee : course.tees[0].id) : null;
+    const go = bkCur(s);
+    return `<button class="back" data-action="bk-cancel">${icon('chevron')}Rounds</button>
+      <h2 style="margin-top:6px">Start a round</h2>
+      ${go ? `<p class="note">Starting a new round ends the one at ${esc(go.name)} (holes played so far are kept).</p>` : ''}
+      <div class="card bk-setup">
+        <div class="field"><span class="label" id="bkCourseL">Course</span><div class="chips" role="group" aria-labelledby="bkCourseL">
+          ${list.map((c) => bkChip('course', c.id, esc(c.name), set.course)).join('')}${bkChip('course', '', 'Another course', course ? 'x' : '')}</div></div>
+        ${course ? `<div class="field"><span class="label" id="bkTeeL">Tees</span><div class="chips" role="group" aria-labelledby="bkTeeL">${course.tees.map((x) => bkChip('tee', x.id, `${esc(x.name)} · ${x.yds.toLocaleString('en-US')} yds`, tee)).join('')}</div>
+          <p class="hint">Pars and yardages from the course’s scorecard.</p></div>`
+        : `<div class="field"><label for="bkName">Course name</label><input id="bkName" type="text" autocomplete="off" data-input="bk-name" value="${esc(set.name || '')}" placeholder="Where you’re playing"></div>
+          <p class="hint">Every hole starts as a par 4: set each one’s par, and its yardage if you like, on its page.</p>`}
+        <div class="field"><span class="label" id="bkHolesL">Holes</span><div class="chips" role="group" aria-labelledby="bkHolesL">${[['all', 'All 18'], ['front', 'Front 9'], ['back', 'Back 9']].map(([v, l]) => bkChip('holes', v, l, set.holes)).join('')}</div></div>
+        <div class="field"><label for="bkDate">Date</label><input id="bkDate" type="date" data-change="bk-date" value="${esc(set.date)}" max="${todayISO()}"></div>
+        <div class="row-actions"><button class="btn block gold" data-action="bk-start">${icon('flag')}<span>Start at hole ${set.holes === 'back' ? 10 : 1}</span></button></div>
+      </div>`;
+  }
+  function bkStart() {
+    const s = bkState(), set = bkSet(s), course = set.course && COURSES ? COURSES.get(set.course) : null;
+    let holes, name, tee = null, teeName = '';
+    const want = (n) => (set.holes === 'front' ? n <= 9 : set.holes === 'back' ? n >= 10 : true);
+    if (course) {
+      tee = course.tees.some((t) => t.id === set.tee) ? set.tee : course.tees[0].id;
+      teeName = course.tees.find((t) => t.id === tee).name;
+      name = course.name;
+      holes = course.holes.filter((h) => want(h.n)).map((h) => ({ n: h.n, par: h.par, yds: h.yds[tee] || null }));
+    } else {
+      name = String(set.name || '').trim();
+      if (!name) { toast('Type the course’s name'); const i = $('#bkName'); if (i) i.focus(); return; }
+      holes = Array.from({ length: 18 }, (x, i) => i + 1).filter(want).map((n) => ({ n, par: 4, yds: null }));
+    }
+    const cur = bkCur(s);
+    if (cur) cur.done = true;
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(set.date || '') ? set.date : todayISO();
+    const r = BK.newRound({ course: course ? course.id : null, name, tee, teeName, date, holes, seq: s.rounds.filter((x) => x.date === date).length + 1 });
+    while (s.rounds.some((x) => x.id === r.id)) r.id += 'b';
+    s.rounds.push(r);
+    s.cur = r.id;
+    s.last = { course: course ? course.id : '', tee: tee || set.tee, holes: set.holes, name: course ? '' : name };
+    bkStore(s);
+    ui.book.setup = false;
+    ui.book.set = null;
+    renderRounds();
+    bkScroll();
+  }
+  function bkScroll() { const t = $('#view-rounds'); if (t) t.scrollIntoView({ block: 'start' }); }
+
+  // ----- A hole's page -----
+  function bkHoleHtml(r) {
+    const i = bkClamp(r.idx | 0, 0, r.cards.length - 1), c = r.cards[i], course = r.course && COURSES ? COURSES.get(r.course) : null, def = course ? course.holes[c.n - 1] : null;
+    const doneCards = r.cards.filter((x) => BK.holeParts(x).done), over = doneCards.reduce((t, x) => t + BK.scoreOf(x) - x.par, 0);
+    const prev = r.cards[i - 1], next = r.cards[i + 1];
+    return `<div class="bk-rh">
+        <div class="bk-rh-txt"><p class="bk-rh-k">${esc(r.name)}${r.teeName ? ` · ${esc(r.teeName)} tees` : ''}</p>
+          <p class="bk-rh-t">${doneCards.length ? `${bkToPar(over)} after ${plural(doneCards.length, 'hole')}` : `${plural(r.cards.length, 'hole')} to play`}</p></div>
+        <button class="btn small ghost" data-action="bk-card">Scorecard</button>
+      </div>
+      <div class="bk-strip" role="group" aria-label="Holes">${r.cards.map((x, j) => {
+        const p = BK.holeParts(x), d = p.done ? p.score - x.par : null;
+        return `<button type="button" data-action="bk-hole" data-i="${j}" aria-current="${j === i}" aria-label="Hole ${x.n}${p.done ? `, ${p.score}` : ''}"><span class="bk-sn">${x.n}</span><span class="bk-ss${d === null ? '' : d < 0 ? ' under' : d > 0 ? ' over' : ''}">${p.done ? p.score : '·'}</span></button>`;
+      }).join('')}</div>
+      <article class="card bk-page" aria-label="Hole ${c.n}">
+        <header class="bk-ph">
+          <div class="bk-ph-n"><span class="bk-hk">Hole</span><span class="bk-hn">${c.n}</span></div>
+          <div class="bk-ph-m">
+            <p class="bk-par">Par ${c.par}</p>${C.isNum(c.yds) ? `<p class="bk-yd">${c.yds} yds${r.teeName ? ` · ${esc(r.teeName)}` : ''}</p>` : ''}
+          </div>
+          ${course ? '<canvas class="bk-thumb" aria-hidden="true"></canvas>' : ''}
+        </header>
+        ${def && def.note ? `<p class="bk-hnote">${esc(def.note)}</p>` : ''}
+        ${course ? '' : `<div class="bk-setpar"><div class="chips bk-pars" role="group" aria-label="Par">${[3, 4, 5].map((p) => bkPick('bk-par', p, 'Par ' + p, c.par === p)).join('')}</div>
+          <label class="bk-hyds"><input type="number" inputmode="numeric" min="50" max="700" value="${C.isNum(c.yds) ? c.yds : ''}" placeholder="Yardage" data-change="bk-hyds" aria-label="The hole’s yardage"><span>yds</span></label></div>`}
+        ${c.par >= 4 ? bkTeeHtml(r, c) : ''}
+        ${bkAppHtml(c)}
+        <section class="bk-sec bk-two">
+          <div><h4>Chips and pitches</h4>${bkStep('chips', c.chips || 0, 'Chips and pitches')}</div>
+          <div><h4>Bunker shots</h4>${bkStep('sand', c.sand || 0, 'Bunker shots')}</div>
+        </section>
+        ${bkPuttsHtml(c)}
+        ${bkScoreHtml(c)}
+        <div class="bk-nav">
+          ${prev ? `<button class="btn ghost" data-action="bk-go" data-i="${i - 1}">${icon('chevron', 'flip')}<span>Hole ${prev.n}</span></button>` : '<span></span>'}
+          ${next ? `<button class="btn gold" data-action="bk-go" data-i="${i + 1}"><span>Hole ${next.n}</span>${icon('chevron')}</button>` : `<button class="btn gold" data-action="bk-finish">${icon('check')}<span>Finish the round</span></button>`}
+        </div>
+        ${course ? GM_MAP_CREDIT : ''}
+      </article>
+      <div class="row-actions bk-end"><button class="btn small ghost" data-action="bk-quit">End the round here</button></div>`;
+  }
+  function bkTeeHtml(r, c) {
+    const t = c.tee || {}, clubs = bkClubs(), club = t.club || '';
+    const res = t.to === 'short' ? 'Topped or short' : t.to ? `${t.to === 'fairway' ? 'In the fairway' : t.to === 'left' ? 'Missed left' : 'Missed right'}${C.isNum(t.yds) ? ` · ${t.yds} yds` : ''}` : '';
+    return `<section class="bk-sec" aria-labelledby="bkTeeH">
+      <h4 id="bkTeeH">Off the tee</h4>
+      <div class="chips bk-clubs" role="group" aria-label="Club off the tee">${clubs.map((k) => bkPick('bk-tclub', k, esc(k), club === k)).join('')}</div>
+      ${bkDriveSvg(c)}
+      <p class="bk-res" aria-live="polite">${res ? `${esc(res)}${club ? ` · ${esc(club)}` : ''}${t.pen ? ` · ${t.pen === 'ob' ? 'out of bounds' : 'in the water'}` : ''}` : 'Tap where the drive finished.'}</p>
+      <div class="chips bk-zones" role="group" aria-label="Where the drive finished">
+        ${bkPick('bk-tzone', 'left', 'Left', t.to === 'left')}${bkPick('bk-tzone', 'fairway', 'Fairway', t.to === 'fairway')}${bkPick('bk-tzone', 'right', 'Right', t.to === 'right')}${bkPick('bk-tzone', 'short', 'Topped', t.to === 'short')}
+      </div>
+      <div class="chips bk-pens" role="group" aria-label="A penalty off the tee">
+        ${bkPick('bk-tpen', 'water', 'Water · +1', t.pen === 'water')}${bkPick('bk-tpen', 'ob', 'Out of bounds · +1', t.pen === 'ob')}
+      </div>
+    </section>`;
+  }
+  function bkDriveSvg(c) {
+    const F = BK_FW, t = c.tee || {}, k = (F.tee - F.top) / F.yds, xL = F.w / 2 * (1 - BK.FAIRWAY), xR = F.w / 2 * (1 + BK.FAIRWAY);
+    const ticks = [100, 150, 200, 250, 300].map((y) => { const yy = F.tee - y * k; return `<line x1="8" x2="${F.w - 8}" y1="${yy}" y2="${yy}" class="bk-tick"/><text x="10" y="${yy - 4}" class="bk-tt">${y}</text>`; }).join('');
+    let ball = '';
+    if (t.to && t.to !== 'short' && C.isNum(t.x)) {
+      const bx = F.w / 2 + t.x * F.w / 2, by = F.tee - (C.isNum(t.yds) ? t.yds : 230) * k;
+      ball = `<line x1="${F.w / 2}" y1="${F.tee}" x2="${bx}" y2="${by}" class="bk-path"/><circle cx="${bx}" cy="${by}" r="7.5" class="bk-ball"/>`;
+    }
+    return `<svg class="bk-draw bk-fw" viewBox="0 0 ${F.w} ${F.h}" data-action="bk-drive" role="img" aria-label="The fairway, the tee at the bottom: tap where the drive finished">
+      <rect width="${F.w}" height="${F.h}" rx="18" class="bk-rough"/>
+      <path d="M${xL} ${F.tee + 8} C ${xL - 6} 170, ${xL + 4} 100, ${xL - 2} 5 L ${xR + 2} 5 C ${xR - 4} 100, ${xR + 6} 170, ${xR} ${F.tee + 8} Z" class="bk-fwy"/>
+      <rect x="${F.w / 2 - 18}" y="${F.tee - 4}" width="36" height="12" rx="3" class="bk-teebox"/>
+      ${ticks}
+      <text x="${F.w / 2}" y="${F.top + 18}" class="bk-zl">Fairway</text>
+      ${ball}
+    </svg>`;
+  }
+  function bkAppHtml(c) {
+    const a = c.app || {}, yds = bkAppYds(c), club = bkAppClub(c) || '', clubs = bkClubs();
+    const res = a.holed ? 'Holed it!' : a.to === 'green' ? 'On the green' : a.to ? `Missed ${a.to.replace('-', ' and ')}${a.sand ? ', in a bunker' : ''}` : '';
+    return `<section class="bk-sec" aria-labelledby="bkAppH">
+      <h4 id="bkAppH">${c.par === 3 ? 'Tee shot' : 'Approach'}</h4>
+      <div class="bk-yds">
+        <button type="button" class="bk-sb" data-action="bk-ayds" data-d="-5" aria-label="5 yds less">−</button>
+        <label class="bk-ydsv"><input type="number" inputmode="numeric" min="0" max="700" value="${C.isNum(yds) ? yds : ''}" placeholder="–" data-change="bk-ayds" aria-label="The ${c.par === 3 ? 'tee shot’s' : 'approach’s'} yardage"><span>yds</span></label>
+        <button type="button" class="bk-sb" data-action="bk-ayds" data-d="5" aria-label="5 yds more">+</button>
+      </div>
+      <div class="chips bk-clubs" role="group" aria-label="Club">${clubs.map((k) => bkPick('bk-aclub', k, esc(k), club === k)).join('')}</div>
+      ${bkGreenSvg(c)}
+      <p class="bk-res" aria-live="polite">${res ? esc(res) + (club && !a.holed ? ` · ${esc(club)}` : '') : 'Tap where it finished: on the green, or off it.'}</p>
+      <div class="chips bk-zones" role="group" aria-label="Where it finished">
+        ${bkPick('bk-gzone', 'green', 'On the green', a.to === 'green' && !a.holed)}${bkPick('bk-asand', 1, 'In a bunker', a.sand)}${bkPick('bk-holed', 1, 'Holed it!', a.holed)}
+      </div>
+    </section>`;
+  }
+  function bkGreenSvg(c) {
+    const G = BK_GR, a = c.app || {};
+    const spokes = [22.5, 67.5, 112.5, 157.5, 202.5, 247.5, 292.5, 337.5].map((deg) => {
+      const r = deg * Math.PI / 180, x0 = G.cx + Math.cos(r) * G.rx * 1.32, y0 = G.cy - Math.sin(r) * G.ry * 1.32, x1 = G.cx + Math.cos(r) * 200, y1 = G.cy - Math.sin(r) * 200;
+      return `<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" class="bk-spoke"/>`;
+    }).join('');
+    let ball = '';
+    if (a.to && C.isNum(a.x) && C.isNum(a.y)) ball = `<circle cx="${(G.cx + a.x * G.rx).toFixed(1)}" cy="${(G.cy - a.y * G.ry).toFixed(1)}" r="7.5" class="bk-ball"/>`;
+    return `<svg class="bk-draw bk-gr" viewBox="0 0 ${G.w} ${G.h}" data-action="bk-green" role="img" aria-label="The green from the fairway, long at the top: tap where the ball finished">
+      <rect width="${G.w}" height="${G.h}" rx="18" class="bk-rough"/>
+      ${spokes}
+      <ellipse cx="${G.cx}" cy="${G.cy}" rx="${G.rx * 1.24}" ry="${G.ry * 1.24}" class="bk-fringe"/>
+      <ellipse cx="${G.cx}" cy="${G.cy}" rx="${G.rx}" ry="${G.ry}" class="bk-green"/>
+      <line x1="${G.cx}" y1="${G.cy + 4}" x2="${G.cx}" y2="${G.cy - 30}" class="bk-pole"/><path d="M${G.cx} ${G.cy - 30} l16 5 l-16 5 z" class="bk-flag"/>
+      <text x="${G.cx}" y="20" class="bk-zl">Long</text><text x="${G.cx}" y="${G.h - 9}" class="bk-zl">Short</text>
+      <text x="12" y="${G.cy + 5}" class="bk-zl s">Left</text><text x="${G.w - 12}" y="${G.cy + 5}" class="bk-zl e">Right</text>
+      ${ball}
+    </svg>`;
+  }
+  function bkPuttsHtml(c) {
+    return `<section class="bk-sec" aria-labelledby="bkPuttH">
+      <h4 id="bkPuttH">Putts</h4>
+      <div class="bk-putts" role="group" aria-label="Putts">${[0, 1, 2, 3, 4].map((n) => `<button type="button" data-action="bk-putts" data-v="${n}" aria-pressed="${c.putts === n}">${n === 4 ? '4+' : n}</button>`).join('')}</div>
+      ${c.putts ? `<p class="bk-sub" id="bkFirstL">The first putt, in feet</p>
+      <div class="chips bk-first" role="group" aria-labelledby="bkFirstL">${BK_FIRST.map(([v, l]) => bkPick('bk-first', v, l, c.first === v)).join('')}</div>` : ''}
+    </section>`;
+  }
+  function bkScoreHtml(c) {
+    const sc = BK.scoreOf(c), ex = c.extra || 0;
+    const how = ex > 0 ? ` · ${plural(ex, 'extra shot')}` : ex < 0 ? ` · ${plural(-ex, 'shot')} under the par’s` : ' · added up';
+    return `<section class="bk-sec bk-two">
+        <div><h4>Penalty strokes</h4>${bkStep('pen', c.pen || 0, 'Penalty strokes')}</div>
+        <div><h4>Score</h4>${bkStep('score', sc, 'Score')}<p class="bk-sub">${C.isNum(sc) ? `${esc(bkScoreWord(sc, c.par))}${how}` : 'Mark the putts'}</p></div>
+      </section>
+      <section class="bk-sec"><label class="bk-sub" for="bkNote">Notes</label>
+        <textarea id="bkNote" rows="2" data-input="bk-note" placeholder="The wind, the pin, what you’d do again">${esc(c.note || '')}</textarea></section>`;
+  }
+  // Each row of clubs scrolled so the one picked shows.
+  function bkClubsInView() {
+    $$('.bk-clubs').forEach((row) => {
+      const on = row.querySelector('[aria-pressed="true"]');
+      if (on && row.scrollWidth > row.clientWidth) row.scrollLeft = Math.max(0, on.offsetLeft - row.offsetLeft - (row.clientWidth - on.offsetWidth) / 2);
+    });
+  }
+  // The hole from above, from its tee to its green, as in a yardage book (courses on the map).
+  function bkThumb(r) {
+    const cv = $('.bk-thumb');
+    if (!cv || !r.course || !COURSES || !GM || !FL) return;
+    const draw = () => {
+      if (!cv.isConnected) return;
+      try {
+        const course = COURSES.get(r.course), c = r.cards[r.idx], H = GM.buildHole(course, c.n, r.tee || course.tees[0].id);
+        const dpr = window.devicePixelRatio || 1, w = cv.clientWidth || 92, h = cv.clientHeight || 132;
+        cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+        const ctx = cv.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const g = { x: H.green.x, z: H.green.z }, hd = GM.headingTo(H.start, g), pts = [H.start, g];
+        H.path.forEach((q) => pts.push(FL.offsetPoint(q.x, q.z, q.h, 0, -26), FL.offsetPoint(q.x, q.z, q.h, 0, 26)));
+        FL.drawHole(ctx, FL.fitTop(pts, w, h, hd, 0.04), H, g, {});
+      } catch (e) { cv.hidden = true; }
+    };
+    if (COURSES.loaded(r.course)) draw(); else COURSES.load(r.course).then(draw, () => { cv.hidden = true; });
+  }
+
+  // ----- A round's card and what it says -----
+  function bkCardHtml(r) {
+    const cards = r.cards, halves = cards.length > 9 ? [cards.filter((c) => c.n <= 9), cards.filter((c) => c.n >= 10)] : [cards];
+    const sum = (xs, f) => xs.reduce((t, c) => t + (C.isNum(f(c)) ? f(c) : 0), 0);
+    const mark = (c) => {
+      const p = BK.holeParts(c);
+      if (!p.done) return '<td></td>';
+      const d = p.score - c.par, cls = d <= -2 ? 'eagle' : d === -1 ? 'birdie' : d === 1 ? 'bogey' : d >= 2 ? 'double' : 'par';
+      return `<td><span class="bk-s ${cls}">${p.score}</span></td>`;
+    };
+    const fw = (c) => { const p = BK.holeParts(c); if (c.par < 4) return '<td class="bk-na"></td>'; if (p.teePen) return '<td class="bk-miss">P</td>'; return p.teeTo === 'fairway' ? '<td class="bk-hit">✓</td>' : p.teeTo === 'short' ? '<td class="bk-miss">↓</td>' : p.teeTo ? `<td class="bk-miss">${BK_ARROW[p.teeTo]}</td>` : '<td></td>'; };
+    const gr = (c) => { const p = BK.holeParts(c); if (!p.done) return '<td></td>'; if (p.gir) return '<td class="bk-hit">✓</td>'; return `<td class="bk-miss">${p.appTo && p.appTo !== 'green' ? BK_ARROW[p.appTo] : '·'}</td>`; };
+    const cols = (xs, f, tot) => xs.map(f).join('') + (tot === undefined ? '' : `<th>${tot}</th>`);
+    const label = halves.length > 1 ? ['Out', 'In'] : ['Tot'];
+    const rows = [
+      ['Hole', halves.map((h, k) => cols(h, (c) => `<th>${c.n}</th>`, label[k])).join('')],
+      ['Par', halves.map((h) => cols(h, (c) => `<td>${c.par}</td>`, sum(h, (c) => c.par))).join('')],
+      ['Score', halves.map((h) => cols(h, mark, sum(h, (c) => (BK.holeParts(c).done ? BK.scoreOf(c) : null)) || '')).join('')],
+      ['Putts', halves.map((h) => cols(h, (c) => `<td>${C.isNum(c.putts) ? c.putts : ''}</td>`, sum(h, (c) => c.putts) || '')).join('')],
+      ['Fairway', halves.map((h) => cols(h, fw, '')).join('')],
+      ['Green', halves.map((h) => cols(h, gr, '')).join('')]
+    ];
+    const totCol = halves.length > 1;
+    return `<div class="table-wrap bk-sc"><table>
+      ${rows.map(([l, cells], k) => `<tr${k === 0 ? ' class="bk-sc-h"' : ''}><th scope="row">${l}</th>${cells}${totCol ? (k === 0 ? '<th>Tot</th>' : k === 1 ? `<th>${sum(cards, (c) => c.par)}</th>` : k === 2 ? `<th>${sum(cards, (c) => (BK.holeParts(c).done ? BK.scoreOf(c) : null)) || ''}</th>` : k === 3 ? `<th>${sum(cards, (c) => c.putts) || ''}</th>` : '<th></th>') : ''}</tr>`).join('')}
+    </table></div>
+    <p class="hint bk-sc-key"><span class="bk-s birdie">3</span> birdie <span class="bk-s bogey">5</span> bogey · ✓ hit, an arrow the way it missed, P a penalty.</p>`;
+  }
+  function bkSummaryHtml(r) {
+    const S = BK.stats([r]), cur = !r.done;
+    return `<button class="back" data-action="bk-back">${icon('chevron')}${cur ? `Hole ${r.cards[r.idx].n}` : 'Rounds'}</button>
+      <div class="card bk-sum">
+        <p class="bk-kick">${esc(bkDate(r.date))}</p>
+        <h3 class="bk-sum-t">${esc(r.name)}${r.teeName ? `<span> · ${esc(r.teeName)} tees</span>` : ''}</h3>
+        ${S.holes ? `<div class="bk-sum-top"><span class="bk-sum-score">${S.score}</span><span class="bk-sum-par">${bkToPar(S.over)}<span>${S.holes < r.cards.length ? `${S.holes} of ${r.cards.length} holes` : plural(S.holes, 'hole')}</span></span></div>` : '<p class="note">No holes marked yet.</p>'}
+        ${bkCardHtml(r)}
+        <div class="row-actions">
+          ${cur ? '' : `<button class="btn small ghost" data-action="bk-edit" data-id="${esc(r.id)}">Change a hole</button>`}
+          <button class="btn small danger" data-action="bk-delete" data-id="${esc(r.id)}">Delete the round</button>
+        </div>
+      </div>
+      ${S.holes ? bkStrokesHtml(S, 'Where the strokes went') + bkKpisHtml(S) : ''}`;
+  }
+
+  // ----- Marking a hole -----
+  // Every tap is saved at once, so a round survives a locked phone or a closed page.
+  function bkEdit(fn) {
+    const s = bkState(), r = bkCur(s);
+    if (!r) return;
+    fn(r.cards[r.idx], r, s);
+    bkStore(s);
+    renderRounds();
+  }
+  // A tap on a drawing, in its own units.
+  function bkTap(svg, e, W, H) {
+    const b = svg.getBoundingClientRect();
+    if (!b.width || !b.height) return null;
+    return { x: (e.clientX - b.left) / b.width * W, y: (e.clientY - b.top) / b.height * H };
+  }
+  function bkTeeClub(r, c) {
+    if ((c.tee || {}).club) return c.tee.club;
+    const last = r.cards.slice(0, r.idx).reverse().find((x) => x.tee && x.tee.club);
+    return last ? last.tee.club : bkClubs().indexOf('Driver') >= 0 ? 'Driver' : null;
+  }
+  function bkSetDrive(c, r, to, x, yds) {
+    const t = Object.assign({}, c.tee);
+    t.to = to;
+    t.x = C.isNum(x) ? x : null;
+    if (yds !== undefined) t.yds = yds;
+    t.club = bkTeeClub(r, c);
+    c.tee = t;
+  }
+  // Where the approach finished: on the green (no chips or bunker shot needed) or off it
+  // (one chip, unless he's marked them himself), and the yardage and club shown, kept.
+  function bkSetGreen(c, to, x, y) {
+    const a = Object.assign({}, c.app), yds = bkAppYds(c), club = bkAppClub(c);
+    a.to = to;
+    a.x = C.isNum(x) ? x : null;
+    a.y = C.isNum(y) ? y : null;
+    a.holed = false;
+    if (to === 'green') a.sand = false;
+    if (!C.isNum(a.yds) && C.isNum(yds)) a.yds = yds;
+    if (!a.club && club) a.club = club;
+    c.app = a;
+    const mine = c.set || {};
+    if (!mine.chips) c.chips = to === 'green' || a.sand ? 0 : 1;
+    if (!mine.sand) c.sand = a.sand ? 1 : 0;
+  }
+  function bkGo(i) {
+    const s = bkState(), r = bkCur(s);
+    if (!r) return;
+    r.idx = bkClamp(i, 0, r.cards.length - 1);
+    bkStore(s);
+    renderRounds();
+    const p = $('.bk-page');
+    if (p) p.scrollIntoView({ block: 'start' });
+  }
+  function bkFinish(quit) {
+    const s = bkState(), r = bkCur(s);
+    if (!r) return;
+    if (quit && !window.confirm(bkPlayed(r) ? `End the round here? The ${plural(bkPlayed(r), 'hole')} you’ve marked are kept.` : 'End this round? Nothing’s marked yet, so it’s deleted.')) return;
+    if (!bkPlayed(r)) s.rounds = s.rounds.filter((x) => x !== r);
+    else { r.done = true; ui.book.open = r.id; }
+    s.cur = null;
+    bkStore(s);
+    renderRounds();
+    window.scrollTo(0, 0);
+  }
+
+  // ---------------------------------------------------------------------------
   // Events
   // ---------------------------------------------------------------------------
   const actions = {
@@ -4877,6 +5369,119 @@
       gmScrollOnLoad = ui.tab === 'game' && !ui.game.setup && !!gmState().round;
     },
     player(b) { if (b.dataset.id !== playerId) switchPlayer(b.dataset.id); },
+    'bk-new'() { ui.book.setup = true; ui.book.set = { date: todayISO() }; ui.book.open = null; renderRounds(); window.scrollTo(0, 0); },
+    'bk-cancel'() { ui.book.setup = false; ui.book.set = null; renderRounds(); window.scrollTo(0, 0); },
+    'bk-set'(b) { ui.book.set = Object.assign(ui.book.set || {}, { [b.dataset.k]: b.dataset.v }); renderRounds(); },
+    'bk-start'() { bkStart(); },
+    'bk-drive'(b, e) {
+      const p = bkTap(b, e, BK_FW.w, BK_FW.h);
+      if (!p) return;
+      const x = bkClamp((p.x - BK_FW.w / 2) / (BK_FW.w / 2), -1, 1), yds = Math.round(bkClamp((BK_FW.tee - p.y) / ((BK_FW.tee - BK_FW.top) / BK_FW.yds), 0, BK_FW.yds) / 5) * 5;
+      bkEdit((c, r) => bkSetDrive(c, r, BK.driveZone(x), x, yds));
+    },
+    'bk-tzone'(b) {
+      const v = b.dataset.v;
+      bkEdit((c, r) => {
+        const t = c.tee || {};
+        if (t.to === v) { c.tee = Object.assign({}, t, { to: null, x: null }); return; }
+        bkSetDrive(c, r, v, v === 'left' ? -0.62 : v === 'right' ? 0.62 : v === 'fairway' ? 0 : null, v === 'short' ? null : undefined);
+      });
+    },
+    'bk-tclub'(b) { bkEdit((c) => { c.tee = Object.assign({}, c.tee, { club: b.dataset.v }); }); },
+    'bk-tpen'(b) {
+      const v = b.dataset.v;
+      bkEdit((c) => {
+        const t = Object.assign({}, c.tee), had = !!t.pen;
+        t.pen = t.pen === v ? null : v;
+        c.tee = t;
+        c.pen = Math.max(0, (c.pen || 0) + (t.pen ? (had ? 0 : 1) : -1));
+      });
+    },
+    'bk-ayds'(b) {
+      const d = +b.dataset.d;
+      bkEdit((c) => { const y = bkAppYds(c); c.app = Object.assign({}, c.app, { yds: Math.max(0, (C.isNum(y) ? y : c.par === 3 ? 150 : 140) + d) }); });
+    },
+    'bk-aclub'(b) { bkEdit((c) => { c.app = Object.assign({}, c.app, { club: b.dataset.v }); }); },
+    'bk-green'(b, e) {
+      const p = bkTap(b, e, BK_GR.w, BK_GR.h);
+      if (!p) return;
+      const x = (p.x - BK_GR.cx) / BK_GR.rx, y = (BK_GR.cy - p.y) / BK_GR.ry;
+      bkEdit((c) => bkSetGreen(c, BK.greenZone(x, y), x, y));
+    },
+    'bk-gzone'() {
+      bkEdit((c) => {
+        const a = c.app || {};
+        if (a.to === 'green' && !a.holed) { c.app = Object.assign({}, a, { to: null, x: null, y: null }); return; }
+        bkSetGreen(c, 'green', 0.25, -0.2);
+      });
+    },
+    'bk-asand'() {
+      bkEdit((c) => {
+        const a = Object.assign({}, c.app);
+        a.sand = !a.sand;
+        a.holed = false;
+        if (a.sand && (!a.to || a.to === 'green')) { a.to = 'short'; a.x = 0; a.y = -1.4; }
+        c.app = a;
+        bkSetGreen(c, a.to, a.x, a.y);
+        c.app.sand = a.sand;
+        const mine = c.set || {};
+        if (!mine.sand) c.sand = a.sand ? 1 : 0;
+        if (!mine.chips) c.chips = a.sand ? 0 : a.to && a.to !== 'green' ? 1 : 0;
+      });
+    },
+    'bk-holed'() {
+      bkEdit((c) => {
+        if ((c.app || {}).holed) { c.app = Object.assign({}, c.app, { holed: false }); c.putts = null; return; }
+        bkSetGreen(c, 'green', 0, 0);
+        c.app.holed = true;
+        c.chips = 0;
+        c.sand = 0;
+        c.putts = 0;
+        c.first = null;
+      });
+    },
+    'bk-putts'(b) { bkEdit((c) => { c.putts = +b.dataset.v; if (!c.putts) c.first = null; if (c.app && c.app.holed && c.putts) c.app = Object.assign({}, c.app, { holed: false }); }); },
+    'bk-first'(b) { const v = +b.dataset.v; bkEdit((c) => { c.first = c.first === v ? null : v; }); },
+    'bk-step'(b) {
+      const f = b.dataset.f, d = +b.dataset.d;
+      bkEdit((c) => {
+        if (f === 'score') { c.score = null; c.extra = bkClamp((c.extra || 0) + d, 3 - c.par, 9); return; }
+        c[f] = bkClamp((c[f] || 0) + d, 0, 9);
+        if (f === 'chips' || f === 'sand') c.set = Object.assign({}, c.set, { [f]: 1 });
+      });
+    },
+    'bk-par'(b) { bkEdit((c) => { c.par = +b.dataset.v; c.extra = Math.max(c.extra || 0, 3 - c.par); }); },
+    'bk-hole'(b) { bkGo(+b.dataset.i); },
+    'bk-go'(b) { bkGo(+b.dataset.i); },
+    'bk-finish'() { bkFinish(false); },
+    'bk-quit'() { bkFinish(true); },
+    'bk-card'() { const r = bkCur(bkState()); if (r) { ui.book.open = r.id; renderRounds(); window.scrollTo(0, 0); } },
+    'bk-open'(b) { ui.book.open = b.dataset.id; renderRounds(); window.scrollTo(0, 0); },
+    'bk-back'() { ui.book.open = null; renderRounds(); if (bkCur(bkState())) bkScroll(); else window.scrollTo(0, 0); },
+    'bk-edit'(b) {
+      const s = bkState(), r = bkRound(s, b.dataset.id);
+      if (!r) return;
+      const cur = bkCur(s);
+      if (cur && cur !== r) cur.done = true;
+      r.done = false;
+      s.cur = r.id;
+      bkStore(s);
+      ui.book.open = null;
+      renderRounds();
+      bkScroll();
+    },
+    'bk-delete'(b) {
+      const s = bkState(), r = bkRound(s, b.dataset.id);
+      if (!r || !window.confirm(`Delete the round at ${r.name} on ${bkDate(r.date)}? This can’t be undone.`)) return;
+      s.rounds = s.rounds.filter((x) => x !== r);
+      if (s.cur === r.id) s.cur = null;
+      bkStore(s);
+      ui.book.open = null;
+      renderRounds();
+      window.scrollTo(0, 0);
+      toast('Round deleted');
+    },
+    'bk-export'() { download(`${playerId}-rounds-${todayISO()}.json`, JSON.stringify({ player: playerId, rounds: bkState().rounds }, null, 2), 'application/json'); },
     'disp-club'(b) { ui.dispClub = b.dataset.club; renderStats(); },
     'stat-club'(b) { ui.statClub = b.dataset.club; renderStats(); },
     // The replay updates in place, so a shot that's playing keeps playing.
@@ -5257,6 +5862,9 @@
     }
   };
   const changes = {
+    'bk-ayds'(el) { const v = parseInt(el.value, 10); bkEdit((c) => { c.app = Object.assign({}, c.app, { yds: C.isNum(v) && v >= 0 && v <= 700 ? v : null }); }); },
+    'bk-hyds'(el) { const v = parseInt(el.value, 10); bkEdit((c) => { c.yds = C.isNum(v) && v >= 50 && v <= 700 ? v : null; }); },
+    'bk-date'(el) { ui.book.set = Object.assign(ui.book.set || {}, { date: el.value }); },
     scope(el) { ui.scope = el.value; renderStats(); },
     'gm-easy'(el) { const st = gmState(); st.last = Object.assign(gmSettings(st, gmPools()), { easy: el.checked }); gmStore(st); },
     'gm-hand'(el) { const st = gmState(); st.last = Object.assign(gmSettings(st, gmPools()), { hand: el.checked ? 'L' : 'R' }); gmStore(st); renderGame(); },
@@ -5283,6 +5891,8 @@
   };
   let pasteTimer;
   const inputs = {
+    'bk-name'(el) { ui.book.set = Object.assign(ui.book.set || {}, { name: el.value }); },
+    'bk-note'(el) { const s2 = bkState(), r = bkCur(s2); if (!r) return; r.cards[r.idx].note = el.value.slice(0, 500); bkStore(s2); },
     'paste-text'(el) {
       ui.imp.text = el.value;
       ui.imp.include = {}; ui.imp.flips = {};

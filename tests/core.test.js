@@ -1730,5 +1730,43 @@ section('Game: a yardage chart (M2’s), until range sessions replace it');
     'a thin strike meets the ball higher on the face; a fat one takes its divot from behind the ball; a driver off a tee takes none');
   ok(K.swing(K.spec('SW'), K.clubMesh(K.spec('SW')), { speedMph: 30, lie: 'bunker' }).partsAt(0.05).filter((p) => p.q.kind === 'sand').length > 300, 'out of a bunker the sand flies');
 }
+// The stat book for real rounds (js/book.js): the card's sums and where the strokes went.
+{
+  const B = require('../js/book.js');
+  eq([B.driveZone(0), B.driveZone(-0.3), B.driveZone(-0.5), B.driveZone(0.9)], ['fairway', 'fairway', 'left', 'right'], 'a drive marked on the fairway drawing: in the fairway, or the side it missed');
+  eq([B.greenZone(0.3, -0.4), B.greenZone(0, 1.6), B.greenZone(0, -1.6), B.greenZone(-1.5, 0), B.greenZone(1.2, 1.2), B.greenZone(-1.1, -1.1)],
+    ['green', 'long', 'short', 'left', 'long-right', 'short-left'], 'an approach marked on the green drawing: on it, or one of eight sides');
+  const hole = (o) => Object.assign({ n: 1, par: 4 }, o);
+  const cases = [
+    [hole({ tee: { to: 'fairway' }, app: { to: 'green' }, putts: 2 }), 4, { tee: 0, approach: 0, short: 0, putting: 0 }],
+    [hole({ tee: { to: 'fairway' }, app: { to: 'short' }, chips: 1, putts: 2 }), 5, { tee: 0, approach: 1, short: 0, putting: 0 }],
+    [hole({ tee: { to: 'left' }, app: { to: 'short-right' }, chips: 1, putts: 1 }), 4, { tee: 0, approach: 1, short: 0, putting: -1 }],
+    [hole({ tee: { to: 'right', pen: 'ob' }, pen: 1, app: { to: 'green' }, putts: 2, extra: 1 }), 6, { tee: 2, approach: 0, short: 0, putting: 0 }],
+    [hole({ tee: { to: 'left' }, app: { to: 'green' }, putts: 2, extra: 1 }), 5, { tee: 1, approach: 0, short: 0, putting: 0 }],
+    [hole({ par: 3, app: { to: 'green' }, putts: 3 }), 4, { tee: 0, approach: 0, short: 0, putting: 1 }],
+    [hole({ par: 5, tee: { to: 'fairway' }, app: { to: 'green' }, putts: 2, extra: -1 }), 4, { tee: 0, approach: -1, short: 0, putting: 0 }],
+    [hole({ tee: { to: 'fairway' }, app: { to: 'long' }, chips: 1, putts: 0 }), 3, { tee: 0, approach: 1, short: -2, putting: 0 }],
+    [hole({ tee: { to: 'fairway' }, app: { to: 'short' }, chips: 2, putts: 2 }), 6, { tee: 0, approach: 1, short: 1, putting: 0 }]
+  ];
+  ok(cases.every(([c, score, parts]) => { const p = B.holeParts(c); return p.score === score && JSON.stringify(p.parts) === JSON.stringify(parts) && Object.values(p.parts).reduce((a, b) => a + b, 0) === score - c.par; }),
+    'each hole’s strokes over par split four ways that add up to its score: a missed green to the approach, an OB drive (2) and a punch-out to the tee shot, a three-putt to putting, a chip-in to the chip, a par 5 in two counts back');
+  const p1 = B.holeParts(cases[0][0]), p2 = B.holeParts(cases[2][0]), p8 = B.holeParts(hole({ tee: { to: 'fairway' }, app: { to: 'left', sand: true }, sand: 1, putts: 1 }));
+  eq([p1.gir, p1.fir, p2.gir, p2.fir, p2.scramble, p8.sandSave, B.holeParts(hole({ tee: { to: 'right', pen: 'water' }, pen: 1, app: { to: 'green' }, putts: 2 })).gir],
+    [true, true, false, false, true, true, false], 'greens and fairways hit, par saved after a missed green, a sand save; with a penalty the green isn’t reached in regulation');
+  eq([B.autoScore(hole({ putts: 2 })), B.autoScore(hole({ par: 3, putts: 0 })), B.autoScore(hole({ par: 5, putts: 2, extra: -1, chips: 1 })), B.autoScore(hole({})), B.scoreOf(hole({ putts: 2, score: 7 }))],
+    [4, 1, 5, null, 7], 'the score adds itself up from the par’s full shots, any extra, the chips, bunker shots, putts and penalties (a hole-in-one is 1)');
+  const round = B.newRound({ date: '2026-11-29', name: 'Test', holes: cases.map((c, i) => ({ n: i + 1, par: c[0].par })) });
+  round.cards = cases.map((c, i) => Object.assign({}, c[0], { n: i + 1 }));
+  const S = B.stats([round]);
+  eq([S.holes, S.score, S.over, S.fairways.hit, S.fairways.of, S.greens.hit, S.misses.n, S.misses.short, S.threePutts, S.scramble.made, S.scramble.of, JSON.stringify(S.parts), B.weakness(S).tied, round.id],
+    [9, 41, 5, 5, 8, 3, 4, 3, 1, 2, 6, '{"tee":3,"approach":3,"short":-1,"putting":0}', ['tee', 'approach'], 'r-20261129-1'],
+    'a round’s numbers: score, fairways, greens, missed greens and their sides, three-putts, par saves; off the tee and approach shots cost 3 each, named together');
+  ok(B.callouts(S).some((c) => c.key === 'miss-short' && /take one more club/.test(c.text)), 'most missed greens short: “take one more club”');
+  eq([B.weakness(B.stats([{ cards: [hole({ tee: { to: 'fairway' }, app: { to: 'green' }, putts: 2 })] }])), B.stats([]).holes], [null, 0], 'a clean card has no weakness; no rounds, no numbers');
+  const two = B.stats([round, round]);
+  eq([two.rounds, two.holes, B.weakness(two).perRound], [2, 18, 3], 'over several rounds the weakness is per round');
+  eq(B.check(round), [], 'a round marked on the page checks out');
+  ok(B.check({ date: 'Nov 29', cards: [{ n: 1, par: 7, putts: -1, score: 2, tee: { to: 'sideways' } }] }).length >= 4, 'a bad card is caught: the date, the par, the putts, the drive');
+}
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
