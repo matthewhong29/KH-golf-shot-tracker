@@ -1798,5 +1798,10 @@ section('Game: a yardage chart (M2’s), until range sessions replace it');
     [['Fixed hole 1 r-20261101-1'], []], 'a changed round replaces its copy, a deleted one goes; deleting the last leaves an empty list');
   eq(B.applyRounds(f0, [{ id: 'x', date: 'soon', cards: [] }], []), null, 'a round that isn’t one isn’t written');
 }
+// Each part of the app can keep its tests in a file of its own (any other tests/*.test.js),
+// loaded here with the same helpers, so every test still runs with `node tests/core.test.js`.
+global.T = { eq, ok, section, C, data, fileData };
+fs.readdirSync(__dirname).filter((f) => /\.test\.js$/.test(f) && f !== 'core.test.js').sort()
+  .forEach((f) => require(path.join(__dirname, f)));
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
