@@ -796,27 +796,20 @@
     var d = det3(M) || 1, c = [M[4] * M[8] - M[5] * M[7], M[5] * M[6] - M[3] * M[8], M[3] * M[7] - M[4] * M[6], M[2] * M[7] - M[1] * M[8], M[0] * M[8] - M[2] * M[6], M[1] * M[6] - M[0] * M[7], M[1] * M[5] - M[2] * M[4], M[2] * M[3] - M[0] * M[5], M[0] * M[4] - M[1] * M[3]];
     return c.map(function (v) { return v / d; });   // the cofactors over the determinant: (M⁻¹)ᵀ
   }
-  // The badge in an iron's cavity: The H Golf's crest, a gold serif H on evergreen enamel.
+  // The badge in an iron's cavity: The H Golf's mark, a bold white H on green enamel, ringed in silver.
   function badgeCanvas() {
     var c = document.createElement('canvas'), x = c.getContext('2d');
     c.width = 256; c.height = 128;
     var g = x.createLinearGradient(0, 0, 0, 128);
-    g.addColorStop(0, '#13553a'); g.addColorStop(1, '#062a19');
-    x.fillStyle = '#0c3b27'; x.fillRect(0, 0, 256, 128);
+    g.addColorStop(0, '#0e8f59'); g.addColorStop(1, '#0a5c3b');
+    x.fillStyle = '#0a5c3b'; x.fillRect(0, 0, 256, 128);
     x.fillStyle = g;
     x.beginPath(); x.ellipse(128, 64, 120, 58, 0, 0, 2 * Math.PI); x.fill();
-    x.strokeStyle = '#e8c35f'; x.lineWidth = 7;
+    x.strokeStyle = '#e6eaee'; x.lineWidth = 5;
     x.beginPath(); x.ellipse(128, 64, 116, 54, 0, 0, 2 * Math.PI); x.stroke();
-    var gold = x.createLinearGradient(0, 24, 0, 104);
-    gold.addColorStop(0, '#f8e19a'); gold.addColorStop(0.55, '#e2b955'); gold.addColorStop(1, '#b98d2c');
-    x.fillStyle = gold;
-    // the crest's H: two serifed stems and the bar, 80 px tall
-    var stem = function (sx) {
-      x.beginPath(); x.moveTo(sx - 13, 26); x.lineTo(sx + 13, 26); x.lineTo(sx + 13, 31); x.lineTo(sx + 8, 33); x.lineTo(sx + 8, 95); x.lineTo(sx + 13, 97);
-      x.lineTo(sx + 13, 102); x.lineTo(sx - 13, 102); x.lineTo(sx - 13, 97); x.lineTo(sx - 8, 95); x.lineTo(sx - 8, 33); x.lineTo(sx - 13, 31); x.closePath(); x.fill();
-    };
-    stem(104); stem(152);
-    x.fillRect(110, 58, 36, 11);
+    // the H: two square stems and the bar, 76 px tall
+    x.fillStyle = '#ffffff';
+    x.fillRect(95, 26, 17, 76); x.fillRect(144, 26, 17, 76); x.fillRect(112, 57, 32, 14);
     return c;
   }
 

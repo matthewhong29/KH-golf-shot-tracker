@@ -2349,7 +2349,7 @@
             : `A swing like a real one: your tempo sets the clubface and the way you swipe sets the path, so you see what starts a ball left or right and what curves it. ${plays}${charted.length ? '' : ', with your usual shape'}: ${esc(clubs.join(', '))}.`}</p></div>
         ${live ? '' : `<label class="gm-check"><input type="checkbox" data-change="gm-easy"${set.easy ? ' checked' : ''}> Easy: more room for error</label>
         <label class="gm-check"><input type="checkbox" data-change="gm-hand"${lefty ? ' checked' : ''}> I play left-handed</label>`}
-        <div class="row-actions"><button class="btn block gold" data-action="gm-start">${icon('flag')}<span>Tee off</span></button></div>
+        <div class="row-actions"><button class="btn block primary" data-action="gm-start">${icon('flag')}<span>Tee off</span></button></div>
         <p class="gm-src">Pars and yardages come from the course scorecard, and the holes from OpenStreetMap’s map of the course: its fairways, greens, tee boxes and bunkers, ${esc(course.water)} and the boundary. The trees are placed between the holes. The most a hole can cost is double par.</p>
         ${GM_MAP_CREDIT}
       </div>
@@ -5069,7 +5069,7 @@
         <p class="bk-kick">${done.length ? 'Your stat book' : 'Stat book'}</p>
         <h3>${done.length ? 'Playing today?' : 'Keep a stat book on the course'}</h3>
         <p>${done.length ? 'Mark each hole as you go, and see where the strokes went.' : 'Mark each hole as you play: where the drive finished, the approach’s yardage and whether it found the green, then the chips and the putts. After the round it shows where the strokes went.'}</p>
-        <button class="btn block gold" data-action="bk-new">${icon('flag')}<span>Start a round</span></button>
+        <button class="btn block primary" data-action="bk-new">${icon('flag')}<span>Start a round</span></button>
       </div>`;
     if (!done.length) return hero + `<p class="hint bk-keep" id="bkSync">${bkSyncHtml(s, null)}</p>`;
     return `${hero}
@@ -5173,7 +5173,7 @@
           <p class="hint">${bkTyped(s).length ? 'A course you’ve played before keeps its pars and yardages from your last round there. A new one starts' : 'Every hole starts'} as a par 4: set each one’s par, and its yardage if you like, on its page.</p>`}
         <div class="field"><span class="label" id="bkHolesL">Holes</span><div class="chips" role="group" aria-labelledby="bkHolesL">${[['all', 'All 18'], ['front', 'Front 9'], ['back', 'Back 9']].map(([v, l]) => bkChip('holes', v, l, set.holes)).join('')}</div></div>
         <div class="field"><label for="bkDate">Date</label><input id="bkDate" type="date" data-change="bk-date" value="${esc(set.date)}" max="${todayISO()}"></div>
-        <div class="row-actions"><button class="btn block gold" data-action="bk-start">${icon('flag')}<span>Start at hole ${set.holes === 'back' ? 10 : 1}</span></button></div>
+        <div class="row-actions"><button class="btn block primary" data-action="bk-start">${icon('flag')}<span>Start at hole ${set.holes === 'back' ? 10 : 1}</span></button></div>
       </div>`;
   }
   function bkStart() {
@@ -5247,11 +5247,11 @@
         ${bkScoreHtml(c)}
         <div class="bk-nav">
           ${prev ? `<button class="btn ghost" data-action="bk-go" data-i="${i - 1}">${icon('chevron', 'flip')}<span>Hole ${prev.n}</span></button>` : '<span></span>'}
-          ${next ? `<button class="btn gold" data-action="bk-go" data-i="${i + 1}"><span>Hole ${next.n}</span>${icon('chevron')}</button>` : `<button class="btn gold" data-action="bk-finish">${icon('check')}<span>Finish the round</span></button>`}
+          ${next ? `<button class="btn primary" data-action="bk-go" data-i="${i + 1}"><span>Hole ${next.n}</span>${icon('chevron')}</button>` : `<button class="btn primary" data-action="bk-finish">${icon('check')}<span>Finish the round</span></button>`}
         </div>
         ${course ? GM_MAP_CREDIT : ''}
       </article>
-      <div class="row-actions bk-end"><button class="btn small ${r.reopened ? 'gold' : 'ghost'}" data-action="bk-quit">${r.reopened ? `${icon('check')}<span>Done changing holes</span>` : 'End the round here'}</button></div>`;
+      <div class="row-actions bk-end"><button class="btn small ${r.reopened ? 'primary' : 'ghost'}" data-action="bk-quit">${r.reopened ? `${icon('check')}<span>Done changing holes</span>` : 'End the round here'}</button></div>`;
   }
   function bkTeeHtml(r, c) {
     const t = c.tee || {}, clubs = bkClubs(), club = t.club || '';
