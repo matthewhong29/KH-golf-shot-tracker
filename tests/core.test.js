@@ -429,12 +429,14 @@ eq(bro.rounds_reset, '2026-11-25', 'M3’s rounds before Nov 26 (Matthew’s tes
   const aug = m2.sessions.filter((s) => /^2026-08/.test(s.date));
   eq([aug.length, aug.reduce((t, s) => t + s.shots.length, 0)], [6, 22], 'M2: the six August sessions from his file, 22 shots');
   ok(m2.sessions.every((s) => s.shots.every((x) => m2.clubs[x.club])), 'M2: every club he has hit is in the clubs map');
-  // May 1 and 2, every row of the Toptracer Range app's game tables (offline was in yards there)
-  const may1 = m2.sessions.find((s) => s.id === '2026-05-01-toptracer'), may2 = m2.sessions.find((s) => s.id === '2026-05-02-toptracer');
-  const byClub = (s) => s.shots.reduce((o, x) => Object.assign(o, { [x.club]: (o[x.club] || 0) + 1 }), {});
+  // May 1 and 3, every row of the Toptracer Range app's game tables (offline was in yards there).
+  // The screens date May 1's last two games May 2, a day Matthew didn't hit, so they're filed with May 1.
+  const may1 = m2.sessions.find((s) => s.id === '2026-05-01-toptracer'), late = may1.shots.slice(45);
+  const byClub = (sh) => sh.reduce((o, x) => Object.assign(o, { [x.club]: (o[x.club] || 0) + 1 }), {});
   const may3 = m2.sessions.find((s) => s.id === '2026-05-03-toptracer');
-  eq([byClub(may1), byClub(may2), byClub(may3)], [{ PW: 8, '7i': 14, '9i': 23 }, { Driver: 30, '7i': 19, '3w': 19, '5hy': 33 }, { PW: 13, '9i': 25 }],
-    'M2 in May: 8 pitching wedges, 14 7 irons and 23 9 irons on the 1st; 30 drivers, 19 7 irons, 19 3 woods and 33 5 hybrids on the 2nd; 13 wedges and 25 9 irons on the 3rd');
+  eq([byClub(may1.shots.slice(0, 45)), byClub(late), byClub(may3.shots), m2.sessions.some((s) => s.date === '2026-05-02')],
+    [{ PW: 8, '7i': 14, '9i': 23 }, { Driver: 30, '7i': 19, '3w': 19, '5hy': 33 }, { PW: 13, '9i': 25 }, false],
+    'M2 in May: 8 pitching wedges, 14 7 irons and 23 9 irons, then 30 drivers, 19 7 irons, 19 3 woods and 33 5 hybrids, on the 1st (none on the 2nd); 13 wedges and 25 9 irons on the 3rd');
   const yc = C.yardageChart(m2.yardage_chart);
   eq([yc.date, Object.keys(yc.clubs).length, yc.clubs.Driver.carry_yds, yc.clubs['7i'].carry_yds, yc.clubs.SW.total_yds, m2.equipment.bag.GW.loft_deg, m2.equipment.bag.SW.loft_deg],
     ['2026-11-25', 13, [248, 253], 153, 85, 52, 56], 'M2’s yardage chart: 13 clubs, the driver’s carry a range, the 52° gap wedge and 56° sand wedge in his bag');
@@ -442,7 +444,7 @@ eq(bro.rounds_reset, '2026-11-25', 'M3’s rounds before Nov 26 (Matthew’s tes
   eq([C.yardageChart(null), C.yardageChart({ date: 'Nov 25', clubs: { '7i': { carry_yds: 153 } } }), C.yardageChart({ date: '2026-11-25', clubs: { '7i': { total_yds: 160 }, Bat: { carry_yds: 1 } } }),
     C.yardageChart({ date: '2026-11-25', clubs: { '7i': { carry_yds: [160, 150], total_yds: 'far' }, PW: { carry_yds: 113 } } })],
     [null, null, null, { date: '2026-11-25', source: '', clubs: { PW: { carry_yds: 113 } } }], 'a chart needs a date and a carry; anything else on it is left out');
-  eq([may2.shots[13].offline_ft, may2.shots[20].offline_ft, may2.shots[20].curve_ft, may2.shots[5].curve_ft, may1.shots[0].total_yds], [252, -15, 45, null, 68],
+  eq([late[13].offline_ft, late[20].offline_ft, late[20].curve_ft, late[5].curve_ft, may1.shots[0].total_yds], [252, -15, 45, null, 68],
     'offline in yards became feet (R 84 yd is 252 ft, L 5 yd is -15); a bare “1 ft” curve with no side is null; “Distance trend” is the total');
   const nine = C.clubData([m2.sessions.find((s) => s.id === '2026-08-d-9i-12-shots')])['9i'];
   const car = C.summarize(nine.solid, 'carry_yds');

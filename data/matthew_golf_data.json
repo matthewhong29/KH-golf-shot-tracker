@@ -212,14 +212,18 @@
         "spin_rpm"
       ],
       "notes": [
-        "From the Toptracer Range app’s Game details screens, sent Nov 25: three games that day, a pitching wedge game (8 shots), a 7 iron game (9) and a 7 iron and 9 iron game (5 and 23).",
+        "From the Toptracer Range app’s Game details screens, sent Nov 25: five games, a pitching wedge game (8 shots), a 7 iron game (9), a 7 iron and 9 iron game (5 and 23), a driver game (30) and a 3 wood, 5 hybrid and 7 iron game (16, 29 and 16 shots in the app’s count).",
+        "The screens date the driver game and the 3 wood, 5 hybrid and 7 iron game May 2; Matthew thinks they were May 1, and the exact day doesn’t matter.",
         "Matthew: from very early in the summer, and he has got better since, so take it with a grain of salt.",
         "These screens show no times, and number each club’s shots within a game, so the shots are in order within each club in a game, but the order of the games (and of the clubs within one) isn’t known.",
         "The column after Flat carry is headed “Distance trend”: it’s the total distance (the chart’s Total Distance), so it’s stored as the total.",
         "Offline is shown in yards on these screens; it’s stored here in feet (× 3).",
         "In the first 7 iron game, shot 8’s curve shows as a bare “1 ft”, with no L or R, so its curve isn’t recorded.",
         "The 9 iron’s shots 1 and 20 match in every number but offline (R 1 and R 16 yd). Both are on the screen, so both are kept.",
-        "The Screen averages card has the screen’s averages for the pitching wedge and the 9 iron. The two 7 iron games had their own: 114 yds carry over 9 shots and 113 over 5."
+        "The Screen averages card has the screen’s averages for the pitching wedge and the 9 iron. The first two 7 iron games had their own: 114 yds carry over 9 shots and 113 over 5.",
+        "The last game’s 3 wood and 5 hybrid tables came in a second batch of screenshots on Nov 25; their shots come after its 7 iron’s here.",
+        "In the last two games the app greys out some shots and leaves them out of its averages: driver shots 1, 2 and 6 (27 drivers averaging 192 yds carry), 7 iron shots 2, 7 and 15 (16 averaging 125), 3 wood shots 1, 17 and 18 (16 averaging 107) and 5 hybrid shots 5, 12, 15 and 29 (29 averaging 114). They’re kept here like every other shot, and the page makes its own call on mis-hits.",
+        "In the last two games these curves show as a bare “1 ft”, with no L or R, so they aren’t recorded: driver shot 6, 7 iron shot 12, 3 wood shot 17 and 5 hybrid shots 11, 27 and 29."
       ],
       "coaching_notes": [],
       "screen_averages": {
@@ -876,33 +880,9 @@
           "hang_time_s": 5.0,
           "curve_ft": 16,
           "offline_ft": 27
-        }
-      ]
-    },
-    {
-      "id": "2026-05-02-toptracer",
-      "date": "2026-05-02",
-      "device": "Toptracer Range",
-      "shot_level_data": true,
-      "metrics_not_available": [
-        "club_speed_mph",
-        "smash_factor",
-        "spin_rpm"
-      ],
-      "notes": [
-        "From the Toptracer Range app’s Game details screens, sent Nov 25: two games that day, a driver game (30 shots) and a 3 wood, 5 hybrid and 7 iron game (16, 29 and 16 shots in the app’s count).",
-        "Matthew: from very early in the summer, and he has got better since, so take it with a grain of salt.",
-        "These screens show no times, and number each club’s shots within a game, so the shots are in order within each club in a game, but the order of the games (and of the clubs within one) isn’t known.",
-        "The column after Flat carry is headed “Distance trend”: it’s the total distance (the chart’s Total Distance), so it’s stored as the total.",
-        "Offline is shown in yards on these screens; it’s stored here in feet (× 3).",
-        "The second game’s 3 wood and 5 hybrid tables came in a second batch of screenshots the same day; their shots come after the 7 iron’s here.",
-        "The app greys out some shots and leaves them out of its averages: driver shots 1, 2 and 6 (27 drivers averaging 192 yds carry), 7 iron shots 2, 7 and 15 (16 averaging 125), 3 wood shots 1, 17 and 18 (16 averaging 107) and 5 hybrid shots 5, 12, 15 and 29 (29 averaging 114). They’re kept here like every other shot, and the page makes its own call on mis-hits.",
-        "These curves show as a bare “1 ft”, with no L or R, so they aren’t recorded: driver shot 6, 7 iron shot 12, 3 wood shot 17 and 5 hybrid shots 11, 27 and 29."
-      ],
-      "coaching_notes": [],
-      "shots": [
+        },
         {
-          "id": "2026-05-02-toptracer-001",
+          "id": "2026-05-01-toptracer-046",
           "time": null,
           "club": "Driver",
           "carry_yds": 133,
@@ -916,7 +896,7 @@
           "offline_ft": 69
         },
         {
-          "id": "2026-05-02-toptracer-002",
+          "id": "2026-05-01-toptracer-047",
           "time": null,
           "club": "Driver",
           "carry_yds": 129,
@@ -930,7 +910,7 @@
           "offline_ft": 102
         },
         {
-          "id": "2026-05-02-toptracer-003",
+          "id": "2026-05-01-toptracer-048",
           "time": null,
           "club": "Driver",
           "carry_yds": 167,
@@ -944,7 +924,7 @@
           "offline_ft": 72
         },
         {
-          "id": "2026-05-02-toptracer-004",
+          "id": "2026-05-01-toptracer-049",
           "time": null,
           "club": "Driver",
           "carry_yds": 154,
@@ -958,7 +938,7 @@
           "offline_ft": 93
         },
         {
-          "id": "2026-05-02-toptracer-005",
+          "id": "2026-05-01-toptracer-050",
           "time": null,
           "club": "Driver",
           "carry_yds": 191,
@@ -972,7 +952,7 @@
           "offline_ft": 192
         },
         {
-          "id": "2026-05-02-toptracer-006",
+          "id": "2026-05-01-toptracer-051",
           "time": null,
           "club": "Driver",
           "carry_yds": 33,
@@ -986,7 +966,7 @@
           "offline_ft": -69
         },
         {
-          "id": "2026-05-02-toptracer-007",
+          "id": "2026-05-01-toptracer-052",
           "time": null,
           "club": "Driver",
           "carry_yds": 189,
@@ -1000,7 +980,7 @@
           "offline_ft": 150
         },
         {
-          "id": "2026-05-02-toptracer-008",
+          "id": "2026-05-01-toptracer-053",
           "time": null,
           "club": "Driver",
           "carry_yds": 158,
@@ -1014,7 +994,7 @@
           "offline_ft": 39
         },
         {
-          "id": "2026-05-02-toptracer-009",
+          "id": "2026-05-01-toptracer-054",
           "time": null,
           "club": "Driver",
           "carry_yds": 182,
@@ -1028,7 +1008,7 @@
           "offline_ft": 186
         },
         {
-          "id": "2026-05-02-toptracer-010",
+          "id": "2026-05-01-toptracer-055",
           "time": null,
           "club": "Driver",
           "carry_yds": 167,
@@ -1042,7 +1022,7 @@
           "offline_ft": 57
         },
         {
-          "id": "2026-05-02-toptracer-011",
+          "id": "2026-05-01-toptracer-056",
           "time": null,
           "club": "Driver",
           "carry_yds": 208,
@@ -1056,7 +1036,7 @@
           "offline_ft": 237
         },
         {
-          "id": "2026-05-02-toptracer-012",
+          "id": "2026-05-01-toptracer-057",
           "time": null,
           "club": "Driver",
           "carry_yds": 132,
@@ -1070,7 +1050,7 @@
           "offline_ft": 108
         },
         {
-          "id": "2026-05-02-toptracer-013",
+          "id": "2026-05-01-toptracer-058",
           "time": null,
           "club": "Driver",
           "carry_yds": 197,
@@ -1084,7 +1064,7 @@
           "offline_ft": 93
         },
         {
-          "id": "2026-05-02-toptracer-014",
+          "id": "2026-05-01-toptracer-059",
           "time": null,
           "club": "Driver",
           "carry_yds": 215,
@@ -1098,7 +1078,7 @@
           "offline_ft": 252
         },
         {
-          "id": "2026-05-02-toptracer-015",
+          "id": "2026-05-01-toptracer-060",
           "time": null,
           "club": "Driver",
           "carry_yds": 191,
@@ -1112,7 +1092,7 @@
           "offline_ft": 201
         },
         {
-          "id": "2026-05-02-toptracer-016",
+          "id": "2026-05-01-toptracer-061",
           "time": null,
           "club": "Driver",
           "carry_yds": 199,
@@ -1126,7 +1106,7 @@
           "offline_ft": 120
         },
         {
-          "id": "2026-05-02-toptracer-017",
+          "id": "2026-05-01-toptracer-062",
           "time": null,
           "club": "Driver",
           "carry_yds": 212,
@@ -1140,7 +1120,7 @@
           "offline_ft": 159
         },
         {
-          "id": "2026-05-02-toptracer-018",
+          "id": "2026-05-01-toptracer-063",
           "time": null,
           "club": "Driver",
           "carry_yds": 195,
@@ -1154,7 +1134,7 @@
           "offline_ft": 54
         },
         {
-          "id": "2026-05-02-toptracer-019",
+          "id": "2026-05-01-toptracer-064",
           "time": null,
           "club": "Driver",
           "carry_yds": 230,
@@ -1168,7 +1148,7 @@
           "offline_ft": 108
         },
         {
-          "id": "2026-05-02-toptracer-020",
+          "id": "2026-05-01-toptracer-065",
           "time": null,
           "club": "Driver",
           "carry_yds": 237,
@@ -1182,7 +1162,7 @@
           "offline_ft": 225
         },
         {
-          "id": "2026-05-02-toptracer-021",
+          "id": "2026-05-01-toptracer-066",
           "time": null,
           "club": "Driver",
           "carry_yds": 209,
@@ -1196,7 +1176,7 @@
           "offline_ft": -15
         },
         {
-          "id": "2026-05-02-toptracer-022",
+          "id": "2026-05-01-toptracer-067",
           "time": null,
           "club": "Driver",
           "carry_yds": 157,
@@ -1210,7 +1190,7 @@
           "offline_ft": 96
         },
         {
-          "id": "2026-05-02-toptracer-023",
+          "id": "2026-05-01-toptracer-068",
           "time": null,
           "club": "Driver",
           "carry_yds": 208,
@@ -1224,7 +1204,7 @@
           "offline_ft": 114
         },
         {
-          "id": "2026-05-02-toptracer-024",
+          "id": "2026-05-01-toptracer-069",
           "time": null,
           "club": "Driver",
           "carry_yds": 202,
@@ -1238,7 +1218,7 @@
           "offline_ft": 9
         },
         {
-          "id": "2026-05-02-toptracer-025",
+          "id": "2026-05-01-toptracer-070",
           "time": null,
           "club": "Driver",
           "carry_yds": 232,
@@ -1252,7 +1232,7 @@
           "offline_ft": 165
         },
         {
-          "id": "2026-05-02-toptracer-026",
+          "id": "2026-05-01-toptracer-071",
           "time": null,
           "club": "Driver",
           "carry_yds": 199,
@@ -1266,7 +1246,7 @@
           "offline_ft": 204
         },
         {
-          "id": "2026-05-02-toptracer-027",
+          "id": "2026-05-01-toptracer-072",
           "time": null,
           "club": "Driver",
           "carry_yds": 195,
@@ -1280,7 +1260,7 @@
           "offline_ft": 243
         },
         {
-          "id": "2026-05-02-toptracer-028",
+          "id": "2026-05-01-toptracer-073",
           "time": null,
           "club": "Driver",
           "carry_yds": 200,
@@ -1294,7 +1274,7 @@
           "offline_ft": 198
         },
         {
-          "id": "2026-05-02-toptracer-029",
+          "id": "2026-05-01-toptracer-074",
           "time": null,
           "club": "Driver",
           "carry_yds": 191,
@@ -1308,7 +1288,7 @@
           "offline_ft": 231
         },
         {
-          "id": "2026-05-02-toptracer-030",
+          "id": "2026-05-01-toptracer-075",
           "time": null,
           "club": "Driver",
           "carry_yds": 166,
@@ -1322,7 +1302,7 @@
           "offline_ft": 30
         },
         {
-          "id": "2026-05-02-toptracer-031",
+          "id": "2026-05-01-toptracer-076",
           "time": null,
           "club": "7i",
           "carry_yds": 148,
@@ -1336,7 +1316,7 @@
           "offline_ft": 108
         },
         {
-          "id": "2026-05-02-toptracer-032",
+          "id": "2026-05-01-toptracer-077",
           "time": null,
           "club": "7i",
           "carry_yds": 25,
@@ -1350,7 +1330,7 @@
           "offline_ft": -15
         },
         {
-          "id": "2026-05-02-toptracer-033",
+          "id": "2026-05-01-toptracer-078",
           "time": null,
           "club": "7i",
           "carry_yds": 137,
@@ -1364,7 +1344,7 @@
           "offline_ft": 156
         },
         {
-          "id": "2026-05-02-toptracer-034",
+          "id": "2026-05-01-toptracer-079",
           "time": null,
           "club": "7i",
           "carry_yds": 140,
@@ -1378,7 +1358,7 @@
           "offline_ft": 114
         },
         {
-          "id": "2026-05-02-toptracer-035",
+          "id": "2026-05-01-toptracer-080",
           "time": null,
           "club": "7i",
           "carry_yds": 161,
@@ -1392,7 +1372,7 @@
           "offline_ft": 126
         },
         {
-          "id": "2026-05-02-toptracer-036",
+          "id": "2026-05-01-toptracer-081",
           "time": null,
           "club": "7i",
           "carry_yds": 92,
@@ -1406,7 +1386,7 @@
           "offline_ft": -12
         },
         {
-          "id": "2026-05-02-toptracer-037",
+          "id": "2026-05-01-toptracer-082",
           "time": null,
           "club": "7i",
           "carry_yds": 55,
@@ -1420,7 +1400,7 @@
           "offline_ft": 51
         },
         {
-          "id": "2026-05-02-toptracer-038",
+          "id": "2026-05-01-toptracer-083",
           "time": null,
           "club": "7i",
           "carry_yds": 123,
@@ -1434,7 +1414,7 @@
           "offline_ft": 81
         },
         {
-          "id": "2026-05-02-toptracer-039",
+          "id": "2026-05-01-toptracer-084",
           "time": null,
           "club": "7i",
           "carry_yds": 104,
@@ -1448,7 +1428,7 @@
           "offline_ft": 12
         },
         {
-          "id": "2026-05-02-toptracer-040",
+          "id": "2026-05-01-toptracer-085",
           "time": null,
           "club": "7i",
           "carry_yds": 115,
@@ -1462,7 +1442,7 @@
           "offline_ft": -21
         },
         {
-          "id": "2026-05-02-toptracer-041",
+          "id": "2026-05-01-toptracer-086",
           "time": null,
           "club": "7i",
           "carry_yds": 125,
@@ -1476,7 +1456,7 @@
           "offline_ft": 123
         },
         {
-          "id": "2026-05-02-toptracer-042",
+          "id": "2026-05-01-toptracer-087",
           "time": null,
           "club": "7i",
           "carry_yds": 73,
@@ -1490,7 +1470,7 @@
           "offline_ft": 18
         },
         {
-          "id": "2026-05-02-toptracer-043",
+          "id": "2026-05-01-toptracer-088",
           "time": null,
           "club": "7i",
           "carry_yds": 121,
@@ -1504,7 +1484,7 @@
           "offline_ft": 6
         },
         {
-          "id": "2026-05-02-toptracer-044",
+          "id": "2026-05-01-toptracer-089",
           "time": null,
           "club": "7i",
           "carry_yds": 117,
@@ -1518,7 +1498,7 @@
           "offline_ft": 126
         },
         {
-          "id": "2026-05-02-toptracer-045",
+          "id": "2026-05-01-toptracer-090",
           "time": null,
           "club": "7i",
           "carry_yds": 74,
@@ -1532,7 +1512,7 @@
           "offline_ft": 168
         },
         {
-          "id": "2026-05-02-toptracer-046",
+          "id": "2026-05-01-toptracer-091",
           "time": null,
           "club": "7i",
           "carry_yds": 147,
@@ -1546,7 +1526,7 @@
           "offline_ft": 21
         },
         {
-          "id": "2026-05-02-toptracer-047",
+          "id": "2026-05-01-toptracer-092",
           "time": null,
           "club": "7i",
           "carry_yds": 109,
@@ -1560,7 +1540,7 @@
           "offline_ft": -18
         },
         {
-          "id": "2026-05-02-toptracer-048",
+          "id": "2026-05-01-toptracer-093",
           "time": null,
           "club": "7i",
           "carry_yds": 158,
@@ -1574,7 +1554,7 @@
           "offline_ft": 57
         },
         {
-          "id": "2026-05-02-toptracer-049",
+          "id": "2026-05-01-toptracer-094",
           "time": null,
           "club": "7i",
           "carry_yds": 134,
@@ -1588,7 +1568,7 @@
           "offline_ft": 51
         },
         {
-          "id": "2026-05-02-toptracer-050",
+          "id": "2026-05-01-toptracer-095",
           "time": null,
           "club": "3w",
           "carry_yds": 32,
@@ -1602,7 +1582,7 @@
           "offline_ft": -24
         },
         {
-          "id": "2026-05-02-toptracer-051",
+          "id": "2026-05-01-toptracer-096",
           "time": null,
           "club": "3w",
           "carry_yds": 114,
@@ -1616,7 +1596,7 @@
           "offline_ft": 84
         },
         {
-          "id": "2026-05-02-toptracer-052",
+          "id": "2026-05-01-toptracer-097",
           "time": null,
           "club": "3w",
           "carry_yds": 110,
@@ -1630,7 +1610,7 @@
           "offline_ft": 63
         },
         {
-          "id": "2026-05-02-toptracer-053",
+          "id": "2026-05-01-toptracer-098",
           "time": null,
           "club": "3w",
           "carry_yds": 122,
@@ -1644,7 +1624,7 @@
           "offline_ft": 84
         },
         {
-          "id": "2026-05-02-toptracer-054",
+          "id": "2026-05-01-toptracer-099",
           "time": null,
           "club": "3w",
           "carry_yds": 139,
@@ -1658,7 +1638,7 @@
           "offline_ft": 36
         },
         {
-          "id": "2026-05-02-toptracer-055",
+          "id": "2026-05-01-toptracer-100",
           "time": null,
           "club": "3w",
           "carry_yds": 109,
@@ -1672,7 +1652,7 @@
           "offline_ft": -15
         },
         {
-          "id": "2026-05-02-toptracer-056",
+          "id": "2026-05-01-toptracer-101",
           "time": null,
           "club": "3w",
           "carry_yds": 64,
@@ -1686,7 +1666,7 @@
           "offline_ft": -75
         },
         {
-          "id": "2026-05-02-toptracer-057",
+          "id": "2026-05-01-toptracer-102",
           "time": null,
           "club": "3w",
           "carry_yds": 128,
@@ -1700,7 +1680,7 @@
           "offline_ft": 63
         },
         {
-          "id": "2026-05-02-toptracer-058",
+          "id": "2026-05-01-toptracer-103",
           "time": null,
           "club": "3w",
           "carry_yds": 114,
@@ -1714,7 +1694,7 @@
           "offline_ft": -36
         },
         {
-          "id": "2026-05-02-toptracer-059",
+          "id": "2026-05-01-toptracer-104",
           "time": null,
           "club": "3w",
           "carry_yds": 122,
@@ -1728,7 +1708,7 @@
           "offline_ft": 21
         },
         {
-          "id": "2026-05-02-toptracer-060",
+          "id": "2026-05-01-toptracer-105",
           "time": null,
           "club": "3w",
           "carry_yds": 79,
@@ -1742,7 +1722,7 @@
           "offline_ft": -24
         },
         {
-          "id": "2026-05-02-toptracer-061",
+          "id": "2026-05-01-toptracer-106",
           "time": null,
           "club": "3w",
           "carry_yds": 90,
@@ -1756,7 +1736,7 @@
           "offline_ft": -60
         },
         {
-          "id": "2026-05-02-toptracer-062",
+          "id": "2026-05-01-toptracer-107",
           "time": null,
           "club": "3w",
           "carry_yds": 121,
@@ -1770,7 +1750,7 @@
           "offline_ft": 30
         },
         {
-          "id": "2026-05-02-toptracer-063",
+          "id": "2026-05-01-toptracer-108",
           "time": null,
           "club": "3w",
           "carry_yds": 129,
@@ -1784,7 +1764,7 @@
           "offline_ft": 54
         },
         {
-          "id": "2026-05-02-toptracer-064",
+          "id": "2026-05-01-toptracer-109",
           "time": null,
           "club": "3w",
           "carry_yds": 119,
@@ -1798,7 +1778,7 @@
           "offline_ft": -6
         },
         {
-          "id": "2026-05-02-toptracer-065",
+          "id": "2026-05-01-toptracer-110",
           "time": null,
           "club": "3w",
           "carry_yds": 49,
@@ -1812,7 +1792,7 @@
           "offline_ft": -63
         },
         {
-          "id": "2026-05-02-toptracer-066",
+          "id": "2026-05-01-toptracer-111",
           "time": null,
           "club": "3w",
           "carry_yds": 20,
@@ -1826,7 +1806,7 @@
           "offline_ft": 3
         },
         {
-          "id": "2026-05-02-toptracer-067",
+          "id": "2026-05-01-toptracer-112",
           "time": null,
           "club": "3w",
           "carry_yds": 31,
@@ -1840,7 +1820,7 @@
           "offline_ft": -9
         },
         {
-          "id": "2026-05-02-toptracer-068",
+          "id": "2026-05-01-toptracer-113",
           "time": null,
           "club": "3w",
           "carry_yds": 97,
@@ -1854,7 +1834,7 @@
           "offline_ft": -6
         },
         {
-          "id": "2026-05-02-toptracer-069",
+          "id": "2026-05-01-toptracer-114",
           "time": null,
           "club": "5hy",
           "carry_yds": 96,
@@ -1868,7 +1848,7 @@
           "offline_ft": -36
         },
         {
-          "id": "2026-05-02-toptracer-070",
+          "id": "2026-05-01-toptracer-115",
           "time": null,
           "club": "5hy",
           "carry_yds": 128,
@@ -1882,7 +1862,7 @@
           "offline_ft": -81
         },
         {
-          "id": "2026-05-02-toptracer-071",
+          "id": "2026-05-01-toptracer-116",
           "time": null,
           "club": "5hy",
           "carry_yds": 111,
@@ -1896,7 +1876,7 @@
           "offline_ft": -102
         },
         {
-          "id": "2026-05-02-toptracer-072",
+          "id": "2026-05-01-toptracer-117",
           "time": null,
           "club": "5hy",
           "carry_yds": 113,
@@ -1910,7 +1890,7 @@
           "offline_ft": 39
         },
         {
-          "id": "2026-05-02-toptracer-073",
+          "id": "2026-05-01-toptracer-118",
           "time": null,
           "club": "5hy",
           "carry_yds": 38,
@@ -1924,7 +1904,7 @@
           "offline_ft": 27
         },
         {
-          "id": "2026-05-02-toptracer-074",
+          "id": "2026-05-01-toptracer-119",
           "time": null,
           "club": "5hy",
           "carry_yds": 124,
@@ -1938,7 +1918,7 @@
           "offline_ft": -54
         },
         {
-          "id": "2026-05-02-toptracer-075",
+          "id": "2026-05-01-toptracer-120",
           "time": null,
           "club": "5hy",
           "carry_yds": 94,
@@ -1952,7 +1932,7 @@
           "offline_ft": -12
         },
         {
-          "id": "2026-05-02-toptracer-076",
+          "id": "2026-05-01-toptracer-121",
           "time": null,
           "club": "5hy",
           "carry_yds": 118,
@@ -1966,7 +1946,7 @@
           "offline_ft": -54
         },
         {
-          "id": "2026-05-02-toptracer-077",
+          "id": "2026-05-01-toptracer-122",
           "time": null,
           "club": "5hy",
           "carry_yds": 111,
@@ -1980,7 +1960,7 @@
           "offline_ft": -15
         },
         {
-          "id": "2026-05-02-toptracer-078",
+          "id": "2026-05-01-toptracer-123",
           "time": null,
           "club": "5hy",
           "carry_yds": 111,
@@ -1994,7 +1974,7 @@
           "offline_ft": -108
         },
         {
-          "id": "2026-05-02-toptracer-079",
+          "id": "2026-05-01-toptracer-124",
           "time": null,
           "club": "5hy",
           "carry_yds": 127,
@@ -2008,7 +1988,7 @@
           "offline_ft": -12
         },
         {
-          "id": "2026-05-02-toptracer-080",
+          "id": "2026-05-01-toptracer-125",
           "time": null,
           "club": "5hy",
           "carry_yds": 30,
@@ -2022,7 +2002,7 @@
           "offline_ft": -3
         },
         {
-          "id": "2026-05-02-toptracer-081",
+          "id": "2026-05-01-toptracer-126",
           "time": null,
           "club": "5hy",
           "carry_yds": 112,
@@ -2036,7 +2016,7 @@
           "offline_ft": -24
         },
         {
-          "id": "2026-05-02-toptracer-082",
+          "id": "2026-05-01-toptracer-127",
           "time": null,
           "club": "5hy",
           "carry_yds": 130,
@@ -2050,7 +2030,7 @@
           "offline_ft": -33
         },
         {
-          "id": "2026-05-02-toptracer-083",
+          "id": "2026-05-01-toptracer-128",
           "time": null,
           "club": "5hy",
           "carry_yds": 73,
@@ -2064,7 +2044,7 @@
           "offline_ft": 45
         },
         {
-          "id": "2026-05-02-toptracer-084",
+          "id": "2026-05-01-toptracer-129",
           "time": null,
           "club": "5hy",
           "carry_yds": 93,
@@ -2078,7 +2058,7 @@
           "offline_ft": -21
         },
         {
-          "id": "2026-05-02-toptracer-085",
+          "id": "2026-05-01-toptracer-130",
           "time": null,
           "club": "5hy",
           "carry_yds": 104,
@@ -2092,7 +2072,7 @@
           "offline_ft": -9
         },
         {
-          "id": "2026-05-02-toptracer-086",
+          "id": "2026-05-01-toptracer-131",
           "time": null,
           "club": "5hy",
           "carry_yds": 84,
@@ -2106,7 +2086,7 @@
           "offline_ft": -12
         },
         {
-          "id": "2026-05-02-toptracer-087",
+          "id": "2026-05-01-toptracer-132",
           "time": null,
           "club": "5hy",
           "carry_yds": 106,
@@ -2120,7 +2100,7 @@
           "offline_ft": -69
         },
         {
-          "id": "2026-05-02-toptracer-088",
+          "id": "2026-05-01-toptracer-133",
           "time": null,
           "club": "5hy",
           "carry_yds": 109,
@@ -2134,7 +2114,7 @@
           "offline_ft": -18
         },
         {
-          "id": "2026-05-02-toptracer-089",
+          "id": "2026-05-01-toptracer-134",
           "time": null,
           "club": "5hy",
           "carry_yds": 127,
@@ -2148,7 +2128,7 @@
           "offline_ft": -6
         },
         {
-          "id": "2026-05-02-toptracer-090",
+          "id": "2026-05-01-toptracer-135",
           "time": null,
           "club": "5hy",
           "carry_yds": 125,
@@ -2162,7 +2142,7 @@
           "offline_ft": -3
         },
         {
-          "id": "2026-05-02-toptracer-091",
+          "id": "2026-05-01-toptracer-136",
           "time": null,
           "club": "5hy",
           "carry_yds": 111,
@@ -2176,7 +2156,7 @@
           "offline_ft": 72
         },
         {
-          "id": "2026-05-02-toptracer-092",
+          "id": "2026-05-01-toptracer-137",
           "time": null,
           "club": "5hy",
           "carry_yds": 114,
@@ -2190,7 +2170,7 @@
           "offline_ft": -36
         },
         {
-          "id": "2026-05-02-toptracer-093",
+          "id": "2026-05-01-toptracer-138",
           "time": null,
           "club": "5hy",
           "carry_yds": 131,
@@ -2204,7 +2184,7 @@
           "offline_ft": -36
         },
         {
-          "id": "2026-05-02-toptracer-094",
+          "id": "2026-05-01-toptracer-139",
           "time": null,
           "club": "5hy",
           "carry_yds": 120,
@@ -2218,7 +2198,7 @@
           "offline_ft": 51
         },
         {
-          "id": "2026-05-02-toptracer-095",
+          "id": "2026-05-01-toptracer-140",
           "time": null,
           "club": "5hy",
           "carry_yds": 97,
@@ -2232,7 +2212,7 @@
           "offline_ft": -63
         },
         {
-          "id": "2026-05-02-toptracer-096",
+          "id": "2026-05-01-toptracer-141",
           "time": null,
           "club": "5hy",
           "carry_yds": 119,
@@ -2246,7 +2226,7 @@
           "offline_ft": 15
         },
         {
-          "id": "2026-05-02-toptracer-097",
+          "id": "2026-05-01-toptracer-142",
           "time": null,
           "club": "5hy",
           "carry_yds": 19,
@@ -2260,7 +2240,7 @@
           "offline_ft": -9
         },
         {
-          "id": "2026-05-02-toptracer-098",
+          "id": "2026-05-01-toptracer-143",
           "time": null,
           "club": "5hy",
           "carry_yds": 109,
@@ -2274,7 +2254,7 @@
           "offline_ft": 27
         },
         {
-          "id": "2026-05-02-toptracer-099",
+          "id": "2026-05-01-toptracer-144",
           "time": null,
           "club": "5hy",
           "carry_yds": 137,
@@ -2288,7 +2268,7 @@
           "offline_ft": 30
         },
         {
-          "id": "2026-05-02-toptracer-100",
+          "id": "2026-05-01-toptracer-145",
           "time": null,
           "club": "5hy",
           "carry_yds": 113,
@@ -2302,7 +2282,7 @@
           "offline_ft": 30
         },
         {
-          "id": "2026-05-02-toptracer-101",
+          "id": "2026-05-01-toptracer-146",
           "time": null,
           "club": "5hy",
           "carry_yds": 132,
