@@ -2015,7 +2015,7 @@
       <ul class="yard-list yc-list">${rows}</ul>
       <p class="hint">${left ? `The game plays these numbers for ${left === clubs.length ? 'every club' : plural(left, 'club')} until a range session from ${esc(C.fmtDate(ch.date, { short: true }))} on has it, so your range sessions will change it, mis-hits and all.` : 'Your range sessions since this chart have every club now, so the game plays those.'}</p></div>`;
   }
-  const HERO_ART = `<svg class="hero-art" viewBox="0 0 160 110" aria-hidden="true"><path d="M6 106C24 32 90 8 126 86" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-dasharray=".01 13"/><path d="M140 20v78" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M143 20l17 7-17 7z" fill="#fff"/><circle cx="128" cy="94" r="7" fill="#fff"/></svg>`;
+  const HERO_ART = `<svg class="hero-art" viewBox="0 0 160 110" aria-hidden="true"><path d="M6 106C24 32 90 8 126 86" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-dasharray=".01 13"/><path d="M140 20v78" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="M143 20l17 7-17 7z" fill="currentColor"/><circle cx="128" cy="94" r="7" fill="currentColor"/></svg>`;
   function renderTips() {
     const el = $('#view-tips');
     const t = TIPS[playerId];
