@@ -865,7 +865,91 @@
       if (pid === playerId) renderGoals();
     }
     if (pid === playerId && !ghError && pendingGoals()) syncGoals();
+    else if (pid === playerId) syncRounds(false);
   }
+  // Write this phone's finished rounds, and the ones deleted here, into the player's data file
+  // ("stat_book_rounds"), so every phone has them. A round goes up when it's finished (or a
+  // hole of a finished one is changed); the one being played stays on the phone till then.
+  // Only what was sent, and hasn't changed since, is cleared. loud: he just did something,
+  // so say how it went; otherwise it's quiet and waits a minute after a failure.
+  let rkBusy = false, rkError = '', rkFailedAt = 0;
+  function bkOutbox(s) {
+    return { puts: s.rounds.filter((r) => s.pending[r.id] && r.done && bkPlayed(r) > 0), dels: s.gone.slice() };
+  }
+  function bkCommitMsg(who, box, fileObj) {
+    const had = Array.isArray(fileObj.stat_book_rounds) ? fileObj.stat_book_rounds : [];
+    if (box.puts.length === 1 && !box.dels.length) {
+      const r = box.puts[0];
+      return `${had.some((x) => x && x.id === r.id) ? 'Update' : 'Add'} ${who}’s round at ${r.name} (${r.date}) from the tracker`;
+    }
+    if (!box.puts.length && box.dels.length === 1) {
+      const r = had.find((x) => x && x.id === box.dels[0]);
+      return `Delete ${who}’s round${r ? ` at ${r.name} (${r.date})` : ''} from the tracker`;
+    }
+    return `Update ${who}’s rounds from the tracker`;
+  }
+  async function syncRounds(loud) {
+    if (!BK || !ghReady() || ghBusy) return;
+    if (!loud && rkError && Date.now() - rkFailedAt < 60000) return;
+    const pid = playerId, file = playerInfo().file, who = playerName(), myKey = key('book'), myBundleKey = key('bundle');
+    const box = bkOutbox(bkState());
+    if (!box.puts.length && !box.dels.length) return;
+    const sent = box.puts.map((r) => ({ id: r.id, updated: r.updated || '' }));
+    ghBusy = true; rkBusy = true; rkError = ''; bkSyncNote();
+    try {
+      let saved = null;
+      for (let attempt = 0; attempt < 3 && !saved; attempt++) {
+        const f = await ghGetFile(file);
+        const obj = JSON.parse(f.text);
+        const next = BK.applyRounds(obj, box.puts, box.dels);
+        if (!next) { saved = obj; break; }
+        try {
+          await ghRequest('PUT', `contents/${file}`, {
+            message: bkCommitMsg(who, box, obj),
+            content: b64encode(JSON.stringify(next, null, 2) + (f.text.endsWith('\n') ? '\n' : '')),
+            sha: f.sha, branch: github.branch
+          });
+          saved = next;
+        } catch (e) { if (e.status !== 409 && e.status !== 422) throw e; }
+      }
+      if (!saved) throw Object.assign(new Error('conflict'), { status: 409 });
+      const st = loadJSON(myKey);
+      if (st && Array.isArray(st.rounds)) {
+        st.pending = st.pending || {};
+        sent.forEach((x) => { const r = st.rounds.find((q) => q && q.id === x.id); if (!r || (r.updated || '') === x.updated) delete st.pending[x.id]; });
+        st.gone = (st.gone || []).filter((id) => box.dels.indexOf(id) < 0);
+        saveJSON(myKey, st);
+      }
+      saveJSON(myBundleKey, saved);
+      if (pid === playerId) bundle = saved;
+      if (loud) toast(box.puts.length ? `Saved to GitHub. ${box.puts.length > 1 ? 'The rounds' : 'The round'} will show on every phone.` : 'Deleted on every phone.');
+    } catch (e) {
+      rkError = ghErrorText(e);
+      rkFailedAt = Date.now();
+      if (loud) toast('Saved on this phone. ' + rkError);
+    } finally {
+      ghBusy = false;
+      rkBusy = false;
+      if (pid === playerId) bkSyncNote();
+    }
+    if (pid === playerId && !rkError) { syncGoals(); if (bkOutbox(bkState()).puts.length) syncRounds(false); }
+  }
+  // Where the rounds are saved: for the tab (r = null), or for one round's summary.
+  function bkSyncHtml(s, r) {
+    if (!ghReady()) return `Rounds are saved on this phone only. <button type="button" class="link-btn" data-action="open-gh">Save them for every phone</button>`;
+    if (r && !r.done) return 'This round goes up for every phone when you finish it.';
+    const box = bkOutbox(s), waiting = r ? !!s.pending[r.id] : box.puts.length + box.dels.length > 0;
+    if (rkBusy && waiting) return 'Saving to GitHub…';
+    if (waiting) return `<span class="warn">Not on other phones yet.${rkError ? ' ' + esc(rkError) : ''}</span> <button type="button" class="link-btn" data-action="bk-sync">Try again</button>`;
+    return `<span class="ok">✓ Saved for every phone.</span>${r ? '' : ' Each round goes up when you finish it.'}`;
+  }
+  function bkSyncNote() {
+    const el = $('#bkSync');
+    if (!el || ui.tab !== 'rounds') return;
+    const s = bkState(), r = ui.book.open ? bkRound(s, ui.book.open) : null;
+    el.innerHTML = bkSyncHtml(s, r) + (r ? '' : ' <button type="button" class="link-btn" data-action="bk-export">Save a copy</button>');
+  }
+
   // Status line under the goals: where the latest change is saved.
   function goalSyncNote() {
     if (ghBusy) return '<p class="gb-sync">Saving to GitHub…</p>';
@@ -4769,10 +4853,10 @@
         ${data.sessions.length ? `<div class="field"><label for="baseSel">Baseline session</label>
           <select id="baseSel" data-change="baseline"><option value="">First session for each club</option>${data.sessions.slice().reverse().map((s) => `<option value="${esc(s.id)}"${s.id === data.baseline_session_id ? ' selected' : ''}>${esc(sessName(s))}</option>`).join('')}</select></div>` : '<p class="empty">No sessions yet.</p>'}
         <p class="hint">Progress compares each club with this session. A club it doesn’t include uses its own first session.</p></div>
-      <div class="card" id="ghCard"><h3 class="card-title">Save goals to GitHub</h3>
-        ${ghReady() ? `<p class="note"><strong>✓ This phone saves goals to GitHub</strong> (${esc(github.repo)}). Goals added, finished or removed here show on every phone.</p>
+      <div class="card" id="ghCard"><h3 class="card-title">Save goals and rounds to GitHub</h3>
+        ${ghReady() ? `<p class="note"><strong>✓ This phone saves goals and rounds to GitHub</strong> (${esc(github.repo)}). Goals added, finished or removed here, and rounds finished here, show on every phone.</p>
           <div class="row-actions"><button class="btn small danger" data-action="gh-disconnect">Remove the key from this phone</button></div>`
-        : `<p class="note">Right now, goals added on this phone stay on this phone. Add a GitHub key once and they save straight to the repo, so they show on every phone.</p>
+        : `<p class="note">Right now, goals and rounds added on this phone stay on this phone. Add a GitHub key once and they save straight to the repo, so they show on every phone.</p>
           <ol class="gh-steps">
             <li>On GitHub, open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Settings → Fine-grained tokens → Generate new token</a>.</li>
             <li>Name it “Shot tracker”, set an expiration, and under <strong>Repository access</strong> pick <strong>Only select repositories → ${esc(github.repo.split('/')[1])}</strong>.</li>
@@ -4884,11 +4968,33 @@
   // drawing (240 × 210): the green's middle at (120, 105), 58 across and 46 deep.
   const BK_FW = { w: 200, h: 244, tee: 230, top: 10, yds: 320 }, BK_GR = { w: 240, h: 210, cx: 120, cy: 105, rx: 58, ry: 46 };
   const BK_ARROW = { short: '↓', long: '↑', left: '←', right: '→', 'short-left': '↙', 'short-right': '↘', 'long-left': '↖', 'long-right': '↗' };
+  // This phone's rounds: { v: 2, rounds, cur, last, pending: { id: 1 }, gone: [id] }, with the
+  // rounds saved in the player's data file merged in (BK.mergeRounds). pending are rounds
+  // changed here and not in the file yet; gone, rounds deleted here and still in the file.
   function bkState() {
-    const s = loadJSON(key('book'));
-    return s && typeof s === 'object' && Array.isArray(s.rounds) ? s : { v: 1, rounds: [] };
+    let s = loadJSON(key('book'));
+    if (!s || typeof s !== 'object' || !Array.isArray(s.rounds)) s = { v: 2, rounds: [], pending: {}, gone: [] };
+    if (s.v !== 2) {
+      // Rounds kept before they were saved to the data file: all of them still to go up.
+      s.pending = {};
+      s.gone = [];
+      s.rounds.forEach((r) => { if (r && r.id) s.pending[r.id] = 1; });
+      s.v = 2;
+      saveJSON(key('book'), s);
+    }
+    if (!s.pending || typeof s.pending !== 'object') s.pending = {};
+    if (!Array.isArray(s.gone)) s.gone = [];
+    if (bundle && BK) Object.assign(s, BK.mergeRounds(s, bundle.stat_book_rounds));
+    return s;
   }
-  function bkStore(s) { if (!saveJSON(key('book'), s)) toast('Couldn’t save the round on this phone'); }
+  function bkStore(s) {
+    if (!saveJSON(key('book'), s)) toast('Couldn’t save the round on this phone');
+    clearTimeout(bkSyncTimer);
+    bkSyncTimer = setTimeout(() => syncRounds(false), 0);
+  }
+  let bkSyncTimer = 0;
+  // A round changed on this phone: stamped, and waiting to go up to the data file.
+  function bkMark(s, r) { r.updated = new Date().toISOString(); s.pending[r.id] = 1; }
   function bkCur(s) { return s.rounds.find((r) => r.id === s.cur && !r.done) || null; }
   function bkRound(s, id) { return s.rounds.find((r) => r.id === id) || null; }
   function bkClamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -4965,14 +5071,14 @@
         <p>${done.length ? 'Mark each hole as you go, and see where the strokes went.' : 'Mark each hole as you play: where the drive finished, the approach’s yardage and whether it found the green, then the chips and the putts. After the round it shows where the strokes went.'}</p>
         <button class="btn block gold" data-action="bk-new">${icon('flag')}<span>Start a round</span></button>
       </div>`;
-    if (!done.length) return hero + `<p class="hint bk-keep">Rounds are kept on this phone.</p>`;
+    if (!done.length) return hero + `<p class="hint bk-keep" id="bkSync">${bkSyncHtml(s, null)}</p>`;
     return `${hero}
       <h2>Where your strokes go</h2>
       ${bkStrokesHtml(S, recent.length > 1 ? `Your last ${recent.length} rounds` : 'Your round')}
       ${bkKpisHtml(S)}
       <h2>Your rounds</h2>
       <div class="bk-list">${done.map(bkRowHtml).join('')}</div>
-      <p class="hint bk-keep">Rounds are kept on this phone. <button type="button" class="link-btn" data-action="bk-export">Save a copy</button></p>`;
+      <p class="hint bk-keep" id="bkSync">${bkSyncHtml(s, null)} <button type="button" class="link-btn" data-action="bk-export">Save a copy</button></p>`;
   }
   function bkRowHtml(r) {
     const S = BK.stats([r]), p = dateParts(r.date), played = S.holes;
@@ -5043,6 +5149,13 @@
     ['course', 'tee', 'holes', 'name'].forEach((k) => { if (typeof last[k] === 'string') out[k] = last[k]; });
     return Object.assign(out, ui.book.set || {});
   }
+  // Courses he's typed in (not on the list), each with his latest round there, newest first.
+  function bkTyped(s) {
+    const seen = {}, out = [];
+    s.rounds.filter((r) => !r.course && r.name && bkPlayed(r) > 0).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1))
+      .forEach((r) => { const k = r.name.trim().toLowerCase(); if (!seen[k]) { seen[k] = 1; out.push(r); } });
+    return out;
+  }
   function bkSetupHtml(s) {
     const set = bkSet(s), list = COURSES ? COURSES.list : [], course = set.course ? list.find((c) => c.id === set.course) : null;
     const tee = course ? (course.tees.some((t) => t.id === set.tee) ? set.tee : course.tees[0].id) : null;
@@ -5055,8 +5168,9 @@
           ${list.map((c) => bkChip('course', c.id, esc(c.name), set.course)).join('')}${bkChip('course', '', 'Another course', course ? 'x' : '')}</div></div>
         ${course ? `<div class="field"><span class="label" id="bkTeeL">Tees</span><div class="chips" role="group" aria-labelledby="bkTeeL">${course.tees.map((x) => bkChip('tee', x.id, `${esc(x.name)} · ${x.yds.toLocaleString('en-US')} yds`, tee)).join('')}</div>
           <p class="hint">Pars and yardages from the course’s scorecard.</p></div>`
-        : `<div class="field"><label for="bkName">Course name</label><input id="bkName" type="text" autocomplete="off" data-input="bk-name" value="${esc(set.name || '')}" placeholder="Where you’re playing"></div>
-          <p class="hint">Every hole starts as a par 4: set each one’s par, and its yardage if you like, on its page.</p>`}
+        : `${bkTyped(s).length ? `<div class="field"><span class="label" id="bkMineL">Courses you’ve played</span><div class="chips" role="group" aria-labelledby="bkMineL">${bkTyped(s).slice(0, 6).map((r) => `<button type="button" class="chip" data-action="bk-set" data-k="name" data-v="${esc(r.name)}" aria-pressed="${r.name.trim().toLowerCase() === String(set.name || '').trim().toLowerCase()}">${esc(r.name)}</button>`).join('')}</div></div>` : ''}
+          <div class="field"><label for="bkName">Course name</label><input id="bkName" type="text" autocomplete="off" data-input="bk-name" value="${esc(set.name || '')}" placeholder="Where you’re playing"></div>
+          <p class="hint">${bkTyped(s).length ? 'A course you’ve played before keeps its pars and yardages from your last round there. A new one starts' : 'Every hole starts'} as a par 4: set each one’s par, and its yardage if you like, on its page.</p>`}
         <div class="field"><span class="label" id="bkHolesL">Holes</span><div class="chips" role="group" aria-labelledby="bkHolesL">${[['all', 'All 18'], ['front', 'Front 9'], ['back', 'Back 9']].map(([v, l]) => bkChip('holes', v, l, set.holes)).join('')}</div></div>
         <div class="field"><label for="bkDate">Date</label><input id="bkDate" type="date" data-change="bk-date" value="${esc(set.date)}" max="${todayISO()}"></div>
         <div class="row-actions"><button class="btn block gold" data-action="bk-start">${icon('flag')}<span>Start at hole ${set.holes === 'back' ? 10 : 1}</span></button></div>
@@ -5074,13 +5188,19 @@
     } else {
       name = String(set.name || '').trim();
       if (!name) { toast('Type the course’s name'); const i = $('#bkName'); if (i) i.focus(); return; }
-      holes = Array.from({ length: 18 }, (x, i) => i + 1).filter(want).map((n) => ({ n, par: 4, yds: null }));
+      const before = bkTyped(s).find((x) => x.name.trim().toLowerCase() === name.toLowerCase());
+      if (before) name = before.name;
+      holes = Array.from({ length: 18 }, (x, i) => i + 1).filter(want).map((n) => {
+        const c = before && before.cards.find((q) => q.n === n);
+        return { n, par: c && C.isNum(c.par) ? c.par : 4, yds: c && C.isNum(c.yds) ? c.yds : null };
+      });
     }
     const cur = bkCur(s);
     if (cur) cur.done = true;
     const date = /^\d{4}-\d{2}-\d{2}$/.test(set.date || '') ? set.date : todayISO();
     const r = BK.newRound({ course: course ? course.id : null, name, tee, teeName, date, holes, seq: s.rounds.filter((x) => x.date === date).length + 1 });
     while (s.rounds.some((x) => x.id === r.id)) r.id += 'b';
+    bkMark(s, r);
     s.rounds.push(r);
     s.cur = r.id;
     s.last = { course: course ? course.id : '', tee: tee || set.tee, holes: set.holes, name: course ? '' : name };
@@ -5131,7 +5251,7 @@
         </div>
         ${course ? GM_MAP_CREDIT : ''}
       </article>
-      <div class="row-actions bk-end"><button class="btn small ghost" data-action="bk-quit">End the round here</button></div>`;
+      <div class="row-actions bk-end"><button class="btn small ${r.reopened ? 'gold' : 'ghost'}" data-action="bk-quit">${r.reopened ? `${icon('check')}<span>Done changing holes</span>` : 'End the round here'}</button></div>`;
   }
   function bkTeeHtml(r, c) {
     const t = c.tee || {}, clubs = bkClubs(), club = t.club || '';
@@ -5288,6 +5408,7 @@
           ${cur ? '' : `<button class="btn small ghost" data-action="bk-edit" data-id="${esc(r.id)}">Change a hole</button>`}
           <button class="btn small danger" data-action="bk-delete" data-id="${esc(r.id)}">Delete the round</button>
         </div>
+        <p class="hint bk-keep" id="bkSync">${bkSyncHtml(bkState(), r)}</p>
       </div>
       ${S.holes ? bkStrokesHtml(S, 'Where the strokes went') + bkKpisHtml(S) : ''}`;
   }
@@ -5298,6 +5419,7 @@
     const s = bkState(), r = bkCur(s);
     if (!r) return;
     fn(r.cards[r.idx], r, s);
+    bkMark(s, r);
     bkStore(s);
     renderRounds();
   }
@@ -5348,13 +5470,14 @@
   function bkFinish(quit) {
     const s = bkState(), r = bkCur(s);
     if (!r) return;
-    if (quit && !window.confirm(bkPlayed(r) ? `End the round here? The ${plural(bkPlayed(r), 'hole')} you’ve marked are kept.` : 'End this round? Nothing’s marked yet, so it’s deleted.')) return;
-    if (!bkPlayed(r)) s.rounds = s.rounds.filter((x) => x !== r);
-    else { r.done = true; ui.book.open = r.id; }
+    if (quit && !r.reopened && !window.confirm(bkPlayed(r) ? `End the round here? The ${plural(bkPlayed(r), 'hole')} you’ve marked are kept.` : 'End this round? Nothing’s marked yet, so it’s deleted.')) return;
+    if (!bkPlayed(r)) { s.rounds = s.rounds.filter((x) => x !== r); delete s.pending[r.id]; }
+    else { r.done = true; delete r.reopened; ui.book.open = r.id; }
     s.cur = null;
     bkStore(s);
     renderRounds();
     window.scrollTo(0, 0);
+    syncRounds(true);
   }
 
   // ---------------------------------------------------------------------------
@@ -5462,8 +5585,9 @@
       const s = bkState(), r = bkRound(s, b.dataset.id);
       if (!r) return;
       const cur = bkCur(s);
-      if (cur && cur !== r) cur.done = true;
+      if (cur && cur !== r) { cur.done = true; delete cur.reopened; }
       r.done = false;
+      r.reopened = true;
       s.cur = r.id;
       bkStore(s);
       ui.book.open = null;
@@ -5472,15 +5596,20 @@
     },
     'bk-delete'(b) {
       const s = bkState(), r = bkRound(s, b.dataset.id);
-      if (!r || !window.confirm(`Delete the round at ${r.name} on ${bkDate(r.date)}? This can’t be undone.`)) return;
+      if (!r || !window.confirm(`Delete the round at ${r.name} on ${bkDate(r.date)}?${ghReady() ? ' It’s deleted on every phone.' : ''} This can’t be undone.`)) return;
+      const inFile = bundle && Array.isArray(bundle.stat_book_rounds) && bundle.stat_book_rounds.some((x) => x && x.id === r.id);
       s.rounds = s.rounds.filter((x) => x !== r);
+      if (inFile || !s.pending[r.id]) { if (s.gone.indexOf(r.id) < 0) s.gone.push(r.id); }
+      delete s.pending[r.id];
       if (s.cur === r.id) s.cur = null;
       bkStore(s);
       ui.book.open = null;
       renderRounds();
       window.scrollTo(0, 0);
       toast('Round deleted');
+      syncRounds(true);
     },
+    'bk-sync'() { rkError = ''; syncRounds(true); },
     'bk-export'() { download(`${playerId}-rounds-${todayISO()}.json`, JSON.stringify({ player: playerId, rounds: bkState().rounds }, null, 2), 'application/json'); },
     'disp-club'(b) { ui.dispClub = b.dataset.club; renderStats(); },
     'stat-club'(b) { ui.statClub = b.dataset.club; renderStats(); },
@@ -5750,16 +5879,17 @@
         await ghGetFile(playerInfo().file, token);
         try { localStorage.setItem(GH_TOKEN, token); } catch (e) { throw new Error('storage'); }
         ghError = '';
-        toast('Key saved. Goals on this phone now save to GitHub.');
+        toast('Key saved. Goals and rounds on this phone now save to GitHub.');
         renderSessions(); renderGoals();
         syncGoals();
+        syncRounds(true);
       } catch (e) {
         toast(e.message === 'storage' ? 'This browser won’t save the key (private mode?).' : ghErrorText(e));
         b.disabled = false; b.textContent = 'Save key on this phone';
       }
     },
     'gh-disconnect'() {
-      if (!confirm('Remove the GitHub key from this phone? Goals added here will stay on this phone until a key is added again.')) return;
+      if (!confirm('Remove the GitHub key from this phone? Goals and rounds added here will stay on this phone until a key is added again.')) return;
       try { localStorage.removeItem(GH_TOKEN); } catch (e) { /* ignore */ }
       toast('Key removed from this phone');
       renderSessions(); renderGoals();
@@ -5892,7 +6022,7 @@
   let pasteTimer;
   const inputs = {
     'bk-name'(el) { ui.book.set = Object.assign(ui.book.set || {}, { name: el.value }); },
-    'bk-note'(el) { const s2 = bkState(), r = bkCur(s2); if (!r) return; r.cards[r.idx].note = el.value.slice(0, 500); bkStore(s2); },
+    'bk-note'(el) { const s2 = bkState(), r = bkCur(s2); if (!r) return; r.cards[r.idx].note = el.value.slice(0, 500); bkMark(s2, r); bkStore(s2); },
     'paste-text'(el) {
       ui.imp.text = el.value;
       ui.imp.include = {}; ui.imp.flips = {};
@@ -6011,6 +6141,9 @@
     if (i >= 0 && i < r.frames.length) actions['rv-frame']({ dataset: { id, i: String(i) } });
   }, { passive: true });
 
+  // Back in signal (after a round out of range): goals and rounds made meanwhile go up.
+  window.addEventListener('online', () => { ghError = ''; rkError = ''; syncGoals(); syncRounds(false); });
+
   // A replay pauses while the page is in the background, and picks up when it's back;
   // a swing on the game's meter starts over.
   document.addEventListener('visibilitychange', () => {
@@ -6056,6 +6189,7 @@
         if (gmApplyReset() && ui.tab === 'game') refreshWhenFree();
         if (changed || !data.sessions.length) refreshWhenFree(); else renderBanner();
         syncGoals(); // upload goal changes made earlier on this phone, if it has a key
+        syncRounds(false); // and rounds finished or deleted here (it waits its turn after the goals)
       })
       .catch(() => {
         if (id !== playerId) return;

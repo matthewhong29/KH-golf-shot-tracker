@@ -11,6 +11,7 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const SwingReview = require('../js/review.js');
 const TIPS = require('../js/tips.js');
+const Book = require('../js/book.js');
 const CLUB_RE = /^(Driver|[2-9]w|[2-7]hy|[2-9]i|PW|GW|SW|LW|\d{2}°)$/;
 const CORE_KEYS = ['carry_yds', 'total_yds', 'ball_speed_mph', 'launch_deg', 'apex_ft', 'landing_deg', 'hang_time_s', 'curve_ft', 'offline_ft'];
 // Loose plausibility ranges: outside them is a warning (likely a misread), not an error.
@@ -155,6 +156,26 @@ function checkPlayerFile(file, playerId) {
       goals = data.personal_goals.length;
     }
   }
+  // stat_book_rounds: his real rounds from the Rounds tab's stat book. The page writes them
+  // (a phone with a GitHub key saves each round when it's finished): each { v, id, date,
+  // course, name, tee, teeName, updated, cards: [{ n, par, yds, tee, app, chips, sand, putts, … }] }.
+  let realRounds = 0;
+  if (data.stat_book_rounds != null) {
+    if (!Array.isArray(data.stat_book_rounds)) {
+      errors.push('"stat_book_rounds" must be an array (the page writes it; use [] for none)');
+    } else {
+      const roundIds = new Set();
+      data.stat_book_rounds.forEach((r, i) => {
+        const w = `round ${r && r.id ? r.id : '#' + (i + 1)}`;
+        if (!Book.okRound(r)) { errors.push(`${w}: needs an id, a date (YYYY-MM-DD) and holes, each with its number and par`); return; }
+        if (roundIds.has(r.id)) errors.push(`${w}: duplicate round id`);
+        roundIds.add(r.id);
+        Book.check(r).forEach((m) => errors.push(`${w}: ${m}`));
+        if (!r.name) warnings.push(`${w}: no course name`);
+      });
+      realRounds = data.stat_book_rounds.length;
+    }
+  }
   // equipment (optional): { note, bag: { "7i": { "model": "Lynx Black Cat", "loft_deg": 33 }, ... } }
   // The page sets each club's launch target from its loft (loft_deg may be null when unknown).
   if (data.equipment != null) {
@@ -228,7 +249,7 @@ function checkPlayerFile(file, playerId) {
       reviews = data.swing_reviews.length;
     }
   }
-  return { errors, warnings, sessions: sessionIds.size, shots: shotIds.size, goals, reviews, chartClubs, name: data.player && data.player.name };
+  return { errors, warnings, sessions: sessionIds.size, shots: shotIds.size, goals, reviews, chartClubs, realRounds, name: data.player && data.player.name };
 }
 
 // Checks data/players.json. Returns { errors, warnings, files: [{ id, name, file }] }.
@@ -261,7 +282,7 @@ function report(label, res) {
   for (const e of res.errors) console.log(`✗ ${label}: ${e}`);
 }
 function summary(res) {
-  return `${res.sessions} sessions, ${res.shots} shots, ${res.goals} goal${res.goals === 1 ? '' : 's'}${res.reviews ? `, ${res.reviews} swing review${res.reviews === 1 ? '' : 's'}` : ''}${res.chartClubs ? `, a yardage chart of ${res.chartClubs} clubs` : ''}${res.warnings.length ? `, ${res.warnings.length} warning(s)` : ''}`;
+  return `${res.sessions} sessions, ${res.shots} shots, ${res.goals} goal${res.goals === 1 ? '' : 's'}${res.reviews ? `, ${res.reviews} swing review${res.reviews === 1 ? '' : 's'}` : ''}${res.chartClubs ? `, a yardage chart of ${res.chartClubs} clubs` : ''}${res.realRounds ? `, ${res.realRounds} round${res.realRounds === 1 ? '' : 's'} on the course` : ''}${res.warnings.length ? `, ${res.warnings.length} warning(s)` : ''}`;
 }
 
 // js/tips.js: each drill's animation must draw, and a video id must look like a YouTube id.

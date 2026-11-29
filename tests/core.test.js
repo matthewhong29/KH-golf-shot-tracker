@@ -1768,5 +1768,35 @@ section('Game: a yardage chart (M2’s), until range sessions replace it');
   eq(B.check(round), [], 'a round marked on the page checks out');
   ok(B.check({ date: 'Nov 29', cards: [{ n: 1, par: 7, putts: -1, score: 2, tee: { to: 'sideways' } }] }).length >= 4, 'a bad card is caught: the date, the par, the putts, the drive');
 }
+// Rounds saved in the data file (js/book.js): what's saved, how a phone merges the file's, and the file written.
+{
+  const B = require('../js/book.js');
+  const mk = (id, date, updated, o) => Object.assign({ v: 1, id, date, name: 'Sharp Park', updated, cards: [{ n: 1, par: 4, putts: 2, tee: { to: 'fairway', pen: null }, app: { to: 'green', holed: false } }], done: true, idx: 3 }, o || {});
+  const c = B.cleanRound(mk('r-1', '2026-11-29', 't1', { reopened: true, course: null, teeName: '' }));
+  eq([c.id, 'done' in c, 'idx' in c, 'reopened' in c, 'course' in c, 'teeName' in c, JSON.stringify(c.cards[0])],
+    ['r-1', false, false, false, false, false, '{"n":1,"par":4,"putts":2,"tee":{"to":"fairway"},"app":{"to":"green"}}'],
+    'a round as the file keeps it: not the page’s own state (the hole he’s on, open or not), no empty values');
+  eq(B.cleanRound(mk('r-2', '2026-11-29', 't', { cards: [{ n: 1, par: 3, putts: 0, chips: 0, pen: 0 }] })).cards[0], { n: 1, par: 3, putts: 0, chips: 0, pen: 0 }, 'numbers stay, 0 too: a hole-out keeps its 0 putts');
+  const file = [mk('A', '2026-11-01', '2026-11-02T00:00:00Z', { name: 'Theirs' }), mk('B', '2026-11-03', 'b'), mk('E', '2026-11-07', 'e', { name: 'From the file' }), { id: 'bad', date: '2026-11-08' },
+    mk('X', '2026-11-09', '2026-11-01T00:00:00Z', { name: 'Older' })];
+  const st = { cur: 'E', pending: { A: 1, C: 1, X: 1 }, gone: ['B'], rounds: [mk('A', '2026-11-01', '2026-11-01T00:00:00Z', { name: 'Mine' }), mk('C', '2026-11-05', 'c'), mk('D', '2026-11-06', 'd'),
+    mk('E', '2026-11-07', 'e', { done: false, idx: 5, reopened: true }), mk('X', '2026-11-09', '2026-11-02T00:00:00Z', { name: 'Newer, mine' })] };
+  const m = B.mergeRounds(st, file);
+  eq([m.rounds.map((r) => `${r.id} ${r.name} ${r.done}`), m.pending, m.gone, m.rounds[1].idx, m.rounds[1].reopened],
+    [['A Theirs true', 'E From the file false', 'X Newer, mine true', 'C Sharp Park true'], { C: 1, X: 1 }, ['B'], 5, true],
+    'a phone reads the file: the file’s copy unless this phone changed it later (A changed later on another phone, X here), a round deleted here stays out (B), one deleted on another phone goes (D), one not saved yet stays (C), the one open here stays open (E)');
+  eq(B.mergeRounds({ rounds: [mk('N', '2026-11-29', 'n', { done: false })], cur: 'N', pending: {}, gone: [] }, []).rounds.map((r) => r.id), ['N'], 'the round being played is kept even before it’s marked to go up');
+  const f0 = { player: { name: 'Dad' }, personal_goals: [], sessions: [] };
+  const f1 = B.applyRounds(f0, [mk('r-20261129-1', '2026-11-29', 't2'), mk('r-20261101-1', '2026-11-01', 't1')], []);
+  eq([Object.keys(f1), f1.stat_book_rounds.map((r) => r.id), 'stat_book_rounds' in f0, 'done' in f1.stat_book_rounds[0]],
+    [['player', 'personal_goals', 'stat_book_rounds', 'sessions'], ['r-20261101-1', 'r-20261129-1'], false, false],
+    'rounds written into the file: before the sessions, in date order, without the page’s state; the file read isn’t changed');
+  eq([B.applyRounds(f1, [mk('r-20261101-1', '2026-11-01', 't1')], []), B.applyRounds(f0, [], []), B.applyRounds(f1, [mk('r-20261101-1', '2026-11-01', 't0', { name: 'Stale' })], [])],
+    [null, null, null], 'nothing to write when the file already has it, when there’s nothing to send, or when the file’s copy was changed later');
+  const f2 = B.applyRounds(f1, [mk('r-20261101-1', '2026-11-01', 't9', { name: 'Fixed hole 1' })], ['r-20261129-1']);
+  eq([f2.stat_book_rounds.map((r) => r.name + ' ' + r.id), B.applyRounds(f2, [], ['r-20261101-1']).stat_book_rounds],
+    [['Fixed hole 1 r-20261101-1'], []], 'a changed round replaces its copy, a deleted one goes; deleting the last leaves an empty list');
+  eq(B.applyRounds(f0, [{ id: 'x', date: 'soon', cards: [] }], []), null, 'a round that isn’t one isn’t written');
+}
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

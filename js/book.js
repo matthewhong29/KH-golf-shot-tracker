@@ -205,6 +205,102 @@
     return errs;
   }
 
+
+  // ----- Rounds saved in the player's data file ("stat_book_rounds"), so every phone has them -----
+  // A round as it's saved there: the round and its cards, without the page's own state (the
+  // hole he's on, whether it's open) and without empty values (null, false, '', {}). Numbers
+  // stay, 0 included: 0 putts is a hole-out.
+  var ROUND_KEYS = ['v', 'id', 'date', 'course', 'name', 'tee', 'teeName', 'updated', 'cards'];
+  function compact(o) {
+    var out = {};
+    Object.keys(o).forEach(function (k) {
+      var v = o[k];
+      if (v == null || v === false || v === '') return;
+      if (typeof v === 'object' && !Array.isArray(v)) { v = compact(v); if (!Object.keys(v).length) return; }
+      if (typeof v === 'number' && !Number.isInteger(v)) v = Math.round(v * 1000) / 1000;  // a tap on a drawing
+      out[k] = v;
+    });
+    return out;
+  }
+  function cleanRound(r) {
+    var out = {};
+    ROUND_KEYS.forEach(function (k) {
+      var v = r[k];
+      if (k === 'cards') v = (Array.isArray(v) ? v : []).map(function (c) { return compact(c || {}); });
+      if (v == null || v === '') return;
+      out[k] = v;
+    });
+    return out;
+  }
+  // Enough of a round to show it: an id, a date and holes with their pars.
+  function okRound(r) {
+    return !!r && typeof r === 'object' && typeof r.id === 'string' && !!r.id && /^\d{4}-\d{2}-\d{2}$/.test(r.date || '') &&
+      Array.isArray(r.cards) && r.cards.length > 0 && r.cards.every(function (c) { return c && isNum(c.n) && isNum(c.par); });
+  }
+  // A round from the file, for the page: finished, unless this phone has it open to change a hole.
+  function fromFile(f, mine) {
+    var r = JSON.parse(JSON.stringify(f));
+    r.done = mine ? mine.done !== false : true;
+    r.idx = mine && isNum(mine.idx) ? mine.idx : 0;
+    if (mine && mine.reopened) r.reopened = true;
+    return r;
+  }
+  // This phone's rounds after reading the file. s = { rounds, cur, pending: { id: 1 }, gone: [id] }:
+  // pending are rounds changed here and not saved to the file yet, gone the ones deleted here.
+  // The file's copy wins for the rest; a round changed here keeps this phone's copy unless the
+  // file's was changed later (on another phone); a round the file no longer has was deleted on
+  // another phone, unless it's waiting to go up or is the one being played. Returns
+  // { rounds, pending, gone }.
+  function mergeRounds(s, fileRounds) {
+    var pending = Object.assign({}, s.pending || {}), gone = (s.gone || []).slice(), mine = {}, seen = {}, out = [];
+    (s.rounds || []).forEach(function (r) { if (r && r.id) mine[r.id] = r; });
+    (Array.isArray(fileRounds) ? fileRounds : []).forEach(function (f) {
+      if (!okRound(f) || seen[f.id] || gone.indexOf(f.id) >= 0) return;
+      seen[f.id] = true;
+      var m = mine[f.id];
+      if (m && pending[f.id]) {
+        if (String(f.updated || '') > String(m.updated || '')) { delete pending[f.id]; out.push(fromFile(f, m)); } else out.push(m);
+        return;
+      }
+      out.push(fromFile(f, m));
+    });
+    (s.rounds || []).forEach(function (r) {
+      if (!r || !r.id || seen[r.id]) return;
+      if (pending[r.id] || (r.id === s.cur && !r.done)) out.push(r);
+    });
+    return { rounds: out, pending: pending, gone: gone };
+  }
+  function byDateId(a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0; }
+  // This phone's finished rounds (puts) and deletions (dels) written into a parsed data file:
+  // a new object, its rounds in date order, "stat_book_rounds" placed before "sessions" when
+  // it's new; null when nothing would change. A copy in the file changed later than this
+  // phone's is left as it is.
+  function applyRounds(fileObj, puts, dels) {
+    if (!fileObj || typeof fileObj !== 'object') return null;
+    var before = Array.isArray(fileObj.stat_book_rounds) ? fileObj.stat_book_rounds : [], byId = {}, order = [];
+    before.forEach(function (r) { if (r && typeof r.id === 'string' && !byId[r.id]) { byId[r.id] = r; order.push(r.id); } });
+    (dels || []).forEach(function (id) { delete byId[id]; });
+    (puts || []).forEach(function (r) {
+      if (!okRound(r)) return;
+      var c = cleanRound(r), old = byId[c.id];
+      if (old && String(old.updated || '') > String(c.updated || '')) return;
+      if (!old && order.indexOf(c.id) < 0) order.push(c.id);
+      byId[c.id] = c;
+    });
+    var list = order.filter(function (id) { return byId[id]; }).map(function (id) { return byId[id]; }).sort(byDateId);
+    if ('stat_book_rounds' in fileObj && JSON.stringify(list) === JSON.stringify(before)) return null;
+    if (!('stat_book_rounds' in fileObj) && !list.length) return null;
+    var out = {}, placed = false;
+    Object.keys(fileObj).forEach(function (k) {
+      if (k === 'stat_book_rounds') { out.stat_book_rounds = list; placed = true; return; }
+      if (k === 'sessions' && !placed) { out.stat_book_rounds = list; placed = true; }
+      out[k] = fileObj[k];
+    });
+    if (!placed) out.stat_book_rounds = list;
+    return out;
+  }
+
   return { FAIRWAY: FAIRWAY, MISS: MISS, PART_NAMES: PART_NAMES, driveZone: driveZone, greenZone: greenZone, missParts: missParts, newRound: newRound,
-    autoScore: autoScore, scoreOf: scoreOf, holeParts: holeParts, stats: stats, weakness: weakness, callouts: callouts, check: check, pct: pct };
+    autoScore: autoScore, scoreOf: scoreOf, holeParts: holeParts, stats: stats, weakness: weakness, callouts: callouts, check: check, pct: pct,
+    cleanRound: cleanRound, okRound: okRound, mergeRounds: mergeRounds, applyRounds: applyRounds };
 });

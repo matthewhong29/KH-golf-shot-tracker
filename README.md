@@ -127,6 +127,8 @@ A player's clubs can go in a top-level `equipment` block: a `bag` with one entry
 
 A player can also have a `yardage_chart`: how far each club goes from an estimate or a fitting rather than a range session. M2's came from a chat with Claude, which Matthew says is very close to what he really hits: `{ "date": "2026-11-25", "source": "…", "clubs": { "7i": { "club_speed_mph": 79.5, "ball_speed_mph": 107, "carry_yds": 153, "total_yds": 160 }, "Driver": { "carry_yds": [248, 253], … } } }`, where any number can be a `[low, high]` range. It isn't shots, so none of the stats use it. The Practice tab lists it, and the Game tab plays it (see [Game](#game)). `date` is the day it was added: range sessions from that day on replace it, club by club.
 
+Rounds from the Rounds tab live in a top-level `stat_book_rounds` list, written by the page (see "Rounds"): each `{ "v": 1, "id": "r-20261129-1", "date": "2026-11-29", "course": "harding-park", "name": "TPC Harding Park", "tee": "white", "teeName": "White", "updated": "2026-11-29T22:14:03.120Z", "cards": [...] }` (`course` and `tee` only for a course on the list), with one card a hole: `{ "n": 1, "par": 4, "yds": 375, "tee": { "to": "fairway", "x": 0.04, "yds": 270, "club": "Driver" }, "app": { "to": "green", "x": 0, "y": 0.01, "yds": 105, "club": "9i" }, "chips": 0, "sand": 0, "putts": 2, "first": 12, "pen": 0, "extra": 0, "note": "…" }`. A drive's `to` is `fairway`, `left`, `right` or `short` (topped), with `pen` `water` or `ob`; an approach's is `green` or the side it missed (`short`, `long-left`, …), with `sand` and `holed` when true; `x` and `y` are the taps on the drawings. Empty values are left out (0 putts stays: a hole-out). `node scripts/check-data.js` checks them.
+
 Goals live in a top-level `personal_goals` list: `{ "id": "goal-2026-11-02-1", "text": "Keep your head still through impact", "source": "coach", "added": "2026-11-02", "done": false }`, where `source` is `"coach"` or `"me"`.
 
 A session has `id`, `date` (YYYY-MM-DD), `device`, optional `bay` or `location`, `notes` (data caveats), `coaching_notes`, optional `screen_averages`, and `shots`. A session with only ranges, like the Aug Rapsodo one, uses `"summary": { "PW": { "carry_yds": { "min": 9, "max": 95 } } }` and an empty `shots` array.
@@ -224,7 +226,7 @@ The Stats tab replays each shot from the numbers the range screen gave; nothing 
 
 ## Rounds
 
-A stat book for real rounds, the way golfers keep one in their pocket, on the phone. **Start a round** picks the course (TPC Harding Park or Edgewood Tahoe, with their scorecards' pars and yardages for the tees chosen, or another course by name, every hole starting as a par 4 with its par and yardage set on its page), the holes (18, front 9, back 9) and the date. Each hole is then a page:
+A stat book for real rounds, the way golfers keep one in their pocket, on the phone. **Start a round** picks the course (TPC Harding Park or Edgewood Tahoe, with their scorecards' pars and yardages for the tees chosen, or another course by name, every hole starting as a par 4 with its par and yardage set on its page; a course he's typed before is a chip under **Courses you've played**, and keeps its pars and yardages from his last round there), the holes (18, front 9, back 9) and the date. Each hole is then a page:
 
 - **Off the tee** (par 4s and 5s): the club (the last one used, or the driver), and a tap on a drawing of the fairway where the drive finished: in the fairway, or missed left or right; how far up the drawing it is gives the drive's yardage (100 to 300 yds marked). The Left, Fairway, Right and Topped buttons do it without the yardage; Water and Out of bounds add the penalty stroke.
 - **Approach** (the tee shot on a par 3): its yardage (the hole's yardage less the drive's, or the hole's on a par 3; ± to change it), its club (the one whose typical carry is nearest, from his range shots or yardage chart), and a tap on a drawing of the green, long at the top, where it finished: on the green, or short, long, left, right or a corner. In a bunker and Holed it! are buttons.
@@ -243,7 +245,9 @@ After the round (`js/book.js` does the sums): the scorecard, birdies circled and
 - **Around the green**: chips and bunker shots beyond the one a missed green needs; a chip-in counts back two.
 - **Putting**: putts over two.
 
-The part that cost the most (parts that cost the same are named together) comes with the drills for it on the Practice tab (or a YouTube search for a player without drills yet), and a few lines on what stands out: missed drives going one way, missed greens mostly short ("take one more club") or long, three-putts, short putts missed, penalties, par saves, the hardest par. On the tab, the same for his last five rounds, a round on average, then every round. Rounds are kept on the phone (**Save a copy** downloads them), not in the data files.
+The part that cost the most (parts that cost the same are named together) comes with the drills for it on the Practice tab (or a YouTube search for a player without drills yet), and a few lines on what stands out: missed drives going one way, missed greens mostly short ("take one more club") or long, three-putts, short putts missed, penalties, par saves, the hardest par. On the tab, the same for his last five rounds, a round on average, then every round.
+
+**Every phone has every round.** On a phone with the GitHub key (see "Saving goals and rounds to GitHub"), a round is saved into that player's data file (`stat_book_rounds`) when it's finished: when he taps Finish the round on the last hole, or End the round here. The round being played stays on the phone till then, so nothing is sent from the course mid-round. Changing a hole of a finished round (**Change a hole**, then **Done changing holes**) saves the change, and **Delete the round** deletes it on every phone. Every phone reads the rounds from the file each time it opens, so Dad's phone shows a round M3's phone saved. Without a key, rounds stay on that phone ("Rounds are saved on this phone only") and go up once a key is added; with no signal, they wait and go up later (**Try again**, or by themselves when the phone is back online). If a round is changed on two phones, the later change wins. **Save a copy** still downloads them all. The repository is public, so the rounds are too: the course, the date, the scores and the notes.
 
 ## Game
 
@@ -371,9 +375,9 @@ The tests check:
 - the screen reader: reading the OCR's text (decimal and thousands commas, L and R, a minus, dashes), each value in the game's units, a lost decimal point put back, each box's habits, the checks on a reading, a new shot against the same one still showing, the shot it hands the game (started on its launch direction, finishing at its side number), when it decides to read (a change, then 700 ms of stillness), dark and light screens cleaned up, the number's line, its glyphs, the dot and a smaller L or R found by shape, and the text matched to the glyphs;
 - the shot replay: every real shot in the data files lands at its carry, bends by its curve, peaks at its apex and finishes at its total and offline; launch and landing angles; estimates for missing numbers; the tee box, side and green cameras keep the shot in view; drawing runs in every view; and Best 10's ranking (mis-hits and low launches left out, yards short of a pure strike plus yards off line, ties to the faster ball speed).
 
-## Saving goals to GitHub
+## Saving goals and rounds to GitHub
 
-Goals added in the page save on that phone. To keep them on every phone, add a GitHub key to each phone once, under Sessions → Data & backup → **Save goals to GitHub**:
+Goals added in the page, and rounds kept on the Rounds tab, save on that phone. To keep them on every phone, add a GitHub key to each phone once, under Sessions → Data & backup → **Save goals and rounds to GitHub**:
 
 1. On GitHub, open Settings → Developer settings → **Fine-grained tokens** → Generate new token (https://github.com/settings/personal-access-tokens/new).
 2. Name it "Shot tracker" and set an expiration. Under **Repository access**, choose **Only select repositories → KH-golf-shot-tracker**.
@@ -384,6 +388,8 @@ With a key, every goal change (add, ✓ done, undo, remove) is committed to that
 - **Other phones:** phones with a key read the newest file straight from GitHub. Phones without one see the change once Pages rebuilds, about a minute later.
 - **Two phones at once:** if two phones save at the same moment, the second one re-reads the file and tries again.
 - **No connection or expired key:** if GitHub can't be reached or the key has expired, the change stays on the phone and uploads on the next save or reload. The goals box shows **Try again**.
+
+Rounds go up the same way when they're finished, changed or deleted ("Add Dad’s round at TPC Harding Park (2026-11-29) from the tracker", "Update …", "Delete …"); only `stat_book_rounds` changes. Goals and rounds take turns, so the two never write the file at once. A round in progress stays on the phone; rounds kept before the sync existed go up the first time the page opens with a key.
 
 The key is stored only in that phone's browser (`localStorage`), never in the site or this public repository. It can only change files in this one repository; delete it on GitHub to revoke it. The repository and branch come from `"github"` in `data/players.json`.
 
