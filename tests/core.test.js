@@ -1690,5 +1690,45 @@ section('Game: a yardage chart (M2’s), until range sessions replace it');
   ok(lefts.length && rights.length && Array.from({ length: 30 }, () => GG.pickShot(dad5hy, -1.5, rr)).every((x) => x.shot.offline_ft < 0 && x.play === x.shot && !x.made)
     && Array.from({ length: 30 }, () => GG.pickShot(dad5hy, 1.5, rr)).every((x) => x.shot.offline_ft > 0), 'Dad’s 5 hybrid: way early is one of his mis-hits that went left, way late one that went right');
 }
+// The swing clip (js/club.js): the clubs, the ball and the swing are plain maths, tested here
+// without WebGL; the drawing is checked in a browser.
+{
+  const K = require('../js/club.js'), U = K._;
+  ok(!K.supported() && K.clip({ club: '7i', w: 390, h: 320 }) === null && K.prepare('7i') === false, 'without WebGL 2 there’s no clip, so the game goes straight to the flight');
+  eq(['Driver', '3w', '5hy', '7i', 'PW', 'GW', 'SW', 'Putter'].map(K.kindOf), ['driver', 'wood', 'hybrid', 'iron', 'wedge', 'wedge', 'wedge', 'putter'], 'what kind of club each is');
+  eq([K.spec('PW').look, K.spec('SW').look, K.spec('GW', 52).loft, K.spec('7i').loft, K.spec('7i', null).loft, K.spec('Driver').shaft, K.spec('7i').shaft],
+    ['iron', 'wedge', 52, 32, 32, 'graphite', 'steel'], 'a pitching wedge looks like the irons, the others are blade wedges; a loft from his bag wins; steel in irons, graphite in woods');
+  eq(K.dimples().length, 362, 'the ball has 362 dimples, laid out on an icosahedron as many real balls are');
+  const span = (m, mats) => { const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]; m.m.forEach((t, i) => { if (mats.includes(t)) for (let j = 0; j < 3; j++) { lo[j] = Math.min(lo[j], m.p[i * 3 + j]); hi[j] = Math.max(hi[j], m.p[i * 3 + j]); } }); return hi.map((v, j) => v - lo[j]); };
+  const iron = K.ironHead(K.spec('7i')), ib = span(iron.mesh, [K.MAT.face]), drv = K.woodHead(K.spec('Driver')), df = span(drv.mesh, [K.MAT.woodFace]), db = span(drv.mesh, [K.MAT.woodBody]);
+  ok(ib[0] > 2.9 && ib[0] < 3.4 && df[0] > 3.9 && df[0] < 4.2 && df[1] > 1.9 && df[1] < 2.5 && db[2] > 4.2 && db[2] < 4.9,
+    `real sizes: a 7 iron’s face ${ib[0].toFixed(2)} in heel to toe; a driver’s face ${df[0].toFixed(2)} × ${df[1].toFixed(2)} in, its head ${db[2].toFixed(2)} in deep`);
+  ok(iron.mesh.bounds().lo[1] > -1e-9 && Math.abs(Math.min(...iron.mesh.p.filter((v, i) => i % 3 === 1))) < 1e-9, 'an iron sits on its sole: its lowest point on the ground, none below');
+  for (const [c, o] of [['7i', { speedMph: 112, launchDeg: 17 }], ['SW', { speedMph: 40, launchDeg: 32, power: 0.4, lie: 'bunker' }], ['Driver', { speedMph: 140, launchDeg: 12, teed: true, lie: 'tee' }], ['5hy', { speedMph: 125, launchDeg: 15, lie: 'rough' }]]) {
+    const sp = K.spec(c), h = K.clubMesh(sp), m = h.mesh, sw = K.swing(sp, h, o);
+    const bad = m.p.concat(m.n).filter((v) => !Number.isFinite(v)).length, flat = [];
+    for (let i = 0; i < m.n.length; i += 3) if (Math.abs(Math.hypot(m.n[i], m.n[i + 1], m.n[i + 2]) - 1) > 1e-3) flat.push(i / 3);
+    ok(!bad && !flat.length && m.i.every((k) => k < m.count()), `${c}: ${m.count()} vertices, every one a number with a unit normal, every triangle on them`);
+    const at = sw.clubAt(0), fc = U.add(U.mv(at.M, h.face.center), at.t), b0 = sw.ballAt(0).p;
+    ok(Math.abs(U.len(U.sub(fc, b0)) - 0.84) < 1e-6, `${c}: at impact the face’s middle is on the back of the ball`);
+    const v = U.len(U.sub(sw.clubAt(0.0005).head, sw.clubAt(-0.0005).head)) / 0.001 / 17.6;
+    ok(Math.abs(v - o.speedMph / sp.smash) < 2, `${c}: the club comes through at ${v.toFixed(1)} mph, the ball’s ${o.speedMph} over its smash factor`);
+    let low = Infinity;
+    for (let s = -0.002; s <= 0.003; s += 0.0001) { const p = sw.clubAt(s); low = Math.min(low, U.add(U.mv(p.M, [0, 0, 0]), p.t)[1]); }
+    ok(c === 'Driver' ? low > 0.2 : low < 0, `${c}: ${c === 'Driver' ? 'sweeps the ball off the tee' : 'takes the turf (or the sand) after the ball'} (leading edge’s lowest ${low.toFixed(2)} in)`);
+    let prev = -Infinity, mono = true;
+    for (let T = 0; T <= sw.duration + 1e-9; T += 0.004) { const s = sw.warp(T); if (s < prev - 1e-12) mono = false; prev = s; }
+    ok(mono && sw.duration > 1.2 && sw.duration < 2 && sw.warp(sw.duration) > 0.05 && sw.warp(0) < -0.9, `${c}: the clip runs ${sw.duration} s, from the address to the follow-through, never backward`);
+    const b1 = sw.ballAt(0.01).p, b2 = sw.ballAt(0.02).p, d = U.sub(b2, b1), la = Math.atan2(d[1], Math.hypot(d[0], d[2])) * 180 / Math.PI;
+    ok(Math.abs(la - o.launchDeg) < 1.5 && Math.abs(U.len(d) / 0.01 / 17.6 - o.speedMph) < 3, `${c}: the ball leaves at its launch (${la.toFixed(1)}°) and speed`);
+  }
+  const sp = K.spec('7i'), h = K.clubMesh(sp), R = K.swing(sp, h, { speedMph: 110, launchDeg: 16 }), L = K.swing(K.spec('7i', null, { hand: -1 }), h, { speedMph: 110, launchDeg: 16 });
+  const toe = (sw) => U.mv(sw.clubAt(0).M, [1, 0, 0])[0], camR = K.camFor(sp, 'fairway', false, 1), camL = K.camFor(sp, 'fairway', false, -1);
+  ok(toe(R) > 0.8 && toe(L) < -0.8 && camR.pos[0] > 0 && camL.pos[0] < 0, 'a left-hander’s club is mirrored (the toe the other way) and the camera stands on his far side');
+  const thin = K.swing(sp, h, { speedMph: 90, launchDeg: 8, mis: 'thin' }), fat = K.swing(sp, h, { speedMph: 70, launchDeg: 20, mis: 'fat' });
+  ok(thin.impact.point[1] > R.impact.point[1] + 0.4 && fat.divotAt(0.05) && fat.scar[1] < R.scar[1] && !K.swing(K.spec('Driver'), K.clubMesh(K.spec('Driver')), { speedMph: 140, teed: true, lie: 'tee' }).scar,
+    'a thin strike meets the ball higher on the face; a fat one takes its divot from behind the ball; a driver off a tee takes none');
+  ok(K.swing(K.spec('SW'), K.clubMesh(K.spec('SW')), { speedMph: 30, lie: 'bunker' }).partsAt(0.05).filter((p) => p.q.kind === 'sand').length > 300, 'out of a bunker the sand flies');
+}
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
