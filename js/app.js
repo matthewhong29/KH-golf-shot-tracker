@@ -5274,7 +5274,7 @@
     return `<div class="table-wrap bk-sc"><table>
       ${rows.map(([l, cells], k) => `<tr${k === 0 ? ' class="bk-sc-h"' : ''}><th scope="row">${l}</th>${cells}${totCol ? (k === 0 ? '<th>Tot</th>' : k === 1 ? `<th>${sum(cards, (c) => c.par)}</th>` : k === 2 ? `<th>${sum(cards, (c) => (BK.holeParts(c).done ? BK.scoreOf(c) : null)) || ''}</th>` : k === 3 ? `<th>${sum(cards, (c) => c.putts) || ''}</th>` : '<th></th>') : ''}</tr>`).join('')}
     </table></div>
-    <p class="hint bk-sc-key"><span class="bk-s birdie">3</span> birdie <span class="bk-s bogey">5</span> bogey · ✓ hit, an arrow the way it missed, P a penalty.</p>`;
+    <p class="hint bk-sc-key"><span class="bk-s birdie">3</span> birdie <span class="bk-s bogey">5</span> bogey · ✓ hit, an arrow the way it missed, · not in regulation, P a penalty.</p>`;
   }
   function bkSummaryHtml(r) {
     const S = BK.stats([r]), cur = !r.done;
