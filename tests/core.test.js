@@ -620,7 +620,7 @@ eq([crs.green.z, crs.markers], [128, [50, 100]], 'green at the pin; yardage mark
 // Drawing runs start to finish on a stand-in canvas, for every view.
 let drawCalls = 0;
 const fakeCtx = new Proxy({}, {
-  get: (o, k) => (k in o ? o[k] : k === 'measureText' ? (s) => ({ width: String(s).length * 8 }) : k === 'createLinearGradient' ? () => ({ addColorStop() {} }) : () => { drawCalls++; }),
+  get: (o, k) => (k in o ? o[k] : k === 'measureText' ? (s) => ({ width: String(s).length * 8 }) : k === 'createLinearGradient' || k === 'createRadialGradient' ? () => ({ addColorStop() {} }) : () => { drawCalls++; }),
   set: (o, k, v) => { o[k] = v; return true; }
 });
 let drewAll = true;

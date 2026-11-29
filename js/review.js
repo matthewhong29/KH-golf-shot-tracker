@@ -1,4 +1,4 @@
-/* KH Golf: swing reviews. Frames pulled from a swing video, with markup drawn on them (lines, arrows,
+/* The H Golf: swing reviews. Frames pulled from a swing video, with markup drawn on them (lines, arrows,
    circles, angles) and numbered notes. Coordinates are pixels in the frame image (x right, y down).
    No DOM here, so the node tests and scripts/check-data.js use this file too. */
 (function (root, factory) {

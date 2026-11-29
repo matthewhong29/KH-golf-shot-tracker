@@ -1,4 +1,4 @@
-/* KH Golf: drill animations. Original line-art scenes drawn as SVG strings (no DOM, so the node
+/* The H Golf: drill animations. Original line-art scenes drawn as SVG strings (no DOM, so the node
    tests load this file too). Each drill in js/tips.js has an `art` spec: a scene, the props that stay
    on screen, and 2–4 frames. The page shows the frames as a strip and plays them as an animation;
    swing and posture scenes move smoothly from one position to the next. */

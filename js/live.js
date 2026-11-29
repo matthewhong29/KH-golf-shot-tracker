@@ -1,4 +1,4 @@
-/* KH Golf: reading a launch monitor's screen, live. On a Mac, the iPad (or phone) running the
+/* The H Golf: reading a launch monitor's screen, live. On a Mac, the iPad (or phone) running the
    Rapsodo app is mirrored to it (QuickTime over the cable, or AirPlay), and the page shares that
    window. It reads the numbers in the boxes he marked (carry, total, side and so on) each time
    they change and settle, and the game plays every new shot.

@@ -277,7 +277,7 @@
     tee: '#8acb66', sand: '#eedfb0', sandEdge: '#c9b078', trunk: '#6a4e37', leaves: ['#2e6a3a', '#3b7b45', '#285c33'],
     leafShade: 'rgba(0,0,0,0.16)', pole: '#f4f4f4', flag: '#e8463a', post: '#ffffff',
     tracer: '#ff5a1f', glow: 'rgba(255,90,31,0.3)', past: 'rgba(255,214,120,0.9)', ball: '#ffffff', ballEdge: 'rgba(0,0,0,0.45)',
-    shadow: '0,0,0', ring: 'rgba(255,255,255,0.95)', roll: 'rgba(255,255,255,0.9)', pill: 'rgba(11,61,41,0.9)', pillText: '#ffffff'
+    shadow: '0,0,0', ring: 'rgba(255,255,255,0.95)', roll: 'rgba(255,255,255,0.9)', pill: 'rgba(6,26,17,0.82)', pillEdge: 'rgba(232,195,95,0.6)', pillText: '#ffffff'
   };
   var FONT = '600 15px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
@@ -339,6 +339,9 @@
     roundRectPath(ctx, px, py, pw, ph, 14);
     ctx.fillStyle = COL.pill;
     ctx.fill();
+    ctx.strokeStyle = COL.pillEdge;
+    ctx.lineWidth = 1;
+    ctx.stroke();
     ctx.fillStyle = COL.pillText;
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
@@ -351,6 +354,12 @@
     g.addColorStop(0, COL.skyTop);
     g.addColorStop(1, COL.skyLow);
     ctx.fillStyle = g;
+    ctx.fillRect(0, 0, cam.w, Math.min(cam.h, hy));
+    var sun = ctx.createRadialGradient(cam.w * 0.18, hy * 0.08, 0, cam.w * 0.18, hy * 0.08, Math.max(cam.w, hy) * 0.75);
+    sun.addColorStop(0, 'rgba(255,248,224,0.75)');
+    sun.addColorStop(0.35, 'rgba(255,244,214,0.28)');
+    sun.addColorStop(1, 'rgba(255,244,214,0)');
+    ctx.fillStyle = sun;
     ctx.fillRect(0, 0, cam.w, Math.min(cam.h, hy));
     ctx.fillStyle = COL.cloud;
     (c.clouds || []).forEach(function (k) {
@@ -420,6 +429,10 @@
     things.forEach(function (o) { if (o.flag) drawFlag(ctx, cam, c); else drawTree(ctx, cam, o.t, o.q); });
     if (cam.pitch > -40 * DEG) drawMarkerLabels(ctx, labels); // from above the green, the labels there say the distances
   }
+  // A broadleaf or cypress: its trunk, then a canopy of overlapping clumps, lit from the
+  // sun's side (upper left) and shaded on the other, as a painter would. Far off (a few
+  // pixels), just a disc.
+  var CLUMPS = [[0, 0, 1], [-0.5, 0.14, 0.72], [0.52, 0.1, 0.76], [-0.2, -0.4, 0.66], [0.28, -0.34, 0.62]];
   function drawTree(ctx, cam, t, base) {
     var top = project(cam, t.x, t.h, t.z);
     if (!top) return;
@@ -431,13 +444,27 @@
     ctx.lineTo(cx, cy);
     ctx.stroke();
     ctx.fillStyle = COL.leaves[t.tone % 3];
+    if (r < 4) {
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = COL.leafShade;
+      ctx.beginPath(); ctx.arc(cx + r * 0.25, cy + r * 0.2, r * 0.75, 0, 2 * Math.PI); ctx.fill();
+      return;
+    }
+    var k = 0.84, spin = (t.tone || 0) * 0.7;
+    ctx.save();
     ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, 2 * Math.PI);
+    CLUMPS.forEach(function (c, i) {
+      var a = i ? spin : 0, x = c[0] * Math.cos(a) - c[1] * Math.sin(a), y = c[0] * Math.sin(a) + c[1] * Math.cos(a);
+      ctx.moveTo(cx + x * r * k + c[2] * r * k, cy + y * r * k);
+      ctx.arc(cx + x * r * k, cy + y * r * k, c[2] * r * k, 0, 2 * Math.PI);
+    });
     ctx.fill();
-    ctx.fillStyle = COL.leafShade;
-    ctx.beginPath();
-    ctx.arc(cx + r * 0.25, cy + r * 0.2, r * 0.75, 0, 2 * Math.PI);
-    ctx.fill();
+    ctx.clip();
+    ctx.fillStyle = 'rgba(0,22,10,0.24)';
+    ctx.beginPath(); ctx.arc(cx + r * 0.42, cy + r * 0.46, r * 0.9, 0, 2 * Math.PI); ctx.fill();
+    ctx.fillStyle = 'rgba(255,250,214,0.16)';
+    ctx.beginPath(); ctx.arc(cx - r * 0.42, cy - r * 0.48, r * 0.62, 0, 2 * Math.PI); ctx.fill();
+    ctx.restore();
   }
   // A pine (Lake Tahoe's Jeffrey and lodgepole pines): a short trunk under three tiers of
   // branches narrowing to its top, each shaded on the side away from the light. From above
@@ -549,7 +576,7 @@
     ctx.lineCap = 'round';
     if (scr.length > 1) {
       if (past) strokePath(ctx, scr, COL.past, 2);
-      else { strokePath(ctx, scr, COL.glow, 8); strokePath(ctx, scr, COL.tracer, 3.2); }
+      else { strokePath(ctx, scr, COL.glow, 9); strokePath(ctx, scr, COL.tracer, 3.4); strokePath(ctx, scr, 'rgba(255,240,226,0.9)', 1.2); }
     }
     if (t >= H) {
       var lq = project(cam, tr.land.x, 0, tr.land.z);
@@ -619,6 +646,7 @@
     if (p.phase === 'roll') return [Math.round(tr.carry) + ' carry · rolling'];
     var out = [Math.round(tr.carry) + ' carry · ' + Math.round(tr.total) + ' total'];
     if (view === 'tee') { var d = toPin(tr, c); out.push(d < 1 ? 'Next to the pin' : yds(d) + ' to the pin'); }
+    if (view === 'game' && tr.apex * 3 >= 6) out.push('Peak ' + Math.round(tr.apex * 3) + ' ft');
     return out;
   }
   function drawHud(ctx, cam, lines) {
@@ -895,7 +923,7 @@
     if (g0 < h) { ctx.fillStyle = HCOL.ob; ctx.fillRect(0, g0, w, h - g0); }
     if (hy > 0) drawSky(ctx, cam, H, hy);
     if (groundPath(ctx, cam, G.lake)) {
-      ctx.fillStyle = HCOL.water;
+      ctx.fillStyle = waterFill(ctx, cam, hy);
       ctx.fill();
       ctx.strokeStyle = HCOL.waterEdge;
       ctx.lineWidth = 1.5;
@@ -917,7 +945,7 @@
     });
     (G.ponds || []).forEach(function (o) {
       if (!groundPath(ctx, cam, o.poly)) return;
-      ctx.fillStyle = HCOL.water;
+      ctx.fillStyle = waterFill(ctx, cam, hy);
       ctx.fill();
       ctx.strokeStyle = HCOL.waterEdge;
       ctx.lineWidth = 1.5;
@@ -926,13 +954,32 @@
     G.tees.forEach(function (o) { fillGround(ctx, cam, o.poly, COL.tee); });
     if (H.teeBoxDrawn) fillGround(ctx, cam, H.teeBox, COL.tee);
     drawShade(ctx, cam, G); // the slopes, on the map; under the greens, which putt level
+    grain(ctx, cam, g0);
     G.greens.forEach(function (o, i) { if (i !== H.green.index) fillGround(ctx, cam, o.poly, COL.green); });
     fillGround(ctx, cam, H.green.fringePoly, COL.fringe);
-    fillGround(ctx, cam, H.green.poly, COL.green);
+    if (groundPath(ctx, cam, H.green.poly)) {
+      ctx.fillStyle = COL.green;
+      ctx.fill();
+      var gq = project(cam, H.green.x, 0, H.green.z);
+      if (gq) {
+        var gr2 = Math.max(6, 16 * gq.s), sheen = ctx.createRadialGradient(gq.x - gr2 * 0.2, gq.y - gr2 * 0.15, 0, gq.x, gq.y, gr2);
+        sheen.addColorStop(0, 'rgba(255,255,230,0.22)');
+        sheen.addColorStop(1, 'rgba(255,255,230,0)');
+        ctx.fillStyle = sheen;
+        ctx.fill();
+      }
+    }
     G.bunkers.forEach(function (o) {
       if (!groundPath(ctx, cam, o.poly)) return;
       ctx.fillStyle = COL.sand;
       ctx.fill();
+      // the lip's shadow, just inside the edge
+      ctx.save();
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(150,118,60,0.38)';
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      ctx.restore();
       ctx.strokeStyle = COL.sandEdge;
       ctx.lineWidth = 1.5;
       ctx.stroke();
@@ -957,6 +1004,7 @@
     G.obStakes.forEach(function (s) { post(ctx, cam, s[0], s[1], HCOL.whiteStake); });
     G.lakeStakes.forEach(function (s) { post(ctx, cam, s[0], s[1], HCOL.redStake); });
     var near = opts.near || 0;
+    treeShadows(ctx, cam, G.trees, near);
     var things = [];
     G.trees.forEach(function (t) {
       var q = project(cam, t.x, 0, t.z);
@@ -966,6 +1014,310 @@
     things.sort(function (a, b) { return b.q.z - a.q.z; });
     var tree = G.treeKind === 'pine' ? drawPine : drawTree;
     things.forEach(function (o) { if (o.flag) flagAt(ctx, cam, pin.x, pin.z); else tree(ctx, cam, o.t, o.q); });
+    atmosphere(ctx, cam, hy);
+  }
+
+
+  // ---------------------------------------------------------------------------
+  // Light and air: the sun, shadows, water, grain, haze
+  // ---------------------------------------------------------------------------
+  // The sun is low over the left shoulder: trees throw their shadows along SUN (hole
+  // coordinates), about half as long as they are tall.
+  var SUN = { x: 0.78, z: 0.42, len: 0.55 };
+  function treeShadows(ctx, cam, trees, near) {
+    var n = 0;
+    ctx.beginPath();
+    (trees || []).forEach(function (t) {
+      var q = project(cam, t.x, 0, t.z);
+      if (!q || q.z < near || q.x < -200 || q.x > cam.w + 200 || q.y < -200 || q.y > cam.h + 300) return;
+      var L = (t.h || 8) * SUN.len, cx = t.x + SUN.x * L * 0.45, cz = t.z + SUN.z * L * 0.45, rx = t.r * 0.95, rz = t.r * 0.95 + L * 0.45, pts = [];
+      for (var i = 0; i < 12; i++) {
+        var a = 2 * Math.PI * i / 12, u = Math.cos(a) * rz, v = Math.sin(a) * rx;
+        pts.push([cx + SUN.x * u - SUN.z * v, cz + SUN.z * u + SUN.x * v]);
+      }
+      if (addGround(ctx, cam, pts)) n++;
+    });
+    if (n) { ctx.fillStyle = 'rgba(0,30,12,0.24)'; ctx.fill(); }
+  }
+  // Water: from low down it mirrors the sky toward the horizon and deepens near by.
+  function waterFill(ctx, cam, hy) {
+    if (cam.pitch < -60 * DEG) return HCOL.water;
+    var g = ctx.createLinearGradient(0, Math.max(0, hy), 0, cam.h);
+    g.addColorStop(0, '#b5d8ee');
+    g.addColorStop(0.22, '#64a6d6');
+    g.addColorStop(1, '#2a6ca3');
+    return g;
+  }
+  // A fine grain over the grass, so it reads as turf and not as paint.
+  var GRAIN = null;
+  function grain(ctx, cam, g0) {
+    if (GRAIN === null) {
+      GRAIN = false;
+      if (typeof document !== 'undefined') {
+        var c = document.createElement('canvas'), x = c.getContext && c.getContext('2d');
+        if (x) {
+          c.width = c.height = 96;
+          var img = x.createImageData(96, 96), d = img.data, r = rng(7);
+          for (var i = 0; i < d.length; i += 4) { var v = 128 + (r() - 0.5) * 80; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
+          x.putImageData(img, 0, 0);
+          GRAIN = c;
+        }
+      }
+    }
+    if (!GRAIN || g0 >= cam.h) return;
+    var pat = ctx.createPattern(GRAIN, 'repeat');
+    if (!pat) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'overlay';
+    ctx.globalAlpha = 0.12;
+    ctx.fillStyle = pat;
+    ctx.fillRect(0, g0, cam.w, cam.h - g0);
+    ctx.restore();
+  }
+  // From low down: the haze of distance along the horizon, and a soft vignette.
+  function atmosphere(ctx, cam, hy) {
+    if (cam.pitch < -60 * DEG) return;
+    var w = cam.w, h = cam.h;
+    if (hy > 0 && hy < h) {
+      var deep = (h - hy) * 0.2, hz = ctx.createLinearGradient(0, hy - 6, 0, hy + deep);
+      hz.addColorStop(0, 'rgba(226,238,246,0.38)');
+      hz.addColorStop(1, 'rgba(226,238,246,0)');
+      ctx.fillStyle = hz;
+      ctx.fillRect(0, hy - 6, w, deep + 6);
+    }
+    var vg = ctx.createRadialGradient(w / 2, h * 0.46, Math.min(w, h) * 0.38, w / 2, h * 0.5, Math.hypot(w, h) * 0.62);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, 'rgba(0,0,0,0.2)');
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Cameras for the game: aiming and putting from behind the ball, and a hole's intro
+  // ---------------------------------------------------------------------------
+  // Aiming, from behind the ball as golf games and television do it: 7 yds back and 3.6 up,
+  // looking down the line at `heading`, tilted so the aim (d yds out) sits a little above
+  // the middle and the ball near the foot of the view.
+  function fitAim(x0, z0, heading, d, w, h) {
+    var back = 7, up = 3.6, at = Math.atan(up / (back + Math.max(1, d)));
+    var pitch = -clamp(at + 7.4 * DEG, 8 * DEG, 14 * DEG), q = offsetPoint(x0, z0, heading, -back, 0);
+    return camera(q.x, up, q.z, pitch, 50 * DEG, w, h, heading);
+  }
+  // Putting: low behind the ball, the hole up the screen.
+  function fitPutt(x0, z0, heading, d, w, h) {
+    var back = 2.6, up = 1.25, at = Math.atan(up / (back + Math.max(0.5, d)));
+    var pitch = -clamp(at + 9 * DEG, 10 * DEG, 24 * DEG), q = offsetPoint(x0, z0, heading, -back, 0);
+    return camera(q.x, up, q.z, pitch, 46 * DEG, w, h, heading);
+  }
+  // A hole's intro, the way television opens one: from high behind the tee down the hole,
+  // then (on a par 4 or 5) over the landing area toward the green, then the green and its
+  // flag from the approach. H: a hole from GolfGame.buildHole.
+  function introCams(H, pin, w, h) {
+    var tee = H.start, L = H.L, out = [];
+    var land = H.at(Math.min(L * 0.55, 240)), hd1 = Math.atan2(land.x - tee.x, land.z - tee.z), dl = Math.hypot(land.x - tee.x, land.z - tee.z);
+    var c1 = offsetPoint(tee.x, tee.z, hd1, -26, 0), y1 = 16;
+    out.push(camera(c1.x, y1, c1.z, -(Math.atan(y1 / (26 + dl)) + 5 * DEG), 46 * DEG, w, h, hd1));
+    var g = { x: H.green.x, z: H.green.z };
+    if (L > 260) {
+      var m = H.at(L * 0.38), hd2 = Math.atan2(g.x - m.x, g.z - m.z), c2 = offsetPoint(m.x, m.z, hd2, -30, 0), y2 = Math.max(45, L * 0.16);
+      var d2 = Math.hypot(g.x - c2.x, g.z - c2.z);
+      out.push(camera(c2.x, y2, c2.z, -(Math.atan(y2 / d2) + 6 * DEG), 46 * DEG, w, h, hd2));
+    }
+    var a = H.at(Math.max(0, L - 40)), hd3 = Math.atan2(pin.x - a.x, pin.z - a.z), c3 = offsetPoint(pin.x, pin.z, hd3, -38, 0), y3 = 7;
+    out.push(camera(c3.x, y3, c3.z, -Math.atan(y3 / 38), 38 * DEG, w, h, hd3));
+    return out;
+  }
+  // ---------------------------------------------------------------------------
+  // The club at address: what a golfer sees standing over the ball, drawn big at the foot of
+  // the view from behind the ball (as golf games do, so the club reads at a glance). The
+  // ball, a tee under it on the tee, and the head soled just behind it, with the shaft
+  // running up and away to his hands (to the left for a right-hander, so a left-hander's is
+  // mirrored). Each kind of club has its own head: a driver's big dark crown, a fairway
+  // wood's and a hybrid's smaller ones, an iron's satin cavity back, a wedge's taller
+  // blade, a putter's long blade with its line.
+  //   o: { x, y (where the ball sits on the screen), W (the view's width), kind ('driver',
+  //   'wood', 'hybrid', 'iron', 'wedge' or 'putter'), hand (1, or -1 for a left-hander),
+  //   teed, lie ('rough', 'bunker', …), alpha, noBall (the ball's gone: the club, and the tee left behind) }
+  var HEAD = { driver: 0.23, wood: 0.19, hybrid: 0.172, iron: 0.158, wedge: 0.152, putter: 0.21 };
+  function clubKindOf(club) {
+    var c = String(club || '');
+    if (c === 'Putter') return 'putter';
+    if (isWedge(c)) return 'wedge';
+    if (c === 'Driver') return 'driver';
+    if (/^\d+w$/.test(c)) return 'wood';
+    if (/^\d+hy$/.test(c)) return 'hybrid';
+    return 'iron';
+  }
+  function drawBall(ctx, x, y, r) {
+    var g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.62, '#f1f3f2');
+    g.addColorStop(1, '#bfc6c3');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill();
+    // a few dimples catching the light
+    ctx.fillStyle = 'rgba(120,132,128,0.18)';
+    [[0.3, 0.25], [-0.25, 0.35], [0.05, -0.05], [0.45, -0.2], [-0.4, -0.05], [0.15, 0.55], [-0.1, 0.62], [0.55, 0.3]].forEach(function (d) {
+      ctx.beginPath(); ctx.arc(x + d[0] * r, y + d[1] * r, r * 0.11, 0, 2 * Math.PI); ctx.fill();
+    });
+    ctx.strokeStyle = 'rgba(0,0,0,0.18)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath(); ctx.arc(x, y, r - 0.4, 0, 2 * Math.PI); ctx.stroke();
+  }
+  function metal(ctx, x0, y0, x1, y1, stops) {
+    var g = ctx.createLinearGradient(x0, y0, x1, y1);
+    stops.forEach(function (s) { g.addColorStop(s[0], s[1]); });
+    return g;
+  }
+  function drawAddress(ctx, o) {
+    var kind = o.kind || 'iron', hw = clamp(o.W * (HEAD[kind] || 0.16), 44, 132), br = clamp(o.W * 0.036, 8, 19);
+    var teed = !!o.teed && kind !== 'putter', lift = teed ? (kind === 'driver' ? br * 1.25 : br * 0.55) : 0;
+    ctx.save();
+    if (o.alpha != null) ctx.globalAlpha = o.alpha;
+    ctx.translate(o.x, o.y);
+    if (o.hand < 0) ctx.scale(-1, 1);
+    // Soft contact shadows on the grass: the ball's, and the head's behind it.
+    if (!o.noBall) {
+      var sg = ctx.createRadialGradient(0, br * 0.15, 0, 0, br * 0.15, br * 1.6);
+      sg.addColorStop(0, 'rgba(0,25,10,0.42)'); sg.addColorStop(1, 'rgba(0,25,10,0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath(); ctx.ellipse(0, br * 0.15, br * 1.6, br * 0.55, 0, 0, 2 * Math.PI); ctx.fill();
+    }
+    var hy = br * (kind === 'putter' ? 0.5 : 0.6) + hw * (kind === 'driver' || kind === 'wood' || kind === 'hybrid' ? 0.02 : 0.06);   // the head sits just behind (below) the ball
+    var hs = ctx.createRadialGradient(-hw * 0.04, hy + hw * 0.16, 0, -hw * 0.04, hy + hw * 0.16, hw * 0.62);
+    hs.addColorStop(0, 'rgba(0,25,10,0.38)'); hs.addColorStop(1, 'rgba(0,25,10,0)');
+    ctx.fillStyle = hs;
+    ctx.beginPath(); ctx.ellipse(-hw * 0.04, hy + hw * 0.16, hw * 0.62, hw * 0.16, 0, 0, 2 * Math.PI); ctx.fill();
+    // The tee, and the ball on it.
+    if (teed) {
+      ctx.fillStyle = metal(ctx, -br * 0.18, 0, br * 0.18, 0, [[0, '#d9d2c3'], [0.5, '#fbf8f1'], [1, '#c2b9a6']]);
+      ctx.beginPath();
+      ctx.moveTo(-br * 0.5, -lift + br * 0.15); ctx.lineTo(br * 0.5, -lift + br * 0.15);
+      ctx.lineTo(br * 0.13, -lift + br * 0.45); ctx.lineTo(br * 0.1, br * 0.25); ctx.lineTo(-br * 0.1, br * 0.25); ctx.lineTo(-br * 0.13, -lift + br * 0.45);
+      ctx.closePath(); ctx.fill();
+    }
+    if (!o.noBall) drawBall(ctx, 0, -br - lift + br * 0.15, br);
+    // Grass round the ball in the rough, sand in a bunker.
+    if (o.lie === 'rough' || o.lie === 'trees') {
+      ctx.strokeStyle = 'rgba(46,96,40,0.95)';
+      ctx.lineWidth = 1.6;
+      for (var k = 0; k < 16; k++) {
+        var gx = -br * 1.5 + k * br * 0.2, ht = br * (0.55 + 0.4 * Math.abs(Math.sin(k * 2.3)));
+        ctx.beginPath(); ctx.moveTo(gx, br * 0.25); ctx.quadraticCurveTo(gx + br * 0.1, br * 0.2 - ht * 0.5, gx + br * 0.22 * Math.sin(k), br * 0.2 - ht); ctx.stroke();
+      }
+    } else if (o.lie === 'bunker') {
+      var sd = ctx.createRadialGradient(0, br * 0.1, 0, 0, br * 0.1, br * 1.5);
+      sd.addColorStop(0, 'rgba(222,203,154,0.95)'); sd.addColorStop(1, 'rgba(222,203,154,0)');
+      ctx.fillStyle = sd;
+      ctx.beginPath(); ctx.ellipse(0, br * 0.05, br * 1.5, br * 0.6, 0, 0, 2 * Math.PI); ctx.fill();
+    }
+    // The shaft, from the hosel at the heel up toward his hands (drawn first, under the head).
+    var hx = -hw * 0.47, hyH = hy - hw * 0.1, ang = kind === 'putter' ? -1.95 : -2.25, len = o.W * 0.5;   // up and to the left
+    var sx = hx + Math.cos(ang) * len, sy = hyH + Math.sin(ang) * len, graphite = kind === 'driver' || kind === 'wood' || kind === 'hybrid';
+    ctx.lineCap = 'round';
+    var fade = function (c0, c1) { var g = ctx.createLinearGradient(hx, hyH, sx, sy); g.addColorStop(0, c0); g.addColorStop(0.55, c0); g.addColorStop(1, c1); return g; };
+    ctx.strokeStyle = fade('rgba(0,0,0,0.3)', 'rgba(0,0,0,0)');
+    ctx.lineWidth = Math.max(3.5, hw * 0.06);
+    ctx.beginPath(); ctx.moveTo(hx, hyH); ctx.lineTo(sx, sy); ctx.stroke();
+    ctx.strokeStyle = graphite ? fade('rgba(52,58,64,1)', 'rgba(52,58,64,0)') : fade('rgba(214,220,226,1)', 'rgba(214,220,226,0)');
+    ctx.lineWidth = Math.max(2.2, hw * 0.036);
+    ctx.beginPath(); ctx.moveTo(hx, hyH); ctx.lineTo(sx, sy); ctx.stroke();
+    ctx.strokeStyle = graphite ? fade('rgba(150,160,170,0.6)', 'rgba(150,160,170,0)') : fade('rgba(255,255,255,0.85)', 'rgba(255,255,255,0)');
+    ctx.lineWidth = Math.max(0.8, hw * 0.01);
+    ctx.beginPath(); ctx.moveTo(hx + 0.6, hyH - 0.6); ctx.lineTo(sx + 0.6, sy - 0.6); ctx.stroke();
+    ctx.translate(-hw * 0.04, hy);
+    if (kind === 'driver' || kind === 'wood' || kind === 'hybrid') {
+      var d = kind === 'driver' ? 1 : kind === 'wood' ? 0.85 : 0.8, W = hw, Hh = hw * 0.27 * d;
+      // the skirt: the side of the head, just showing below the crown at the back
+      ctx.beginPath();
+      ctx.moveTo(-W * 0.5, -Hh * 0.1);
+      ctx.bezierCurveTo(-W * 0.56, Hh * 0.82, -W * 0.22, Hh * 1.17, W * 0.05, Hh * 1.15);
+      ctx.bezierCurveTo(W * 0.4, Hh * 1.12, W * 0.62, Hh * 0.56, W * 0.52, -Hh * 0.2);
+      ctx.closePath();
+      ctx.fillStyle = metal(ctx, 0, 0, 0, Hh * 1.3, [[0, '#2a2f34'], [1, '#08090a']]);
+      ctx.fill();
+      // the crown: wide and shallow, flatter along the face (the far edge)
+      ctx.beginPath();
+      ctx.moveTo(-W * 0.5, -Hh * 0.18);
+      ctx.bezierCurveTo(-W * 0.32, -Hh * 0.82, W * 0.3, -Hh * 0.88, W * 0.52, -Hh * 0.28);
+      ctx.bezierCurveTo(W * 0.6, Hh * 0.25, W * 0.34, Hh * 1.02, W * 0.04, Hh * 1.04);
+      ctx.bezierCurveTo(-W * 0.3, Hh * 1.02, -W * 0.56, Hh * 0.5, -W * 0.5, -Hh * 0.18);
+      ctx.closePath();
+      var cg = ctx.createRadialGradient(-W * 0.12, -Hh * 0.35, W * 0.05, 0, 0, W * 0.62);
+      cg.addColorStop(0, kind === 'hybrid' ? '#4b525a' : '#3b4148');
+      cg.addColorStop(0.55, '#1d2125');
+      cg.addColorStop(1, '#0d0f11');
+      ctx.fillStyle = cg;
+      ctx.fill();
+      // the skirt's edge and the face's top line catching the light
+      ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.strokeStyle = metal(ctx, -W * 0.45, 0, W * 0.5, 0, [[0, 'rgba(210,216,222,0.5)'], [0.5, 'rgba(245,247,249,0.95)'], [1, 'rgba(190,198,205,0.6)']]);
+      ctx.lineWidth = Math.max(1.2, W * 0.022);
+      ctx.beginPath();
+      ctx.moveTo(-W * 0.46, -Hh * 0.3);
+      ctx.bezierCurveTo(-W * 0.3, -Hh * 0.86, W * 0.3, -Hh * 0.92, W * 0.49, -Hh * 0.36);
+      ctx.stroke();
+      // a gloss across the crown, and a small gold alignment mark
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.beginPath(); ctx.ellipse(-W * 0.08, -Hh * 0.2, W * 0.3, Hh * 0.22, -0.15, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = '#e8c35f';
+      ctx.beginPath(); ctx.moveTo(-W * 0.03, -Hh * 0.66); ctx.lineTo(W * 0.03, -Hh * 0.66); ctx.lineTo(0, -Hh * 0.34); ctx.closePath(); ctx.fill();
+      // the hosel
+      ctx.fillStyle = '#16191c';
+      ctx.beginPath(); ctx.ellipse(-W * 0.46, -Hh * 0.26, W * 0.04, W * 0.055, -0.6, 0, 2 * Math.PI); ctx.fill();
+    } else if (kind === 'putter') {
+      var PW = hw, PH = hw * 0.2;
+      ctx.beginPath();
+      roundRectPath(ctx, -PW * 0.5, -PH * 0.6, PW, PH * 1.2, PH * 0.45);
+      ctx.fillStyle = metal(ctx, 0, -PH * 0.6, 0, PH * 0.6, [[0, '#f2f4f6'], [0.45, '#b9c1c8'], [1, '#6f7880']]);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-PW * 0.006 - 1, -PH * 0.58, 2.2, PH * 0.9);   // the sight line
+      ctx.fillStyle = '#e8c35f';
+      ctx.beginPath(); ctx.arc(PW * 0.32, PH * 0.05, Math.max(1.6, PH * 0.16), 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = metal(ctx, -PW * 0.5, 0, -PW * 0.38, 0, [[0, '#8d969e'], [1, '#e9ecef']]);
+      ctx.fillRect(-PW * 0.47, -PH * 0.9, PW * 0.07, PH * 0.6);   // the plumber's neck
+    } else {
+      // an iron or a wedge from behind: the top line, the satin back, the cavity with its badge
+      var IW = hw, IH = hw * (kind === 'wedge' ? 0.5 : 0.42);
+      ctx.beginPath();
+      ctx.moveTo(-IW * 0.5, IH * 0.42);
+      ctx.lineTo(IW * 0.3, IH * 0.5);
+      ctx.bezierCurveTo(IW * 0.52, IH * 0.52, IW * 0.58, -IH * 0.05, IW * 0.46, -IH * 0.42);
+      ctx.bezierCurveTo(IW * 0.4, -IH * 0.6, IW * 0.2, -IH * 0.58, IW * 0.05, -IH * 0.5);
+      ctx.lineTo(-IW * 0.44, -IH * 0.12);
+      ctx.bezierCurveTo(-IW * 0.52, -IH * 0.05, -IW * 0.56, IH * 0.3, -IW * 0.5, IH * 0.42);
+      ctx.closePath();
+      ctx.fillStyle = metal(ctx, 0, -IH * 0.6, 0, IH * 0.55, [[0, '#f5f7f9'], [0.35, '#c9d0d6'], [0.7, '#98a1a9'], [1, '#6c757d']]);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.28)'; ctx.lineWidth = 1; ctx.stroke();
+      // the cavity
+      ctx.beginPath();
+      ctx.moveTo(-IW * 0.36, IH * 0.22);
+      ctx.lineTo(IW * 0.28, IH * 0.28);
+      ctx.bezierCurveTo(IW * 0.42, IH * 0.28, IW * 0.44, -IH * 0.05, IW * 0.36, -IH * 0.25);
+      ctx.bezierCurveTo(IW * 0.3, -IH * 0.38, IW * 0.18, -IH * 0.36, IW * 0.06, -IH * 0.3);
+      ctx.lineTo(-IW * 0.32, -IH * 0.02);
+      ctx.closePath();
+      ctx.fillStyle = metal(ctx, 0, -IH * 0.38, 0, IH * 0.3, [[0, '#5d666e'], [1, '#2f353a']]);
+      ctx.fill();
+      // the badge: evergreen with a gold edge
+      ctx.fillStyle = '#0e4a31';
+      ctx.strokeStyle = '#e8c35f';
+      ctx.lineWidth = Math.max(1, IW * 0.016);
+      ctx.beginPath(); ctx.ellipse(IW * 0.02, IH * 0.08, IW * 0.13, IH * 0.12, -0.12, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+      // the top line, bright where the light catches it
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      ctx.lineWidth = Math.max(1, IW * 0.02);
+      ctx.beginPath(); ctx.moveTo(-IW * 0.43, -IH * 0.13); ctx.lineTo(IW * 0.05, -IH * 0.5); ctx.bezierCurveTo(IW * 0.2, -IH * 0.58, IW * 0.38, -IH * 0.58, IW * 0.45, -IH * 0.42); ctx.stroke();
+      // the hosel
+      ctx.fillStyle = metal(ctx, -IW * 0.52, 0, -IW * 0.4, 0, [[0, '#8d969e'], [1, '#eef1f3']]);
+      ctx.beginPath(); ctx.moveTo(-IW * 0.5, -IH * 0.05); ctx.lineTo(-IW * 0.41, -IH * 0.16); ctx.lineTo(-IW * 0.47, -IH * 0.32); ctx.lineTo(-IW * 0.55, -IH * 0.2); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
   }
 
   return {
@@ -974,6 +1326,8 @@
     course: course, rng: rng, FAIRWAY_HALF: FAIRWAY_HALF,
     drawCourse: drawCourse, drawShot: drawShot, drawFrame: drawFrame, COL: COL,
     fwd: fwd, offsetPoint: offsetPoint, place: place, unproject: unproject, fitTop: fitTop, fitBehind: fitBehind, fitLanding: fitLanding, landCut: landCut,
-    drawHole: drawHole, flagAt: flagAt, pill: pill, HCOL: HCOL, G_YDS: G_YDS
+    drawHole: drawHole, flagAt: flagAt, pill: pill, HCOL: HCOL, G_YDS: G_YDS,
+    fitAim: fitAim, fitPutt: fitPutt, introCams: introCams, drawAddress: drawAddress, drawBall: drawBall, clubKind: clubKindOf,
+    hud: function (ctx, cam, tr, t, view) { return drawHud(ctx, cam, hudLines(tr, t, null, view)); }
   };
 });
