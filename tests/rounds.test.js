@@ -144,3 +144,19 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
   eq(S.approaches.map((b) => b.n), [1, 0, 0, 0], 'the band is the shot into the green (90 yds), not the lay-up');
   eq(B.check(rnd([lay, go, goMiss]), []), [], 'second shots marked on the page check out');
 }
+
+// Item 19: “take one more club” only when the clubs’ typical carries were shorter than the yardages; otherwise the strike.
+{
+  const short = (club, yds) => hole({ tee: { to: 'fairway' }, app: { to: 'short', club, yds }, chips: 1, putts: 2 });
+  const carries = { '7i': 113, '8i': 104, '9i': 95 }, carry = (c) => carries[c] || null;
+  const under = B.stats([rnd([short('9i', 110), short('8i', 120), short('7i', 125), hole({ tee: { to: 'fairway' }, app: { to: 'long', club: '9i', yds: 90 }, chips: 1, putts: 2 })])]);
+  const c1 = B.callouts(under, { carry }).find((c) => c.key === 'miss-short');
+  ok(c1 && /typical carry was shorter than the yardage 3 of 3 times: next time, take one more club/.test(c1.text), `clubs that carry short of the yardage: take one more club (${c1 && c1.text})`);
+  const struck = B.stats([rnd([short('7i', 105), short('8i', 100), short('9i', 90)])]);
+  const c2 = B.callouts(struck, { carry }).find((c) => c.key === 'miss-short');
+  ok(c2 && !/one more club/.test(c2.text) && /the strike/.test(c2.text) && c2.focus === 'contact', `clubs that carry that far, still short: the strike (${c2 && c2.text})`);
+  const old = B.stats([rnd([short('9i', 110), short('8i', 120), short('7i', 125)], { v: 1 })]);
+  ok(!/one more club|strike/.test(B.callouts(old, { carry }).find((c) => c.key === 'miss-short').text), 'a version 1 round’s clubs may be the page’s suggestion: no advice from them');
+  const thin = B.stats([rnd([short('9i', 110), short('8i', 120), short('7i', 125)])]);
+  eq([thin.missClubs.length, B.callouts(thin, { carry: (c, course) => (course ? null : carry(c)) }).length > 0], [3, true], 'the misses keep their club, yardage and course (for the thin air)');
+}

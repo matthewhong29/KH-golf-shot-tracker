@@ -1761,7 +1761,7 @@ section('Game: a yardage chart (M2’s), until range sessions replace it');
   eq([S.holes, S.score, S.over, S.fairways.hit, S.fairways.of, S.greens.hit, S.misses.n, S.misses.short, S.threePutts, S.scramble.made, S.scramble.of, JSON.stringify(S.parts), B.weakness(S).tied, /^r-20261129-1-[a-z0-9]{4}$/.test(round.id)],
     [9, 41, 5, 5, 8, 3, 4, 3, 1, 2, 6, '{"tee":3,"approach":3,"short":-1,"putting":0}', ['tee', 'approach'], true],
     'a round’s numbers: score, fairways, greens, missed greens and their sides, three-putts, par saves; off the tee and approach shots cost 3 each, named together');
-  ok(B.callouts(S).some((c) => c.key === 'miss-short' && /take one more club/.test(c.text)), 'most missed greens short: “take one more club”');
+  ok(B.callouts(S).some((c) => c.key === 'miss-short' && !/take one more club/.test(c.text)), 'most missed greens short, but no clubs marked to set against the yardages: no “take one more club”');
   eq([B.weakness(B.stats([{ cards: [hole({ tee: { to: 'fairway' }, app: { to: 'green' }, putts: 2 })] }])), B.stats([]).holes], [null, 0], 'a clean card has no weakness; no rounds, no numbers');
   const two = B.stats([round, round]);
   eq([two.rounds, two.holes, B.weakness(two).per18], [2, 18, 6], 'over several rounds the weakness is per 18 holes played');

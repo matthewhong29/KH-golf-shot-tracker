@@ -4961,7 +4961,7 @@
   // sums: fairways, greens, putts, scrambling, and where the strokes over par went. Rounds
   // are kept on this phone, not in the data files.
   const BK = window.GolfBook;
-  const BK_FOCUS = { tee: ['straight', 'strike', 'games'], approach: ['contact', 'fit', 'speed', 'strike'], short: ['short'], putting: ['short'] };
+  const BK_FOCUS = { tee: ['straight', 'strike', 'games'], approach: ['contact', 'fit', 'speed', 'strike'], short: ['short'], putting: ['short'], contact: ['contact', 'strike'] };
   const BK_SEARCH = { tee: 'golf driving accuracy drills', approach: 'golf approach shot distance control drills', short: 'golf chipping up and down drills', putting: 'golf putting drills' };
   const BK_FIRST = [[3, '3 ft or less'], [5, '5'], [8, '8'], [12, '12'], [20, '20'], [30, '30'], [45, '40+']];
   // The fairway drawing (200 × 244): the tee at y 230, 320 yds up at y 10. The green
@@ -5125,13 +5125,14 @@
     const lead = !w || !w.clear ? (S.over <= 0 ? 'No strokes over par: a clean card.' : w ? 'Nothing stands out yet: no part cost clearly more than the others. A few more holes will show the pattern.' : 'Nothing stands out yet. A few more holes will show the pattern.')
       : w.tied.length > 1 ? `<strong>${esc(bkAnd(w.names))}</strong> cost the most: ${per(w.strokes)} ${per(w.strokes) === 1 ? 'stroke' : 'strokes'} each${n > 1 ? ' per 18 holes' : ''}${S.over > 0 ? `, of the ${per(S.over)} over par` : ''}.`
       : `<strong>${esc(w.name)}</strong> cost the most: ${per(w.strokes)} ${per(w.strokes) === 1 ? 'stroke' : 'strokes'}${n > 1 ? ' per 18 holes' : ''}${S.over > 0 ? ` of the ${per(S.over)} over par` : ''}.`;
-    const calls = BK.callouts(S);
+    const calls = BK.callouts(S, { carry: (club, course) => { const v = bkCarries()[club]; return C.isNum(v) ? v * bkAir({ course }) : null; } });
+    const tips = TIPS[playerId], drills = (want) => (tips && Array.isArray(tips.focus) ? (BK_FOCUS[want] || [want]).map((id) => tips.focus.find((x) => x.id === id)).find(Boolean) : null);
     return `<div class="card bk-strokes">
       <div class="card-head"><span class="head-ico">${icon('target')}</span><h3 class="card-title">${esc(title)}</h3></div>
       <p class="bk-lead">${lead}</p>
       <ul class="bk-bars" aria-label="Strokes over par by part of the game${n > 1 ? ', per 18 holes' : ''}">${bars}</ul>
       <p class="hint">Strokes over par${n > 1 ? ', per 18 holes played' : ''}: a missed green counts one to the approach, chips and bunker shots after it count to the short game, putts over two to putting.</p>
-      ${calls.length ? `<ul class="bk-calls">${calls.map((c) => `<li>${esc(c.text)}</li>`).join('')}</ul>` : ''}
+      ${calls.length ? `<ul class="bk-calls">${calls.map((c) => { const f = c.focus ? drills(c.focus) : null; return `<li>${esc(c.text)}${f ? ` <button type="button" class="link-btn" data-action="goto-tip" data-goto="${esc(f.id)}">See the drills</button>` : ''}</li>`; }).join('')}</ul>` : ''}
       ${w && w.clear ? bkWorkHtml(w) : ''}
     </div>`;
   }

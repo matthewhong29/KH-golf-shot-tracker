@@ -198,6 +198,16 @@
     var misses = holes.filter(function (h) { return h.missedGreen && h.appTo && h.appTo !== 'green'; }), mp = { short: 0, long: 0, left: 0, right: 0 };
     misses.forEach(function (h) { var q = missParts(h.appTo); mp.short += q.short; mp.long += q.long; mp.left += q.left; mp.right += q.right; });
     S.misses = { n: misses.length, short: mp.short, long: mp.long, left: mp.left, right: mp.right };
+    // the misses whose club and yardage are known (a club he tapped: version 2 rounds), so a
+    // callout can set the club's typical carry against the yardage
+    S.missClubs = [];
+    rounds.forEach(function (r) {
+      if (!(r.v >= 2)) return;
+      (r.cards || []).forEach(function (c) {
+        var p = holeParts(c), y = appYds(c);
+        if (p.done && p.missedGreen && c.app && c.app.club && isNum(y) && MISS.indexOf(p.appTo) >= 0) S.missClubs.push(Object.assign({ club: c.app.club, yds: y, course: r.course || null }, missParts(p.appTo)));
+      });
+    });
     var sc = holes.filter(function (h) { return h.scramble !== null; });
     S.scramble = { made: sc.filter(function (h) { return h.scramble; }).length, of: sc.length };
     var ss = holes.filter(function (h) { return h.sandSave !== null; });
@@ -254,19 +264,31 @@
       share: S.over > 0 ? v / S.over : 1, clear: v >= 2 && (next === undefined || v >= S.parts[next] + 1) };
   }
 
-  // What stands out, in a sentence or two each, only where the card shows it clearly.
+  // What stands out, in a sentence or two each, only where the card shows it clearly. opts.carry
+  // (club, course): the club's typical carry there (null when unknown), so "take one more club"
+  // is said only when the clubs' carries were shorter than the yardages (and "one less" when
+  // longer); misses short with clubs that carry far enough point to the strike instead.
   function pct(a, b) { return b ? Math.round(100 * a / b) : 0; }
-  function callouts(S) {
+  function callouts(S, opts) {
     var out = [];
     if (!S || !S.holes) return out;
-    var f = S.fairways, m = S.misses, k;
+    var f = S.fairways, m = S.misses, k, carry = opts && typeof opts.carry === 'function' ? opts.carry : function () { return null; };
     if (f && f.left + f.right >= 3) {
       var side = f.right > f.left ? 'right' : 'left', n = Math.max(f.left, f.right);
       if (n >= 0.7 * (f.left + f.right)) out.push({ key: 'drive-side', text: 'Missed drives go ' + side + ': ' + n + ' of ' + (f.left + f.right) + '.' });
     }
     if (m && m.n >= 3) {
-      var dirs = [['short', 'short', 'take one more club'], ['long', 'long', 'take one less club'], ['left', 'left', null], ['right', 'right', null]];
-      dirs.forEach(function (d) { if (m[d[0]] >= 0.6 * m.n && m[d[0]] >= 3) out.push({ key: 'miss-' + d[0], text: 'Most missed greens were ' + d[1] + ': ' + m[d[0]] + ' of ' + m.n + (d[2] ? '. Next time, ' + d[2] + '.' : '.') }); });
+      ['short', 'long', 'left', 'right'].forEach(function (d) {
+        if (!(m[d] >= 0.6 * m.n && m[d] >= 3)) return;
+        var o = { key: 'miss-' + d, text: 'Most missed greens were ' + d + ': ' + m[d] + ' of ' + m.n + '.' };
+        if (d === 'short' || d === 'long') {
+          var known = (S.missClubs || []).filter(function (q) { return q[d] && isNum(carry(q.club, q.course)); });
+          var off = known.filter(function (q) { var v = carry(q.club, q.course); return d === 'short' ? v < q.yds : v > q.yds; });
+          if (known.length >= 2 && off.length >= 0.6 * known.length) o.text += ' The club’s typical carry was ' + (d === 'short' ? 'shorter' : 'longer') + ' than the yardage ' + off.length + ' of ' + known.length + ' times: next time, take one ' + (d === 'short' ? 'more' : 'less') + ' club.';
+          else if (known.length >= 2 && d === 'short') { o.text += ' The clubs carry that far on the range, so it’s more likely the strike than the club.'; o.focus = 'contact'; }
+        }
+        out.push(o);
+      });
     }
     if (S.threePutts >= 2) out.push({ key: 'three-putts', text: S.threePutts + ' three-putts' + (S.rounds > 1 ? ' in ' + S.rounds + ' rounds' : '') + '.' });
     var short = S.firstPutts && S.firstPutts[0];
