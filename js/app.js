@@ -660,7 +660,8 @@
     renderHeader();
     renderGoals();
     renderBanner();
-    $$('nav.tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === ui.tab)));
+    // The sections are pages (each has its own address, like #rounds): the one shown is aria-current.
+    $$('nav.tabs button').forEach((b) => { if (b.dataset.tab === ui.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     fitTabs();
     $$('section.view').forEach((v) => { v.hidden = v.dataset.view !== ui.tab; });
     pageHead();
