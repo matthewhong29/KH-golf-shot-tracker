@@ -91,8 +91,12 @@ function unserve() { return new Promise((res) => { if (!srv) return res(); srv.o
     s = await state();
     check(s.app && s.app !== old, `with signal, the new page loads at once (${old} → ${s.app})`);
     await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); if (r) await r.update(); });
-    await page.waitForFunction(async (v) => { const k = await caches.keys(); return k.some((x) => x.endsWith('shell-' + v)) && k.filter((x) => /:shell-/.test(x)).length === 1; },
-      (fs.readFileSync(path.join(SITE, 'sw.js'), 'utf8').match(/const VERSION = '([0-9a-f]+)'/) || [])[1], { timeout: 10000, polling: 300 }).catch(() => {});
+    // the new worker installs (its scripts), takes over and drops the old caches: wait for that
+    const v = (fs.readFileSync(path.join(SITE, 'sw.js'), 'utf8').match(/const VERSION = '([0-9a-f]+)'/) || [])[1];
+    for (let t0 = Date.now(); Date.now() - t0 < 20000; await page.waitForTimeout(300)) {
+      const done = await page.evaluate(async (ver) => { const r = await navigator.serviceWorker.getRegistration(); const k = await caches.keys(); return !!r && !r.installing && !r.waiting && k.filter((x) => /:shell-/.test(x)).join() === k.find((x) => x.endsWith(':shell-' + ver)); }, v);
+      if (done) break;
+    }
     c = await caches();
     const shells = Object.keys(c).filter((k) => /:shell-/.test(k));
     check(shells.length === 1 && c[shells[0]].some((u) => u.endsWith(s.app)), `the new worker keeps the new scripts and dropped the old cache (${shells.join(', ')})`);

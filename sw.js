@@ -10,7 +10,10 @@
      new address.
    - A course's map and heights (js/courses/*): cached the first time they're used.
    - Anything from another site (GitHub's API, Google Fonts, YouTube) and everything else goes
-     straight to the network and is never cached. */
+     straight to the network and is never cached.
+   The versioned cache (this version's page and scripts) is opened only when the worker installs
+   (reads use caches.match with its name, which never creates it): an old worker still answering
+   during an update writes only to the shared caches, so it can't bring back one that's dropped. */
 'use strict';
 const VERSION = '14cfc62e';
 const SHELL = [
@@ -30,7 +33,8 @@ const SHELL = [
 
 // This site's caches only (other sites on the same github.io origin share the cache storage).
 const PREFIX = 'hgolf:' + new URL(self.registration.scope).pathname + ':';
-const SHELL_CACHE = PREFIX + 'shell-' + VERSION, DATA_CACHE = PREFIX + 'data', COURSE_CACHE = PREFIX + 'courses';
+const SHELL_CACHE = PREFIX + 'shell-' + VERSION, RUNTIME_CACHE = PREFIX + 'runtime', DATA_CACHE = PREFIX + 'data', COURSE_CACHE = PREFIX + 'courses';
+const KEEP = [SHELL_CACHE, RUNTIME_CACHE, DATA_CACHE, COURSE_CACHE];
 const at = (p) => new URL(p, self.registration.scope).href;
 
 self.addEventListener('install', (e) => {
@@ -38,9 +42,14 @@ self.addEventListener('install', (e) => {
     .then((c) => c.addAll(SHELL.map((u) => new Request(at(u), { cache: 'reload' }))))
     .then(() => self.skipWaiting()));
 });
+// The old caches go: this site's older versions, and scripts kept on the way that this version
+// doesn't use.
 self.addEventListener('activate', (e) => {
+  const mine = SHELL.map(at);
   e.waitUntil(caches.keys()
-    .then((keys) => Promise.all(keys.filter((k) => k.indexOf(PREFIX) === 0 && [SHELL_CACHE, DATA_CACHE, COURSE_CACHE].indexOf(k) < 0).map((k) => caches.delete(k))))
+    .then((keys) => Promise.all(keys.filter((k) => k.indexOf(PREFIX) === 0 && KEEP.indexOf(k) < 0).map((k) => caches.delete(k))))
+    .then(() => caches.open(RUNTIME_CACHE))
+    .then((c) => c.keys().then((ks) => Promise.all(ks.filter((k) => mine.indexOf(k.url) < 0).map((k) => c.delete(k)))))
     .then(() => self.clients.claim()));
 });
 
@@ -58,16 +67,16 @@ self.addEventListener('fetch', (e) => {
 });
 
 // The page: always asked of the site (revalidating, past the browser's 10-minute cache), and its
-// copy kept for when there's no signal.
+// newest copy kept for when there's no signal.
 async function page(req) {
-  const c = await caches.open(SHELL_CACHE);
+  const c = await caches.open(RUNTIME_CACHE);
   try {
     const r = await fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' });
     if (r.redirected) return Response.redirect(r.url, 302);
     if (r.ok) await c.put(at('index.html'), r.clone());
     return r;
   } catch (err) {
-    return (await c.match(at('index.html'))) || Response.error();
+    return (await c.match(at('index.html'))) || (await caches.match(at('index.html'), { cacheName: SHELL_CACHE })) || Response.error();
   }
 }
 // A data file: the site's copy when it can be had (an error like a 500 comes through as it is);
@@ -101,15 +110,11 @@ async function courseFile(req, url) {
   return r;
 }
 // A stamped script: its address changes with its contents, so the cached copy is the right one.
+// One this version didn't install (a newer page's, fetched before its worker is in) is kept too.
 async function script(req) {
-  const c = await caches.open(SHELL_CACHE);
-  const hit = await c.match(req.url);
+  const hit = (await caches.match(req.url, { cacheName: SHELL_CACHE })) || (await caches.match(req.url, { cacheName: RUNTIME_CACHE }));
   if (hit) return hit;
-  try {
-    const r = await fetch(req);
-    if (r.ok) await c.put(req.url, r.clone());
-    return r;
-  } catch (err) {
-    return (await caches.match(req.url)) || Response.error();
-  }
+  const r = await fetch(req);
+  if (r.ok) await (await caches.open(RUNTIME_CACHE)).put(req.url, r.clone());
+  return r;
 }

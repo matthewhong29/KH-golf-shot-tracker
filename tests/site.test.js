@@ -143,7 +143,7 @@ ok(/localStorage\.setItem\(GH_TOKEN, token\); \} catch \(e\) \{ throw new Error\
   eq(listed, ['index.html'].concat(tags), 'the worker keeps index.html and exactly the scripts index.html asks for');
   eq(shellList(html).length, tags.length + 1, 'shellList reads them from index.html');
   ok(/if \(url\.origin !== scope\.origin \|\| url\.pathname\.indexOf\(scope\.pathname\) !== 0\) return;/.test(sw) && /if \(req\.method !== 'GET'\) return;/.test(sw), 'requests to other sites (and anything but GET) never reach the worker’s caches');
-  ok(/fetch\(req\.url, \{ cache: 'no-cache'/.test(sw) && /headers\.set\('X-Offline-Copy', '1'\)/.test(sw) && /k\.indexOf\(PREFIX\) === 0 && \[SHELL_CACHE, DATA_CACHE, COURSE_CACHE\]\.indexOf\(k\) < 0/.test(sw),
+  ok(/fetch\(req\.url, \{ cache: 'no-cache'/.test(sw) && /headers\.set\('X-Offline-Copy', '1'\)/.test(sw) && /k\.indexOf\(PREFIX\) === 0 && KEEP\.indexOf\(k\) < 0/.test(sw) && !/caches\.open\(SHELL_CACHE\)\)\.put|await c\.put[^\n]*\n[^\n]*SHELL_CACHE/.test(sw),
     'the page is revalidated with the site every time; old caches (only this site’s) go when a new worker takes over');
   ok(/navigator\.serviceWorker\.register\('sw\.js'\)/.test(app) && /worker-src 'self'/.test(html), 'app.js registers it, and the CSP allows a worker from the site');
 }
