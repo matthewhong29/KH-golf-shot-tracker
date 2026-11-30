@@ -1883,8 +1883,15 @@
     const a = C.fmtDate(ds[0], { short: true }), b = C.fmtDate(ds[ds.length - 1], { short: true });
     return a === b ? a : `${a}–${b}`;
   }
-  // "your last 3 sessions" or "your Nov 12, 2026 session"
-  function poolWords(sel) { return sel.sessions.length > 1 ? `your last ${sel.sessions.length} sessions` : `your ${C.fmtDate(sel.session.date)} session`; }
+  // How his latest session with the club went, from its goals' counts ("Your Nov 22 session: 12 of 26
+  // in the zone, 15 of 26 on line, 25 of 26 solid."), and where the numbers to aim for come from.
+  function sessionWords(iso) { return C.fmtDate(iso, { short: String(iso || '').slice(0, 4) === todayISO().slice(0, 4) }); }
+  function howItWent(sel, G) {
+    const cnt = (id, words) => { const g = G.goals.find((x) => x.id === id); return g && g.of ? `${g.n} of ${g.of} ${words}` : ''; };
+    const how = [cnt('carry', 'in the zone'), cnt('line', 'on line'), cnt('contact', 'solid')].filter(Boolean).join(', ');
+    const from = sel.sessions.length > 1 ? `your last ${sel.sessions.length} sessions` : sel.sessions[0] === sel.session ? 'that session' : `your ${sessionWords(sel.sessions[0].date)} session`;
+    return `Your ${sessionWords(sel.session.date)} session${how ? `: ${how}` : ''}. The numbers to aim for come from ${from}.`;
+  }
   function numOrNull(id) { const el = $('#' + id); const v = el ? parseFloat(el.value) : NaN; return isFinite(v) ? v : null; }
   function readCheckInputs() {
     ui.check = Object.assign({}, ui.check, { carry: numOrNull('ckCarry'), ball: numOrNull('ckBall'), launch: numOrNull('ckLaunch'), off: numOrNull('ckOff') });
@@ -1936,7 +1943,7 @@
     return `
       ${clubHead(c)}
       ${sel.chart ? `<p class="note cc-chart">Your yardage chart says ${esc(chartNum(sel.chart.carry_yds))} yds, the number to play until a range session from ${esc(C.fmtDate(data.yardageChart.date, { short: true }))} on has this club. The numbers below are from your range shots before it (${esc(dateSpan(sel.sessions))}).</p>` : ''}
-      <p class="cc-shots">How it went in your ${esc(C.fmtDate(sel.session.date))} session; the numbers to aim for come from ${esc(poolWords(sel))}${r ? ` (${plural(r.n, 'best-struck shot')} of ${plural(sel.pooled.shots.length, 'shot')})` : ''}.</p>
+      <p class="cc-shots">${esc(howItWent(sel, G))}</p>
       ${flags.length ? `<div class="work-box">${NW_PILL}<ul>${flags.map((f) => `<li>${esc(cap(f.text))}.</li>`).join('')}</ul></div>` : ''}
       <h4 class="cc-sub">Aim for</h4>
       <ul class="aim-list targets">${aim.map((a) => `<li><span class="aim-ico">${icon(a[0])}</span><span class="aim-k">${esc(a[1])}</span><span class="aim-v">${esc(a[3])}</span>
