@@ -843,6 +843,21 @@
     if (typeof j.content !== 'string' || !j.content || j.encoding === 'none') return { text: await ghRequest('GET', path, null, token, true), sha: j.sha };
     return { text: b64decode(j.content), sha: j.sha };
   }
+  // Can this key save to the repo? Any key can read a public repo, so reading proves nothing.
+  // Making a blob needs Contents: write, and makes no commit: no branch or file changes (the
+  // same small text every time, so it's one unreferenced object that GitHub tidies away).
+  function ghCanWrite(token) {
+    return ghRequest('POST', 'git/blobs', { content: 'The H Golf Shot Tracker: checking the key can save', encoding: 'utf-8' }, token)
+      .catch((e) => { if (e.status === 403 || e.status === 404) e.readOnly = true; throw e; });
+  }
+  // Why a key couldn't be added, in words that say what to change on GitHub.
+  function ghKeyText(e) {
+    const name = esc(github.repo.split('/')[1]);
+    if (e && e.readOnly) return `This key can read the repo but can’t save to it. On GitHub, edit the key: under Repository access pick ${name}, and under Permissions change Contents to “Read and write”. Then paste it here again.`;
+    if (e && e.status === 401) return 'GitHub didn’t accept the key. Check it was copied in full, or make a new one (it may have expired).';
+    if (e && (e.status === 403 || e.status === 404)) return `This key can’t open ${name}. On GitHub, edit the key and pick ${name} under Repository access.`;
+    return ghErrorText(e);
+  }
   function ghErrorText(e) {
     if (e && e.status === 401) return 'GitHub didn’t accept the key. It may have expired; make a new one in Data & backup.';
     if (e && (e.status === 403 || e.status === 404)) return 'The key can’t write to the repo. It needs Contents: Read and write for KH-golf-shot-tracker.';
@@ -4915,6 +4930,7 @@
           </ol>
           <div class="field"><label for="ghTokenInput">GitHub key</label><input id="ghTokenInput" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…"></div>
           <button class="btn block" data-action="gh-connect">Save key on this phone</button>
+          <p class="gh-msg" id="ghKeyMsg" role="alert" hidden></p>
           <p class="hint">The key stays in this phone’s browser and is never added to the site or the repo. It can only change files in ${esc(github.repo.split('/')[1])}, and you can delete it on GitHub any time.</p>`}
       </div>
       <div class="card"><h3 class="card-title">Backup</h3>
@@ -5925,9 +5941,12 @@
       const input = $('#ghTokenInput');
       const token = input ? input.value.trim() : '';
       if (!token) { toast('Paste the GitHub key first'); if (input) input.focus(); return; }
+      const say = (t) => { const m = $('#ghKeyMsg'); if (m) { m.textContent = t; m.hidden = !t; } };
+      say('');
       b.disabled = true; b.textContent = 'Checking the key…';
       try {
-        await ghGetFile(playerInfo().file, token);
+        await ghGetFile(playerInfo().file, token); // it can read the file,
+        await ghCanWrite(token);                   // and save to the repo (without making a commit)
         try { localStorage.setItem(GH_TOKEN, token); } catch (e) { throw new Error('storage'); }
         ghError = '';
         toast('Key saved. Goals and rounds on this phone now save to GitHub.');
@@ -5935,7 +5954,9 @@
         syncGoals();
         syncRounds(true);
       } catch (e) {
-        toast(e.message === 'storage' ? 'This browser won’t save the key (private mode?).' : ghErrorText(e));
+        const t = e.message === 'storage' ? 'This browser won’t save the key (private mode?).' : ghKeyText(e);
+        say(t.replace(/&amp;/g, '&'));
+        toast(e && e.readOnly ? 'This key can’t save to the repo yet' : t.replace(/&amp;/g, '&'));
         b.disabled = false; b.textContent = 'Save key on this phone';
       }
     },

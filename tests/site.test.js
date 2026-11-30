@@ -115,3 +115,11 @@ ok(/if \(!bundle && bundleStatus === 'loading'\) \{\s*el\.innerHTML = `<div clas
 // keeping the sha from the metadata, so saves keep working as the file grows.
 ok(/if \(typeof j\.content !== 'string' \|\| !j\.content \|\| j\.encoding === 'none'\) return \{ text: await ghRequest\('GET', path, null, token, true\), sha: j\.sha \};/.test(app) && /Accept: raw \? 'application\/vnd\.github\.raw'/.test(app),
   'a data file past 1 MB is read raw from GitHub, with the sha from its metadata');
+
+// A key is saved only when it can save: any key can read a public repo, so the check makes a blob
+// (Contents: write; no commit, no branch changes) and says what to change on GitHub when it can't.
+{
+  const connect = (app.match(/async 'gh-connect'\(b\) \{[\s\S]*?\n {4}\},/) || [''])[0];
+  ok(/await ghGetFile\(playerInfo\(\)\.file, token\);[^\n]*\n\s*await ghCanWrite\(token\);[^\n]*\n\s*try \{ localStorage\.setItem\(GH_TOKEN, token\);/.test(connect), 'gh-connect reads the file, then checks it can write, before saving the key');
+  ok(/ghRequest\('POST', 'git\/blobs', \{ content: [^}]*encoding: 'utf-8' \}, token\)/.test(app) && /can read the repo but can’t save to it/.test(app) && /id="ghKeyMsg" role="alert"/.test(app), 'the write check is a blob (no commit), and a read-only key gets a clear note in the card');
+}
