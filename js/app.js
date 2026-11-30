@@ -56,7 +56,7 @@
 
   function freshUI() {
     return {
-      tab: savedTab(), scope: null, dispClub: 'All', progClub: null, progMetric: 'carry_yds', statClub: null, openTip: null,
+      tab: savedTab(), scope: null, dispClub: 'All', progClub: null, progMetric: 'carry_yds', progCmp: 'auto', statClub: null, openTip: null,
       rp: { club: 'All', idx: 0, speed: 1, view: 'tee', best: false },
       game: { setup: false, card: false, dir: null },
       book: { setup: false, open: null, set: null, home: false, kept: null },
@@ -2129,26 +2129,44 @@
     return { value: '—', sub: '' };
   }
   // Baseline and latest side by side, with the change, for the metric on the chart.
-  function progKpis(P, m) {
+  function progKpis(P, m, word) {
     if (P.rows.length < 2 || !P.baseline || !P.latest || P.baseline === P.latest) return '';
-    const b = P.baseline, l = P.latest;
+    const b = P.baseline, l = P.latest, since = `since ${C.fmtDate(b.session.date, { short: true })}`;
+    word = word || 'Baseline';
     const lb = (word, r) => `${word} · ${C.fmtDate(r.session.date, { short: true })}`;
     if (m.key === C.SOLID_METRIC.key) {
       const pa = C.solidPct(b.entry), pl = C.solidPct(l.entry);
       const v = (pc, e) => (pc == null ? { value: '—', sub: 'ranges only' } : { value: C.roundHalfEven(pc, 0) + '%', meter: pc, sub: `${C.solidCount(e)} of ${e.shots.length}` });
       const t = pa != null && pl != null ? C.trend('solid_pct', solidStat(b.entry), solidStat(l.entry)) : null;
-      const extra = t ? trendBadge(t) + `<span class="kpi-s">${esc(C.fmtSigned(C.roundHalfEven(pl, 0) - C.roundHalfEven(pa, 0), 0))} points since the baseline</span>` : '';
-      return `<div class="kpis">${kpi(Object.assign({ label: lb('Baseline', b) }, v(pa, b.entry)))}${kpi(Object.assign({ label: lb('Latest', l), html: extra }, v(pl, l.entry)))}</div>`;
+      const extra = t ? trendBadge(t) + `<span class="kpi-s">${esc(C.fmtSigned(C.roundHalfEven(pl, 0) - C.roundHalfEven(pa, 0), 0))} points ${since}</span>` : '';
+      return `<div class="kpis">${kpi(Object.assign({ label: lb(word, b) }, v(pa, b.entry)))}${kpi(Object.assign({ label: lb('Latest', l), html: extra }, v(pl, l.entry)))}</div>`;
     }
     const a = C.metricStat(b.entry, m.key), c = C.metricStat(l.entry, m.key);
     const t = C.trend(m.key, a, c, { window: C.launchWindow(P.club || ui.progClub, data.equipment) });
     let change = '';
     if (!m.dir && a && c && C.isNum(a.avg) && C.isNum(c.avg) && !a.summaryOnly && !c.summaryOnly) {
       const txt = C.fmtSigned(c.avg - a.avg, m.dec);
-      change = `${txt}${m.unit === '°' ? '°' : ' ' + m.unit} since the baseline`;
+      change = `${txt}${m.unit === '°' ? '°' : ' ' + m.unit} ${since}`;
     }
     const extra = trendBadge(t) + (change ? `<span class="kpi-s">${esc(change)}</span>` : '');
-    return `<div class="kpis">${kpi(Object.assign({ label: lb('Baseline', b) }, progValue(m, a)))}${kpi(Object.assign({ label: lb('Latest', l), html: extra }, progValue(m, c)))}</div>`;
+    return `<div class="kpis">${kpi(Object.assign({ label: lb(word, b) }, progValue(m, a)))}${kpi(Object.assign({ label: lb('Latest', l), html: extra }, progValue(m, c)))}</div>`;
+  }
+  // What Progress sets the latest beside: the baseline, the previous session, or the first one with
+  // shots (5 or more when there is one). By default the baseline, unless it kept only ranges (Dad's
+  // Aug 9): then the first with shots, since ranges can't say better or worse. Choices that are the
+  // same session as one before them are left out.
+  function progCompare(P) {
+    const all = [['base', P.baseline, 'Baseline'], ['prev', P.prev, 'Previous'], ['first', P.first, 'First']], opts = [];
+    all.forEach(([id, row, word]) => {
+      if (!row || row === P.latest) return;
+      const same = opts.find((o) => o.row === row);
+      if (same) same.alias.push(id); else opts.push({ id, row, word, alias: [id] });
+    });
+    const rangesBase = !!P.baseline && !P.baseline.entry.shots.length;
+    let pick = opts.find((o) => o.alias.indexOf(ui.progCmp) >= 0);
+    const auto = !pick;
+    if (!pick) pick = (rangesBase && opts.find((o) => o.alias.indexOf('first') >= 0)) || opts[0] || null;
+    return { opts, pick, auto, rangesBase };
   }
   function renderProgress() {
     const el = $('#view-progress');
@@ -2165,21 +2183,27 @@
     const m = metrics.find((x) => x.key === ui.progMetric);
     const base = baselineSession();
     const rangeOnly = P.rows.filter((r) => !r.entry.shots.length).map((r) => C.fmtDate(r.session.date));
+    const cmp = progCompare(P), pk = cmp.pick, PC = pk ? Object.assign({}, P, { baseline: pk.row }) : P;
+    const day = (r) => C.fmtDate(r.session.date, { short: true });
+    const cmpSeg = cmp.opts.length > 1 ? `<span class="label" id="progCmpL" style="margin-top:6px">Compare with</span>
+        <div class="seg prog-cmp" role="group" aria-labelledby="progCmpL">${cmp.opts.map((o) => `<button type="button" data-action="prog-cmp" data-cmp="${o.id}" aria-pressed="${o === pk}">${esc(o.word)} · ${esc(day(o.row))}</button>`).join('')}</div>` : '';
     el.innerHTML = `
       <div class="filters">
         <span class="label">Club</span>
         <div class="chips" role="group" aria-label="Club">${clubs.map((c) => `<button class="chip" data-action="prog-club" data-club="${esc(c)}" aria-pressed="${c === club}">${esc(c)}</button>`).join('')}</div>
         <label for="progMetric" style="margin-top:6px">Metric</label>
         <select id="progMetric" data-change="prog-metric">${metrics.map((x) => `<option value="${x.key}"${x.key === m.key ? ' selected' : ''}>${esc(x.label)}${x.key === C.SOLID_METRIC.key ? ' %' : ''}</option>`).join('')}</select>
+        ${cmpSeg}
       </div>
-      ${P.fallback && P.baseline ? `<p class="note" style="margin-bottom:14px">${base ? `The ${esc(C.fmtDate(base.date))} baseline has no ${esc(club)}, so` : 'No baseline session is set, so'} the first ${esc(club)} session (${esc(C.fmtDate(P.baseline.session.date))}) is its baseline.</p>` : ''}
-      ${P.baseline && P.latest && typeof P.baseline.session.equipment === 'string' && P.baseline.session.equipment && P.baseline.session.equipment !== P.latest.session.equipment
-        ? `<p class="note" style="margin-bottom:14px">The ${esc(C.fmtDate(P.baseline.session.date))} baseline was hit with ${esc(P.baseline.session.equipment)}, so some of the change since then is the clubs, not just the swing.</p>` : ''}
-      <div class="card"><h3 class="card-title">${esc(club)}: ${esc(m.label.toLowerCase())}${m.key === C.SOLID_METRIC.key ? ' %' : ''} by session</h3>${progKpis(P, m)}<div class="chart" id="progChart"></div>
+      ${pk && cmp.auto && cmp.rangesBase && pk.id !== 'base' ? `<p class="note" style="margin-bottom:14px">The ${esc(C.fmtDate(P.baseline.session.date))} baseline kept only ranges, which can’t say better or worse, so this compares your latest with ${pk.id === 'first' ? 'your first session with shots' : 'your previous session'} (${esc(day(pk.row))}). Pick Baseline to set the ranges side by side.</p>` : ''}
+      ${pk && pk.id === 'base' && P.fallback && P.baseline ? `<p class="note" style="margin-bottom:14px">${base ? `The ${esc(C.fmtDate(base.date))} baseline has no ${esc(club)}, so` : 'No baseline session is set, so'} the first ${esc(club)} session (${esc(C.fmtDate(P.baseline.session.date))}) is its baseline.</p>` : ''}
+      ${pk && P.latest && typeof pk.row.session.equipment === 'string' && pk.row.session.equipment && pk.row.session.equipment !== P.latest.session.equipment
+        ? `<p class="note" style="margin-bottom:14px">The ${esc(C.fmtDate(pk.row.session.date))} session was hit with ${esc(pk.row.session.equipment)}, so some of the change since then is the clubs, not just the swing.</p>` : ''}
+      <div class="card"><h3 class="card-title">${esc(club)}: ${esc(m.label.toLowerCase())}${m.key === C.SOLID_METRIC.key ? ' %' : ''} by session</h3>${pk ? progKpis(PC, m, pk.word) : ''}<div class="chart" id="progChart"></div>
         <p class="hint">${m.key === C.SOLID_METRIC.key ? `Share of shots that weren’t likely mis-hits${P.rows.some((r) => r.entry.outliers.length) ? ' (outliers count as solid)' : ''}.` : `Bar: lowest to highest. Dot and number: average. Solid shots only${P.rows.some((r) => r.entry.outliers.length) ? ', leaving out outliers' : ''}.`}${m.dir ? ' Feet; L = left, R = right.' : ''}${rangeOnly.length ? ` ${esc(rangeOnly.join(', '))} recorded ranges only, so ${rangeOnly.length > 1 ? 'their' : 'its'} numbers include any mis-hits and ${rangeOnly.length > 1 ? 'their' : 'its'} solid-contact rate is unknown.` : ''}</p></div>
-      ${P.rows.length < 2 || P.baseline === P.latest
+      ${P.rows.length < 2 || !pk
         ? `<div class="card"><p class="note">${P.rows.length < 2 ? `Only one session with the ${esc(club)} so far.` : `Only one session with ${C.PROGRESS_MIN} or more shots of the ${esc(club)} so far.`} Progress shows up after the next one.</p></div>`
-        : `<h2>Since the baseline</h2><div class="card">${progTable(P)}</div>`}
+        : `<h2>Since ${esc(C.fmtDate(pk.row.session.date))}</h2><div class="card">${progTable(PC, pk.word)}</div>`}
     `;
     drawProgress($('#progChart'), P, m.key, measureCharts({ p: '#progChart' }).p);
   }
@@ -2188,7 +2212,7 @@
     if (s.allMis) return `<span class="v">—</span><span class="n">all ${s.total} were mis-hits</span>`;
     return (C.isNum(s.avg) ? `<span class="v">${esc(C.fmtAvg(m, s.avg))}</span>` : '') + `<span class="r">${esc(C.fmtRange(s.min, s.max, m.dir))}</span>`;
   }
-  function progTable(P) {
+  function progTable(P, word) {
     const b = P.baseline, l = P.latest;
     const pa = C.solidPct(b.entry), pl = C.solidPct(l.entry);
     const pctCell = (p, e) => p == null ? '<span class="v">—</span><span class="n">unknown (ranges only)</span>' : `<span class="v">${C.roundHalfEven(p, 0)}%</span><span class="r">${C.solidCount(e)} of ${e.shots.length}</span>`;
@@ -2217,7 +2241,7 @@
       return `<tr><th scope="row">${esc(m.label)}${m.unit ? `<span class="u">${esc(unitLabel(m))}</span>` : ''}</th><td>${statCell(m, a)}</td><td>${statCell(m, c)}${trendBadge(t)}${change ? `<span class="chg">${esc(change)}</span>` : ''}</td></tr>`;
     }).join('');
     const head = (r, label) => `${label}<span class="u">${esc([C.fmtDate(r.session.date, { short: true }), C.shortDevice(r.session.device), sessTag(r.session)].filter(Boolean).join(' · '))}</span>`;
-    return `<div class="table-wrap"><table class="matrix cmp"><thead><tr><th scope="col">Metric</th><th scope="col">${head(b, 'Baseline')}</th><th scope="col">${head(l, 'Latest')}</th></tr></thead><tbody>${solidRow}${rows}</tbody></table></div>
+    return `<div class="table-wrap"><table class="matrix cmp"><thead><tr><th scope="col">Metric</th><th scope="col">${head(b, word || 'Baseline')}</th><th scope="col">${head(l, 'Latest')}</th></tr></thead><tbody>${solidRow}${rows}</tbody></table></div>
       <p class="hint trend-key"><span class="trend better l2">${trendIcon({ dir: 'better', level: 2 })}<span aria-hidden="true">Better</span></span> <span class="trend worse l2">${trendIcon({ dir: 'worse', level: 2 })}<span aria-hidden="true">Worse</span></span>
         Up arrows mean better since the baseline and down arrows worse: one arrow is a small change, three a big one. An arrow shows only when the change is bigger than the spread of his shots could make by luck, so a few more shots one way don’t count as better or worse. Launch is better when it moves toward the club’s target window; curve and offline when shots finish closer to the line on average. When the baseline kept only ranges, the longest shots are set side by side with no arrow, since a longer list of shots has a longer longest. Peak height, landing and hang time get no arrow, since higher isn’t always better.</p>
       <p class="hint">Each cell shows the average (when individual shots exist), then lowest–highest, from solid shots. Changes are latest minus baseline.</p>`;
@@ -6618,6 +6642,7 @@
       if (d) d.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0);
     },
     'prog-club'(b) { ui.progClub = b.dataset.club; renderProgress(); },
+    'prog-cmp'(b) { ui.progCmp = b.dataset.cmp; renderProgress(); },
     'goto-notes'(b) { Object.assign(ui, { tab: 'sessions', sessionsView: 'list', sessionId: b.dataset.id, editNotes: true, addMode: null }); render(); window.scrollTo(0, 0); },
     'open-data'() { ui.sessionsView = 'data'; ui.sessionId = null; renderSessions(); window.scrollTo(0, 0); },
     'close-data'() { ui.sessionsView = 'list'; renderSessions(); window.scrollTo(0, 0); },
