@@ -766,8 +766,10 @@
     parkNote(box, parked ? DISP_PARK : '');
   }
 
-  // Average miss by club: bars grow left or right from the target line; values in a column.
-  // Clubs in `flagged` (average miss 10+ yds) sit on a soft "needs work" band.
+  // Average miss by club: bars grow left or right from the target line; values in a column. A thin
+  // line through each bar spans the middle 80% of its solid shots (10th to 90th percentile), so a club
+  // that misses both ways shows it even when its average is near the line. Clubs in `flagged` (an
+  // average miss of 10+ yds, or under half the shots within 10 yds) sit on a soft "needs work" band.
   function drawMiss(el, rows, flagged, width) {
     flagged = flagged || new Set();
     const anyFlag = rows.some((r) => flagged.has(r.club));
@@ -776,7 +778,8 @@
     const rowH = narrow ? (anyFlag ? 84 : 66) : anyFlag ? 66 : 54, padL = narrow ? 12 : 62, padR = narrow ? 12 : 88;
     const H = top + rows.length * rowH + axisH;
     const vals = rows.map((r) => r.st.avg / 3);
-    const D = Math.max(5, ...vals.map(Math.abs)) * 1.08;
+    const bands = rows.map((r) => (r.st.n >= 3 ? [C.quantile(r.st.values, 0.1) / 3, C.quantile(r.st.values, 0.9) / 3] : null));
+    const D = Math.max(5, ...vals.map(Math.abs), ...bands.filter(Boolean).map((b) => Math.max(Math.abs(b[0]), Math.abs(b[1])))) * 1.08;
     const x = lin(-D, D, padL, W - padR), cx = x(0);
     const g = [];
     rows.forEach((r, i) => { if (flagged.has(r.club)) g.push(`<rect class="nwband" x="1" y="${f1(top + i * rowH + 3)}" width="${f1(W - 2)}" height="${rowH - 6}" rx="10"/>`); });
@@ -796,11 +799,14 @@
           : `M${f1(cx)} ${f1(y0)}H${f1(x1 + rr)}Q${f1(x1)} ${f1(y0)} ${f1(x1)} ${f1(y0 + rr)}V${f1(y1 - rr)}Q${f1(x1)} ${f1(y1)} ${f1(x1 + rr)} ${f1(y1)}H${f1(cx)}Z`;
       }
       const left = leftOut(r.e.mis.filter((s) => C.isNum(s.offline_ft)).length, r.e.outliers.filter((s) => C.isNum(s.offline_ft)).length);
+      const band = bands[i], within = r.st.values.filter((ft) => Math.abs(ft) <= C.GOALS.lineFt).length;
       const tip = tipAttr([`${dirU(v, 'yds', 1)} (${dirU(r.st.avg, 'ft', 1)})`, `${r.club} average miss · ${plural(r.st.n, 'solid shot')}`,
-        `Range ${C.fmtRange(r.st.min, r.st.max, true)} ft`, left ? `Leaves out ${left}` : '']);
+        band ? `Middle 80%: ${C.fmtRange(band[0], band[1], true)} yds` : '', `${within} of ${r.st.n} within 10 yds of the line`, left ? `Leaves out ${left}` : '']);
       if (narrow) g.push(text('rowlbl', padL, y0r + 24, r.club));
       else g.push(text('rowlbl', padL - 12, cy + 6, r.club, 'end'));
-      g.push(`<g class="pt" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}" ${barBox(Math.min(cx, x1) - 4, Math.max(cx, x1) + 4, cy - h / 2, cy + h / 2)}>${path ? `<path class="bar" d="${path}"/>` : ''}</g>`);
+      const bx0 = band ? x(band[0]) : x1, bx1 = band ? x(band[1]) : x1;
+      const whisker = band ? line('band', bx0, cy, bx1, cy) + line('band', bx0, cy - 7, bx0, cy + 7) + line('band', bx1, cy - 7, bx1, cy + 7) : '';
+      g.push(`<g class="pt" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}" ${barBox(Math.min(cx, x1, bx0) - 4, Math.max(cx, x1, bx1) + 4, cy - h / 2, cy + h / 2)}>${path ? `<path class="bar" d="${path}"/>` : ''}${whisker}</g>`);
       if (narrow) {
         g.push(text('val', W - padR, y0r + 24, C.fmtDir(v, 1), 'end'));
         if (flagged.has(r.club)) g.push(text('nwtext', padL, y0r + 46, 'needs work'));
@@ -1904,8 +1910,9 @@
     const flagsBy = {};
     clubs.forEach((c) => { flagsBy[c] = C.needsWork(entries[c]); });
     if (!ui.statClub || clubs.indexOf(ui.statClub) < 0) ui.statClub = clubs[0];
-    // (the average-miss rule only: a club that sprays both ways can average near the line)
-    const dirFlagged = new Set(clubs.filter((c) => flagsBy[c].some((f) => f.key === 'offline_ft')));
+    // a club that misses on average, or sprays both ways (its average can sit near the line)
+    const dirFlagged = new Set(clubs.filter((c) => flagsBy[c].some((f) => f.key === 'offline_ft' || f.key === 'offline_spread')));
+    const spreadFlagged = clubs.some((c) => dirFlagged.has(c) && flagsBy[c].some((f) => f.key === 'offline_spread')), avgFlagged = clubs.some((c) => flagsBy[c].some((f) => f.key === 'offline_ft'));
     const work = hl.find((h) => h.id === 'work');
     const replayItems = rpItems(sc.sessions);
     const clubChips = clubs.map((c) => {
@@ -1956,7 +1963,7 @@
       <div class="card"><div class="chart" id="gapChart"></div>
         ${gapHint(entries, clubs, hasMis, hasOut)}</div>
       ${disp}
-      ${missRows.length >= 2 ? `<h2>Average miss by club</h2><div class="card"><div class="chart" id="missChart"></div><p class="hint">Average offline of solid shots${hasOut ? ' (outliers left out)' : ''}, in yards. Bars to the right are misses right of the target line.${missRows.some((r) => dirFlagged.has(r.club)) ? ` Clubs marked “needs work” average ${C.NEEDS_WORK.missYds} yds or more off line.` : ''}</p></div>` : ''}
+      ${missRows.length >= 2 ? `<h2>Average miss by club</h2><div class="card"><div class="chart" id="missChart"></div><p class="hint">Bars: the average offline of solid shots${hasOut ? ' (outliers left out)' : ''}, in yards; to the right means right of the target line. The thin line through each bar spans the middle 80% of its shots, so a club that misses both ways shows it even when its average sits near the line.${missRows.some((r) => dirFlagged.has(r.club)) ? ` Clubs marked “needs work” ${[avgFlagged ? `average ${C.NEEDS_WORK.missYds} yds or more off line` : '', spreadFlagged ? 'finish fewer than half their shots within 10 yds of it' : ''].filter(Boolean).join(', or ')}.` : ''}</p></div>` : ''}
       ${sc.session ? `<h2>Coaching notes</h2><div class="card">${notes.length ? `<ul class="plain">${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : '<p class="empty">No coaching notes for this session.</p>'}
         <div class="row-actions"><button class="btn small ghost" data-action="goto-notes" data-id="${esc(sc.session.id)}">${notes.length ? 'Edit notes' : 'Add notes'}</button></div></div>` : ''}
     `;
