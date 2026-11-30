@@ -165,6 +165,7 @@
       baseline_session_id: local.baselineSessionId != null ? (local.baselineSessionId || null) : (b.baseline_session_id || null),
       goals: C.mergeGoals(b.personal_goals, local.goals),
       swingNotes: (Array.isArray(b.swing_notes) ? b.swing_notes : []).filter((x) => x && typeof x.note === 'string' && x.note.trim()),
+      dataQuality: C.asList(b.data_quality),
       reviews: (Array.isArray(b.swing_reviews) ? b.swing_reviews : [])
         .filter((r) => r && r.id && Array.isArray(r.frames) && r.frames.length).map(safeReview).filter((r) => r.frames.length)
         .sort((x, y) => String(y.date || '').localeCompare(String(x.date || ''))),
@@ -4933,10 +4934,42 @@
       e.gone && e.gone.length ? (e.added && e.added.length ? e.gone.length : plural(e.gone.length, 'shot')) + ' deleted' : ''].filter(Boolean);
     return parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0];
   }
+  // A session's notes on its data, in plain words: its notes (data caveats), what its summary leaves
+  // out (summary_note), the numbers worked out rather than measured (estimated), and what's known
+  // only about groups of its shots (group_details), like M2's August sessions.
+  function numText(k, v) {
+    const m = C.METRIC[k], u = m ? (m.unit === '°' ? '°' : m.unit ? ' ' + m.unit : '') : '';
+    const t = C.isNum(v) ? C.fmtRaw(v) : typeof v === 'string' ? v.trim().replace(/^(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)$/, '$1–$2') : '';
+    return t ? t + u : '';
+  }
+  function rangeText(k, r) {
+    if (!r || typeof r !== 'object') return numText(k, r);
+    if (C.isNum(r.min) && C.isNum(r.max)) return numText(k, r.min === r.max ? r.min : `${r.min}-${r.max}`);
+    return C.isNum(r.avg) ? numText(k, r.avg) + ' average' : '';
+  }
+  function joinAnd(a) { return a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0] || ''; }
+  function dataNotes(s) {
+    const out = C.asList(s.notes);
+    if (typeof s.summary_note === 'string' && s.summary_note.trim()) out.push(s.summary_note.trim());
+    const est = s.estimated && typeof s.estimated === 'object' ? Object.keys(s.estimated).map((k) => { const t = numText(k, s.estimated[k]); return t ? `${keyName(k).toLowerCase()} ${t}` : ''; }).filter(Boolean) : [];
+    if (est.length) out.push(`Worked out from other numbers, not measured: ${joinAnd(est)}.`);
+    (Array.isArray(s.group_details) ? s.group_details : []).forEach((g) => {
+      if (!g || typeof g !== 'object' || !Array.isArray(g.shots) || !g.shots.length) return;
+      const nums = Object.keys(g).filter((k) => !/^(shots|label|note|carry_note)$/.test(k)).map((k) => { const t = rangeText(k, g[k]); return t ? `${keyName(k).toLowerCase()} ${t}` : ''; }).filter(Boolean);
+      const extra = [g.note, g.carry_note].filter((x) => typeof x === 'string' && x.trim());
+      out.push(`Shot${g.shots.length > 1 ? 's' : ''} ${joinAnd(g.shots.map(String))}${g.label ? ` (${g.label})` : ''}${nums.length ? ': ' + nums.join(', ') : ''}${extra.length ? `; ${extra.join('; ')}` : ''}.`);
+    });
+    return out;
+  }
+  // The player's notes on all of his data (M2's data_quality), under a session's own.
+  function dataQualityHtml() {
+    const q = data.dataQuality || [];
+    return q.length ? `<h4 class="dq-h">About all of ${esc(playerName())}’s data</h4>${listHtml(q)}` : '';
+  }
   function listHtml(items) { return items.length ? `<ul class="plain">${items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''; }
   function renderSessionDetail(el, s) {
     const n = shotCount(s);
-    const dataNotes = C.asList(s.notes);
+    const dnotes = dataNotes(s);
     const notMeasured = Array.isArray(s.metrics_not_available) ? s.metrics_not_available.map((k) => keyName(k).toLowerCase()) : [];
     const coaching = C.asList(s.coaching_notes);
     if (!ui.addMode) ui.addMode = n ? 'enter' : 'paste';
@@ -4957,7 +4990,7 @@
              <div class="row-actions"><button class="btn small" data-action="save-notes">Save notes</button><button class="btn small ghost" data-action="cancel-notes">Cancel</button></div>`
           : (listHtml(coaching) || '<p class="empty">No coaching notes yet.</p>')}
       </div>
-      ${dataNotes.length || notMeasured.length ? `<div class="card"><h3>Data notes</h3>${listHtml(dataNotes)}${notMeasured.length ? `<p class="hint">Not measured: ${esc(notMeasured.join(', '))}.</p>` : ''}</div>` : ''}
+      ${dnotes.length || notMeasured.length || (data.dataQuality || []).length ? `<div class="card"><h3>Data notes</h3>${listHtml(dnotes)}${notMeasured.length ? `<p class="hint">Not measured: ${esc(notMeasured.join(', '))}.</p>` : ''}${dataQualityHtml()}</div>` : ''}
       ${s.screen_averages ? screenAvgCard(s) : ''}
       ${C.hasSummary(s) ? summaryCard(s) : ''}
       <div class="card">
