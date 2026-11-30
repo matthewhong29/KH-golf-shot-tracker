@@ -56,7 +56,7 @@
       tab: savedTab(), scope: null, dispClub: 'All', progClub: null, progMetric: 'carry_yds', statClub: null, openTip: null,
       rp: { club: 'All', idx: 0, speed: 1, view: 'tee', best: false },
       game: { setup: false, card: false, dir: null },
-      book: { setup: false, open: null, set: null },
+      book: { setup: false, open: null, set: null, home: false, kept: null },
       goalsEdit: false, goalsAll: false, goalSrc: 'me', practiceClub: null, check: {}, practiceView: 'range', rvFrame: {}, rvMarks: true,
       sessionsView: 'list', sessionId: null, newSession: false, addMode: null, editNotes: false,
       entry: { club: null, other: false, dir: { curve_ft: null, offline_ft: null } },
@@ -5074,8 +5074,18 @@
       if (r) { el.innerHTML = bkSummaryHtml(r); return; }
       ui.book.open = null;
     }
-    if (cur) { el.innerHTML = bkHoleHtml(cur); bkThumb(cur); bkClubsInView(); return; }
+    if (cur && !ui.book.home) { el.innerHTML = bkHoleHtml(cur); bkThumb(cur); bkClubsInView(); return; }
     el.innerHTML = bkMainHtml(s);
+  }
+  // The round in progress (or a finished one being changed), on top of the tab's page.
+  function bkCurHtml(r) {
+    const n = bkPlayed(r), over = r.cards.filter((x) => BK.holeParts(x).done).reduce((t, x) => t + BK.scoreOf(x) - x.par, 0), p = dateParts(r.date);
+    return `<div class="card bk-cur">
+        <p class="bk-kick">${r.reopened ? `Changing your ${p ? `${p.mon} ${p.day} ` : ''}round` : 'Round in progress'}</p>
+        <h3>${esc(r.name)}</h3>
+        <p>${n ? `${bkToPar(over)} after ${plural(n, 'hole')}` : 'No holes marked yet'} · ${esc(bkDate(r.date))}</p>
+        <button class="btn block primary" data-action="bk-resume">${icon('flag')}<span>Back to hole ${r.cards[bkClamp(r.idx | 0, 0, r.cards.length - 1)].n}</span></button>
+      </div>`;
   }
 
   // ----- The tab: start a round, where the strokes go, the rounds so far -----
@@ -5087,15 +5097,15 @@
   // pull them down); the latest round stands in when there's no such round yet.
   const BK_MIN_HOLES = 9;
   function bkMainHtml(s) {
-    const done = bkDone(s), full = done.filter((r) => bkPlayed(r) >= BK_MIN_HOLES), recent = (full.length ? full : done).slice(0, full.length ? 5 : 1), S = BK.stats(recent);
+    const cur = bkCur(s), done = bkDone(s), full = done.filter((r) => bkPlayed(r) >= BK_MIN_HOLES), recent = (full.length ? full : done).slice(0, full.length ? 5 : 1), S = BK.stats(recent);
     const hero = `<div class="card bk-hero">
         <p class="bk-kick">${done.length ? 'Your stat book' : 'Stat book'}</p>
         <h3>${done.length ? 'Playing today?' : 'Keep a stat book on the course'}</h3>
         <p>${done.length ? 'Mark each hole as you go, and see where the strokes went.' : 'Mark each hole as you play: where the drive finished, the approach’s yardage and whether it found the green, then the chips and the putts. After the round it shows where the strokes went.'}</p>
         <button class="btn block primary" data-action="bk-new">${icon('flag')}<span>Start a round</span></button>
       </div>`;
-    if (!done.length) return hero + `<p class="hint bk-keep" id="bkSync">${bkSyncHtml(s, null)}</p>`;
-    return `${hero}
+    if (!done.length) return (cur ? bkCurHtml(cur) : '') + hero + `<p class="hint bk-keep" id="bkSync">${bkSyncHtml(s, null)}</p>`;
+    return `${cur ? bkCurHtml(cur) : ''}${hero}
       <h2>Where your strokes go</h2>
       ${bkStrokesHtml(S, recent.length > 1 ? `Your last ${recent.length} rounds` : 'Your round')}
       ${bkKpisHtml(S)}
@@ -5232,6 +5242,7 @@
     bkStore(s);
     ui.book.setup = false;
     ui.book.set = null;
+    ui.book.home = false;
     renderRounds();
     bkScroll();
   }
@@ -5241,8 +5252,10 @@
   function bkHoleHtml(r) {
     const i = bkClamp(r.idx | 0, 0, r.cards.length - 1), c = r.cards[i], course = r.course && COURSES ? COURSES.get(r.course) : null, def = course ? course.holes[c.n - 1] : null;
     const doneCards = r.cards.filter((x) => BK.holeParts(x).done), over = doneCards.reduce((t, x) => t + BK.scoreOf(x) - x.par, 0);
-    const prev = r.cards[i - 1], next = r.cards[i + 1];
-    return `<div class="bk-rh">
+    const prev = r.cards[i - 1], next = r.cards[i + 1], day = dateParts(r.date);
+    return `<button class="back" data-action="bk-home">${icon('chevron')}Rounds</button>
+      ${r.reopened ? `<div class="bk-banner" role="status"><span>Changing your ${day ? `${day.mon} ${day.day} ` : ''}round</span><button class="btn small primary" data-action="bk-quit">${icon('check')}<span>Done</span></button></div>` : ''}
+      <div class="bk-rh">
         <div class="bk-rh-txt"><p class="bk-rh-k">${esc(r.name)}${r.teeName ? ` · ${esc(r.teeName)} tees` : ''}</p>
           <p class="bk-rh-t">${doneCards.length ? `${bkToPar(over)} after ${plural(doneCards.length, 'hole')}` : `${plural(r.cards.length, 'hole')} to play`}</p></div>
         <button class="btn small ghost" data-action="bk-card">Scorecard</button>
@@ -5587,6 +5600,8 @@
       gmScrollOnLoad = ui.tab === 'game' && !ui.game.setup && !!gmState().round;
     },
     player(b) { if (b.dataset.id !== playerId) switchPlayer(b.dataset.id); },
+    'bk-home'() { ui.book.home = true; renderRounds(); window.scrollTo(0, 0); },
+    'bk-resume'() { ui.book.home = false; ui.book.open = null; renderRounds(); bkScroll(); },
     'bk-new'() { ui.book.setup = true; ui.book.set = { date: todayISO() }; ui.book.open = null; renderRounds(); window.scrollTo(0, 0); },
     'bk-cancel'() { ui.book.setup = false; ui.book.set = null; renderRounds(); window.scrollTo(0, 0); },
     'bk-set'(b) { ui.book.set = Object.assign(ui.book.set || {}, { [b.dataset.k]: b.dataset.v }); renderRounds(); },
@@ -5719,6 +5734,7 @@
       s.cur = r.id;
       bkStore(s);
       ui.book.open = null;
+      ui.book.home = false;
       renderRounds();
       bkScroll();
     },
