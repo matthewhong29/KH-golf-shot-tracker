@@ -110,8 +110,8 @@ main{max-width:760px;margin:0 auto;padding:0 16px;position:relative}
 
 /* ----- Form controls ----- */
 label,.label{display:block;font-size:16px;font-weight:650;color:var(--ink-2);margin-bottom:6px}
-input,select,textarea{width:100%;font-size:1.05rem;background:var(--surface);border:1.5px solid var(--line-2);border-radius:12px;padding:12px 14px;min-height:54px;box-shadow:0 1px 2px rgba(16,24,40,.05),inset 0 1px 0 rgba(255,255,255,.6);transition:border-color .15s,box-shadow .15s}
-@media (hover:hover){input:hover,select:hover,textarea:hover{border-color:var(--border-strong)}}
+input,select,textarea{width:100%;font-size:1.05rem;background:var(--surface);border:1.5px solid var(--border-strong);border-radius:12px;padding:12px 14px;min-height:54px;box-shadow:0 1px 2px rgba(16,24,40,.05),inset 0 1px 0 rgba(255,255,255,.6);transition:border-color .15s,box-shadow .15s}
+@media (hover:hover){input:hover,select:hover,textarea:hover{border-color:var(--muted)}}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--g500);box-shadow:var(--ring)}
 select{appearance:none;-webkit-appearance:none;padding-right:48px;font-weight:650;cursor:pointer;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230b7a4b' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
@@ -123,7 +123,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
 .req{color:var(--warn)}
 .chips{display:flex;flex-wrap:wrap;gap:10px}
-.chip{display:inline-flex;align-items:center;justify-content:center;font-size:1.05rem;font-weight:650;padding:8px 18px;min-height:48px;min-width:60px;border-radius:999px;border:1.5px solid var(--line-2);background:var(--surface);color:var(--ink-2);cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.05);transition:background-color .15s,border-color .15s,color .15s,box-shadow .15s,transform .1s}
+.chip{display:inline-flex;align-items:center;justify-content:center;font-size:1.05rem;font-weight:650;padding:8px 18px;min-height:48px;min-width:60px;border-radius:999px;border:1.5px solid var(--border-strong);background:var(--surface);color:var(--ink-2);cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.05);transition:background-color .15s,border-color .15s,color .15s,box-shadow .15s,transform .1s}
 @media (hover:hover){.chip:hover{border-color:var(--g400);color:var(--g700)}}
 .chip:active{transform:translateY(1px)}
 .chip[aria-pressed="true"]{background:var(--g600);border-color:var(--g600);color:#fff;font-weight:700;box-shadow:none}

@@ -44,3 +44,11 @@ const css = (html.match(/<style>([\s\S]*?)<\/style>/) || ['', ''])[1];
   const sel = ['.players', '.seg', '.pv'].map((k) => (css.match(new RegExp(k.replace('.', '\\.') + ' button\\[aria-pressed="true"\\]\\{([^}]*)\\}')) || ['', ''])[1]);
   ok(sel.every((r) => /color:var\(--g700\)/.test(r) && /inset 0 0 0 2px var\(--g600\)/.test(r)), 'the players, .seg and .pv selected segments share the green text and ring');
 }
+
+// A field's edge at 3:1 or more on white (WCAG 1.4.11): inputs, selects and chips use --border-strong.
+{
+  const lum = (hex) => { const c = hex.match(/\w\w/g).map((h) => parseInt(h, 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const strong = (css.match(/--border-strong:(#[0-9a-f]{6})/) || [])[1];
+  ok(strong && (1.05 / (lum(strong) + 0.05)) >= 3, `--border-strong (${strong}) is at least 3:1 on white`);
+  ok(/\ninput,select,textarea\{[^}]*border:1\.5px solid var\(--border-strong\)/.test(css) && /\n\.chip\{[^}]*border:1\.5px solid var\(--border-strong\)/.test(css), 'inputs, selects, textareas and chips have that edge');
+}
