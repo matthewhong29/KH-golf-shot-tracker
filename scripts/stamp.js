@@ -4,6 +4,8 @@
 // GitHub Pages lets phones keep files for 10 minutes, so without it a phone that just loaded
 // the new page could run it with the old scripts. With it, a changed script has a new address
 // and is fetched fresh, while unchanged ones stay cached.
+// It also writes the service worker's list (sw.js: index.html and each stamped script) and its
+// version, so a deploy that changes a script installs a new worker on the phones.
 // Run it after changing any file under js/:   node scripts/stamp.js
 // (node tests/core.test.js fails while a stamp is out of date.)
 'use strict';
@@ -16,6 +18,9 @@ const INDEX = path.join(ROOT, 'index.html');
 const TAG = /<script src="(js\/[\w.-]+\.js)(?:\?v=[0-9a-f]*)?"><\/script>/g;
 const COURSES = path.join(ROOT, 'js', 'courses.js');
 const FILE = /'(js\/courses\/[\w.-]+\.js)(?:\?v=[0-9a-f]*)?'/g;
+const SW = path.join(ROOT, 'sw.js');
+const SW_VERSION = /const VERSION = '[0-9a-f]*';/;
+const SW_SHELL = /const SHELL = \[[^\]]*\];/;
 
 function hashOf(src) {
   return crypto.createHash('sha1').update(fs.readFileSync(path.join(ROOT, src))).digest('hex').slice(0, 8);
@@ -28,6 +33,16 @@ function stamped(html) {
 function stampedCourses(src) {
   return src.replace(FILE, (m, f) => `'${f}?v=${hashOf(f)}'`);
 }
+// What the service worker keeps for no signal: index.html and every script it asks for, as stamped.
+function shellList(html) {
+  return ['index.html'].concat(Array.from(html.matchAll(/<script src="(js\/[\w.-]+\.js\?v=[0-9a-f]+)"><\/script>/g), (m) => m[1]));
+}
+// sw.js with that list, and a version from it (a new list, a new worker).
+function swStamped(sw, html) {
+  const list = shellList(html), version = crypto.createHash('sha1').update(list.join('\n')).digest('hex').slice(0, 8);
+  return sw.replace(SW_VERSION, `const VERSION = '${version}';`)
+    .replace(SW_SHELL, `const SHELL = [\n${list.map((u) => `  '${u}'`).join(',\n')}\n];`);
+}
 
 if (require.main === module) {
   // the courses' files first: stamping them changes js/courses.js, and so its own stamp
@@ -38,5 +53,9 @@ if (require.main === module) {
   const n = (html.match(TAG) || []).length;
   if (out === html) console.log(`✓ index.html: all ${n} script stamps are current`);
   else { fs.writeFileSync(INDEX, out); console.log(`✓ index.html: stamped ${n} scripts`); }
+  // the service worker's list, from index.html as it now is
+  const sw = fs.readFileSync(SW, 'utf8'), swOut = swStamped(sw, out);
+  if (swOut === sw) console.log(`✓ sw.js: its list of ${shellList(out).length} files is current`);
+  else { fs.writeFileSync(SW, swOut); console.log(`✓ sw.js: listed ${shellList(out).length} files, version ${(swOut.match(SW_VERSION) || [''])[0].slice(17, 25)}`); }
 }
-module.exports = { stamped, stampedCourses, hashOf };
+module.exports = { stamped, stampedCourses, hashOf, shellList, swStamped };

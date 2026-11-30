@@ -128,3 +128,22 @@ ok(/if \(typeof j\.content !== 'string' \|\| !j\.content \|\| j\.encoding === 'n
 // when a key is saved, and at start when this phone holds goals, rounds or sessions saved nowhere else.
 ok(/localStorage\.setItem\(GH_TOKEN, token\); \} catch \(e\) \{ throw new Error\('storage'\); \}\s*keepStorage\(\);/.test(app) && /if \(unsavedHere\(\)\) keepStorage\(\);/.test(app) && /st\.persisted\(\)\.then\(\(yes\) => yes \|\| st\.persist\(\)\)/.test(app),
   'navigator.storage.persist() is asked for when a key is saved and when there are unsaved changes at start');
+
+// The service worker: stamp.js keeps its list (index.html and each stamped script) and version in
+// step with index.html, so a deploy that changes a script installs a new worker. Its rules: the page
+// and the data files from the network first (the last copy only with no signal, a data file's marked),
+// stamped scripts from the cache, a course's files kept once used, other sites never touched.
+// (node scripts/offline-check.js runs it in a browser: no signal, and a new deploy.)
+{
+  const { swStamped, shellList } = require('../scripts/stamp.js');
+  const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
+  ok(swStamped(sw, html) === sw, 'sw.js’s list and version are current (run node scripts/stamp.js)');
+  const listed = eval((sw.match(/const SHELL = (\[[^\]]*\]);/) || [])[1] || '[]');
+  const tags = Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g), (m) => m[1]);
+  eq(listed, ['index.html'].concat(tags), 'the worker keeps index.html and exactly the scripts index.html asks for');
+  eq(shellList(html).length, tags.length + 1, 'shellList reads them from index.html');
+  ok(/if \(url\.origin !== scope\.origin \|\| url\.pathname\.indexOf\(scope\.pathname\) !== 0\) return;/.test(sw) && /if \(req\.method !== 'GET'\) return;/.test(sw), 'requests to other sites (and anything but GET) never reach the worker’s caches');
+  ok(/fetch\(req\.url, \{ cache: 'no-cache'/.test(sw) && /headers\.set\('X-Offline-Copy', '1'\)/.test(sw) && /k\.indexOf\(PREFIX\) === 0 && \[SHELL_CACHE, DATA_CACHE, COURSE_CACHE\]\.indexOf\(k\) < 0/.test(sw),
+    'the page is revalidated with the site every time; old caches (only this site’s) go when a new worker takes over');
+  ok(/navigator\.serviceWorker\.register\('sw\.js'\)/.test(app) && /worker-src 'self'/.test(html), 'app.js registers it, and the CSP allows a worker from the site');
+}

@@ -6378,6 +6378,11 @@
   setURL();
   try { localStorage.setItem(LS + '.lastPlayer', playerId); } catch (e) { /* ignore */ }
   if (unsavedHere()) keepStorage();
+  // The service worker (sw.js) keeps the page, its scripts and the last data files, so the page
+  // opens with no signal; when online it always gets the newest page from the site.
+  if ('serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) {
+    window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* private mode, or blocked */ }); });
+  }
   render();
   fetchBundle();
   setTimeout(gmPrefetch, 1500);
