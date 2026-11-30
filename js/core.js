@@ -672,11 +672,12 @@
   // missing offline counts as on line). So a weak shot that rolls out straight doesn't
   // make the list, and a long, straight one does. Lowest score first; on a tie, the
   // faster ball speed first. Up to n (10) of them.
-  function bestShots(entry, club, equip, n) {
+  // aim: the pure-strike carry to rank against, when the page has his usual one (Practice's).
+  function bestShots(entry, club, equip, n, aim) {
     if (!entry || !entry.solid) return [];
     var win = launchWindow(club, equip), floor = win ? win[0] - 4 : -Infinity;
-    var ref = strikeReference(entry, club, equip);
-    var aim = ref ? ref.carry : median(entry.solid.map(function (s) { return s.carry_yds; }));
+    var ref = isNum(aim) ? null : strikeReference(entry, club, equip);
+    if (!isNum(aim)) aim = ref ? ref.carry : median(entry.solid.map(function (s) { return s.carry_yds; }));
     if (!isNum(aim)) return [];
     return entry.solid
       .filter(function (s) { return isNum(s.carry_yds) && !(isNum(s.launch_deg) && s.launch_deg < floor); })
@@ -711,7 +712,7 @@
     if (!entry || !entry.shots || !entry.shots.length) return null;
     var goals = [], g = {};
     function add(x) { goals.push(x); g[x.id] = x; }
-    var ref = strikeReference(entry, club, equip);
+    var ref = opts && opts.ref !== undefined ? opts.ref : strikeReference(entry, club, equip);
     var solidCarry = entry.solid.map(function (s) { return s.carry_yds; }).filter(isNum);
     if (solidCarry.length) {
       var center = roundHalfEven(opts && isNum(opts.typical) ? opts.typical : median(solidCarry), 0), half = minCarryWindow(club);

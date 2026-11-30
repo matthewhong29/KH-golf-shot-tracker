@@ -1445,7 +1445,11 @@
     const e = entries[club], other = otherClubs(sess, club), eq = other ? null : data.equipment;
     const flags = C.needsWork(e);
     const flagKeys = new Set(flags.map((f) => f.key));
-    const G = C.clubGoals(e, club, eq);
+    // His usual numbers with the club (Practice's: the last 3 sessions), to measure this session
+    // against, rather than working out a second set from it.
+    const U = other || !statsCtx || !statsCtx.usual ? null : statsCtx.usual[club];
+    const uRef = U ? C.strikeReference(U.pooled, club, eq) : null;
+    const G = C.clubGoals(e, club, eq, U ? { typical: U.typical, ref: uRef } : undefined);
     const nMis = e.mis.length, nOut = e.outliers.length;
     const shotsLine = !e.shots.length ? 'Ranges only; individual shots weren’t recorded.'
       : (nMis ? `${plural(e.shots.length, 'shot')}: ${C.solidCount(e)} solid, ${plural(nMis, 'likely mis-hit')}` : `${plural(e.shots.length, 'shot')}, all solid`)
@@ -1479,7 +1483,11 @@
       const car = C.metricStat(e, 'carry_yds'), off = C.metricStat(e, 'offline_ft'), ref = G && G.ref, sp = C.solidPct(e);
       const t = [];
       if (car && C.isNum(car.avg)) t.push(kpi({ label: 'Average carry', value: C.fmtNum(car.avg, 1), unit: 'yds', sub: `range ${C.fmtRange(car.min, car.max)}\u00a0yds`, flag: flagKeys.has('carry_yds') }));
-      if (ref) t.push(kpi({ label: 'Pure strike', value: String(ref.carry), unit: 'yds', sub: `from your best ${plural(ref.n, 'shot')}` }));
+      const today = C.median(e.solid.map((x) => x.carry_yds).filter(C.isNum));
+      if (C.isNum(today)) {
+        t.push(kpi({ label: 'Typical carry', value: String(C.roundHalfEven(today, 0)), unit: 'yds',
+          sub: U && C.isNum(U.typical) ? `${scopeAll ? 'all sessions' : 'today'}, usually ${U.typical} (${poolWords(U)})` : scopeAll ? 'all sessions' : 'this session' }));
+      } else if (ref) t.push(kpi({ label: 'Pure strike', value: String(ref.carry), unit: 'yds', sub: `from your best ${plural(ref.n, 'shot')}` }));
       t.push(kpi({ label: 'Solid contact', value: C.roundHalfEven(sp, 0) + '%', meter: sp, sub: `${C.solidCount(e)} of ${e.shots.length}`, flag: flagKeys.has('solid_pct') }));
       if (off && C.isNum(off.avg)) {
         const d = dirSplit(off.avg / 3, 'yds', 1);
@@ -1493,7 +1501,7 @@
         <div class="focus-line"><span class="fl-label">Focus</span><span class="fl-text">${esc(G.focus.text)}</span>
           ${dd ? `<button class="btn ghost small" data-action="goto-tip" data-goto="${esc(dk.split(':')[0])}" data-drill="${esc(dk)}">Drill: ${esc(fillText(dd.name))} →</button>` : ''}</div>
         <ul class="goal-list">${G.goals.map(goalRow).join('')}</ul>
-        <p class="hint">Goals come from ${scopeAll ? 'all of your sessions' : 'your shots in this session'} and move as you improve. Launch windows are ballpark targets for a modest swing speed.</p>
+        <p class="hint">${U ? `The distance zone is around your usual typical carry and pure strike (${esc(poolWords(U))}, as on Practice); the rest of the goals come from ${scopeAll ? 'all of your sessions' : 'your shots in this session'}.` : `Goals come from ${scopeAll ? 'all of your sessions' : 'your shots in this session'}.`} They move as you improve. Launch windows are ballpark targets for a modest swing speed.</p>
       </div>` : '';
     return `<div class="club-card">
       ${clubHead(club, other)}
@@ -1718,12 +1726,17 @@
     const clubs = ui.rp.club === 'All' ? C.sortClubs(Array.from(new Set(rp.items.map((i) => i.shot.club)))) : [ui.rp.club];
     rp.list = [];
     clubs.forEach((c) => {
-      const best = C.bestShots(rp.entries[c], c, data.equipment, 10);
+      const best = C.bestShots(rp.entries[c], c, data.equipment, 10, rpAim(c));
       best.forEach((shot, k) => {
         const it = rp.items.find((x) => x.shot === shot);
         if (it) rp.list.push(Object.assign(it, { rank: k + 1, of: best.length }));
       });
     });
+  }
+  // The pure-strike carry Best 10 ranks against: his usual one (Practice's), the same as the club card's.
+  function rpAim(club) {
+    const U = statsCtx && statsCtx.usual && statsCtx.usual[club], r = U ? C.strikeReference(U.pooled, club, data.equipment) : null;
+    return r ? r.carry : null;
   }
   // With Best 10, the club's other best shots stay on screen as faint tracers.
   function rpBestPast() { return rp.list.filter((i) => i !== rp.item && i.shot.club === rp.item.shot.club).map(rpTraj).filter(Boolean); }
@@ -1923,8 +1936,8 @@
     $('.rp-avg', rp.card).textContent = best ? rpBestAverage(s.club, name, it.of) : '';
     const words = { launch: 'launch angle', apex: 'peak height', landing: 'landing angle', hang: 'time in the air', total: 'roll', curve: 'curve', offline: 'direction' };
     const est = tr.estimated.filter((k) => words[k]).map((k) => words[k]);
-    const ref = best ? C.strikeReference(rp.entries[s.club], s.club, data.equipment) : null;
-    $('.rp-hint', rp.card).textContent = (best ? `Best ${it.of}: the solid shots that came closest to an ideal one, ranked by the yards each landed short of a pure strike${ref ? ` (${ref.carry} yds)` : ''} plus the yards it finished off line. ` : '') +
+    const aim = best ? rpAim(s.club) : null, ref = best && aim == null ? C.strikeReference(rp.entries[s.club], s.club, data.equipment) : null;
+    $('.rp-hint', rp.card).textContent = (best ? `Best ${it.of}: the solid shots that came closest to an ideal one, ranked by the yards each landed short of ${aim != null ? `your usual pure strike (${aim} yds)` : `a pure strike${ref ? ` (${ref.carry} yds)` : ''}`} plus the yards it finished off line. ` : '') +
       ({ total: `The pin is at your typical finish with the ${name.toLowerCase()}${many ? ' over these sessions' : ' in this session'}: ${pin} yds, the middle of your solid shots, carry plus roll, so about half finish short of it and half past. `,
         carry: `The pin is at your typical finish with the ${name.toLowerCase()}${many ? ' over these sessions' : ' in this session'}: ${pin} yds, the middle of your solid shots’ carry plus an estimated roll (the screen didn’t give where they finished). ` })[C.pinBasis(rp.entries[s.club], s.club, data.equipment)] +
       (est.length ? `Not on the screen, so estimated: ${est.join(', ')}.` : 'Everything is drawn from the screen’s numbers.');
@@ -1973,7 +1986,7 @@
     // When each club was last hit, for "All sessions" (a club flagged from a session long ago says so).
     const lastHit = {};
     sc.sessions.slice().sort(C.compareSessions).forEach((x) => C.sessionShots(x).forEach((y) => { if (y.club) lastHit[y.club] = x; }));
-    statsCtx = { sc, entries, clubs, dispClubs, hasMis, hasOut, lastHit: sc.id === 'all' ? lastHit : null };
+    statsCtx = { sc, entries, clubs, dispClubs, hasMis, hasOut, lastHit: sc.id === 'all' ? lastHit : null, usual: practiceClubs() };
     const disp = dispClubs.length ? `<h2>Dispersion</h2><div class="card" id="dispCard">${dispCardHtml()}</div>` : '';
 
     el.innerHTML = `

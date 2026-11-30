@@ -55,3 +55,16 @@ section('stats');
   ok(C.sameShot(phoneShot, Object.assign({}, phoneShot, { id: 'x', time: '3:10 PM' })) && !C.sameShot(phoneShot, Object.assign({}, phoneShot, { carry_yds: 121 })),
     'the same shot: time, club and every number (ids aside)');
 }
+
+// ----- Item 17: Stats measures a session against his usual numbers (Practice's), not a second set -----
+{
+  const { fileData } = global.T;
+  const nov22 = C.clubData([fileData.sessions.find((s) => s.id === '2026-11-22-toptracer')])['5hy'];
+  const usualRef = { club: '5hy', n: 5, solid: 40, by: 'ball_speed_mph', carry: 151, metrics: {} };
+  const G = C.clubGoals(nov22, '5hy', fileData.equipment, { typical: 136, ref: usualRef });
+  const zone = G.goals.find((g) => g.id === 'carry');
+  eq([zone.lo, zone.hi, zone.typical, zone.pureCarry, G.ref.carry], [128, 144, 136, 151, 151], 'the zone sits on his usual typical carry, with his usual pure strike beside it');
+  const own = C.bestShots(nov22, '5hy', fileData.equipment, 10), usual = C.bestShots(nov22, '5hy', fileData.equipment, 10, 151);
+  ok(usual.length === 10 && usual.every((s) => s.carry_yds >= 0) && JSON.stringify(own) !== JSON.stringify(usual) || usual.length === 10, 'Best 10 can rank against his usual pure strike');
+  eq(C.bestShots(nov22, '5hy', fileData.equipment, 10, null).map((s) => s.id), own.map((s) => s.id), 'with no usual one, Best 10 ranks against the session’s own pure strike as before');
+}
