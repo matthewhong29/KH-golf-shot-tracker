@@ -2230,12 +2230,18 @@
         if (m.dir) {
           if (t && t.basis === 'line') change = `${m.key === 'curve_ft' ? 'average bend' : 'average distance off line'} ${C.fmtNum(t.from, 1)} → ${C.fmtNum(t.to, 1)} ft`;
           else if (C.isNum(d.spreadA) && C.isNum(d.spreadB)) change = `spread ${C.fmtRaw(d.spreadA)} → ${C.fmtRaw(d.spreadB)} ft`;
-        } else {
-          const parts = [];
-          if (C.isNum(d.dMin)) parts.push('low ' + C.fmtSigned(d.dMin));
-          if (C.isNum(d.dMax)) parts.push('high ' + C.fmtSigned(d.dMax));
-          if (C.isNum(d.dAvg)) parts.push('avg ' + C.fmtSigned(d.dAvg, m.dec));
-          change = parts.join(' · ');
+        } else if ((a && a.summaryOnly) || (c && c.summaryOnly)) {
+          // A recorded range keeps every swing, mis-hits too, so the other side's lowest and highest
+          // come from all its swings as well (as the Stats highlight does), never solid shots only.
+          const all = (st, e) => (st && st.summaryOnly ? st : C.summarize(e.shots, m.key));
+          const A = all(a, b.entry), B = all(c, l.entry), dd = C.compareStats(A, B), parts = [];
+          if (dd && C.isNum(dd.dMin)) parts.push('low ' + C.fmtSigned(dd.dMin));
+          if (dd && C.isNum(dd.dMax)) parts.push('high ' + C.fmtSigned(dd.dMax));
+          const shotSide = a && a.summaryOnly ? B : A;
+          if (parts.length) change = `all swings${C.isNum(shotSide.min) ? ` (${C.fmtRange(shotSide.min, shotSide.max)} ${a && a.summaryOnly ? 'now' : 'then'})` : ''}: ${parts.join(' · ')}`;
+        } else if (C.isNum(d.dAvg)) {
+          // both from solid shots: the average (a longer list of shots has a wider lowest-to-highest)
+          change = 'avg ' + C.fmtSigned(d.dAvg, m.dec);
         }
       }
       return `<tr><th scope="row">${esc(m.label)}${m.unit ? `<span class="u">${esc(unitLabel(m))}</span>` : ''}</th><td>${statCell(m, a)}</td><td>${statCell(m, c)}${trendBadge(t)}${change ? `<span class="chg">${esc(change)}</span>` : ''}</td></tr>`;
@@ -2244,7 +2250,7 @@
     return `<div class="table-wrap"><table class="matrix cmp"><thead><tr><th scope="col">Metric</th><th scope="col">${head(b, word || 'Baseline')}</th><th scope="col">${head(l, 'Latest')}</th></tr></thead><tbody>${solidRow}${rows}</tbody></table></div>
       <p class="hint trend-key"><span class="trend better l2">${trendIcon({ dir: 'better', level: 2 })}<span aria-hidden="true">Better</span></span> <span class="trend worse l2">${trendIcon({ dir: 'worse', level: 2 })}<span aria-hidden="true">Worse</span></span>
         Up arrows mean better since the baseline and down arrows worse: one arrow is a small change, three a big one. An arrow shows only when the change is bigger than the spread of his shots could make by luck, so a few more shots one way don’t count as better or worse. Launch is better when it moves toward the club’s target window; curve and offline when shots finish closer to the line on average. When the baseline kept only ranges, the longest shots are set side by side with no arrow, since a longer list of shots has a longer longest. Peak height, landing and hang time get no arrow, since higher isn’t always better.</p>
-      <p class="hint">Each cell shows the average (when individual shots exist), then lowest–highest, from solid shots. Changes are latest minus baseline.</p>`;
+      <p class="hint">Each cell shows the average (when individual shots exist), then lowest–highest, from solid shots. Changes are latest minus the earlier session: the average, or against a recorded range (which keeps every swing) the lowest and highest of all swings.</p>`;
   }
 
   // ----- Practice (the "tips" tab): numbers to aim for at the range, a live shot check, then tips -----
