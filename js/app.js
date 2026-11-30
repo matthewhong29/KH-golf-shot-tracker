@@ -873,7 +873,7 @@
       const s = row.r.session, e = row.r.entry, st = row.st;
       const y0 = top + i * rowH, ty1 = y0 + 22, ty2 = y0 + 44, ty3 = tiny ? y0 + 88 : narrow ? y0 + 66 : ty2, cy = tiny ? y0 + 120 : narrow ? y0 + 94 : y0 + 74;
       const isBase = P.baseline && P.baseline.session.id === s.id;
-      g.push(text('rowlbl', 16, ty1, C.fmtDate(s.date)));
+      g.push(text('rowlbl', 16, ty1, dateApprox(s) ? whenOf(s) : C.fmtDate(s.date)));
       const tag = sessTag(s, P.rows.map((x) => x.session));
       g.push(text('rowsub', 16, ty2, C.shortDevice(s.device) + (tag ? ' · ' + tag : '') + (isBase ? ' · baseline' : '')));
       parkLabels(g, row.park || {}, cy, 0, 0, padL, W, padR);
@@ -2133,7 +2133,7 @@
     if (P.rows.length < 2 || !P.baseline || !P.latest || P.baseline === P.latest) return '';
     const b = P.baseline, l = P.latest, since = `since ${C.fmtDate(b.session.date, { short: true })}`;
     word = word || 'Baseline';
-    const lb = (word, r) => `${word} · ${C.fmtDate(r.session.date, { short: true })}`;
+    const lb = (word, r) => `${word} · ${whenOf(r.session)}`;
     if (m.key === C.SOLID_METRIC.key) {
       const pa = C.solidPct(b.entry), pl = C.solidPct(l.entry);
       const v = (pc, e) => (pc == null ? { value: '—', sub: 'ranges only' } : { value: C.roundHalfEven(pc, 0) + '%', meter: pc, sub: `${C.solidCount(e)} of ${e.shots.length}` });
@@ -2168,6 +2168,11 @@
     if (!pick) pick = (rangesBase && opts.find((o) => o.alias.indexOf('first') >= 0)) || opts[0] || null;
     return { opts, pick, auto, rangesBase };
   }
+  // "Nov 22", or "Aug 2026" for a session whose date is only roughly known.
+  function whenOf(x) {
+    const m = /^(\d{4})-(\d{2})/.exec((x && x.date) || '');
+    return dateApprox(x) && m ? `${MONTHS[+m[2] - 1]} ${m[1]}` : C.fmtDate(x && x.date, { short: true });
+  }
   function renderProgress() {
     const el = $('#view-progress');
     const clubs = C.sortClubs(Object.keys(C.clubData(data.sessions)));
@@ -2184,7 +2189,7 @@
     const base = baselineSession();
     const rangeOnly = P.rows.filter((r) => !r.entry.shots.length).map((r) => C.fmtDate(r.session.date));
     const cmp = progCompare(P), pk = cmp.pick, PC = pk ? Object.assign({}, P, { baseline: pk.row }) : P;
-    const day = (r) => C.fmtDate(r.session.date, { short: true });
+    const day = (r) => whenOf(r.session);
     const cmpSeg = cmp.opts.length > 1 ? `<span class="label" id="progCmpL" style="margin-top:6px">Compare with</span>
         <div class="seg prog-cmp" role="group" aria-labelledby="progCmpL">${cmp.opts.map((o) => `<button type="button" data-action="prog-cmp" data-cmp="${o.id}" aria-pressed="${o === pk}">${esc(o.word)} · ${esc(day(o.row))}</button>`).join('')}</div>` : '';
     el.innerHTML = `
@@ -2199,6 +2204,8 @@
       ${pk && pk.id === 'base' && P.fallback && P.baseline ? `<p class="note" style="margin-bottom:14px">${base ? `The ${esc(C.fmtDate(base.date))} baseline has no ${esc(club)}, so` : 'No baseline session is set, so'} the first ${esc(club)} session (${esc(C.fmtDate(P.baseline.session.date))}) is its baseline.</p>` : ''}
       ${pk && P.latest && typeof pk.row.session.equipment === 'string' && pk.row.session.equipment && pk.row.session.equipment !== P.latest.session.equipment
         ? `<p class="note" style="margin-bottom:14px">The ${esc(C.fmtDate(pk.row.session.date))} session was hit with ${esc(pk.row.session.equipment)}, so some of the change since then is the clubs, not just the swing.</p>` : ''}
+      ${pk && P.latest && C.shortDevice(pk.row.session.device) !== C.shortDevice(P.latest.session.device)
+        ? `<p class="note" style="margin-bottom:14px">${esc(C.shortDevice(pk.row.session.device))} (${esc(whenOf(pk.row.session))}) and ${esc(C.shortDevice(P.latest.session.device))} (${esc(whenOf(P.latest.session))}) measure a little differently, so some of the change may be the device, not just your swing.</p>` : ''}
       <div class="card"><h3 class="card-title">${esc(club)}: ${esc(m.label.toLowerCase())}${m.key === C.SOLID_METRIC.key ? ' %' : ''} by session</h3>${pk ? progKpis(PC, m, pk.word) : ''}<div class="chart" id="progChart"></div>
         <p class="hint">${m.key === C.SOLID_METRIC.key ? `Share of shots that weren’t likely mis-hits${P.rows.some((r) => r.entry.outliers.length) ? ' (outliers count as solid)' : ''}.` : `Bar: lowest to highest. Dot and number: average. Solid shots only${P.rows.some((r) => r.entry.outliers.length) ? ', leaving out outliers' : ''}.`}${m.dir ? ' Feet; L = left, R = right.' : ''}${rangeOnly.length ? ` ${esc(rangeOnly.join(', '))} recorded ranges only, so ${rangeOnly.length > 1 ? 'their' : 'its'} numbers include any mis-hits and ${rangeOnly.length > 1 ? 'their' : 'its'} solid-contact rate is unknown.` : ''}</p></div>
       ${P.rows.length < 2 || !pk
