@@ -5428,7 +5428,8 @@
           <p class="bk-sub">${marked ? `${esc(bkScoreWord(sc, c.par))} · ${esc(how)}` : 'Mark the putts first'}</p></div>
       </section>
       <section class="bk-sec"><label class="bk-sub" for="bkNote">Notes</label>
-        <textarea id="bkNote" rows="2" data-input="bk-note" placeholder="The wind, the pin, what you’d do again">${esc(c.note || '')}</textarea></section>`;
+        <textarea id="bkNote" rows="2" data-input="bk-note" aria-describedby="bkNoteH" placeholder="The wind, the pin, what you’d do again">${esc(c.note || '')}</textarea>
+        <p class="bk-hint bk-note-h" id="bkNoteH">${ghReady() ? 'Notes go up with the round to the public GitHub repo, where anyone can read them.' : 'Saved on this phone. With a GitHub key, notes go up with the round to the public repo.'}</p></section>`;
   }
   // Each row of clubs scrolled so the one picked (or suggested) shows, and the strip of holes
   // so the hole he's on does (hole 18 is off the right of a phone).
