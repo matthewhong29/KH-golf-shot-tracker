@@ -32,6 +32,9 @@
     var a = Math.atan2(y, x), i = Math.round(a / (Math.PI / 4));
     return MISS[(i % 8 + 8) % 8];
   }
+  // Where a side's button (not a tap) puts the ball on the green drawing: 1.45 green radii out,
+  // in the middle of its side.
+  var SIDE_AT = { long: [0, 1.45], short: [0, -1.45], left: [-1.45, 0], right: [1.45, 0], 'long-left': [-1.03, 1.03], 'long-right': [1.03, 1.03], 'short-left': [-1.03, -1.03], 'short-right': [1.03, -1.03] };
   // Which way a miss went, as parts: 'short-left' is short and left; 'miss' is off the green
   // with the side not marked (a bunker shot marked before the side), so no side at all.
   function missParts(to) {
@@ -432,7 +435,7 @@
     return out;
   }
 
-  return { FAIRWAY: FAIRWAY, MISS: MISS, PART_NAMES: PART_NAMES, driveZone: driveZone, greenZone: greenZone, missParts: missParts, newRound: newRound,
+  return { FAIRWAY: FAIRWAY, MISS: MISS, SIDE_AT: SIDE_AT, PART_NAMES: PART_NAMES, driveZone: driveZone, greenZone: greenZone, missParts: missParts, newRound: newRound,
     autoScore: autoScore, scoreOf: scoreOf, appYds: appYds, teePen: teePen, setTeePen: setTeePen, setSec: setSec, setPar: setPar, holeParts: holeParts, stats: stats, weakness: weakness, callouts: callouts, check: check, pct: pct,
     cleanRound: cleanRound, okRound: okRound, mergeRounds: mergeRounds, applyRounds: applyRounds };
 });

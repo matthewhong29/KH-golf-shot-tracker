@@ -175,3 +175,21 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
   const p = B.holeParts(hole({ tee: { to: 'fairway' }, app: { to: 'short' }, chips: 1, putts: 0 }));
   eq([p.score, p.parts.approach, p.parts.short, p.missedGreen], [3, 1, -2, true], 'missed short, chipped in: 3 (a birdie), the miss +1 to the approach, the chip-in −2 around the green');
 }
+
+// Item 13: the buttons round the green put the ball where greenZone reads the same side.
+{
+  const at = B.SIDE_AT;
+  ok(Object.keys(at).every((k) => B.greenZone(at[k][0], at[k][1]) === k) && B.MISS.every((k) => at[k]), 'each of the eight side buttons puts the ball in its own side of the drawing');
+}
+
+// Item 14: the green drawing's corner lines lie on greenZone's own boundaries (the drawing's units: 58 across, 46 deep).
+{
+  const G = { cx: 120, cy: 105, rx: 58, ry: 46 }, deg = [22.5, 67.5, 112.5, 157.5, 202.5, 247.5, 292.5, 337.5];
+  // two points on each line, as the page draws it, either side of it by a hair: they read as the two neighbouring sides
+  const sideOf = (px, py) => B.greenZone((px - G.cx) / G.rx, (G.cy - py) / G.ry);
+  ok(deg.every((d) => {
+    const r = d * Math.PI / 180, far = [G.cx + Math.cos(r) * G.rx * 6, G.cy - Math.sin(r) * G.ry * 6], near = [G.cx + Math.cos(r) * G.rx * 1.32, G.cy - Math.sin(r) * G.ry * 1.32];
+    const n = [-(far[1] - near[1]), far[0] - near[0]], len = Math.hypot(n[0], n[1]), e = 0.3 / len;
+    return [0.1, 0.5, 0.9].every((t) => { const p = [near[0] + (far[0] - near[0]) * t, near[1] + (far[1] - near[1]) * t]; return sideOf(p[0] + n[0] * e, p[1] + n[1] * e) !== sideOf(p[0] - n[0] * e, p[1] - n[1] * e); });
+  }), 'every corner line divides two of greenZone’s sides all along its length');
+}

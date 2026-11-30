@@ -4968,6 +4968,8 @@
   // drawing (240 × 210): the green's middle at (120, 105), 58 across and 46 deep.
   const BK_FW = { w: 200, h: 244, tee: 230, top: 10, yds: 320 }, BK_GR = { w: 240, h: 210, cx: 120, cy: 105, rx: 58, ry: 46 };
   const BK_ARROW = { short: '↓', long: '↑', left: '←', right: '→', 'short-left': '↙', 'short-right': '↘', 'long-left': '↖', 'long-right': '↗' };
+  // The buttons round the green, laid out as the drawing is (long at the top).
+  const BK_SIDES = [['long-left', 'Long left'], ['long', 'Long'], ['long-right', 'Long right'], ['left', 'Left'], ['green', ''], ['right', 'Right'], ['short-left', 'Short left'], ['short', 'Short'], ['short-right', 'Short right']];
   const BK_PEN = { water: 'in the water', ob: 'out of bounds, played again', lost: 'lost, played again', both: 'two penalties' };
   // This phone's rounds: { v: 2, rounds, cur, last, pending: { id: 1 }, gone: [id] }, with the
   // rounds saved in the player's data file merged in (BK.mergeRounds). pending are rounds
@@ -5345,15 +5347,21 @@
       <div class="chips bk-clubs" role="group" aria-label="Club">${clubs.map((k) => bkPick('bk-aclub', k, esc(k), club === k, sug && sug.c === k ? ' data-sug="1"' : '')).join('')}</div>
       ${bkGreenSvg(c)}
       <p class="bk-res" aria-live="polite">${res ? esc(res) + (club && !a.holed ? ` · ${esc(club)}` : '') : 'Tap where it finished: on the green, or off it.'}</p>
-      <div class="chips bk-zones" role="group" aria-label="Where it finished">
-        ${bkPick('bk-gzone', 'green', 'On the green', a.to === 'green' && !a.holed)}${bkPick('bk-asand', 1, 'In a bunker', a.sand)}${bkPick('bk-holed', 1, miss ? (a.sand ? 'Holed from the bunker' : 'Chipped in') : c.par === 3 ? 'Hole in one' : 'Approach holed', bkHoledOut(c))}
+      <div class="bk-gpad" role="group" aria-label="Where it finished: on the green, or the side it missed">
+        ${BK_SIDES.map(([v, l]) => (v === 'green' ? `<button type="button" class="bk-gon" data-action="bk-gzone" data-v="green" aria-pressed="${a.to === 'green' && !a.holed}">On the green</button>`
+          : `<button type="button" data-action="bk-gside" data-v="${v}" aria-pressed="${a.to === v}">${l}</button>`)).join('')}
+      </div>
+      <div class="chips bk-zones" role="group" aria-label="In a bunker, or holed">
+        ${bkPick('bk-asand', 1, 'In a bunker', a.sand)}${bkPick('bk-holed', 1, miss ? (a.sand ? 'Holed from the bunker' : 'Chipped in') : c.par === 3 ? 'Hole in one' : 'Approach holed', bkHoledOut(c))}
       </div>
     </section>`;
   }
   function bkGreenSvg(c) {
     const G = BK_GR, a = c.app || {};
     const spokes = [22.5, 67.5, 112.5, 157.5, 202.5, 247.5, 292.5, 337.5].map((deg) => {
-      const r = deg * Math.PI / 180, x0 = G.cx + Math.cos(r) * G.rx * 1.32, y0 = G.cy - Math.sin(r) * G.ry * 1.32, x1 = G.cx + Math.cos(r) * 200, y1 = G.cy - Math.sin(r) * 200;
+      // along the line between two sides as BK.greenZone reads it (its angle in green radii, so
+      // stretched by the green's width and depth), out past the drawing's edge
+      const r = deg * Math.PI / 180, x0 = G.cx + Math.cos(r) * G.rx * 1.32, y0 = G.cy - Math.sin(r) * G.ry * 1.32, x1 = G.cx + Math.cos(r) * G.rx * 6, y1 = G.cy - Math.sin(r) * G.ry * 6;
       return `<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" class="bk-spoke"/>`;
     }).join('');
     let ball = '';
@@ -5596,6 +5604,15 @@
       if (!p) return;
       const x = (p.x - BK_GR.cx) / BK_GR.rx, y = (BK_GR.cy - p.y) / BK_GR.ry;
       bkEdit((c) => bkSetGreen(c, BK.greenZone(x, y), x, y));
+    },
+    'bk-gside'(b) {
+      const v = b.dataset.v, at = BK.SIDE_AT[v];
+      if (!at) return;
+      bkEdit((c) => {
+        const a = c.app || {};
+        if (a.to === v) { c.app = Object.assign({}, a, { to: null, x: null, y: null }); return; }
+        bkSetGreen(c, v, at[0], at[1]);
+      });
     },
     'bk-gzone'() {
       bkEdit((c) => {
