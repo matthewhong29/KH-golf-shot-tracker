@@ -1974,12 +1974,18 @@
     if ($('#facets')) drawFacets($('#facets'), entries, dispClubs, cw.facet);
     if ($('#missChart')) drawMiss($('#missChart'), missRows, dirFlagged, cw.miss);
   }
+  // The dispersion chart as a table, in the chart's units (yards), three columns so it fits a
+  // phone: the club and time, the carry (with "mis-hit" or "outlier" under it) and the offline.
   function shotTable(shots, misSet, outSet) {
     const rows = C.sortClubs(Array.from(new Set(shots.map((s) => s.club)))).map((c) => shots.filter((s) => s.club === c))
       .reduce((a, b) => a.concat(b), [])
       .filter((s) => C.isNum(s.carry_yds) || C.isNum(s.offline_ft))
-      .map((s) => `<tr><td>${esc(s.club)}</td><td>${esc(s.time || '')}</td><td>${C.fmtRaw(s.carry_yds)}</td><td>${esc(C.fmtRawDir(s.offline_ft))}</td><td>${esc(C.fmtRawDir(s.curve_ft))}</td><td>${misSet.has(s) ? 'mis-hit' : outSet && outSet.has(s) ? 'outlier' : ''}</td></tr>`);
-    return `<div class="table-wrap"><table class="matrix"><thead><tr><th>Club</th><th>Time</th><th>Carry yds</th><th>Offline ft</th><th>Curve ft</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+      .map((s) => {
+        const tag = misSet.has(s) ? 'mis-hit' : outSet && outSet.has(s) ? 'outlier' : '';
+        return `<tr${tag ? ` class="${tag === 'mis-hit' ? 'mis' : 'out'}"` : ''}><th scope="row"><span class="v">${esc(s.club)}</span>${s.time ? `<span class="n">${esc(s.time)}</span>` : ''}</th>` +
+          `<td><span class="v">${C.fmtRaw(s.carry_yds)}</span>${tag ? `<span class="n">${tag}</span>` : ''}</td><td><span class="v">${C.isNum(s.offline_ft) ? esc(C.fmtDir(s.offline_ft / 3, 1)) : '—'}</span></td></tr>`;
+      });
+    return `<div class="table-wrap"><table class="matrix disp-table"><thead><tr><th scope="col">Shot</th><th scope="col">Carry<span class="u">yds</span></th><th scope="col">Offline<span class="u">yds, L/R</span></th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
   }
 
   // ----- Progress -----
