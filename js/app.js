@@ -1837,11 +1837,31 @@
         if (r.length < PRACTICE_POOL) r.push(s);
       });
     });
+    const stand = chartStandIns();
     Object.keys(out).forEach((c) => {
       const pooled = C.clubData(recent[c])[c], carries = pooled.solid.map((x) => x.carry_yds).filter(C.isNum);
-      Object.assign(out[c], { pooled, sessions: recent[c], typical: carries.length ? C.roundHalfEven(C.median(carries), 0) : null });
+      const typical = carries.length ? C.roundHalfEven(C.median(carries), 0) : null, chart = stand[c] || null;
+      // play: the number to play on the course (the chart's while it stands in for the club)
+      Object.assign(out[c], { pooled, sessions: recent[c], typical, chart, play: chart ? C.chartMid(chart.carry_yds) : typical });
     });
     return out;
+  }
+  // The clubs a yardage chart (M2's) stands in for, as the Game plays it (GolfGame.playPools): each
+  // club on it until a range session from the chart's date on has the club. { club: its chart numbers }
+  function chartStandIns() {
+    const ch = data.yardageChart, out = {};
+    if (!ch) return out;
+    const since = GM ? GM.clubPools(data.sessions.filter((x) => (x.date || '') >= ch.date), data.equipment) : {};
+    Object.keys(ch.clubs).forEach((c) => { if (!since[c]) out[c] = ch.clubs[c]; });
+    return out;
+  }
+  function chartNum(v) { return Array.isArray(v) ? `${C.fmtRaw(v[0])}–${C.fmtRaw(v[1])}` : C.isNum(v) ? C.fmtRaw(v) : ''; }
+  // "May 1" or "May 3–Aug 16": the dates of a club's sessions
+  function dateSpan(sessions) {
+    const ds = sessions.map((x) => x.date).filter(Boolean).sort();
+    if (!ds.length) return '';
+    const a = C.fmtDate(ds[0], { short: true }), b = C.fmtDate(ds[ds.length - 1], { short: true });
+    return a === b ? a : `${a}–${b}`;
   }
   // "your last 3 sessions" or "your Nov 12, 2026 session"
   function poolWords(sel) { return sel.sessions.length > 1 ? `your last ${sel.sessions.length} sessions` : `your ${C.fmtDate(sel.session.date)} session`; }
@@ -1895,6 +1915,7 @@
     const val = (v) => (v == null ? '' : esc(String(v)));
     return `
       ${clubHead(c)}
+      ${sel.chart ? `<p class="note cc-chart">Your yardage chart says ${esc(chartNum(sel.chart.carry_yds))} yds, the number to play until a range session from ${esc(C.fmtDate(data.yardageChart.date, { short: true }))} on has this club. The numbers below are from your range shots before it (${esc(dateSpan(sel.sessions))}).</p>` : ''}
       <p class="cc-shots">How it went in your ${esc(C.fmtDate(sel.session.date))} session; the numbers to aim for come from ${esc(poolWords(sel))}${r ? ` (${plural(r.n, 'best-struck shot')} of ${plural(sel.pooled.shots.length, 'shot')})` : ''}.</p>
       ${flags.length ? `<div class="work-box">${NW_PILL}<ul>${flags.map((f) => `<li>${esc(cap(f.text))}.</li>`).join('')}</ul></div>` : ''}
       <h4 class="cc-sub">Aim for</h4>
@@ -2035,9 +2056,9 @@
     const ch = data.yardageChart;
     if (!ch) return '';
     const since = GM ? GM.clubPools(data.sessions.filter((x) => (x.date || '') >= ch.date), data.equipment) : {};
-    const fmt = (v) => Array.isArray(v) ? `${C.fmtRaw(v[0])}–${C.fmtRaw(v[1])}` : C.isNum(v) ? C.fmtRaw(v) : '';
-    // longest first, as a chart lists them
-    const clubs = C.sortClubs(Object.keys(ch.clubs)).reverse().sort((a, b) => C.chartMid(ch.clubs[b].carry_yds) - C.chartMid(ch.clubs[a].carry_yds));
+    const fmt = chartNum;
+    // short to long by how far each goes, as a yardage chart reads (a hybrid can go past the next iron)
+    const clubs = C.sortClubs(Object.keys(ch.clubs)).sort((a, b) => C.chartMid(ch.clubs[a].carry_yds) - C.chartMid(ch.clubs[b].carry_yds));
     const rows = clubs.map((c) => {
       const x = ch.clubs[c];
       const sub = [x.total_yds ? `${fmt(x.total_yds)}\u00a0total` : '', x.ball_speed_mph ? `ball\u00a0${fmt(x.ball_speed_mph)}\u00a0mph` : '', x.club_speed_mph ? `club\u00a0${fmt(x.club_speed_mph)}\u00a0mph` : ''].filter(Boolean).join(' · ');
@@ -2048,7 +2069,7 @@
     return `<div class="card"><div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title">Your yardage chart</h3></div>
       <p class="note">${esc(ch.source || 'How far each club goes, from a chart rather than a range session.')}</p>
       <ul class="yard-list yc-list">${rows}</ul>
-      <p class="hint">${left ? `The game plays these numbers for ${left === clubs.length ? 'every club' : plural(left, 'club')} until a range session from ${esc(C.fmtDate(ch.date, { short: true }))} on has it, so your range sessions will change it, mis-hits and all.` : 'Your range sessions since this chart have every club now, so the game plays those.'}</p></div>`;
+      <p class="hint">${left ? `Your yardages, the game and the Rounds tab’s club picks use these numbers for ${left === clubs.length ? 'every club' : plural(left, 'club')} until a range session from ${esc(C.fmtDate(ch.date, { short: true }))} on has it. Then your range shots take over, mis-hits and all.` : 'Your range sessions since this chart have every club now, so those are your numbers.'}</p></div>`;
   }
   const HERO_ART = `<svg class="hero-art" viewBox="0 0 160 110" aria-hidden="true"><path d="M6 106C24 32 90 8 126 86" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-dasharray=".01 13"/><path d="M140 20v78" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="M143 20l17 7-17 7z" fill="currentColor"/><circle cx="128" cy="94" r="7" fill="currentColor"/></svg>`;
   function renderTips() {
@@ -2059,16 +2080,20 @@
     if (clubs.length && (!ui.practiceClub || !pc[ui.practiceClub])) ui.practiceClub = clubs[0];
     const refs = {};
     clubs.forEach((c) => { refs[c] = C.strikeReference(pc[c].pooled, c, data.equipment); });
-    const longest = Math.max(1, ...clubs.map((c) => Math.max(refs[c] ? refs[c].carry : 0, pc[c].typical || 0)));
+    const longest = Math.max(1, ...clubs.map((c) => pc[c].chart ? C.chartMid(pc[c].chart.carry_yds) : Math.max(refs[c] ? refs[c].carry : 0, pc[c].typical || 0)));
+    const charted = clubs.filter((c) => pc[c].chart);
     const rows = clubs.map((c) => {
-      const e = pc[c].entry, r = refs[c], ty = pc[c].typical, nw = C.needsWork(e).length;
-      const sub = [r ? `pure strike\u00a0${r.carry}` : '', r && r.metrics.ball_speed_mph ? `${Math.floor(r.metrics.ball_speed_mph.min)}+\u00a0mph ball\u00a0speed` : '',
+      const e = pc[c].entry, r = refs[c], ty = pc[c].typical, nw = C.needsWork(e).length, ch = pc[c].chart;
+      let sub = [r ? `pure strike\u00a0${r.carry}` : '', r && r.metrics.ball_speed_mph ? `${Math.floor(r.metrics.ball_speed_mph.min)}+\u00a0mph ball\u00a0speed` : '',
         r && r.solid < 4 ? `only ${plural(r.solid, 'solid shot')} so far` : ''].filter(Boolean).join(' · ');
-      const big = C.isNum(ty) ? ty : r ? r.carry : null;
+      // A club the chart stands in for leads with the chart's number; the older range numbers go under it, dated.
+      if (ch) sub = `Range, ${dateSpan(pc[c].sessions)}: ${[C.isNum(ty) ? `typical\u00a0${ty}` : '', r ? `pure strike\u00a0${r.carry}` : ''].filter(Boolean).join(' · ')}`;
+      const big = ch ? C.chartMid(ch.carry_yds) : C.isNum(ty) ? ty : r ? r.carry : null;
+      const bigTxt = ch ? `${chartNum(ch.carry_yds)} <span class="yr-u">yds · your chart</span>` : big != null ? `${big} <span class="yr-u">yds</span>` : '—';
       return `<li><button class="yard-row" data-action="practice-club" data-club="${esc(c)}" aria-pressed="${c === ui.practiceClub}">
         ${clubBadge(c, true)}
-        <span class="yr-main"><span class="yr-top"><span class="yr-carry">${big != null ? `${big} <span class="yr-u">yds</span>` : '—'}</span>${nw ? NW_PILL : ''}</span>
-          ${big != null ? `<span class="yr-bar" aria-hidden="true"><span style="width:${f1(big / longest * 100)}%"></span>${r && r.carry > big ? `<span class="yr-pure" style="left:${f1(big / longest * 100)}%;width:${f1((r.carry - big) / longest * 100)}%"></span>` : ''}</span>` : ''}
+        <span class="yr-main"><span class="yr-top"><span class="yr-carry">${bigTxt}</span>${nw ? NW_PILL : ''}</span>
+          ${big != null ? `<span class="yr-bar" aria-hidden="true"><span style="width:${f1(big / longest * 100)}%"></span>${!ch && r && r.carry > big ? `<span class="yr-pure" style="left:${f1(big / longest * 100)}%;width:${f1((r.carry - big) / longest * 100)}%"></span>` : ''}</span>` : ''}
           ${sub ? `<span class="yr-sub">${esc(sub)}</span>` : ''}</span>
         ${icon('chevron', 'chev')}</button></li>`;
     }).join('');
@@ -2082,7 +2107,7 @@
     const rangeView = `${latest ? `<button class="setting-row rv-teaser" data-action="practice-view" data-view="swing"><span class="head-ico">${icon('play')}</span><span class="set-text"><span class="set-title">Swing review: ${esc(C.fmtDate(latest.date, { short: true }))}${latest.club ? ' · ' + esc(C.clubName(latest.club, data.clubs)) : ''}</span><span class="set-desc">${esc(reviewTeaser(latest))}</span></span>${icon('chevron', 'chev')}</button>` : ''}
       ${clubs.length ? `
         <div class="card"><div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title">Your yardages</h3></div>
-          <p class="note">How far each club usually carries: the middle of your solid shots, the number to play on the course. The lighter bar is how far a pure strike goes. Tap a club for its numbers.</p>
+          <p class="note">How far each club usually carries: the middle of your solid shots, the number to play on the course. The lighter bar is how far a pure strike goes. Tap a club for its numbers.${charted.length ? ` Your yardage chart’s number leads for ${charted.length === clubs.length ? 'every club' : plural(charted.length, 'club')} until a range session from ${esc(C.fmtDate(data.yardageChart.date, { short: true }))} on has it, as in the game; your earlier range numbers are under it.` : ''}</p>
           <ul class="yard-list">${rows}</ul>
           <p class="hint">A pure strike is one of your best-struck shots: the top quarter by ball speed, launched at a normal height. Each club uses its last ${PRACTICE_POOL} sessions, so these grow as you improve, and one bad day doesn’t move them.</p></div>
         ${chartCard()}
@@ -5051,20 +5076,16 @@
     const have = new Set(Object.keys(data.clubs || {}).concat(Object.keys((data.equipment && data.equipment.bag) || {})));
     return C.sortClubs([...have]).reverse();
   }
-  // Each club's typical carry: the number Practice's "Your yardages" tells him to play (the
-  // middle of his solid shots over the club's last sessions, or its pure strike when none has a
-  // carry), and for a club with no range shots, his yardage chart's.
+  // Each club's carry: the number Practice's "Your yardages" tells him to play (practiceClubs' play:
+  // the middle of his solid shots over the club's last sessions, or his yardage chart's while it
+  // stands in for the club, as in the game), and for a club with no range shots, the chart's.
   let bkCarryMemo = null;
   function bkCarries() {
     if (bkCarryMemo && bkCarryMemo.data === data) return bkCarryMemo.v;
     const v = {};
     try {
       const pc = practiceClubs();
-      Object.keys(pc).forEach((c) => {
-        const ty = pc[c].typical, ref = C.isNum(ty) ? null : C.strikeReference(pc[c].pooled, c, data.equipment);
-        const carry = C.isNum(ty) ? ty : ref && C.isNum(ref.carry) ? ref.carry : null;
-        if (C.isNum(carry) && carry > 0) v[c] = carry;
-      });
+      Object.keys(pc).forEach((c) => { const carry = pc[c].play; if (C.isNum(carry) && carry > 0) v[c] = carry; });
     } catch (e) { /* no range numbers yet */ }
     const ch = data.yardageChart;
     if (ch && ch.clubs) Object.keys(ch.clubs).forEach((c) => { const m = C.chartMid(ch.clubs[c].carry_yds); if (!v[c] && C.isNum(m) && m > 0) v[c] = m; });
