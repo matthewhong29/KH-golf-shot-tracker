@@ -5137,15 +5137,16 @@
       ${bkKpisHtml(S)}
       ${full.length && full.length < done.length ? `<p class="hint">Rounds of fewer than ${BK_MIN_HOLES} holes aren’t in these numbers.</p>` : ''}
       <h2>Your rounds</h2>
-      <div class="bk-list">${done.map(bkRowHtml).join('')}</div>
+      <div class="bk-list">${done.map((r) => bkRowHtml(r, full.length > 0)).join('')}</div>
       <p class="hint bk-keep" id="bkSync">${bkSyncHtml(s, null)} <button type="button" class="link-btn" data-action="bk-export">Save a copy</button></p>`;
   }
-  function bkRowHtml(r) {
+  // A past round's row; short: say when it's too short for the averages (when they have others)
+  function bkRowHtml(r, short) {
     const S = BK.stats([r]), p = dateParts(r.date), played = S.holes;
     return `<button type="button" class="session-card bk-row" data-action="bk-open" data-id="${esc(r.id)}">
       <span class="sc-cal" aria-hidden="true"><span class="sc-mon">${p ? p.mon : ''}</span><span class="sc-day">${p ? p.day : ''}</span></span>
       <span class="sc-body"><span class="sc-title">${esc(r.name)}</span>
-        <span class="sc-meta">${esc([r.teeName ? r.teeName + ' tees' : '', played < r.cards.length ? `${played} of ${r.cards.length} holes` : plural(played, 'hole'), played < BK_MIN_HOLES ? 'not in the averages' : ''].filter(Boolean).join(' · '))}</span>
+        <span class="sc-meta">${esc([r.teeName ? r.teeName + ' tees' : '', played < r.cards.length ? `${played} of ${r.cards.length} holes` : plural(played, 'hole'), short && played < BK_MIN_HOLES ? 'not in the averages' : ''].filter(Boolean).join(' · '))}</span>
         <span class="sc-meta">${S.fairways.of ? `Fairways ${S.fairways.hit}/${S.fairways.of} · ` : ''}Greens ${S.greens.hit}/${S.greens.of} · ${plural(S.putts, 'putt')}</span></span>
       <span class="bk-row-score"><span class="bk-row-v">${S.score}</span><span class="bk-row-p">${bkToPar(S.over)}</span></span>
     </button>`;
