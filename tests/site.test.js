@@ -74,3 +74,12 @@ ok(!/behavior: 'smooth'/.test(app) && (app.match(/behavior: REDUCED \? 'auto' : 
   ok(/\n\.page-head\{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect\(0 0 0 0\)/.test(css) && !/\.page-head\{display:none\}/.test(css), 'on a phone the page title is visually hidden, not display:none');
   ok(/<h3 class="gb-title">/.test(app) && /<h4 class="gb-sub">On the list<\/h4>/.test(app), 'the goals’ title is an h3 above its h4s');
 }
+
+// Focus survives a redraw: actions, changes and data arriving put the focus back on the control's
+// new copy (same id, or same data-action and data-*), or on the part of the page around it.
+{
+  ok(/actions\[a\.dataset\.action\] && !a\.disabled\) act\(actions\[a\.dataset\.action\], a, e\)/.test(app) && /changes\[el\.dataset\.change\]\) act\(changes\[el\.dataset\.change\], el, e\)/.test(app),
+    'clicks and changes go through act(), which keeps the focus');
+  ok(/function refresh\(\) \{ const spot = focusSpot\(document\.activeElement\);[^\n]*keepFocus\(spot\); \}/.test(app) && /function refreshGoals\(\) \{ const spot = focusSpot\(document\.activeElement\);[^\n]*keepFocus\(spot\); \}/.test(app),
+    'a redraw when data arrives keeps the focus too');
+}

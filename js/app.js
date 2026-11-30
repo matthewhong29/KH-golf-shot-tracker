@@ -146,10 +146,10 @@
       sessions
     };
   }
-  function refresh() { data = merge(); render(); }
+  function refresh() { const spot = focusSpot(document.activeElement); data = merge(); render(); keepFocus(spot); }
   // Goals only change the goals bar, so that's all that's drawn again (a full redraw would
   // stop a shot in flight on the Game tab, or clear a number being typed).
-  function refreshGoals() { data = merge(); renderGoals(); }
+  function refreshGoals() { const spot = focusSpot(document.activeElement); data = merge(); renderGoals(); keepFocus(spot); }
   // New data that arrives while he's typing a number or in the middle of a swing waits until
   // he's done, so it never clears what he typed or resets the meter mid-swing.
   let refreshTimer = 0;
@@ -6091,11 +6091,44 @@
   document.addEventListener('focusout', (e) => { if (tipFor && e.target === tipFor) hideTip(); });
   window.addEventListener('scroll', hideTip, { passive: true });
 
+  // Focus survives a redraw: most actions draw their part of the page again, which takes away the
+  // control that had the focus (Enter on M3, or on a club), and the focus would fall back to the
+  // page. So when the focused control is gone afterwards, the focus goes to its new copy (the same
+  // id, or the same data-action and data-* attributes), or else to the nearest part of the page
+  // around it that's still there. Actions that move the focus themselves (to a field) keep theirs.
+  function focusSpot(el) {
+    if (!el || el !== document.activeElement || el === document.body) return null;
+    let sel = el.id ? '#' + CSS.escape(el.id) : '';
+    if (!sel) {
+      const at = Array.prototype.filter.call(el.attributes, (x) => /^data-/.test(x.name) && x.name !== 'data-tip');
+      if (at.length) sel = el.tagName.toLowerCase() + at.map((x) => `[${x.name}="${CSS.escape(x.value)}"]`).join('');
+    }
+    const ids = [];
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) if (p.id) ids.push(p.id);
+    return { sel, ids };
+  }
+  function keepFocus(spot) {
+    const a = document.activeElement;
+    if (!spot || (a && a !== document.body && a.isConnected)) return;
+    const shown = (x) => !!x && x.isConnected && x.getClientRects().length > 0 && !x.closest('[hidden]');
+    let to = spot.sel ? $$(spot.sel).find((x) => shown(x) && !x.disabled) : null;
+    if (!to) {
+      to = spot.ids.map((id) => document.getElementById(id)).find(shown);
+      if (to && !to.matches('a[href],button,input,select,textarea,summary,[tabindex]')) to.setAttribute('tabindex', '-1');
+    }
+    if (to) to.focus({ preventScroll: true });
+  }
+  function act(fn, el, e) {
+    const spot = focusSpot(el);
+    const r = fn(el, e);
+    keepFocus(spot);
+    if (r && typeof r.then === 'function') r.then(() => keepFocus(spot), () => keepFocus(spot));
+  }
   document.addEventListener('click', (e) => {
     const t = closestTip(e.target);
     if (t) showTip(t); else if (!e.target.closest('#tip')) hideTip();
     const a = e.target.closest ? e.target.closest('[data-action]') : null;
-    if (a && actions[a.dataset.action] && !a.disabled) actions[a.dataset.action](a, e);
+    if (a && actions[a.dataset.action] && !a.disabled) act(actions[a.dataset.action], a, e);
   });
   document.addEventListener('keydown', (e) => {
     // On a chart, the arrow keys move from dot to dot (only one of them is a tab stop).
@@ -6114,7 +6147,7 @@
   });
   document.addEventListener('change', (e) => {
     const el = e.target.closest ? e.target.closest('[data-change]') : null;
-    if (el && changes[el.dataset.change]) changes[el.dataset.change](el, e);
+    if (el && changes[el.dataset.change]) act(changes[el.dataset.change], el, e);
   });
   document.addEventListener('input', (e) => {
     const el = e.target.closest ? e.target.closest('[data-input]') : null;
