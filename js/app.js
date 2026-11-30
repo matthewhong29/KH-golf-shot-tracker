@@ -409,7 +409,11 @@
   // Chart widths are read once for each drawing of a tab (measureCharts), after its HTML is in and
   // before any chart is drawn: reading a width after the previous chart went in would make the
   // browser lay the page out again for each chart.
-  function chartWidth(w, min) { return Math.max(min || 240, Math.floor(w || 0)); }
+  // Charts shrink to the room they have (a phone zoomed to 200% leaves about 120px), so the page
+  // never scrolls sideways; 240 only for a chart that isn't on screen to measure.
+  function chartWidth(w) { return w > 0 ? Math.floor(w) : 240; }
+  // How many ticks an axis this wide has room for.
+  function tickN(W) { return W < 200 ? 2 : W < 300 ? 3 : W < 420 ? 4 : 6; }
   function measureCharts(sel) {
     const out = {};
     Object.keys(sel).forEach((k) => { const el = $(sel[k]); out[k] = el ? el.getBoundingClientRect().width : 0; });
@@ -540,7 +544,7 @@
     const W = chartWidth(width), top = 2, axisH = 32, padL = 16, padR = 20, step = 6 * 1.7;
     const vals = [];
     rows.forEach((r) => { r.pts.forEach((s) => vals.push(s.carry_yds)); if (r.st && C.isNum(r.st.min)) vals.push(r.st.min, r.st.max); });
-    const t = ticksFor(Math.min(...vals), Math.max(...vals), W < 420 ? 4 : 6, 1);
+    const t = ticksFor(Math.min(...vals), Math.max(...vals), tickN(W), 1);
     const x = lin(t.lo, t.hi, padL, W - padR);
     // Each row is as tall as its dots need: past two steps either way, it grows.
     let y = top;
@@ -560,7 +564,9 @@
       g.push(text('rowlbl', padL, ty, r.club));
       if (r.st && C.isNum(r.st.avg)) {
         const gap = prev != null ? `${C.fmtSigned(r.st.avg - prev, 1)} gap` : '', few = r.st.n < 4 ? `${plural(r.st.n, 'solid shot')}` : '';
-        const main = `${C.fmtNum(r.st.avg, 1)} yds`, more = gap || few ? ` · ${[gap, few].filter(Boolean).join(' · ')}` : '';
+        const main = `${C.fmtNum(r.st.avg, 1)} yds`;
+        let more = gap || few ? ` · ${[gap, few].filter(Boolean).join(' · ')}` : '';
+        if (twoLine && textW(main, 16, 750) + textW(more, 16) > W - padL - padR) more = ''; // too narrow even on its own line
         g.push(`<text class="val" x="${f1(W - padR)}" y="${f1(tv)}" text-anchor="end">${esc(main)}${more ? `<tspan class="sub">${esc(more)}</tspan>` : ''}</text>`);
         collide.push(padL + textW(r.club, 16, 700) + 12 > W - padR - textW(main, 16, 750) - textW(more, 16));
         prev = r.st.avg;
@@ -613,6 +619,8 @@
     // can be wider than its half, which left only the 0 labelled): 100 → 50 → 20 → 10 → 5.
     let xs = niceStep(2 * o.xMax, o.small ? 2 : 4);
     while (xs > o.xMax * 0.95 && xs > 1) xs /= String(xs)[0] === '5' ? 2.5 : 2;
+    // on a narrow chart, wider steps, so the labels ("15 L") don't run into each other
+    while (xs * o.k < textW(C.fmtRawDir(-xs), 16) + 10 && xs < o.xMax) xs *= 2;
     const tx = { ticks: [] };
     for (let v = -Math.floor(o.xMax / xs) * xs; v <= o.xMax + 1e-6; v += xs) tx.ticks.push(Math.round(v * 1000) / 1000);
     tx.ticks.filter((v) => v >= -o.xMax - 1e-6 && v <= o.xMax + 1e-6).forEach((v) => {
@@ -667,7 +675,7 @@
   function drawFacets(box, entries, clubs, width) {
     const items = facetItems(entries, clubs);
     if (!items.length) return;
-    const fw = chartWidth(width, 200), padL = 44, padR = 22, padT = 10, padB = 34;
+    const fw = chartWidth(width), padL = 44, padR = 22, padT = 10, padB = 34;
     const xMax = Math.max(15, Math.ceil((Math.max(...items.map((i) => Math.max(...i.pts.map((p) => Math.abs(p.x))))) + 3) / 5) * 5);
     const k = (fw - padL - padR) / (2 * xMax);
     items.forEach((i) => {
@@ -686,21 +694,23 @@
   function drawMiss(el, rows, flagged, width) {
     flagged = flagged || new Set();
     const anyFlag = rows.some((r) => flagged.has(r.club));
-    const W = chartWidth(width), rowH = anyFlag ? 66 : 54, top = 4, axisH = 32, padL = 62, padR = 88;
+    const W = chartWidth(width), narrow = W < 320, top = 4, axisH = 32;
+    // narrow: the club and its number on a line of their own above the bar, which gets the whole width
+    const rowH = narrow ? (anyFlag ? 84 : 66) : anyFlag ? 66 : 54, padL = narrow ? 12 : 62, padR = narrow ? 12 : 88;
     const H = top + rows.length * rowH + axisH;
     const vals = rows.map((r) => r.st.avg / 3);
     const D = Math.max(5, ...vals.map(Math.abs)) * 1.08;
     const x = lin(-D, D, padL, W - padR), cx = x(0);
     const g = [];
     rows.forEach((r, i) => { if (flagged.has(r.club)) g.push(`<rect class="nwband" x="1" y="${f1(top + i * rowH + 3)}" width="${f1(W - 2)}" height="${rowH - 6}" rx="10"/>`); });
-    const t = ticksFor(-D, D, W < 420 ? 3 : 5);
+    const t = ticksFor(-D, D, Math.min(5, tickN(W - padL - padR + 80)));
     t.ticks.filter((v) => Math.abs(v) <= D + 1e-6 && v !== 0).forEach((v) => {
       g.push(line('grid', x(v), top, x(v), H - axisH));
       g.push(text('tick', x(v), H - 10, C.fmtRawDir(v), 'middle'));
     });
     g.push(line('axis', cx, top, cx, H - axisH), text('tick', cx, H - 10, '0', 'middle'));
     rows.forEach((r, i) => {
-      const cy = top + i * rowH + rowH / 2, v = vals[i], h = 20, x1 = x(v);
+      const y0r = top + i * rowH, cy = narrow ? y0r + rowH - 22 : y0r + rowH / 2, v = vals[i], h = 20, x1 = x(v);
       const w = Math.abs(x1 - cx), rr = Math.min(5, w / 2, h / 2), y0 = cy - h / 2, y1 = cy + h / 2;
       let path = '';
       if (w >= 0.5) {
@@ -711,9 +721,13 @@
       const left = leftOut(r.e.mis.filter((s) => C.isNum(s.offline_ft)).length, r.e.outliers.filter((s) => C.isNum(s.offline_ft)).length);
       const tip = tipAttr([`${dirU(v, 'yds', 1)} (${dirU(r.st.avg, 'ft', 1)})`, `${r.club} average miss · ${plural(r.st.n, 'solid shot')}`,
         `Range ${C.fmtRange(r.st.min, r.st.max, true)} ft`, left ? `Leaves out ${left}` : '']);
-      g.push(text('rowlbl', padL - 12, cy + 6, r.club, 'end'));
+      if (narrow) g.push(text('rowlbl', padL, y0r + 24, r.club));
+      else g.push(text('rowlbl', padL - 12, cy + 6, r.club, 'end'));
       g.push(`<g class="pt" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}" ${barBox(Math.min(cx, x1) - 4, Math.max(cx, x1) + 4, cy - h / 2, cy + h / 2)}>${path ? `<path class="bar" d="${path}"/>` : ''}</g>`);
-      if (flagged.has(r.club)) {
+      if (narrow) {
+        g.push(text('val', W - padR, y0r + 24, C.fmtDir(v, 1), 'end'));
+        if (flagged.has(r.club)) g.push(text('nwtext', padL, y0r + 46, 'needs work'));
+      } else if (flagged.has(r.club)) {
         g.push(text('val', W - 10, cy - 2, C.fmtDir(v, 1), 'end'));
         g.push(text('nwtext', W - 10, cy + 19, 'needs work', 'end'));
       } else {
@@ -730,8 +744,9 @@
     const rows = P.rows.map((r) => ({ r, st: solidMode ? null : C.metricStat(r.entry, metricKey), p: solidMode ? C.solidPct(r.entry) : null }))
       .filter((x) => solidMode || x.st);
     if (!rows.length) { el.innerHTML = '<p class="empty">No data for this metric.</p>'; return; }
-    // On very narrow charts (small phones, or zoomed-in text) the right-hand note gets its own line.
-    const W = chartWidth(width), narrow = W < 300, rowH = narrow ? 120 : 100, top = 2, axisH = 32, padL = 16, padR = 20;
+    // On very narrow charts (small phones, or zoomed-in text) the right-hand note gets its own line;
+    // narrower still (a phone zoomed to 200%), the number does too, and everything lines up on the left.
+    const W = chartWidth(width), narrow = W < 300, tiny = W < 240, rowH = tiny ? 146 : narrow ? 120 : 100, top = 2, axisH = 32, padL = 16, padR = 20;
     const H = top + rows.length * rowH + axisH;
     let t;
     if (solidMode) t = { lo: 0, hi: 100, ticks: [0, 25, 50, 75, 100] };
@@ -739,7 +754,7 @@
       const vals = [];
       rows.forEach((x) => [x.st.min, x.st.max, x.st.avg].forEach((v) => { if (C.isNum(v)) vals.push(v); }));
       if (m.dir) vals.push(0);
-      t = vals.length ? ticksFor(Math.min(...vals), Math.max(...vals), W < 420 ? 4 : 6, /^(yds|ft|mph)$/.test(m.unit || '') || m.dir ? 1 : 0) : { lo: 0, hi: 1, ticks: [] };
+      t = vals.length ? ticksFor(Math.min(...vals), Math.max(...vals), tickN(W), /^(yds|ft|mph)$/.test(m.unit || '') || m.dir ? 1 : 0) : { lo: 0, hi: 1, ticks: [] };
     }
     const x = lin(t.lo, t.hi, padL, W - padR);
     const fmtT = solidMode ? (v) => v + '%' : m.dir ? C.fmtRawDir : C.fmtRaw;
@@ -747,7 +762,7 @@
     t.ticks.forEach((v) => { g.push(line(m.dir && v === 0 ? 'axis' : 'grid', x(v), top, x(v), H - axisH)); g.push(text('tick', x(v), H - 10, fmtT(v), 'middle')); });
     rows.forEach((row, i) => {
       const s = row.r.session, e = row.r.entry, st = row.st;
-      const y0 = top + i * rowH, ty1 = y0 + 22, ty2 = y0 + 44, ty3 = narrow ? y0 + 66 : ty2, cy = narrow ? y0 + 94 : y0 + 74;
+      const y0 = top + i * rowH, ty1 = y0 + 22, ty2 = y0 + 44, ty3 = tiny ? y0 + 88 : narrow ? y0 + 66 : ty2, cy = tiny ? y0 + 120 : narrow ? y0 + 94 : y0 + 74;
       const isBase = P.baseline && P.baseline.session.id === s.id;
       g.push(text('rowlbl', padL, ty1, C.fmtDate(s.date)));
       const tag = sessTag(s, P.rows.map((x) => x.session));
@@ -770,8 +785,8 @@
         }
         if (C.isNum(st.avg)) g.push(dotMark(x(st.avg), cy, 6, tipAttr([withUnit(m, st.avg) + ' average', `${C.fmtDate(s.date)} · ${plural(st.n, 'solid shot')}`]), false));
       }
-      g.push(text('val', W - padR, ty1, value, 'end'));
-      g.push(text('sub', W - padR, ty3, sub, 'end'));
+      if (tiny) { g.push(text('val', padL, y0 + 66, value)); g.push(text('sub', padL, ty3, sub)); }
+      else { g.push(text('val', W - padR, ty1, value, 'end')); g.push(text('sub', W - padR, ty3, sub, 'end')); }
     });
     el.innerHTML = svg(W, H, `${m.label} by session`, g.join(''));
   }
@@ -1545,7 +1560,7 @@
     }
   }
   function rpSize(width) {
-    const w = Math.max(240, Math.floor(width || 0));
+    const w = chartWidth(width);
     const h = Math.round(Math.min(460, Math.max(200, w * 0.62)));
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     rp.canvas.width = Math.round(w * dpr);
