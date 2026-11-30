@@ -5332,7 +5332,7 @@
   function bkAppHtml(c, r) {
     const a = c.app || {}, yds = bkAppYds(c), club = a.club || '', clubs = bkClubs(), sug = club ? null : bkSuggest(yds, r), air = bkAir(r);
     const fringe = a.to && a.to !== 'green' && !(c.chips || 0) && !(c.sand || 0) && c.putts > 0;
-    const res = a.holed ? 'Holed it!' : a.to === 'green' ? 'On the green' : a.to ? `Missed ${a.to.replace('-', ' and ')}${a.sand ? ', in a bunker' : ''}${fringe ? ' · putted from the fringe, so it counts as on' : ''}` : '';
+    const res = a.holed ? 'Holed it!' : a.to === 'green' ? 'On the green' : a.to === 'miss' ? `Missed the green${a.sand ? ', in a bunker' : ''} · tap the side it missed` : a.to ? `Missed ${a.to.replace('-', ' and ')}${a.sand ? ', in a bunker' : ''}${fringe ? ' · putted from the fringe, so it counts as on' : ''}` : '';
     return `<section class="bk-sec" aria-labelledby="bkAppH">
       <h4 id="bkAppH">${c.par === 3 ? 'Tee shot' : c.par === 5 && c.sec && c.sec.go ? 'Approach · your second shot' : 'Approach'}</h4>
       <div class="bk-yds">
@@ -5595,7 +5595,7 @@
         const a = Object.assign({}, c.app);
         a.sand = !a.sand;
         a.holed = false;
-        if (a.sand && (!a.to || a.to === 'green')) { a.to = 'short'; a.x = 0; a.y = -1.4; }
+        if (a.sand && (!a.to || a.to === 'green')) { a.to = 'miss'; a.x = null; a.y = null; }
         c.app = a;
         bkSetGreen(c, a.to, a.x, a.y);
         c.app.sand = a.sand;

@@ -160,3 +160,12 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
   const thin = B.stats([rnd([short('9i', 110), short('8i', 120), short('7i', 125)])]);
   eq([thin.missClubs.length, B.callouts(thin, { carry: (c, course) => (course ? null : carry(c)) }).length > 0], [3, true], 'the misses keep their club, yardage and course (for the thin air)');
 }
+
+// Item 10: “In a bunker” with no side tapped leaves the side unknown (it used to say short, feeding “take one more club”).
+{
+  const b = (o) => hole(Object.assign({ tee: { to: 'fairway' }, app: { to: 'miss', sand: true, club: '9i', yds: 110 }, sand: 1, putts: 2 }, o));
+  const S = B.stats([rnd([b(), b(), b(), hole({ tee: { to: 'fairway' }, app: { to: 'short' }, chips: 1, putts: 2 })])]);
+  eq([S.misses.n, S.misses.short, S.missClubs.length, B.callouts(S, { carry: () => 100 }).some((c) => /^miss-/.test(c.key)), B.check(rnd([b()]))], [4, 1, 0, false, []],
+    'three bunker misses with no side: missed greens, but not short, and no “take one more club”; the card checks out');
+  eq(B.missParts('miss'), { short: 0, long: 0, left: 0, right: 0 }, 'a miss with no side has no parts');
+}

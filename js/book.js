@@ -32,7 +32,8 @@
     var a = Math.atan2(y, x), i = Math.round(a / (Math.PI / 4));
     return MISS[(i % 8 + 8) % 8];
   }
-  // Which way a miss went, as parts: 'short-left' is short and left.
+  // Which way a miss went, as parts: 'short-left' is short and left; 'miss' is off the green
+  // with the side not marked (a bunker shot marked before the side), so no side at all.
   function missParts(to) {
     if (!to || to === 'green') return { short: 0, long: 0, left: 0, right: 0 };
     return { short: /short/.test(to) ? 1 : 0, long: /long/.test(to) ? 1 : 0, left: /left/.test(to) ? 1 : 0, right: /right/.test(to) ? 1 : 0 };
@@ -331,7 +332,7 @@
       if (c.sec && c.par !== 5) warn.push(w + 'a second shot marked on a par ' + c.par + ' (only a par 5 has one)');
       if (c.sec && c.sec.to && !/^(fairway|left|right|short)$/.test(c.sec.to)) errs.push(w + 'the second shot went ' + c.sec.to + '?');
       if (p.done && c.app && c.app.to && c.app.to !== 'green' && !c.app.holed && !n0(c.chips) && !n0(c.sand) && p.putts === 0) warn.push(w + 'the approach is marked off the green but nothing was played after it, so it counts as on');
-      if (c.app && c.app.to && c.app.to !== 'green' && MISS.indexOf(c.app.to) < 0) errs.push(w + 'the approach went ' + c.app.to + '?');
+      if (c.app && c.app.to && c.app.to !== 'green' && c.app.to !== 'miss' && MISS.indexOf(c.app.to) < 0) errs.push(w + 'the approach went ' + c.app.to + '?');
     });
     return errs;
   }
