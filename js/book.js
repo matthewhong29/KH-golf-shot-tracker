@@ -59,12 +59,50 @@
     return Math.max(1, Math.max(1, c.par - 2) + n0(c.extra)) + n0(c.chips) + n0(c.sand) + c.putts + n0(c.pen);
   }
   function scoreOf(c) { return isNum(c.score) ? c.score : autoScore(c); }
-  function teePens(c) { return c.tee && c.tee.pen ? (c.tee.pen === 'both' ? 2 : 1) : 0; }
+  // Penalties: c.pen is every penalty stroke on the hole (the score counts it). A penalty off
+  // the tee (tee.pen: water, ob for out of bounds, lost for a lost ball) is one of them, so the
+  // tee's count is never more than c.pen (a card marked Water and then taken back to 0
+  // penalty strokes has none) and a par 3 has none (its tee shot is the approach).
+  // Out of bounds and a lost ball are played again from the tee: the page adds that shot to
+  // extra as well (tee.re says it did), so the card adds up without anything else to mark.
+  function teePens(c) { return c.par >= 4 && c.tee && c.tee.pen ? (c.tee.pen === 'both' ? 2 : 1) : 0; }
+  function teePen(c) { return Math.min(teePens(c), n0(c.pen)); }
+
+  // A penalty off the tee, tapped (or tapped again to take it off), on a card c. Its stroke is
+  // one of the hole's penalty strokes: one already on the counter and not yet for anything is
+  // taken as this one, so marking it in both places counts it once. Out of bounds and a lost
+  // ball add the tee shot played again too (extra, with tee.re to say so).
+  function setTeePen(c, v) {
+    var t = Object.assign({}, c.tee), had = teePen(c) ? t.pen : null, again = function (p) { return p === 'ob' || p === 'lost'; };
+    if (had && t.re && again(had)) c.extra = n0(c.extra) - 1;
+    delete t.re;
+    if (had === v) { t.pen = null; c.pen = Math.max(0, n0(c.pen) - 1); }
+    else {
+      if (!had && !(n0(c.pen) > teePen(c))) c.pen = n0(c.pen) + 1;
+      t.pen = v;
+      if (again(v)) { c.extra = n0(c.extra) + 1; t.re = 1; }
+    }
+    c.tee = t;
+    return c;
+  }
+  // A hole's par changed (on a course he typed in). A par 3 has no drive, so the drive goes, and
+  // with it its penalty stroke and the shot played again it added.
+  function setPar(c, par) {
+    if (par < 4 && c.tee) {
+      var tp = teePen(c);
+      if (tp && c.tee.re && (c.tee.pen === 'ob' || c.tee.pen === 'lost')) c.extra = n0(c.extra) - 1;
+      c.pen = Math.max(0, n0(c.pen) - tp);
+      delete c.tee;
+    }
+    c.par = par;
+    c.extra = Math.max(n0(c.extra), 3 - par);
+    return c;
+  }
 
   // What one hole's card says.
   function holeParts(c) {
-    var par = c.par, score = scoreOf(c), putts = isNum(c.putts) ? c.putts : null, chips = n0(c.chips), sand = n0(c.sand), pen = Math.max(n0(c.pen), teePens(c));
-    var teeTo = par >= 4 && c.tee && c.tee.to ? c.tee.to : null, tp = teePens(c);
+    var par = c.par, score = scoreOf(c), putts = isNum(c.putts) ? c.putts : null, chips = n0(c.chips), sand = n0(c.sand), pen = n0(c.pen);
+    var teeTo = par >= 4 && c.tee && c.tee.to ? c.tee.to : null, tp = teePen(c);
     var appTo = c.app && c.app.to ? c.app.to : null;
     var out = { n: c.n, par: par, score: score, putts: putts, done: isNum(score) && putts !== null, teeTo: teeTo, appTo: appTo, pen: pen, teePen: tp };
     out.fir = par >= 4 && (teeTo || tp) ? teeTo === 'fairway' && !tp : null;
@@ -308,6 +346,6 @@
   }
 
   return { FAIRWAY: FAIRWAY, MISS: MISS, PART_NAMES: PART_NAMES, driveZone: driveZone, greenZone: greenZone, missParts: missParts, newRound: newRound,
-    autoScore: autoScore, scoreOf: scoreOf, holeParts: holeParts, stats: stats, weakness: weakness, callouts: callouts, check: check, pct: pct,
+    autoScore: autoScore, scoreOf: scoreOf, teePen: teePen, setTeePen: setTeePen, setPar: setPar, holeParts: holeParts, stats: stats, weakness: weakness, callouts: callouts, check: check, pct: pct,
     cleanRound: cleanRound, okRound: okRound, mergeRounds: mergeRounds, applyRounds: applyRounds };
 });

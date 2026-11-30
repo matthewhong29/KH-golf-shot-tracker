@@ -4968,6 +4968,7 @@
   // drawing (240 × 210): the green's middle at (120, 105), 58 across and 46 deep.
   const BK_FW = { w: 200, h: 244, tee: 230, top: 10, yds: 320 }, BK_GR = { w: 240, h: 210, cx: 120, cy: 105, rx: 58, ry: 46 };
   const BK_ARROW = { short: '↓', long: '↑', left: '←', right: '→', 'short-left': '↙', 'short-right': '↘', 'long-left': '↖', 'long-right': '↗' };
+  const BK_PEN = { water: 'in the water', ob: 'out of bounds, played again', lost: 'lost, played again', both: 'two penalties' };
   // This phone's rounds: { v: 2, rounds, cur, last, pending: { id: 1 }, gone: [id] }, with the
   // rounds saved in the player's data file merged in (BK.mergeRounds). pending are rounds
   // changed here and not in the file yet; gone, rounds deleted here and still in the file.
@@ -5039,8 +5040,8 @@
   function bkPick(act, v, label, on, extra) {
     return `<button type="button" class="chip" data-action="${act}" data-v="${esc(v)}" aria-pressed="${!!on}"${extra || ''}>${label}</button>`;
   }
-  function bkStep(f, v, label) {
-    return `<div class="bk-step"><button type="button" class="bk-sb" data-action="bk-step" data-f="${f}" data-d="-1" aria-label="${esc(label)}: one less"${v > 0 || f === 'score' ? '' : ' disabled'}>−</button>
+  function bkStep(f, v, label, min) {
+    return `<div class="bk-step"><button type="button" class="bk-sb" data-action="bk-step" data-f="${f}" data-d="-1" aria-label="${esc(label)}: one less"${v > (min || 0) || f === 'score' ? '' : ' disabled'}>−</button>
       <output aria-label="${esc(label)}">${C.isNum(v) ? v : '–'}</output><button type="button" class="bk-sb" data-action="bk-step" data-f="${f}" data-d="1" aria-label="${esc(label)}: one more">+</button></div>`;
   }
 
@@ -5254,18 +5255,18 @@
       <div class="row-actions bk-end"><button class="btn small ${r.reopened ? 'primary' : 'ghost'}" data-action="bk-quit">${r.reopened ? `${icon('check')}<span>Done changing holes</span>` : 'End the round here'}</button></div>`;
   }
   function bkTeeHtml(r, c) {
-    const t = c.tee || {}, clubs = bkClubs(), club = t.club || '';
+    const t = c.tee || {}, clubs = bkClubs(), club = t.club || '', pen = BK.teePen(c) ? t.pen : null;
     const res = t.to === 'short' ? 'Topped or short' : t.to ? `${t.to === 'fairway' ? 'In the fairway' : t.to === 'left' ? 'Missed left' : 'Missed right'}${C.isNum(t.yds) ? ` · ${t.yds} yds` : ''}` : '';
     return `<section class="bk-sec" aria-labelledby="bkTeeH">
       <h4 id="bkTeeH">Off the tee</h4>
       <div class="chips bk-clubs" role="group" aria-label="Club off the tee">${clubs.map((k) => bkPick('bk-tclub', k, esc(k), club === k)).join('')}</div>
       ${bkDriveSvg(c)}
-      <p class="bk-res" aria-live="polite">${res ? `${esc(res)}${club ? ` · ${esc(club)}` : ''}${t.pen ? ` · ${t.pen === 'ob' ? 'out of bounds' : 'in the water'}` : ''}` : 'Tap where the drive finished.'}</p>
+      <p class="bk-res" aria-live="polite">${res || pen ? `${esc(res || 'Off the tee')}${club ? ` · ${esc(club)}` : ''}${pen ? ` · ${BK_PEN[pen] || 'a penalty'}` : ''}` : 'Tap where the drive finished.'}</p>
       <div class="chips bk-zones" role="group" aria-label="Where the drive finished">
         ${bkPick('bk-tzone', 'left', 'Left', t.to === 'left')}${bkPick('bk-tzone', 'fairway', 'Fairway', t.to === 'fairway')}${bkPick('bk-tzone', 'right', 'Right', t.to === 'right')}${bkPick('bk-tzone', 'short', 'Topped', t.to === 'short')}
       </div>
       <div class="chips bk-pens" role="group" aria-label="A penalty off the tee">
-        ${bkPick('bk-tpen', 'water', 'Water · +1', t.pen === 'water')}${bkPick('bk-tpen', 'ob', 'Out of bounds · +1', t.pen === 'ob')}
+        ${[['water', 'Water'], ['ob', 'Out of bounds'], ['lost', 'Lost ball']].map(([v, l]) => bkPick('bk-tpen', v, `${l} · +${v !== 'water' && !(pen === v && !t.re) ? 2 : 1}`, pen === v)).join('')}
       </div>
     </section>`;
   }
@@ -5336,7 +5337,7 @@
     const sc = BK.scoreOf(c), ex = c.extra || 0;
     const how = ex > 0 ? ` · ${plural(ex, 'extra shot')}` : ex < 0 ? ` · ${plural(-ex, 'shot')} under the par’s` : ' · added up';
     return `<section class="bk-sec bk-two">
-        <div><h4>Penalty strokes</h4>${bkStep('pen', c.pen || 0, 'Penalty strokes')}</div>
+        <div><h4>Penalty strokes</h4>${bkStep('pen', c.pen || 0, 'Penalty strokes', BK.teePen(c))}${BK.teePen(c) ? `<p class="bk-sub">${BK.teePen(c)} off the tee</p>` : ''}</div>
         <div><h4>Score</h4>${bkStep('score', sc, 'Score')}<p class="bk-sub">${C.isNum(sc) ? `${esc(bkScoreWord(sc, c.par))}${how}` : 'Mark the putts'}</p></div>
       </section>
       <section class="bk-sec"><label class="bk-sub" for="bkNote">Notes</label>
@@ -5512,15 +5513,7 @@
       });
     },
     'bk-tclub'(b) { bkEdit((c) => { c.tee = Object.assign({}, c.tee, { club: b.dataset.v }); }); },
-    'bk-tpen'(b) {
-      const v = b.dataset.v;
-      bkEdit((c) => {
-        const t = Object.assign({}, c.tee), had = !!t.pen;
-        t.pen = t.pen === v ? null : v;
-        c.tee = t;
-        c.pen = Math.max(0, (c.pen || 0) + (t.pen ? (had ? 0 : 1) : -1));
-      });
-    },
+    'bk-tpen'(b) { bkEdit((c) => BK.setTeePen(c, b.dataset.v)); },
     'bk-ayds'(b) {
       const d = +b.dataset.d;
       bkEdit((c) => { const y = bkAppYds(c); c.app = Object.assign({}, c.app, { yds: Math.max(0, (C.isNum(y) ? y : c.par === 3 ? 150 : 140) + d) }); });
@@ -5570,11 +5563,11 @@
       const f = b.dataset.f, d = +b.dataset.d;
       bkEdit((c) => {
         if (f === 'score') { c.score = null; c.extra = bkClamp((c.extra || 0) + d, 3 - c.par, 9); return; }
-        c[f] = bkClamp((c[f] || 0) + d, 0, 9);
+        c[f] = bkClamp((c[f] || 0) + d, f === 'pen' ? BK.teePen(c) : 0, 9);
         if (f === 'chips' || f === 'sand') c.set = Object.assign({}, c.set, { [f]: 1 });
       });
     },
-    'bk-par'(b) { bkEdit((c) => { c.par = +b.dataset.v; c.extra = Math.max(c.extra || 0, 3 - c.par); }); },
+    'bk-par'(b) { bkEdit((c) => BK.setPar(c, +b.dataset.v)); },
     'bk-hole'(b) { bkGo(+b.dataset.i); },
     'bk-go'(b) { bkGo(+b.dataset.i); },
     'bk-finish'() { bkFinish(false); },

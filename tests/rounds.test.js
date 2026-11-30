@@ -41,3 +41,29 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
   const S = B.stats([rnd([c, hole({ par: 3, app: { to: 'long' }, chips: 1, putts: 1 })])]);
   eq([S.greens.hit, S.misses.n, S.misses.long], [1, 1, 1], 'only the real miss (a chip followed) counts in the missed greens');
 }
+
+// Items 2, 6, 7: penalties off the tee. The hole's penalty strokes (pen) are the one count the score and the stats use;
+// out of bounds and a lost ball add the penalty and the tee shot played again together (+2), and take both off when untapped.
+{
+  const tap = (c, v) => B.setTeePen(c, v);
+  const ob = tap(hole({ tee: { to: 'right' }, app: { to: 'green' }, putts: 2 }), 'ob'), p = B.holeParts(ob);
+  eq([ob.pen, ob.extra, ob.tee.re, p.score, JSON.stringify(p.parts)], [1, 1, 1, 6, '{"tee":2,"approach":0,"short":0,"putting":0}'], 'out of bounds: +2 (the penalty and the tee shot again), both off the tee');
+  const lost = tap(hole({ tee: { to: 'left' }, putts: 2 }), 'lost');
+  eq([B.autoScore(lost), lost.tee.pen], [6, 'lost'], 'a lost ball is +2 as well');
+  tap(ob, 'ob');
+  eq([ob.pen, ob.extra, ob.tee.pen, 're' in ob.tee, B.autoScore(ob)], [0, 0, null, false, 4], 'tapped again: both strokes come off');
+  const sw = tap(tap(hole({ putts: 2 }), 'water'), 'ob');
+  eq([sw.pen, sw.extra, B.autoScore(sw)], [1, 1, 6], 'water changed to out of bounds: still one penalty, now the shot again too');
+  tap(sw, 'water');
+  eq([sw.pen, sw.extra, B.autoScore(sw)], [1, 0, 5], 'and back to water: the shot again comes off');
+  // the counter first, then Water: one penalty, not two
+  const cw = tap(hole({ pen: 1, putts: 2, app: { to: 'green' } }), 'water');
+  eq([cw.pen, B.teePen(cw), B.autoScore(cw), B.holeParts(cw).parts.tee], [1, 1, 5, 1], 'a penalty stroke on the counter, then Water: it’s the same stroke, counted once');
+  // an old card marked Water and then taken back to 0 on the counter: no penalty anywhere
+  const old = hole({ tee: { to: 'right', pen: 'water' }, pen: 0, app: { to: 'green' }, putts: 2 }), po = B.holeParts(old);
+  eq([po.score, po.pen, po.teePen, JSON.stringify(po.parts)], [4, 0, 0, '{"tee":0,"approach":0,"short":0,"putting":0}'], 'Water then 0 penalty strokes (an old card): par, and no +1 off the tee and −1 approach');
+  // a par 3 has no drive: changing the par to 3 clears it, its penalty and its shot again
+  const p3 = B.setPar(tap(hole({ tee: { to: 'left' }, putts: 2 }), 'ob'), 3);
+  eq([p3.par, 'tee' in p3, p3.pen, p3.extra, B.autoScore(p3)], [3, false, 0, 0, 3], 'out of bounds, then par 3: the drive, its penalty and its shot again all go');
+  eq(B.teePen(hole({ par: 3, tee: { pen: 'ob' }, pen: 1 })), 0, 'an old par 3 card with a drive’s penalty: the stroke counts, but not off the tee');
+}
