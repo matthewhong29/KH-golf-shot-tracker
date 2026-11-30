@@ -49,10 +49,36 @@
   const TAB_KEY = LS + '.tab', TAB_IDS = ['stats', 'progress', 'tips', 'rounds', 'game', 'sessions'];
   function savedTab() { try { const t = sessionStorage.getItem(TAB_KEY); return TAB_IDS.indexOf(t) >= 0 ? t : 'stats'; } catch (e) { return 'stats'; } }
   function saveTab(t) { try { sessionStorage.setItem(TAB_KEY, t); } catch (e) { /* private mode: it just opens on Stats */ } }
+  // Practice's club, section and the numbers typed into Check a shot, kept on this phone for each
+  // player, so a reload (Safari reloads a page left in the background, say while the camera takes
+  // the range screen) or a switch to another player and back keeps them. The typed numbers are
+  // kept for a range session's few hours; checked: their result was showing.
+  const PRACTICE_VIEWS = ['range', 'swing', 'drills'], CHECK_NUMS = ['carry', 'ball', 'launch', 'off'], CHECK_KEEP_MS = 4 * 3600 * 1000;
+  function checkState(ck) {
+    const c = {};
+    CHECK_NUMS.forEach((k) => { if (C.isNum(ck && ck[k])) c[k] = ck[k]; });
+    if (ck && (ck.dir === 'L' || ck.dir === 'R')) c.dir = ck.dir;
+    if (ck && ck.checked) c.checked = true;
+    return c;
+  }
+  function savedPractice() {
+    const p = loadJSON(key('practice')), out = {};
+    if (!p || typeof p !== 'object') return out;
+    if (typeof p.club === 'string' && p.club) out.practiceClub = p.club;
+    if (PRACTICE_VIEWS.indexOf(p.view) >= 0) out.practiceView = p.view;
+    if (p.check && typeof p.check === 'object' && Date.now() - (Number(p.checkAt) || 0) < CHECK_KEEP_MS) out.check = checkState(p.check);
+    return out;
+  }
+  // typed: the check's numbers changed (so they're kept a few hours from now)
+  function savePractice(typed) {
+    const prev = loadJSON(key('practice'));
+    saveJSON(key('practice'), { club: ui.practiceClub || null, view: ui.practiceView, check: checkState(ui.check),
+      checkAt: typed || !prev ? Date.now() : Number(prev.checkAt) || 0 });
+  }
   const ui = freshUI();
 
   function freshUI() {
-    return {
+    return Object.assign({
       tab: savedTab(), scope: null, dispClub: 'All', progClub: null, progMetric: 'carry_yds', statClub: null, openTip: null,
       rp: { club: 'All', idx: 0, speed: 1, view: 'tee', best: false },
       game: { setup: false, card: false, dir: null },
@@ -61,7 +87,7 @@
       sessionsView: 'list', sessionId: null, newSession: false, addMode: null, editNotes: false,
       entry: { club: null, other: false, dir: { curve_ft: null, offline_ft: null } },
       imp: { text: '', parsed: null, columns: null, sig: '', include: {}, flips: {}, defaultClub: '', lateralUnit: 'ft', apexUnit: 'ft' }
-    };
+    }, savedPractice());
   }
   function playerInfo() { return players.find((p) => p.id === playerId) || players[0]; }
   function key(kind) { return LS + '.' + playerId + '.' + kind; }
@@ -1833,10 +1859,16 @@
     const bad = [['ckCarry', ck.carry, 1, 400, 'carry'], ['ckBall', ck.ball, 5, 220, 'ball speed'], ['ckLaunch', ck.launch, -20, 90, 'launch'], ['ckOff', ck.off, 0, 700, 'offline']]
       .find((x) => x[1] != null && (x[1] < x[2] || x[1] > x[3]));
     if (bad) { toast(`That ${bad[4]} looks wrong. Check the number on the screen.`); const f = $('#' + bad[0]); if (f) f.focus(); return; }
-    const off = ck.off == null ? null : (ck.dir === 'L' ? -Math.abs(ck.off) : Math.abs(ck.off));
-    ck.result = C.checkShot(sel.pooled, c, { carry_yds: ck.carry, ball_speed_mph: ck.ball, launch_deg: ck.launch, offline_ft: off }, data.equipment);
+    ck.result = checkNow(ck, c, sel);
+    ck.checked = !!ck.result;
+    savePractice(true);
     renderTips();
     const r = $('#checkResult'); if (r) r.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  // The check for the numbers typed: offline is in feet, with its side.
+  function checkNow(ck, c, sel) {
+    const off = ck.off == null ? null : (ck.dir === 'L' ? -Math.abs(ck.off) : Math.abs(ck.off));
+    return C.checkShot(sel.pooled, c, { carry_yds: ck.carry, ball_speed_mph: ck.ball, launch_deg: ck.launch, offline_ft: off }, data.equipment);
   }
   function checkResultHtml(r) {
     const good = r.verdict === 'pure' || r.verdict === 'good';
@@ -1859,6 +1891,7 @@
     if (m.total_yds) look.push(`total about ${C.fmtNum(m.total_yds.avg, 0)} yds`);
     const drillKey = focusDrillKey(G.focus, c), drill = drillKey ? drillFor(drillKey) : null;
     const ck = ui.check || {};
+    if (ck.checked && !ck.result) ck.result = checkNow(ck, c, sel);  // a reload shows the check again
     const val = (v) => (v == null ? '' : esc(String(v)));
     return `
       ${clubHead(c)}
@@ -1877,10 +1910,10 @@
       <h4 class="cc-sub">Check a shot</h4>
       <p class="note">Type the numbers from the range screen to see how this ${esc(c)} shot compares.</p>
       <div class="check-grid" style="margin-top:10px">
-        <div class="field"><label for="ckCarry">Carry (yds)</label><input id="ckCarry" type="number" inputmode="decimal" value="${val(ck.carry)}"></div>
-        <div class="field"><label for="ckBall">Ball speed (mph)</label><input id="ckBall" type="number" inputmode="decimal" value="${val(ck.ball)}"></div>
-        <div class="field"><label for="ckLaunch">Launch (°)</label><input id="ckLaunch" type="number" inputmode="decimal" value="${val(ck.launch)}"></div>
-        <div class="field"><label for="ckOff">Offline (ft)</label><input id="ckOff" type="number" inputmode="decimal" value="${val(ck.off)}"></div>
+        <div class="field"><label for="ckCarry">Carry (yds)</label><input id="ckCarry" type="number" inputmode="decimal" data-input="check" value="${val(ck.carry)}"></div>
+        <div class="field"><label for="ckBall">Ball speed (mph)</label><input id="ckBall" type="number" inputmode="decimal" data-input="check" value="${val(ck.ball)}"></div>
+        <div class="field"><label for="ckLaunch">Launch (°)</label><input id="ckLaunch" type="number" inputmode="decimal" data-input="check" value="${val(ck.launch)}"></div>
+        <div class="field"><label for="ckOff">Offline (ft)</label><input id="ckOff" type="number" inputmode="decimal" data-input="check" value="${val(ck.off)}"></div>
       </div>
       <div class="seg" role="group" aria-label="Offline direction">
         <button type="button" data-action="check-dir" data-dir="L" aria-pressed="${ck.dir === 'L'}">◀ Left</button>
@@ -6070,16 +6103,17 @@
       b.replaceWith(f);
     },
     'practice-club'(b) {
-      ui.practiceClub = b.dataset.club; ui.check = {}; renderTips();
+      ui.practiceClub = b.dataset.club; ui.check = {}; savePractice(true); renderTips();
       const card = $('#practiceCard'); if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
     },
     'check-dir'(b) {
       // Update in place so typed numbers stay put.
-      ui.check = Object.assign({}, ui.check, { dir: ui.check && ui.check.dir === b.dataset.dir ? null : b.dataset.dir });
+      ui.check = Object.assign({}, ui.check, { dir: ui.check && ui.check.dir === b.dataset.dir ? null : b.dataset.dir, checked: false });
       $$('[data-action="check-dir"]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.dir === ui.check.dir)));
+      savePractice(true);
     },
     'check-shot'() { runCheck(); },
-    'check-clear'() { ui.check = {}; renderTips(); const f = $('#ckCarry'); if (f) f.focus(); },
+    'check-clear'() { ui.check = {}; savePractice(true); renderTips(); const f = $('#ckCarry'); if (f) f.focus(); },
     'gh-retry'() { ghError = ''; syncGoals(); },
     'open-gh'() {
       ui.tab = 'sessions'; ui.sessionsView = 'data'; ui.sessionId = null; ui.goalsEdit = false; render();
@@ -6112,7 +6146,7 @@
     'goal-done'(b) { setGoalDone(b.dataset.id); },
     'goal-remove'(b) { removeGoal(b.dataset.id); },
     'practice-view'(b) {
-      ui.practiceView = b.dataset.view; ui.openTip = null; hideTip(); renderTips();
+      ui.practiceView = b.dataset.view; ui.openTip = null; hideTip(); savePractice(); renderTips();
       const hero = $('#view-tips .hero');
       if (hero && hero.getBoundingClientRect().top < 0) hero.scrollIntoView({ block: 'start' });
     },
@@ -6131,7 +6165,7 @@
       $$('[data-action="rv-marks"]').forEach((x) => { x.setAttribute('aria-pressed', String(ui.rvMarks)); x.textContent = ui.rvMarks ? 'Hide the lines' : 'Show the lines'; });
     },
     'goto-tip'(b) {
-      ui.tab = 'tips'; ui.practiceView = 'drills'; ui.openTip = b.dataset.goto; hideTip(); render();
+      ui.tab = 'tips'; ui.practiceView = 'drills'; ui.openTip = b.dataset.goto; hideTip(); savePractice(); render();
       const m = /^([\w-]+):(\d+)$/.exec(b.dataset.drill || '');
       const d = (m && document.getElementById(`drill-${m[1]}-${m[2]}`)) || (/^[\w-]+$/.test(b.dataset.goto || '') && $(`details[data-focus="${b.dataset.goto}"]`));
       if (d) d.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0);
@@ -6234,6 +6268,8 @@
   };
   let pasteTimer;
   const inputs = {
+    // the numbers typed into Check a shot are kept as he types (no redraw), so a reload keeps them
+    check() { readCheckInputs(); ui.check.checked = false; savePractice(true); },
     'bk-name'(el) { ui.book.set = Object.assign(ui.book.set || {}, { name: el.value }); },
     'bk-note'(el) { const s2 = bkState(), r = bkCur(s2); if (!r) return; r.cards[r.idx].note = el.value.slice(0, 500); bkMark(s2, r); bkStore(s2); },
     // typed yardages are kept as he types, with no redraw (see bkKeep)
