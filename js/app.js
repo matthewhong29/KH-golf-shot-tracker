@@ -5029,15 +5029,34 @@
       ${keys.map((k) => `<tr><th scope="row">${esc(label(k))}</th>${clubs.map((c) => `<td>${esc(fmt(k, (sa[c] || {})[k]))}</td>`).join('')}</tr>`).join('')}
       </tbody></table></div></div>`;
   }
+  // What a session kept only as a summary: each club's recorded ranges and averages (M2's Aug 16
+  // Rapsodo session kept averages only). Its summary_note, when it has one, says what the summary
+  // leaves out; otherwise recorded numbers include any mis-hits.
+  function summaryNote(s) { return typeof s.summary_note === 'string' && s.summary_note.trim() ? s.summary_note.trim() : ''; }
   function summaryCard(s) {
     const sum = s.summary || {};
     const clubs = C.sortClubs(Object.keys(sum));
-    const keys = C.METRICS.map((m) => m.key).filter((k) => clubs.some((c) => sum[c] && sum[c][k]));
-    return `<div class="card"><h3>Recorded ranges</h3><p class="hint" style="margin:4px 0 8px">${C.sessionShots(s).length ? 'Some numbers from this session were kept only as ranges' : 'Only ranges were kept from this session'}, so they include any mis-hits.</p>
+    const all = [];
+    clubs.forEach((c) => Object.keys(sum[c] || {}).forEach((k) => { if (all.indexOf(k) < 0) all.push(k); }));
+    const order = C.METRICS.map((m) => m.key), rank = (k) => (order.indexOf(k) < 0 ? 99 : order.indexOf(k));
+    const keys = all.filter((k) => clubs.some((c) => sum[c] && sum[c][k] && typeof sum[c][k] === 'object')).sort((x, y) => rank(x) - rank(y));
+    const vals = [].concat(...clubs.map((c) => keys.map((k) => (sum[c] || {})[k]).filter(Boolean)));
+    const hasRange = vals.some((r) => C.isNum(r.min) || C.isNum(r.max)), hasAvg = vals.some((r) => C.isNum(r.avg));
+    const title = hasRange && hasAvg ? 'Recorded numbers' : hasAvg ? 'Recorded averages' : 'Recorded ranges';
+    const what = hasAvg && !hasRange ? 'averages' : hasAvg ? 'numbers' : 'ranges';
+    const note = summaryNote(s);
+    const head = (k) => { const m = C.METRIC[k]; return `${esc(keyName(k))}${m && m.unit ? `<span class="u">${esc(unitLabel(m))}</span>` : /_deg$/.test(k) ? '<span class="u">°</span>' : ''}`; };
+    const cell = (k, r) => {
+      if (!r) return '<td>—</td>';
+      const m = C.METRIC[k], avg = C.isNum(r.avg) ? (m ? C.fmtAvg(m, r.avg) : C.fmtRaw(r.avg)) : '', rng = C.isNum(r.min) && C.isNum(r.max) && m && m.dec > 1 ? `${C.fmtNum(r.min, m.dec)}–${C.fmtNum(r.max, m.dec)}` : C.isNum(r.min) || C.isNum(r.max) ? C.fmtRange(r.min, r.max, m && m.dir) : '';
+      return `<td>${avg ? `<span class="v">${esc(avg)}</span>` : ''}${rng ? `<span class="r">${esc(rng)}</span>` : ''}${!avg && !rng ? '—' : ''}</td>`;
+    };
+    return `<div class="card"><h3>${title}</h3><p class="hint" style="margin:4px 0 8px">${C.sessionShots(s).length ? `Some numbers from this session were kept only as ${what}` : `Only ${what} were kept from this session`}${note ? `. ${esc(note)}` : ', so they include any mis-hits.'}</p>
       <div class="table-wrap"><table class="matrix"><thead><tr><th>Metric</th>${clubs.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>
-      ${keys.map((k) => `<tr><th scope="row">${esc(C.METRIC[k].label)}<span class="u">${esc(unitLabel(C.METRIC[k]))}</span></th>${clubs.map((c) => { const r = (sum[c] || {})[k]; return `<td>${r ? esc(C.fmtRange(r.min, r.max, C.METRIC[k].dir)) : '—'}</td>`; }).join('')}</tr>`).join('')}
+      ${keys.map((k) => `<tr><th scope="row">${head(k)}</th>${clubs.map((c) => cell(k, (sum[c] || {})[k])).join('')}</tr>`).join('')}
       </tbody></table></div></div>`;
   }
+
   function shotList(s) {
     const shots = s.shots || [];
     if (!C.sessionShots(s).length) return `<p class="empty">${C.isSummaryOnly(s) ? 'Ranges only. Individual shots weren’t recorded.' : 'No shots yet.'}</p>`;
