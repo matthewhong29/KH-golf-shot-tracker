@@ -370,7 +370,7 @@ eq(tr('launch_deg', around(21, 1, 10), around(27, 1, 10), [19, 23]), ['worse', 3
 const dad7 = (id) => C.metricStat(C.clubData([fileData.sessions.find((x) => x.id === id)])['7i'], 'carry_yds');
 eq(C.trend('carry_yds', dad7('2026-11-01-toptracer'), dad7('2026-11-22-toptracer')).dir, 'same', 'Dad’s 7 iron 114.5 → 111.4 yds: about the same, not worse');
 eq(C.trend('launch_deg', sum('launch_deg', [26]), sum('launch_deg', [23]), {}), null, 'launch with no window: no arrow');
-eq(tr('offline_ft', [80, 90, 85], [-60, 20, 40, 30, 10, -5]), ['better', 3, 'line'], 'offline closer to the line on average is better, even with a wider spread');
+eq(tr('offline_ft', [80, 90, 85, 88, 82], [-60, 20, 40, 30, 10, -5]), ['better', 3, 'line'], 'offline closer to the line on average is better, even with a wider spread');
 eq(tr('curve_ft', [5, -6, 4, -5, 6, -4], [20, -22, 18, -20, 21, -19]), ['worse', 3, 'line'], 'more bend: worse');
 eq(tr('apex_ft', [60, 60], [70, 70]), null, 'peak height gets no arrow');
 const sp = (k, n) => ({ avg: 100 * k / n, n: k, of: n });
@@ -651,7 +651,7 @@ eq([bsRef.carry, bsAll.length], [123, 12], 'pure-strike carry 123 (the three fas
 ok(bsAll.findIndex((s) => s.id === 'c') < bsAll.findIndex((s) => s.id === 'd'), 'a long shot 10 yds right beats a straight one 13 yds short of a pure strike');
 eq(bsBest.slice(0, 2).map((s) => s.id), ['e', 'a'], 'equal scores (3): the faster ball speed first');
 eq([C.bestShots(bsEntry, '7i', null, 3).length, C.bestShots(null, '7i', null).length], [3, 0], 'n caps the list; no shots, no list');
-eq(C.pinFor(bsEntry, '7i', null), Math.round(bsRef.metrics.total_yds.avg), 'the pin is where a pure strike finishes, carry plus roll');
+eq(C.pinFor(bsEntry, '7i', null), 123, 'the pin is at his typical finish: the middle of his solid shots’ totals, carry plus roll (119 + 4)');
 const dadNov22 = C.clubData([fileData.sessions.find((s) => s.id === '2026-11-22-toptracer')]);
 eq(C.bestShots(dadNov22['5hy'], '5hy', fileData.equipment, 10).slice(0, 2).map((s) => [s.id, s.carry_yds]), [['2026-11-22-toptracer-080', 146], ['2026-11-22-toptracer-067', 152]],
   'Dad Nov 22: the best hybrids are his longest straight ones (146 yds 6 right, 152 yds 7 left)');

@@ -83,7 +83,7 @@
 
   function freshUI() {
     return Object.assign({
-      tab: savedTab(), scope: null, dispClub: 'All', progClub: null, progMetric: 'carry_yds', statClub: null, openTip: null,
+      tab: savedTab(), scope: null, dispClub: 'All', progClub: null, progMetric: 'carry_yds', progCmp: 'auto', statClub: null, openTip: null,
       rp: { club: 'All', idx: 0, speed: 1, view: 'tee', best: false },
       game: { setup: false, card: false, dir: null },
       book: { setup: false, open: null, set: null, home: false, kept: null },
@@ -97,7 +97,9 @@
   function key(kind) { return LS + '.' + playerId + '.' + kind; }
   // Goals changed on this device: new ones, edits (done/text) and removals of file goals.
   function emptyGoals() { return { added: [], edits: {}, removed: [] }; }
-  function emptyLocal() { return { sessions: [], hidden: [], player: null, baselineSessionId: null, goals: emptyGoals() }; }
+  // sessions: the ones added on this device, kept whole; edits: { session id: what this device
+  // changed in a session from the data file } (C.applyEdits shows it on top of the file's copy).
+  function emptyLocal() { return { sessions: [], edits: {}, hidden: [], player: null, baselineSessionId: null, goals: emptyGoals() }; }
   // This device's edits, checked over, so a corrupt or hand-edited copy can't break the page.
   function loadLocal() {
     const d = loadJSON(key('local'));
@@ -105,6 +107,18 @@
     const obj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
     l.sessions = l.sessions.filter((s) => obj(s) && s.id != null && s.id !== '')
       .map((s) => Object.assign({}, s, { id: String(s.id), shots: Array.isArray(s.shots) ? s.shots.filter(obj) : [] }));
+    const strs = (a) => (Array.isArray(a) ? a.filter((x) => typeof x === 'string') : null);
+    const edits = obj(l.edits) ? l.edits : {};
+    l.edits = {};
+    Object.keys(edits).forEach((id) => {
+      const e = edits[id];
+      if (!obj(e)) return;
+      const o = {};
+      if (strs(e.notes)) o.notes = strs(e.notes);
+      if (strs(e.gone) && e.gone.length) o.gone = strs(e.gone);
+      if (Array.isArray(e.added) && e.added.some(obj)) o.added = e.added.filter(obj);
+      if (!C.emptyEdit(o)) l.edits[id] = o;
+    });
     if (!Array.isArray(l.hidden)) l.hidden = [];
     if (!obj(l.player)) l.player = null;
     const g = obj(l.goals) ? l.goals : {};
@@ -159,14 +173,16 @@
 
   function fileSessions() { return bundle && Array.isArray(bundle.sessions) ? bundle.sessions : []; }
   function fileSession(id) { return fileSessions().find((s) => s.id === id) || null; }
-  // Merged view: file sessions minus hidden ones, local sessions win by id.
+  // Merged view: the file's sessions minus the ones deleted here, each with this device's changes
+  // on top, plus the sessions added here (C.mergeLocalSessions). A whole copy of a file session
+  // kept by an older version of the page becomes just its changes the first time the file is here.
   function merge() {
     const b = bundle || {};
-    const hidden = new Set(local.hidden);
-    const byId = new Map();
-    fileSessions().forEach((s) => { if (s && s.id && !hidden.has(s.id)) byId.set(s.id, { s, source: 'file' }); });
-    local.sessions.forEach((s) => { if (s && s.id) byId.set(s.id, { s, source: fileSession(s.id) ? 'edited' : 'local' }); });
-    const sessions = Array.from(byId.values()).map((x) => Object.assign({}, x.s, { _source: x.source })).sort(C.compareSessions);
+    if (bundle) {
+      const rec = C.reconcileLocal(fileSessions(), local);
+      if (rec.changed) { local = rec.local; saveLocal(); }
+    }
+    const sessions = C.mergeLocalSessions(fileSessions(), local).map((x) => Object.assign({}, x.s, { _source: x.source }));
     return {
       player: local.player || b.player || { name: playerInfo().name },
       clubs: Object.assign({}, b.clubs || {}, local.clubs || {}),
@@ -176,6 +192,7 @@
       baseline_session_id: local.baselineSessionId != null ? (local.baselineSessionId || null) : (b.baseline_session_id || null),
       goals: C.mergeGoals(b.personal_goals, local.goals),
       swingNotes: (Array.isArray(b.swing_notes) ? b.swing_notes : []).filter((x) => x && typeof x.note === 'string' && x.note.trim()),
+      dataQuality: C.asList(b.data_quality),
       reviews: (Array.isArray(b.swing_reviews) ? b.swing_reviews : [])
         .filter((r) => r && r.id && Array.isArray(r.frames) && r.frames.length).map(safeReview).filter((r) => r.frames.length)
         .sort((x, y) => String(y.date || '').localeCompare(String(x.date || ''))),
@@ -206,22 +223,58 @@
   function baselineSession() { return getSession(data.baseline_session_id); }
   function playerName() { return (data.player && data.player.name) || playerInfo().name; }
 
-  function editSession(id, fn) {
-    let s = local.sessions.find((x) => x.id === id);
-    if (!s) {
-      const cur = getSession(id);
-      if (!cur) return;
-      s = clone(stripUI(cur));
-      local.sessions.push(s);
-    }
-    if (!Array.isArray(s.shots)) s.shots = [];
-    fn(s);
+  // This device's changes to a session. One added here is changed in place; for one from the data
+  // file only the change is kept (local.edits), so the file's later fixes still show under it.
+  function ownSession(id) { return local.sessions.find((x) => x.id === id) || null; }
+  function editOf(id) { return local.edits[id] || (local.edits[id] = {}); }
+  function tidyEdit(id) { if (C.emptyEdit(local.edits[id])) delete local.edits[id]; }
+  function setNotes(id, lines) {
+    const own = ownSession(id), f = fileSession(id);
+    if (own) own.coaching_notes = lines;
+    else if (f) {
+      const e = editOf(id);
+      if (JSON.stringify(C.asList(f.coaching_notes)) === JSON.stringify(lines)) delete e.notes; else e.notes = lines;
+      tidyEdit(id);
+    } else return;
     saveLocal();
     refresh();
   }
-  function revertSession(id) { local.sessions = local.sessions.filter((x) => x.id !== id); saveLocal(); refresh(); }
+  function addShots(id, list) {
+    const s = getSession(id), own = ownSession(id);
+    if (!s || !list.length) return;
+    if (own) {
+      if (!Array.isArray(own.shots)) own.shots = [];
+      if (own.shot_level_data === false) own.shot_level_data = true;
+      list.forEach((src) => own.shots.push(finalizeShot(own, src)));
+    } else {
+      const e = editOf(id), cur = { id, shots: C.sessionShots(s).slice() };
+      e.added = e.added || [];
+      list.forEach((src) => { const shot = finalizeShot(cur, src); cur.shots.push(shot); e.added.push(shot); });
+    }
+    saveLocal();
+    refresh();
+  }
+  function removeShot(id, shot) {
+    const own = ownSession(id);
+    if (own) own.shots = (own.shots || []).filter((x) => x !== shot && !(shot.id && x && x.id === shot.id));
+    else if (fileSession(id) && shot.id) {
+      const e = editOf(id), i = (e.added || []).findIndex((x) => x.id === shot.id);
+      if (i >= 0) e.added.splice(i, 1);
+      else if ((e.gone || (e.gone = [])).indexOf(shot.id) < 0) e.gone.push(shot.id);
+      tidyEdit(id);
+    } else return;
+    saveLocal();
+    refresh();
+  }
+  function revertSession(id) {
+    delete local.edits[id];
+    if (fileSession(id)) local.sessions = local.sessions.filter((x) => x.id !== id);
+    saveLocal();
+    refresh();
+  }
   function deleteSession(id) {
     local.sessions = local.sessions.filter((x) => x.id !== id);
+    delete local.edits[id];
     if (fileSession(id) && local.hidden.indexOf(id) < 0) local.hidden.push(id);
     saveLocal();
     refresh();
@@ -267,6 +320,16 @@
     return { mon: MONTHS[+m[2] - 1], day: +m[3], weekday: WEEKDAYS[new Date(+m[1], +m[2] - 1, +m[3]).getDay()] };
   }
   function longDate(iso) { const d = dateParts(iso); return (d ? d.weekday + ', ' : '') + C.fmtDate(iso); }
+  // A session whose date is only roughly known: its own flag (date_approx), or a date note that says
+  // so ("on or before Aug 16", "approximate"), like M2's August sessions and Dad's Aug 9 baseline.
+  function dateApprox(s) { return !!s && (s.date_approx === true || /on or before|approximate|not stated/i.test(String(s.date_note || ''))); }
+  function ordinal(n) { const t = n % 100, u = n % 10; return n + (t >= 11 && t <= 13 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th'); }
+  // "Sunday, Nov 22, 2026", or for a rough date "Aug 2026 (on or before the 16th)", with no weekday.
+  function sessionDate(s) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec((s && s.date) || '');
+    if (!m || !dateApprox(s)) return longDate(s && s.date);
+    return `${MONTHS[+m[2] - 1]} ${m[1]} (${/on or before/i.test(String(s.date_note || '')) ? 'on or before' : 'around'} the ${ordinal(+m[3])})`;
+  }
   // A tear-off calendar tile for a session date.
   function calTile(iso) {
     const d = dateParts(iso);
@@ -287,16 +350,19 @@
     const spec = C.clubSpec(club, data.equipment), was = sess && typeof sess.equipment === 'string' ? sess.equipment.trim() : '';
     return was && spec && spec.model && was.toLowerCase().indexOf(String(spec.model).toLowerCase()) < 0 ? was : '';
   }
-  function clubHead(c, other) {
-    const spec = other || clubSpecLine(c);
-    return `<div class="cc-head">${clubBadge(c, false, true)}<span class="cc-titles"><span class="cc-name">${esc(C.clubName(c, data.clubs))}</span>${spec ? `<span class="cc-full">${esc(spec)}</span>` : ''}</span></div>`;
+  // tag: 'h3' when the club's name heads its part of the page (Stats: under "Club by club").
+  function clubHead(c, other, tag) {
+    const spec = other || clubSpecLine(c), t = tag || 'span';
+    return `<div class="cc-head">${clubBadge(c, false, true)}<span class="cc-titles"><${t} class="cc-name">${esc(C.clubName(c, data.clubs))}</${t}>${spec ? `<span class="cc-full">${esc(spec)}</span>` : ''}</span></div>`;
   }
   // A stat tile: label, a big number with a small unit, then an optional meter, note and change.
+  // The unit stays on the number's line (a no-break space), and a long number is set a size smaller
+  // so it fits a phone's tile ("127.2 yds" never splits).
   function kpi(o) {
     const pct = o.meter == null ? null : Math.max(0, Math.min(100, o.meter));
     const d = o.delta;
     return `<div class="kpi${o.flag ? ' work' : ''}"><span class="kpi-l">${esc(o.label)}</span>
-      <span class="kpi-v">${esc(o.value)}${o.unit ? ` <span class="kpi-u">${esc(o.unit)}</span>` : ''}</span>
+      <span class="kpi-v${String(o.value).length >= 7 ? ' kv-xl' : String(o.value).length >= 5 ? ' kv-l' : ''}">${esc(o.value)}${o.unit ? `\u00a0<span class="kpi-u">${esc(o.unit)}</span>` : ''}</span>
       ${pct != null ? `<span class="meter" aria-hidden="true"><span style="width:${f1(pct)}%"></span></span>` : ''}
       ${o.sub ? `<span class="kpi-s">${esc(o.sub)}</span>` : ''}
       ${d ? `<span class="kpi-d ${d.cls}">${d.dir ? `<span aria-hidden="true">${d.dir === 'up' ? '▲' : '▼'} </span><span class="sr">${d.dir === 'up' ? 'Up' : 'Down'} </span>` : ''}${esc(d.text)}</span>` : ''}
@@ -381,7 +447,28 @@
   // ---------------------------------------------------------------------------
   // Chart helpers (SVG strings drawn at the real pixel width; colours from CSS)
   // ---------------------------------------------------------------------------
-  function chartWidth(el, min) { return Math.max(min || 240, Math.floor(el.getBoundingClientRect().width)); }
+  // Chart widths are read once for each drawing of a tab (measureCharts), after its HTML is in and
+  // before any chart is drawn: reading a width after the previous chart went in would make the
+  // browser lay the page out again for each chart.
+  // Charts shrink to the room they have (a phone zoomed to 200% leaves about 120px), so the page
+  // never scrolls sideways; 240 only for a chart that isn't on screen to measure.
+  function chartWidth(w) { return w > 0 ? Math.floor(w) : 240; }
+  // How many ticks an axis this wide has room for.
+  function tickN(W) { return W < 200 ? 2 : W < 300 ? 3 : W < 420 ? 4 : 6; }
+  function measureCharts(sel) {
+    const out = {};
+    Object.keys(sel).forEach((k) => { const el = $(sel[k]); out[k] = el ? el.getBoundingClientRect().width : 0; });
+    return out;
+  }
+  // How wide a chart label is, without asking the page (a canvas measures it): weight and size as
+  // in the chart's CSS.
+  let measureCtx = null;
+  function textW(str, px, weight) {
+    if (!measureCtx) { try { measureCtx = document.createElement('canvas').getContext('2d'); } catch (e) { measureCtx = null; } }
+    if (!measureCtx) return String(str).length * px * 0.58;
+    measureCtx.font = `${weight || 450} ${px}px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+    return measureCtx.measureText(String(str)).width;
+  }
   function niceStep(span, target) {
     const raw = Math.max(span, 1e-9) / Math.max(target, 1);
     const p = Math.pow(10, Math.floor(Math.log10(raw)));
@@ -401,98 +488,206 @@
   function f1(v) { return Math.round(v * 10) / 10; }
   function line(cls, x1, y1, x2, y2) { return `<line class="${cls}" x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2)}"/>`; }
   function text(cls, x, y, s, anchor) { return `<text class="${cls}" x="${f1(x)}" y="${f1(y)}"${anchor ? ` text-anchor="${anchor}"` : ''}>${esc(s)}</text>`; }
-  // A chart: a labelled group whose dots and bars are images with their own labels. Only the
-  // first is a tab stop; the arrow keys move along the rest (see the keydown handler).
+  // A chart: a labelled group whose dots and bars are images with their own labels. The whole
+  // chart is the tap target and the one tab stop: a tap picks the nearest dot (chartPick), and the
+  // arrow keys move from one to the next (see the keydown handler).
   function svg(w, h, label, body) {
-    return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="group" aria-label="${esc(label)}">${body.replace('class="pt" tabindex="-1"', 'class="pt" tabindex="0"')}</svg>`;
+    return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="group" tabindex="0" aria-label="${esc(label)}. Tap a dot, or use the arrow keys, for its numbers.">${body}</svg>`;
   }
   // kind: '' (counts in the numbers), 'mis' (likely mis-hit: hollow) or 'out' (outlier: ringed).
+  // Its centre is kept on it, for finding the dot nearest a tap.
   function dotMark(cx, cy, r, tip, kind) {
     const ring = kind === 'out' ? `<circle class="ring" cx="${f1(cx)}" cy="${f1(cy)}" r="${r + 4}"/>` : '';
-    return `<g class="pt" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}">${ring}<circle class="dot${kind ? ' ' + kind : ''}" cx="${f1(cx)}" cy="${f1(cy)}" r="${r}"/><circle class="hit" cx="${f1(cx)}" cy="${f1(cy)}" r="14"/></g>`;
+    return `<g class="pt" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}" data-cx="${f1(cx)}" data-cy="${f1(cy)}" data-r="${r}">${ring}<circle class="dot${kind ? ' ' + kind : ''}" cx="${f1(cx)}" cy="${f1(cy)}" r="${r}"/></g>`;
+  }
+  // A session with only a few shots of the club (Progress): a hollow diamond, not a range.
+  function fewMark(cx, cy, tip) {
+    return `<g class="pt" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}" data-cx="${f1(cx)}" data-cy="${f1(cy)}" data-r="7"><path class="few" d="M${f1(cx)} ${f1(cy - 8)}L${f1(cx + 8)} ${f1(cy)}L${f1(cx)} ${f1(cy + 8)}L${f1(cx - 8)} ${f1(cy)}Z"/></g>`;
+  }
+  // A bar's box, for the same: data-x0 … data-y1.
+  function barBox(x0, x1, y0, y1) { return `data-x0="${f1(Math.min(x0, x1))}" data-x1="${f1(Math.max(x0, x1))}" data-y0="${f1(y0)}" data-y1="${f1(y1)}"`; }
+  // The dot (or average cross) nearest a point in a chart, within 28px; else the bar it's on or
+  // within 16px of; else none. So a tap opens the dot under the finger, not whichever of two
+  // close dots was drawn last.
+  function chartPick(svgEl, x, y) {
+    let dot = null, dd = 28, bar = null, bd = 16;
+    $$('g.pt', svgEl).forEach((g) => {
+      const d = g.dataset;
+      if (d.cx != null) { const k = Math.hypot(x - +d.cx, y - +d.cy); if (k < dd) { dd = k; dot = g; } }
+      else if (d.x0 != null) { const k = Math.hypot(Math.max(+d.x0 - x, 0, x - +d.x1), Math.max(+d.y0 - y, 0, y - +d.y1)); if (k < bd) { bd = k; bar = g; } }
+    });
+    return dot || bar;
+  }
+  // A dot's tooltip, or one for every shot on that very spot (two shots can match in carry and offline).
+  function chartTip(g) {
+    if (!g || g.dataset.cx == null) return null;
+    const same = $$('g.pt[data-cx]', g.ownerSVGElement).filter((x) => x !== g && !x.classList.contains('avgpt') && Math.abs(+x.dataset.cx - +g.dataset.cx) < 1 && Math.abs(+x.dataset.cy - +g.dataset.cy) < 1);
+    if (!same.length) return null;
+    return [`${same.length + 1} shots on this spot`].concat(...[g].concat(same).map((x) => (x.getAttribute('data-tip') || '').split('\n').filter(Boolean).slice(0, 2)));
+  }
+  // The picked dot or bar is outlined (the others aren't).
+  function chartSelect(g) {
+    $$('.chart g.pt.sel').forEach((x) => {
+      if (x === g) return;
+      x.classList.remove('sel');
+      const ring = x.querySelector('.selring');
+      if (ring) x.removeChild(ring);
+    });
+    if (!g || g.classList.contains('sel')) return;
+    g.classList.add('sel');
+    if (g.dataset.cx != null) {
+      const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      c.setAttribute('class', 'selring'); c.setAttribute('cx', g.dataset.cx); c.setAttribute('cy', g.dataset.cy); c.setAttribute('r', String((+g.dataset.r || 6) + 5));
+      g.insertBefore(c, g.firstChild);
+    }
+  }
+  // Where a pointer event is in a chart's own units.
+  function chartPoint(svgEl, e) {
+    const r = svgEl.getBoundingClientRect(), vb = svgEl.viewBox && svgEl.viewBox.baseVal;
+    const sx = vb && vb.width && r.width ? vb.width / r.width : 1, sy = vb && vb.height && r.height ? vb.height / r.height : 1;
+    return { x: (e.clientX - r.left) * sx, y: (e.clientY - r.top) * sy };
   }
   // How a shot counts: 'mis', 'out' or ''.
   function shotKind(entry, s) { return entry.mis.indexOf(s) >= 0 ? 'mis' : (entry.outliers || []).indexOf(s) >= 0 ? 'out' : ''; }
   // "2 mis-hits and 1 outlier"; '' when none.
   function leftOut(nMis, nOut, sep) { return [nMis ? plural(nMis, 'mis-hit') : '', nOut ? plural(nOut, 'outlier') : ''].filter(Boolean).join(sep || ' and '); }
   function rangeMark(x0, x1, cy, tip) {
-    return `<g class="pt" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}"><rect class="rng" x="${f1(x0)}" y="${f1(cy - 5)}" width="${f1(Math.max(10, x1 - x0))}" height="10" rx="5"/><rect class="hit" x="${f1(x0 - 6)}" y="${f1(cy - 14)}" width="${f1(x1 - x0 + 12)}" height="28"/></g>`;
+    return `<g class="pt" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}" ${barBox(x0, x0 + Math.max(10, x1 - x0), cy - 5, cy + 5)}><rect class="rng" x="${f1(x0)}" y="${f1(cy - 5)}" width="${f1(Math.max(10, x1 - x0))}" height="10" rx="5"/></g>`;
   }
-  // Spread overlapping dots vertically so every shot stays visible.
+  // Spread overlapping dots up and down (0, −1, +1, −2, +2, … steps of 1.7 radii) so every shot
+  // stays visible and has a spot of its own to tap. out.levels: the most steps used either way.
   function swarm(xs, r) {
     const placed = [], out = [];
-    const offsets = [0, -1, 1, -2, 2];
+    let levels = 0;
     xs.map((x, i) => [x, i]).sort((a, b) => a[0] - b[0]).forEach(([x, i]) => {
-      for (let k = 0; k < offsets.length; k++) {
-        const dy = offsets[k] * r * 1.7;
-        if (!placed.some((p) => Math.abs(p.x - x) < r * 2.1 && p.dy === dy)) { placed.push({ x, dy }); out[i] = dy; return; }
+      for (let k = 0; ; k++) {
+        const lv = k % 2 ? -(k + 1) / 2 : k / 2, dy = lv * r * 1.7;
+        if (!placed.some((p) => Math.abs(p.x - x) < r * 2.1 && p.dy === dy)) { placed.push({ x, dy }); out[i] = dy; levels = Math.max(levels, Math.abs(lv)); return; }
       }
-      out[i] = 0;
     });
+    out.levels = levels;
     return out;
   }
-  function shotTip(s, kind) {
+  function shotTip(s, kind, parked) {
     return tipAttr([
       `${C.fmtRaw(s.carry_yds)} yds carry` + (C.isNum(s.offline_ft) ? ` · ${dirU(s.offline_ft, 'ft')} (${dirU(s.offline_ft / 3, 'yds', 1)})` : ''),
       [s.club, s.time].filter(Boolean).join(' · '),
       kind === 'mis' ? 'Likely mis-hit (thin, topped or fat), left out of the numbers'
-        : kind === 'out' ? 'Outlier: far off the usual carry, left out of the numbers but still solid contact' : ''
+        : kind === 'out' ? 'Outlier: far off the usual carry, left out of the numbers but still solid contact' : '',
+      parked ? 'Too far off to fit the scale, so it’s drawn at the edge' : ''
     ]);
   }
-
-  // True when a row label runs into the value at the other end of its line.
-  function labelsCollide(el) {
-    const s = el.querySelector('svg');
-    if (!s || !s.getBBox) return false;
-    const vals = $$('text.val, text.sub', s).map((v) => v.getBBox());
-    return $$('text.rowlbl', s).some((l) => {
-      const a = l.getBBox();
-      return vals.some((b) => Math.abs(b.y - a.y) < 6 && a.x + a.width + 12 > b.x);
-    });
+  // An axis that fits the shots that count, so one topped shot doesn't squash a chart: `core` (solid
+  // shots, recorded averages) sets it; a point in `extra` (a mis-hit, an outlier, the end of a
+  // recorded range) just past it stretches it, by up to a quarter of its span; one farther off is
+  // parked at the edge with an arrow and its number. With nothing in core, everything sets it.
+  function fitAxis(core, extra, minSpan) {
+    const c = core.filter(C.isNum), x = extra.filter(C.isNum), base = c.length ? c : x;
+    if (!base.length) return null;
+    let lo = Math.min(...base), hi = Math.max(...base);
+    const reach = Math.max(hi - lo, minSpan || 0) * 0.25;
+    x.forEach((v) => { if (v < lo && lo - v <= reach) lo = v; if (v > hi && v - hi <= reach) hi = v; });
+    return { lo, hi };
   }
+  // "16" or "16–18": the numbers of the shots parked at one edge.
+  function parkText(vals, fmt) {
+    const v = vals.slice().sort((a, b) => a - b), f = fmt || C.fmtRaw;
+    return v.length === 1 || f(v[0]) === f(v[v.length - 1]) ? f(v[0]) : `${f(v[0])}–${f(v[v.length - 1])}`;
+  }
+  // A small arrow at the edge, pointing to where a parked shot really is (dir: 'l', 'r', 'd', 'u').
+  function parkArrow(x, y, dir) {
+    const d = { l: `M${f1(x)} ${f1(y)}l7 -5v10z`, r: `M${f1(x)} ${f1(y)}l-7 -5v10z`, d: `M${f1(x)} ${f1(y)}l-5 -7h10z`, u: `M${f1(x)} ${f1(y)}l-5 7h10z` }[dir];
+    return `<path class="parkarrow" d="${d}"/>`;
+  }
+  // Rows of a chart along one axis (gapping, progress): the numbers parked off each end of a row go
+  // in the margins beside it, so the chart makes room for the widest.
+  function parkPads(labelsL, labelsR) {
+    const wL = Math.max(0, ...labelsL.map((t) => (t ? textW(t, 16, 650) : 0))), wR = Math.max(0, ...labelsR.map((t) => (t ? textW(t, 16, 650) : 0)));
+    return { l: wL ? wL + 24 : 0, r: wR ? wR + 24 : 0 };
+  }
+  // A line under a chart saying what its arrows mean, when it has any.
+  function parkNote(el, txt) {
+    let n = el.nextElementSibling && el.nextElementSibling.classList.contains('park-note') ? el.nextElementSibling : null;
+    if (!txt) { if (n) n.parentNode.removeChild(n); return; }
+    if (!n) { n = document.createElement('p'); n.className = 'hint park-note'; el.parentNode.insertBefore(n, el.nextSibling); }
+    n.textContent = txt;
+  }
+  function parkLabels(g, label, cy, x0, x1, padL, W, padR) {
+    // the arrow just outside the edge (clear of a dot drawn on it), the number beyond it
+    if (label.l) g.push(parkArrow(padL - 16, cy, 'l'), text('park', padL - 19, cy + 6, label.l, 'end'));
+    if (label.r) g.push(parkArrow(W - padR + 16, cy, 'r'), text('park', W - padR + 19, cy + 6, label.r));
+  }
+
   // Carry gapping: a row per club (label above, so the bar gets the full width). When a
   // club name would run into its numbers (long names on small phones), the numbers get
   // their own line.
-  function drawGap(el, entries, clubs, twoLine) {
+  function drawGap(el, entries, clubs, width, twoLine) {
     const rows = clubs.map((c) => {
       const e = entries[c];
       return { club: c, e, st: C.metricStat(e, 'carry_yds'), pts: e.shots.filter((s) => C.isNum(s.carry_yds)) };
     }).filter((r) => r.pts.length || (r.st && C.isNum(r.st.min)));
     if (!rows.length) { el.innerHTML = '<p class="empty">No carry data in this session.</p>'; return; }
-    const W = chartWidth(el), rowH = twoLine ? 116 : 94, top = 2, axisH = 32, padL = 16, padR = 20;
-    const H = top + rows.length * rowH + axisH;
-    const vals = [];
-    rows.forEach((r) => { r.pts.forEach((s) => vals.push(s.carry_yds)); if (r.st && C.isNum(r.st.min)) vals.push(r.st.min, r.st.max); });
-    const t = ticksFor(Math.min(...vals), Math.max(...vals), W < 420 ? 4 : 6, 1);
-    const x = lin(t.lo, t.hi, padL, W - padR);
+    const W = chartWidth(width), top = 2, axisH = 32, step = 6 * 1.7;
+    // The axis fits the solid shots (fitAxis); a topped shot far short of them is parked at the edge.
+    const core = [], extra = [];
+    rows.forEach((r) => {
+      r.pts.forEach((s) => (shotKind(r.e, s) ? extra : core).push(s.carry_yds));
+      if (r.st && r.st.summaryOnly) { core.push(r.st.avg); extra.push(r.st.min, r.st.max); }
+    });
+    const dom = fitAxis(core, extra, 10), t = ticksFor(dom.lo, dom.hi, tickN(W), 1);
+    const off = (v) => (v < t.lo - 1e-9 ? -1 : v > t.hi + 1e-9 ? 1 : 0), clampX = (v) => Math.max(t.lo, Math.min(t.hi, v));
+    rows.forEach((r) => {
+      const lo = r.pts.filter((s) => off(s.carry_yds) < 0).map((s) => s.carry_yds), hi = r.pts.filter((s) => off(s.carry_yds) > 0).map((s) => s.carry_yds);
+      if (r.st && r.st.summaryOnly && C.isNum(r.st.min) && off(r.st.min) < 0) lo.push(r.st.min);
+      if (r.st && r.st.summaryOnly && C.isNum(r.st.max) && off(r.st.max) > 0) hi.push(r.st.max);
+      r.park = { l: lo.length ? parkText(lo) : '', r: hi.length ? parkText(hi) : '' };
+    });
+    const pads = parkPads(rows.map((r) => r.park.l), rows.map((r) => r.park.r)), padL = 16 + pads.l, padR = 20 + pads.r;
+    const x0 = lin(t.lo, t.hi, padL, W - padR), x = (v) => x0(clampX(v));
+    // Each row is as tall as its dots need: past two steps either way, it grows.
+    let y = top;
+    rows.forEach((r) => {
+      r.dys = swarm(r.pts.map((s) => x(s.carry_yds)), 6);
+      r.extra = Math.max(0, r.dys.levels - 2) * step;
+      r.y0 = y;
+      y += (twoLine ? 116 : 94) + 2 * r.extra;
+    });
+    const H = y + axisH;
     const g = [];
     t.ticks.forEach((v) => { g.push(line('grid', x(v), top, x(v), H - axisH)); g.push(text('tick', x(v), H - 10, C.fmtRaw(v), 'middle')); });
     let prev = null;
-    rows.forEach((r, i) => {
-      const y0 = top + i * rowH, ty = y0 + 22, tv = twoLine ? y0 + 46 : ty, cy = twoLine ? y0 + 84 : y0 + 62;
-      g.push(text('rowlbl', padL, ty, r.club));
+    const collide = [];
+    rows.forEach((r) => {
+      const y0 = r.y0, ty = y0 + 22, tv = twoLine ? y0 + 46 : ty, cy = (twoLine ? y0 + 84 : y0 + 62) + r.extra;
+      g.push(text('rowlbl', 16, ty, r.club));
+      parkLabels(g, r.park, cy, 0, 0, padL, W, padR);
       if (r.st && C.isNum(r.st.avg)) {
         const gap = prev != null ? `${C.fmtSigned(r.st.avg - prev, 1)} gap` : '', few = r.st.n < 4 ? `${plural(r.st.n, 'solid shot')}` : '';
-        g.push(`<text class="val" x="${f1(W - padR)}" y="${f1(tv)}" text-anchor="end">${esc(C.fmtNum(r.st.avg, 1))} yds${gap || few ? `<tspan class="sub"> · ${esc([gap, few].filter(Boolean).join(' · '))}</tspan>` : ''}</text>`);
+        const main = `${C.fmtNum(r.st.avg, 1)} yds`;
+        let more = gap || few ? ` · ${[gap, few].filter(Boolean).join(' · ')}` : '';
+        if (twoLine && textW(main, 16, 750) + textW(more, 16) > W - 36) more = ''; // too narrow even on its own line
+        g.push(`<text class="val" x="${f1(W - 20)}" y="${f1(tv)}" text-anchor="end">${esc(main)}${more ? `<tspan class="sub">${esc(more)}</tspan>` : ''}</text>`);
+        collide.push(16 + textW(r.club, 16, 700) + 12 > W - 20 - textW(main, 16, 750) - textW(more, 16));
         prev = r.st.avg;
-      } else if (r.st && r.st.allMis) {
-        g.push(text('sub', W - padR, tv, `all ${r.st.total} were mis-hits`, 'end'));
       } else {
-        g.push(text('sub', W - padR, tv, 'recorded range', 'end'));
+        const t = r.st && r.st.allMis ? `all ${r.st.total} were mis-hits` : 'recorded range';
+        g.push(text('sub', W - 20, tv, t, 'end'));
+        collide.push(16 + textW(r.club, 16, 700) + 12 > W - 20 - textW(t, 16));
       }
       if (r.st && C.isNum(r.st.min) && C.isNum(r.st.max)) {
         g.push(rangeMark(x(r.st.min), x(r.st.max), cy, tipAttr([`${C.fmtRange(r.st.min, r.st.max)} yds`,
           `${r.club} carry range` + (r.st.summaryOnly ? ' (recorded, includes any mis-hits)' : ` · ${plural(r.st.n, 'solid shot')}`)])));
       }
-      const dys = swarm(r.pts.map((s) => x(s.carry_yds)), 6);
-      r.pts.forEach((s, k) => { const kind = shotKind(r.e, s); g.push(dotMark(x(s.carry_yds), cy + dys[k], 6, shotTip(s, kind), kind)); });
+      r.pts.forEach((s, k) => { const kind = shotKind(r.e, s); g.push(dotMark(x(s.carry_yds), cy + r.dys[k], 6, shotTip(s, kind, !!off(s.carry_yds)), kind)); });
       if (r.st && C.isNum(r.st.avg)) {
         const xa = x(r.st.avg);
         g.push(line('halo', xa, cy - 17, xa, cy + 17), line('avg', xa, cy - 17, xa, cy + 17));
       }
     });
+    // A club name that would run into its numbers (long names on small phones): the numbers get their own line.
+    if (!twoLine && collide.some(Boolean)) { drawGap(el, entries, clubs, width, true); return; }
     el.innerHTML = svg(W, H, 'Carry by club: range and average of solid shots, plus every shot', g.join(''));
-    if (!twoLine && labelsCollide(el)) drawGap(el, entries, clubs, true);
+    parkNote(el, rows.some((r) => r.park.l || r.park.r) ? 'Arrows: shots too far off to fit the scale (like a topped shot), drawn at its edge, with their carry beside them.' : '');
   }
 
   // The gapping chart's key, naming only what it draws: no dots for ranges, no gap with one average.
@@ -524,6 +719,8 @@
     // can be wider than its half, which left only the 0 labelled): 100 → 50 → 20 → 10 → 5.
     let xs = niceStep(2 * o.xMax, o.small ? 2 : 4);
     while (xs > o.xMax * 0.95 && xs > 1) xs /= String(xs)[0] === '5' ? 2.5 : 2;
+    // on a narrow chart, wider steps, so the labels ("15 L") don't run into each other
+    while (xs * o.k < textW(C.fmtRawDir(-xs), 16) + 10 && xs < o.xMax) xs *= 2;
     const tx = { ticks: [] };
     for (let v = -Math.floor(o.xMax / xs) * xs; v <= o.xMax + 1e-6; v += xs) tx.ticks.push(Math.round(v * 1000) / 1000);
     tx.ticks.filter((v) => v >= -o.xMax - 1e-6 && v <= o.xMax + 1e-6).forEach((v) => {
@@ -536,26 +733,44 @@
       g.push(text('tick', o.padL - 7, sy(v) + 5, C.fmtRaw(v), 'end'));
     });
     g.push(line('target', sx(0), o.padT, sx(0), plotB));
-    pts.forEach((p) => g.push(dotMark(sx(p.x), sy(p.y), 6, shotTip(p.s, p.kind), p.kind)));
+    // A shot too far off to fit is drawn just inside the edge, with an arrow and its number.
+    pts.forEach((p) => {
+      const low = p.y < o.yLo - 1e-9, high = p.y > o.yHi + 1e-9, side = Math.abs(p.x) > o.xMax + 1e-9;
+      let cx = sx(Math.max(-o.xMax, Math.min(o.xMax, p.x))), cy = sy(Math.max(o.yLo, Math.min(o.yHi, p.y)));
+      if (low) { cy -= 8; g.push(parkArrow(cx, plotB + 9, 'd')); }
+      if (high) { cy += 8; g.push(parkArrow(cx, o.padT - 1, 'u')); }
+      if (side) { cx -= Math.sign(p.x) * 8; g.push(parkArrow(p.x < 0 ? o.padL - 1 : plotR + 1, cy, p.x < 0 ? 'l' : 'r')); }
+      if (low || high || side) {
+        const lbl = side && !(low || high) ? `${C.fmtRawDir(Math.round(p.x))}` : C.fmtRaw(p.y), right = cx < plotR - 40;
+        g.push(text('park', cx + (right ? 11 : -11), cy + 6, lbl, right ? 'start' : 'end'));
+      }
+      g.push(dotMark(cx, cy, 6, shotTip(p.s, p.kind, low || high || side), p.kind));
+    });
     const solid = pts.filter((p) => !p.kind);
     if (solid.length >= 2) {
       const mx = solid.reduce((a, p) => a + p.x, 0) / solid.length, my = solid.reduce((a, p) => a + p.y, 0) / solid.length;
       const cx = sx(mx), cy = sy(my), a = 10;
       const tip = tipAttr([`${C.fmtNum(my, 1)} yds carry · ${dirU(mx, 'yds', 1)}`, 'Average of ' + plural(solid.length, 'solid shot')]);
-      g.push(`<g class="pt" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}">` +
+      g.push(`<g class="pt avgpt" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}" data-cx="${f1(cx)}" data-cy="${f1(cy)}" data-r="${a}">` +
         line('halo', cx - a, cy, cx + a, cy) + line('halo', cx, cy - a, cx, cy + a) +
-        line('avg', cx - a, cy, cx + a, cy) + line('avg', cx, cy - a, cx, cy + a) +
-        `<circle class="hit" cx="${f1(cx)}" cy="${f1(cy)}" r="14"/></g>`);
+        line('avg', cx - a, cy, cx + a, cy) + line('avg', cx, cy - a, cx, cy + a) + '</g>');
     }
     return g.join('');
   }
-  function drawDispersion(el, entry, club) {
+  const DISP_PARK = 'Arrows: shots too far off to fit the scale (like a topped shot), drawn at its edge, with their carry (or yards off line) beside them.';
+  // The scales fit the solid shots (fitAxis): carry up the side, and the same yards either way across.
+  function dispAxes(pts) {
+    const solid = pts.filter((p) => !p.kind), other = pts.filter((p) => p.kind);
+    const y = fitAxis(solid.map((p) => p.y), other.map((p) => p.y), 10);
+    const xa = fitAxis([0].concat(solid.map((p) => Math.abs(p.x))), other.map((p) => Math.abs(p.x)), 15);
+    return { y, xMax: Math.max(15, Math.ceil((xa.hi + 3) / 5) * 5) };
+  }
+  function drawDispersion(el, entry, club, width) {
     const pts = dispPoints(entry);
     if (!pts.length) { el.innerHTML = '<p class="empty">No shots with both carry and offline.</p>'; return; }
-    const W = chartWidth(el), padL = 46, padR = 22, padT = 12, padB = 34;
-    let xMax = Math.max(15, Math.ceil((Math.max(...pts.map((p) => Math.abs(p.x))) + 3) / 5) * 5);
-    let yLo = Math.floor((Math.min(...pts.map((p) => p.y)) - 5) / 10) * 10;
-    let yHi = Math.ceil((Math.max(...pts.map((p) => p.y)) + 5) / 10) * 10;
+    const W = chartWidth(width), padL = 46, padR = 22, padT = 12, padB = 34;
+    const ax = dispAxes(pts);
+    let xMax = ax.xMax, yLo = Math.floor((ax.y.lo - 5) / 10) * 10, yHi = Math.ceil((ax.y.hi + 5) / 10) * 10;
     const plotW = W - padL - padR;
     let k = plotW / (2 * xMax);
     let plotH = (yHi - yLo) * k;
@@ -564,50 +779,63 @@
     if (plotH < minH) { const extra = (minH / k - (yHi - yLo)) / 2; yLo -= extra; yHi += extra; plotH = minH; }
     const H = Math.round(padT + plotH + padB);
     el.innerHTML = svg(W, H, `${club} dispersion: carry against yards left or right`, dispBody(pts, { padL, padT, xMax, yLo, yHi, k }));
+    parkNote(el, pts.some((p) => p.y < yLo || p.y > yHi || Math.abs(p.x) > xMax) ? DISP_PARK : '');
   }
-  function drawFacets(box, entries, clubs) {
-    const items = clubs.map((c) => ({ c, e: entries[c], pts: dispPoints(entries[c]) })).filter((i) => i.pts.length);
-    box.innerHTML = items.map((i) => {
+  // One panel a club, all on the same scale: the panels' frames go in with the page (facetsHtml),
+  // and drawFacets draws into them at the width measured then.
+  function facetItems(entries, clubs) { return clubs.map((c) => ({ c, e: entries[c], pts: dispPoints(entries[c]) })).filter((i) => i.pts.length); }
+  function facetsHtml(entries, clubs) {
+    return facetItems(entries, clubs).map((i) => {
       const car = C.summarize(i.e.solid, 'carry_yds'), off = C.summarize(i.e.solid, 'offline_ft');
       const left = leftOut(i.e.mis.length, i.e.outliers.length, ', ');
       const nums = car.n ? ` · ${C.fmtNum(car.avg, 1)} yds · ${dirU(off.avg / 3, 'yds', 1)}` : ' · all mis-hits';
-      return `<div class="facet"><h4>${esc(i.c)}</h4><div class="fmeta">${plural(i.e.shots.length, 'shot')}${left ? ` (${left})` : ''}${esc(nums)}</div><div class="chart" data-facet="${esc(i.c)}"></div></div>`;
+      return `<div class="facet"><h3 class="facet-h">${esc(i.c)}</h3><div class="fmeta">${plural(i.e.shots.length, 'shot')}${left ? ` (${left})` : ''}${esc(nums)}</div><div class="chart" data-facet="${esc(i.c)}"></div></div>`;
     }).join('');
+  }
+  function drawFacets(box, entries, clubs, width) {
+    const items = facetItems(entries, clubs);
     if (!items.length) return;
-    const fw = chartWidth($('[data-facet]', box), 200), padL = 44, padR = 22, padT = 10, padB = 34;
-    const xMax = Math.max(15, Math.ceil((Math.max(...items.map((i) => Math.max(...i.pts.map((p) => Math.abs(p.x))))) + 3) / 5) * 5);
+    const fw = chartWidth(width), padL = 44, padR = 22, padT = 10, padB = 34;
+    const xMax = dispAxes([].concat(...items.map((i) => i.pts))).xMax;
     const k = (fw - padL - padR) / (2 * xMax);
+    let parked = false;
     items.forEach((i) => {
-      const ys = i.pts.map((p) => p.y);
-      const lo = Math.min(...ys), hi = Math.max(...ys);
+      const yd = dispAxes(i.pts).y, lo = yd.lo, hi = yd.hi;
       const plotH = Math.max(170, (hi - lo + 24) * k);
       const span = plotH / k, mid = (lo + hi) / 2;
       const H = Math.round(padT + plotH + padB);
       const o = { padL, padT, xMax, yLo: mid - span / 2, yHi: mid + span / 2, k, small: true };
+      if (i.pts.some((p) => p.y < o.yLo || p.y > o.yHi || Math.abs(p.x) > xMax)) parked = true;
       $$('[data-facet]', box).filter((d) => d.getAttribute('data-facet') === i.c)[0].innerHTML = svg(fw, H, `${i.c} dispersion`, dispBody(i.pts, o));
     });
+    parkNote(box, parked ? DISP_PARK : '');
   }
 
-  // Average miss by club: bars grow left or right from the target line; values in a column.
-  // Clubs in `flagged` (average miss 10+ yds) sit on a soft "needs work" band.
-  function drawMiss(el, rows, flagged) {
+  // Average miss by club: bars grow left or right from the target line; values in a column. A thin
+  // line through each bar spans the middle 80% of its solid shots (10th to 90th percentile), so a club
+  // that misses both ways shows it even when its average is near the line. Clubs in `flagged` (an
+  // average miss of 10+ yds, or under half the shots within 10 yds) sit on a soft "needs work" band.
+  function drawMiss(el, rows, flagged, width) {
     flagged = flagged || new Set();
     const anyFlag = rows.some((r) => flagged.has(r.club));
-    const W = chartWidth(el), rowH = anyFlag ? 66 : 54, top = 4, axisH = 32, padL = 62, padR = 88;
+    const W = chartWidth(width), narrow = W < 320, top = 4, axisH = 32;
+    // narrow: the club and its number on a line of their own above the bar, which gets the whole width
+    const rowH = narrow ? (anyFlag ? 84 : 66) : anyFlag ? 66 : 54, padL = narrow ? 12 : 62, padR = narrow ? 12 : 88;
     const H = top + rows.length * rowH + axisH;
     const vals = rows.map((r) => r.st.avg / 3);
-    const D = Math.max(5, ...vals.map(Math.abs)) * 1.08;
+    const bands = rows.map((r) => (r.st.n >= 3 ? [C.quantile(r.st.values, 0.1) / 3, C.quantile(r.st.values, 0.9) / 3] : null));
+    const D = Math.max(5, ...vals.map(Math.abs), ...bands.filter(Boolean).map((b) => Math.max(Math.abs(b[0]), Math.abs(b[1])))) * 1.08;
     const x = lin(-D, D, padL, W - padR), cx = x(0);
     const g = [];
     rows.forEach((r, i) => { if (flagged.has(r.club)) g.push(`<rect class="nwband" x="1" y="${f1(top + i * rowH + 3)}" width="${f1(W - 2)}" height="${rowH - 6}" rx="10"/>`); });
-    const t = ticksFor(-D, D, W < 420 ? 3 : 5);
+    const t = ticksFor(-D, D, Math.min(5, tickN(W - padL - padR + 80)));
     t.ticks.filter((v) => Math.abs(v) <= D + 1e-6 && v !== 0).forEach((v) => {
       g.push(line('grid', x(v), top, x(v), H - axisH));
       g.push(text('tick', x(v), H - 10, C.fmtRawDir(v), 'middle'));
     });
     g.push(line('axis', cx, top, cx, H - axisH), text('tick', cx, H - 10, '0', 'middle'));
     rows.forEach((r, i) => {
-      const cy = top + i * rowH + rowH / 2, v = vals[i], h = 20, x1 = x(v);
+      const y0r = top + i * rowH, cy = narrow ? y0r + rowH - 22 : y0r + rowH / 2, v = vals[i], h = 20, x1 = x(v);
       const w = Math.abs(x1 - cx), rr = Math.min(5, w / 2, h / 2), y0 = cy - h / 2, y1 = cy + h / 2;
       let path = '';
       if (w >= 0.5) {
@@ -616,11 +844,18 @@
           : `M${f1(cx)} ${f1(y0)}H${f1(x1 + rr)}Q${f1(x1)} ${f1(y0)} ${f1(x1)} ${f1(y0 + rr)}V${f1(y1 - rr)}Q${f1(x1)} ${f1(y1)} ${f1(x1 + rr)} ${f1(y1)}H${f1(cx)}Z`;
       }
       const left = leftOut(r.e.mis.filter((s) => C.isNum(s.offline_ft)).length, r.e.outliers.filter((s) => C.isNum(s.offline_ft)).length);
+      const band = bands[i], within = r.st.values.filter((ft) => Math.abs(ft) <= C.GOALS.lineFt).length;
       const tip = tipAttr([`${dirU(v, 'yds', 1)} (${dirU(r.st.avg, 'ft', 1)})`, `${r.club} average miss · ${plural(r.st.n, 'solid shot')}`,
-        `Range ${C.fmtRange(r.st.min, r.st.max, true)} ft`, left ? `Leaves out ${left}` : '']);
-      g.push(text('rowlbl', padL - 12, cy + 6, r.club, 'end'));
-      g.push(`<g class="pt" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}">${path ? `<path class="bar" d="${path}"/>` : ''}<rect class="hit" x="${f1(Math.min(cx, x1) - 6)}" y="${f1(cy - 15)}" width="${f1(w + 12)}" height="30"/></g>`);
-      if (flagged.has(r.club)) {
+        band ? `Middle 80%: ${C.fmtRange(band[0], band[1], true)} yds` : '', `${within} of ${r.st.n} within 10 yds of the line`, left ? `Leaves out ${left}` : '']);
+      if (narrow) g.push(text('rowlbl', padL, y0r + 24, r.club));
+      else g.push(text('rowlbl', padL - 12, cy + 6, r.club, 'end'));
+      const bx0 = band ? x(band[0]) : x1, bx1 = band ? x(band[1]) : x1;
+      const whisker = band ? line('band', bx0, cy, bx1, cy) + line('band', bx0, cy - 7, bx0, cy + 7) + line('band', bx1, cy - 7, bx1, cy + 7) : '';
+      g.push(`<g class="pt" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}" ${barBox(Math.min(cx, x1, bx0) - 4, Math.max(cx, x1, bx1) + 4, cy - h / 2, cy + h / 2)}>${path ? `<path class="bar" d="${path}"/>` : ''}${whisker}</g>`);
+      if (narrow) {
+        g.push(text('val', W - padR, y0r + 24, C.fmtDir(v, 1), 'end'));
+        if (flagged.has(r.club)) g.push(text('nwtext', padL, y0r + 46, 'needs work'));
+      } else if (flagged.has(r.club)) {
         g.push(text('val', W - 10, cy - 2, C.fmtDir(v, 1), 'end'));
         g.push(text('nwtext', W - 10, cy + 19, 'needs work', 'end'));
       } else {
@@ -631,39 +866,52 @@
   }
 
   // Progress: a row per session for one club and metric (label above each bar).
-  function drawProgress(el, P, metricKey) {
+  function drawProgress(el, P, metricKey, width) {
     const solidMode = metricKey === C.SOLID_METRIC.key;
     const m = solidMode ? C.SOLID_METRIC : C.METRIC[metricKey];
     const rows = P.rows.map((r) => ({ r, st: solidMode ? null : C.metricStat(r.entry, metricKey), p: solidMode ? C.solidPct(r.entry) : null }))
       .filter((x) => solidMode || x.st);
     if (!rows.length) { el.innerHTML = '<p class="empty">No data for this metric.</p>'; return; }
-    // On very narrow charts (small phones, or zoomed-in text) the right-hand note gets its own line.
-    const W = chartWidth(el), narrow = W < 300, rowH = narrow ? 120 : 100, top = 2, axisH = 32, padL = 16, padR = 20;
+    // On very narrow charts (small phones, or zoomed-in text) the right-hand note gets its own line;
+    // narrower still (a phone zoomed to 200%), the number does too, and everything lines up on the left.
+    const W = chartWidth(width), narrow = W < 300, tiny = W < 240, rowH = tiny ? 146 : narrow ? 120 : 100, top = 2, axisH = 32;
+    let padL = 16, padR = 20;
     const H = top + rows.length * rowH + axisH;
     let t;
     if (solidMode) t = { lo: 0, hi: 100, ticks: [0, 25, 50, 75, 100] };
     else {
-      const vals = [];
-      rows.forEach((x) => [x.st.min, x.st.max, x.st.avg].forEach((v) => { if (C.isNum(v)) vals.push(v); }));
-      if (m.dir) vals.push(0);
-      t = vals.length ? ticksFor(Math.min(...vals), Math.max(...vals), W < 420 ? 4 : 6, /^(yds|ft|mph)$/.test(m.unit || '') || m.dir ? 1 : 0) : { lo: 0, hi: 1, ticks: [] };
+      // The axis fits the solid shots' numbers; a recorded range (which keeps any mis-hits, like the
+      // Aug PW's 9–95) that runs far past them is parked at the edge with an arrow and its end.
+      const core = [], extra = [];
+      rows.forEach((x) => { if (x.st.summaryOnly) { core.push(x.st.avg); extra.push(x.st.min, x.st.max); } else core.push(x.st.min, x.st.max, x.st.avg); });
+      if (m.dir) core.push(0);
+      const dom = fitAxis(core, extra, 0);
+      t = dom ? ticksFor(dom.lo, dom.hi, tickN(W), /^(yds|ft|mph)$/.test(m.unit || '') || m.dir ? 1 : 0) : { lo: 0, hi: 1, ticks: [] };
     }
-    const x = lin(t.lo, t.hi, padL, W - padR);
+    const off = (v) => (!C.isNum(v) ? 0 : v < t.lo - 1e-9 ? -1 : v > t.hi + 1e-9 ? 1 : 0);
+    const fmtP = m.dir ? C.fmtRawDir : C.fmtRaw;
+    rows.forEach((row) => { const st = row.st; row.park = { l: st && off(st.min) < 0 ? fmtP(st.min) : '', r: st && off(st.max) > 0 ? fmtP(st.max) : '' }; });
+    const pads = parkPads(rows.map((r) => r.park.l), rows.map((r) => r.park.r));
+    padL += pads.l; padR += pads.r;
+    const x0 = lin(t.lo, t.hi, padL, W - padR), x = (v) => x0(Math.max(t.lo, Math.min(t.hi, v)));
     const fmtT = solidMode ? (v) => v + '%' : m.dir ? C.fmtRawDir : C.fmtRaw;
     const g = [];
     t.ticks.forEach((v) => { g.push(line(m.dir && v === 0 ? 'axis' : 'grid', x(v), top, x(v), H - axisH)); g.push(text('tick', x(v), H - 10, fmtT(v), 'middle')); });
     rows.forEach((row, i) => {
       const s = row.r.session, e = row.r.entry, st = row.st;
-      const y0 = top + i * rowH, ty1 = y0 + 22, ty2 = y0 + 44, ty3 = narrow ? y0 + 66 : ty2, cy = narrow ? y0 + 94 : y0 + 74;
+      const y0 = top + i * rowH, ty1 = y0 + 22, ty2 = y0 + 44, ty3 = tiny ? y0 + 88 : narrow ? y0 + 66 : ty2, cy = tiny ? y0 + 120 : narrow ? y0 + 94 : y0 + 74;
       const isBase = P.baseline && P.baseline.session.id === s.id;
-      g.push(text('rowlbl', padL, ty1, C.fmtDate(s.date)));
+      g.push(text('rowlbl', 16, ty1, dateApprox(s) ? whenOf(s) : C.fmtDate(s.date)));
       const tag = sessTag(s, P.rows.map((x) => x.session));
-      g.push(text('rowsub', padL, ty2, C.shortDevice(s.device) + (tag ? ' · ' + tag : '') + (isBase ? ' · baseline' : '')));
+      g.push(text('rowsub', 16, ty2, C.shortDevice(s.device) + (tag ? ' · ' + tag : '') + (isBase ? ' · baseline' : '')));
+      parkLabels(g, row.park || {}, cy, 0, 0, padL, W, padR);
       let value, sub;
       if (solidMode) {
         value = row.p == null ? 'unknown' : C.roundHalfEven(row.p, 0) + '%';
         sub = row.p == null ? 'ranges only' : `${C.solidCount(e)} of ${plural(e.shots.length, 'shot')}`;
-        if (row.p != null) {
+        if (row.p != null && row.r.few) {
+          g.push(fewMark(x(row.p), cy, tipAttr([`${C.roundHalfEven(row.p, 0)}% solid contact`, `${C.solidCount(e)} of ${plural(e.shots.length, 'shot')} · ${C.fmtDate(s.date)}`, 'Only a few shots, so it isn’t “Latest”'])));
+        } else if (row.p != null) {
           g.push(rangeMark(x(0), x(row.p), cy, tipAttr([`${C.roundHalfEven(row.p, 0)}% solid contact`, `${C.solidCount(e)} of ${plural(e.shots.length, 'shot')} · ${C.fmtDate(s.date)}`])));
           g.push(dotMark(x(row.p), cy, 6, tipAttr([`${C.roundHalfEven(row.p, 0)}% solid contact`, C.fmtDate(s.date)]), false));
         }
@@ -671,16 +919,24 @@
         value = st.allMis ? '—' : C.isNum(st.avg) ? withUnit(m, st.avg) : C.fmtRange(st.min, st.max, m.dir);
         sub = st.allMis ? `all ${st.total} were mis-hits` : st.summaryOnly ? 'recorded range'
           : e.outliers.length ? `${st.n} of ${plural(e.shots.length, 'shot')}` : e.mis.length ? `${st.n} solid of ${e.shots.length}` : plural(st.n, 'shot');
-        if (C.isNum(st.min) && C.isNum(st.max)) {
-          g.push(rangeMark(x(st.min), x(st.max), cy, tipAttr([`${C.fmtRange(st.min, st.max, m.dir)} ${m.dir ? 'ft' : m.unit}`.trim(),
-            `${m.label} range · ${C.fmtDate(s.date)}` + (st.summaryOnly ? ' (includes any mis-hits)' : '')])));
+        // a session with only a few shots: a diamond at its average, no range (and it isn't "Latest")
+        if (row.r.few && C.isNum(st.avg)) {
+          if (!st.allMis) sub = `only ${plural(e.shots.length, 'shot')}`;
+          g.push(fewMark(x(st.avg), cy, tipAttr([withUnit(m, st.avg) + (st.n > 1 ? ' average' : ''), `${C.fmtDate(s.date)} · only ${plural(st.n, 'solid shot')}`, 'Too few to set beside the others, so it isn’t “Latest”'])));
+        } else {
+          if (C.isNum(st.min) && C.isNum(st.max)) {
+            g.push(rangeMark(x(st.min), x(st.max), cy, tipAttr([`${C.fmtRange(st.min, st.max, m.dir)} ${m.dir ? 'ft' : m.unit}`.trim(),
+              `${m.label} range · ${C.fmtDate(s.date)}` + (st.summaryOnly ? ' (includes any mis-hits)' : '')])));
+          }
+          if (C.isNum(st.avg)) g.push(dotMark(x(st.avg), cy, 6, tipAttr([withUnit(m, st.avg) + ' average', `${C.fmtDate(s.date)} · ${plural(st.n, 'solid shot')}`]), false));
         }
-        if (C.isNum(st.avg)) g.push(dotMark(x(st.avg), cy, 6, tipAttr([withUnit(m, st.avg) + ' average', `${C.fmtDate(s.date)} · ${plural(st.n, 'solid shot')}`]), false));
       }
-      g.push(text('val', W - padR, ty1, value, 'end'));
-      g.push(text('sub', W - padR, ty3, sub, 'end'));
+      if (tiny) { g.push(text('val', 16, y0 + 66, value)); g.push(text('sub', 16, ty3, sub)); }
+      else { g.push(text('val', W - 20, ty1, value, 'end')); g.push(text('sub', W - 20, ty3, sub, 'end')); }
     });
     el.innerHTML = svg(W, H, `${m.label} by session`, g.join(''));
+    parkNote(el, [rows.some((r) => r.park && (r.park.l || r.park.r)) ? 'Arrow: a recorded range that runs past the scale (it keeps any mis-hits), with where it ends.' : '',
+      rows.some((r) => r.r.few) ? `Hollow diamond: a session with under ${C.PROGRESS_MIN} shots of this club, too few to judge by, so “Latest” is the last one with ${C.PROGRESS_MIN} or more.` : ''].filter(Boolean).join(' '));
   }
 
   // ---------------------------------------------------------------------------
@@ -885,7 +1141,7 @@
       const l = loadJSON(LS + '.' + p.id + '.local'), bk = loadJSON(LS + '.' + p.id + '.book');
       const g = l && typeof l === 'object' && l.goals && typeof l.goals === 'object' ? l.goals : {};
       const goals = (Array.isArray(g.added) ? g.added.length : 0) + Object.keys(g.edits || {}).length + (Array.isArray(g.removed) ? g.removed.length : 0);
-      const sessions = l && Array.isArray(l.sessions) ? l.sessions.length : 0;
+      const sessions = (l && Array.isArray(l.sessions) ? l.sessions.length : 0) + (l && l.edits && typeof l.edits === 'object' ? Object.keys(l.edits).length : 0);
       const rounds = bk && Array.isArray(bk.rounds) ? (bk.v !== 2 ? bk.rounds.length : Object.keys(bk.pending || {}).length + (Array.isArray(bk.gone) ? bk.gone.length : 0)) : 0;
       return goals + sessions + rounds > 0;
     });
@@ -1219,7 +1475,7 @@
     let target, now;
     if (g.id === 'carry') { target = `${g.lo}–\u2060${g.hi} yds`; now = `${g.n} of ${plural(g.of, 'shot')} landed in it (goal: 7 of 10)`; }
     else if (g.id === 'line') { target = 'Within 10 yds of your target'; now = `${g.n} of ${plural(g.of, 'shot')} (goal: 8 of 10)`; }
-    else if (g.id === 'launch') { target = `${g.lo}–\u2060${g.hi}°`; now = `${C.fmtNum(g.avg, 1)}° average${g.status === 'high' ? ', a bit high' : g.status === 'low' ? ', a bit low' : ''}`; }
+    else if (g.id === 'launch') { target = `${g.lo}–\u2060${g.hi}°`; now = `${C.fmtNum(g.avg, 1)}° average${g.status === 'high' ? `, ${C.fmtNum(g.avg - g.hi, 1)}° above the window` : g.status === 'low' ? `, ${C.fmtNum(g.lo - g.avg, 1)}° below the window` : ''}`; }
     else { target = '9 of 10 swings'; now = `${g.n} of ${g.of} solid`; }
     const note = g.id === 'carry' ? `<span class="g-note">The same distance every time: within ${Math.round((g.hi - g.lo) / 2)} yds of your typical ${g.typical}.${C.isNum(g.pureCarry) ? ` A pure strike carries about ${g.pureCarry}.` : ''}</span>` : '';
     // The state sits in the top corner and the words wrap round it, so a narrow phone keeps the width.
@@ -1234,7 +1490,11 @@
     const e = entries[club], other = otherClubs(sess, club), eq = other ? null : data.equipment;
     const flags = C.needsWork(e);
     const flagKeys = new Set(flags.map((f) => f.key));
-    const G = C.clubGoals(e, club, eq);
+    // His usual numbers with the club (Practice's: the last 3 sessions), to measure this session
+    // against, rather than working out a second set from it.
+    const U = other || !statsCtx || !statsCtx.usual ? null : statsCtx.usual[club];
+    const uRef = U ? C.strikeReference(U.pooled, club, eq) : null;
+    const G = C.clubGoals(e, club, eq, U ? { typical: U.typical, ref: uRef } : undefined);
     const nMis = e.mis.length, nOut = e.outliers.length;
     const shotsLine = !e.shots.length ? 'Ranges only; individual shots weren’t recorded.'
       : (nMis ? `${plural(e.shots.length, 'shot')}: ${C.solidCount(e)} solid, ${plural(nMis, 'likely mis-hit')}` : `${plural(e.shots.length, 'shot')}, all solid`)
@@ -1268,7 +1528,11 @@
       const car = C.metricStat(e, 'carry_yds'), off = C.metricStat(e, 'offline_ft'), ref = G && G.ref, sp = C.solidPct(e);
       const t = [];
       if (car && C.isNum(car.avg)) t.push(kpi({ label: 'Average carry', value: C.fmtNum(car.avg, 1), unit: 'yds', sub: `range ${C.fmtRange(car.min, car.max)}\u00a0yds`, flag: flagKeys.has('carry_yds') }));
-      if (ref) t.push(kpi({ label: 'Pure strike', value: String(ref.carry), unit: 'yds', sub: `from your best ${plural(ref.n, 'shot')}` }));
+      const today = C.median(e.solid.map((x) => x.carry_yds).filter(C.isNum));
+      if (C.isNum(today)) {
+        t.push(kpi({ label: 'Typical carry', value: String(C.roundHalfEven(today, 0)), unit: 'yds',
+          sub: U && C.isNum(U.typical) ? `${scopeAll ? 'all sessions' : 'today'}, usually ${U.typical} (${poolWords(U)})` : scopeAll ? 'all sessions' : 'this session' }));
+      } else if (ref) t.push(kpi({ label: 'Pure strike', value: String(ref.carry), unit: 'yds', sub: `from your best ${plural(ref.n, 'shot')}` }));
       t.push(kpi({ label: 'Solid contact', value: C.roundHalfEven(sp, 0) + '%', meter: sp, sub: `${C.solidCount(e)} of ${e.shots.length}`, flag: flagKeys.has('solid_pct') }));
       if (off && C.isNum(off.avg)) {
         const d = dirSplit(off.avg / 3, 'yds', 1);
@@ -1282,23 +1546,41 @@
         <div class="focus-line"><span class="fl-label">Focus</span><span class="fl-text">${esc(G.focus.text)}</span>
           ${dd ? `<button class="btn ghost small" data-action="goto-tip" data-goto="${esc(dk.split(':')[0])}" data-drill="${esc(dk)}">Drill: ${esc(fillText(dd.name))} →</button>` : ''}</div>
         <ul class="goal-list">${G.goals.map(goalRow).join('')}</ul>
-        <p class="hint">Goals come from ${scopeAll ? 'all of your sessions' : 'your shots in this session'} and move as you improve. Launch windows are ballpark targets for a modest swing speed.</p>
+        <p class="hint">${U ? `The distance zone is around your usual typical carry and pure strike (${esc(poolWords(U))}, as on Practice); the rest of the goals come from ${scopeAll ? 'all of your sessions' : 'your shots in this session'}.` : `Goals come from ${scopeAll ? 'all of your sessions' : 'your shots in this session'}.`} They move as you improve. Launch windows are ballpark targets for a modest swing speed.</p>
       </div>` : '';
     return `<div class="club-card">
-      ${clubHead(club, other)}
-      <p class="cc-shots">${esc(shotsLine)}</p>
+      ${clubHead(club, other, 'h3')}
+      <p class="cc-shots">${esc(shotsLine)}${scopeAll && lastHitText(club) ? ` ${esc(lastHitText(club))}.` : ''}</p>
       ${tiles}
       ${flags.length ? `<div class="work-box">${NW_PILL}<ul>${flags.map((f) => `<li>${esc(cap(f.text))}.</li>`).join('')}</ul></div>` : ''}
       ${goals}
       <h4 class="cc-sub">The numbers</h4>
       <dl class="stat-list">${rows.join('')}</dl>
-      <p class="hint">Averages and ranges leave out likely mis-hits${nOut ? ' and outliers (shots far off the usual carry, which still count as solid contact)' : ''}. Curve and offline are in feet; L = left, R = right.</p>
+      <p class="hint">${clubNumbersNote(e, sess, nOut)} Curve and offline are in feet; L = left, R = right.</p>
     </div>`;
+  }
+  // What the club card's numbers are: from its shots (mis-hits left out), or the session's recorded
+  // ranges or averages (which include any mis-hits, unless the session's summary note says otherwise).
+  function clubNumbersNote(e, sess, nOut) {
+    const fromSum = C.METRICS.map((m) => ({ m, st: C.metricStat(e, m.key) })).filter((x) => x.st && x.st.summaryOnly);
+    const avgOnly = fromSum.length && fromSum.every((x) => !C.isNum(x.st.min) && !C.isNum(x.st.max)), what = avgOnly ? 'averages' : 'ranges';
+    const note = sess ? summaryNote(sess) : '';
+    const sumText = !fromSum.length ? '' : (e.shots.length ? `${cap(joinAnd(fromSum.map((x) => x.m.label.toLowerCase())))} ${fromSum.length > 1 ? 'are' : 'is'} the session’s recorded ${what}` : `These are the session’s recorded ${what}`) +
+      (note ? `. ${note}` : `, which include any mis-hits.`);
+    const shotText = e.shots.length ? `Averages and ranges${fromSum.length ? ' from the shots' : ''} leave out likely mis-hits${nOut ? ' and outliers (shots far off the usual carry, which still count as solid contact)' : ''}.` : '';
+    return [shotText, sumText].filter(Boolean).join(' ');
+  }
+  // "last hit Nov 1" (or "Aug 2026" for a rough date), for a club in "All sessions".
+  function lastHitText(club) {
+    const x = statsCtx && statsCtx.lastHit && statsCtx.lastHit[club];
+    if (!x) return '';
+    const m = /^(\d{4})-(\d{2})/.exec(x.date || '');
+    return 'Last hit ' + (dateApprox(x) && m ? `${MONTHS[+m[2] - 1]} ${m[1]}` : C.fmtDate(x.date, { short: true }));
   }
   function workBox(work) {
     if (!work) return '';
     return `<div class="work-box">${NW_PILL}<div class="work-list">${work.clubs.map((w) =>
-      `<button class="work-row" data-action="focus-club" data-club="${esc(w.club)}"><span class="wr-club">${esc(w.club)}</span><span class="wr-text">${esc(w.flags.map((f) => cap(f.text)).join('. '))}.</span>${icon('chevron', 'chev')}</button>`).join('')}</div>
+      `<button class="work-row" data-action="focus-club" data-club="${esc(w.club)}"><span class="wr-club">${esc(w.club)}</span><span class="wr-text">${esc(w.flags.map((f) => cap(f.text)).join('. '))}.${lastHitText(w.club) ? `<span class="wr-when">${esc(lastHitText(w.club))}</span>` : ''}</span>${icon('chevron', 'chev')}</button>`).join('')}</div>
       <p class="wr-hint">Tap a club to see its goals.</p></div>`;
   }
 
@@ -1306,12 +1588,18 @@
   // judged club by club over the clubs hit both times (GolfCore.rateChange), so a day of
   // mostly hybrids isn't set against a day of mostly wedges, and only a change bigger than
   // the luck of a few shots gets an arrow.
+  // It must have 5 or more full swings with a club this one has, as the default session pick wants 5
+  // shots (one 9 iron recalled from memory isn't a session to measure against).
   function prevShotSession(s) {
     if (!s) return null;
-    const list = data.sessions.filter((x) => shotCount(x)).sort(C.compareSessions);
-    const i = list.findIndex((x) => x.id === s.id);
-    if (i < 1) return null;
-    return { session: list[i - 1] };
+    const list = data.sessions.slice().sort(C.compareSessions), i = list.findIndex((x) => x.id === s.id);
+    const count = (x) => { const o = {}; C.fullSwings(C.sessionShots(x)).forEach((y) => { o[y.club] = (o[y.club] || 0) + 1; }); return o; };
+    const mine = count(s);
+    for (let j = i - 1; j >= 0; j--) {
+      const c = count(list[j]);
+      if (Object.keys(c).some((k) => mine[k] && c[k] >= 5)) return { session: list[j] };
+    }
+    return null;
   }
   // Each shot of a session as { club, ok } for a rate: solid contact, or on line (solid shots).
   function rateShots(s, kind) {
@@ -1322,14 +1610,24 @@
   function rateDelta(prev, cur, kind) {
     const rc = C.rateChange(rateShots(prev.session, kind), rateShots(cur, kind)), ps = prev.session;
     // Another session the same day is "your earlier session that day"; a day with several gets its device and clubs.
-    const sameDay = data.sessions.filter((x) => x.date === ps.date).length > 1;
-    const when = ps.date === cur.date ? 'your earlier session that day'
-      : C.fmtDate(ps.date, { short: true }) + (sameDay ? ` (${[C.shortDevice(ps.device), sessTag(ps)].filter(Boolean).join(' ')})` : '');
+    // A date that's only roughly known (M2's August sessions) is named by its month, never "that day".
+    const sameDay = data.sessions.filter((x) => x.date === ps.date).length > 1, rough = dateApprox(ps) || dateApprox(cur);
+    const month = (x) => { const m = /^(\d{4})-(\d{2})/.exec(x.date || ''); return m ? `${MONTHS[+m[2] - 1]} ${m[1]}` : ''; };
+    const when = rough && ps.date === cur.date ? `your ${C.shortDevice(ps.device)} session before this one (${month(ps)})`
+      : ps.date === cur.date ? 'your earlier session that day'
+        : (dateApprox(ps) ? month(ps) : C.fmtDate(ps.date, { short: true })) + (sameDay ? ` (${[C.shortDevice(ps.device), sessTag(ps)].filter(Boolean).join(' ')})` : '');
     if (!rc) return null;
     const same = rc.clubs.length < new Set(C.sessionShots(cur).map((x) => x.club)).size ? ', same clubs' : '';
     if (!rc.sig) return { cls: 'same', text: `About the same as ${when}${same}` };
     const d = Math.round(Math.abs(rc.d));
     return { cls: rc.d > 0 ? 'up' : 'down', dir: rc.d > 0 ? 'up' : 'down', text: `${d} ${d === 1 ? 'point' : 'points'} vs ${when}${same}` };
+  }
+  // The session's coaching notes, when it has any, and its data caveats behind a small link.
+  function sessionNotesHtml(s) {
+    const notes = C.asList(s.coaching_notes), dn = dataNotes(s), dq = data.dataQuality || [];
+    return `${notes.length ? `<h4 class="sum-h">Coaching notes</h4><ul class="hl">${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>
+        <div class="row-actions"><button class="btn small ghost" data-action="goto-notes" data-id="${esc(s.id)}">Edit notes</button></div>` : ''}
+      ${dn.length || dq.length ? `<details class="more data-notes"><summary>Data notes (${dn.length + dq.length})</summary>${listHtml(dn)}${dataQualityHtml()}</details>` : ''}`;
   }
   // The session at a glance: big numbers, then what needs work, then the highlights.
   function sessionSummary(sc, hl, work) {
@@ -1362,17 +1660,18 @@
       skip.add('count'); skip.add('solid');
     }
     const items = hl.filter((h) => !skip.has(h.id));
-    const sub = isAll ? `${plural(sc.sessions.length, 'session')} with shots` : sc.session ? `${longDate(sc.session.date)} · ${deviceLine(sc.session)}` : '';
+    const sub = isAll ? `${plural(sc.sessions.length, 'session')} with shots` : sc.session ? `${sessionDate(sc.session)} · ${deviceLine(sc.session)}` : '';
     return `<div class="card summary">
       <div class="sum-hero"><div class="card-head"><span class="head-ico">${icon(isAll ? 'stack' : 'calendar')}</span><div><h3 class="card-title">${isAll ? 'All sessions' : 'Session summary'}</h3>${sub ? `<p class="sum-sub">${esc(sub)}</p>` : ''}</div></div>
       ${tiles.length ? `<div class="kpis four">${tiles.join('')}</div>` : ''}</div>
       ${workBox(work)}
       ${items.length ? `<h4 class="sum-h">Highlights</h4><ul class="hl">${items.map((h) => `<li>${esc(h.text)}</li>`).join('')}</ul>` : ''}
+      ${isAll || !sc.session ? '' : sessionNotesHtml(sc.session)}
     </div>`;
   }
 
   // ----- Shot replay: each shot's flight drawn from its numbers, on a course -----
-  // The pin sits where a pure strike with that club finishes. Pick the camera: from the
+  // The pin sits at his typical finish with that club (C.pinFor). Pick the camera: from the
   // tee box (the golfer's view, the default), from the side (the whole arc), or above
   // the green (where it landed and how close it finished). Switching mid-shot cuts to
   // the new camera without restarting. "Play all" runs the shots in order and keeps
@@ -1435,7 +1734,7 @@
     if (rp.io) rp.io.disconnect();
     rp = null;
   }
-  function rpMount(items, entries) {
+  function rpMount(items, entries, width) {
     rpStop();
     const card = $('#replay');
     if (!card || !FL) return;
@@ -1443,7 +1742,7 @@
     if (!ctx) { card.hidden = true; return; }
     if (RP_VIEWS.every(([id]) => id !== ui.rp.view)) ui.rp.view = 'tee';
     rp = { card, canvas, ctx, items, entries, list: [], clubs: {}, bgs: new Map(), idx: 0, t: 0, playing: false, autoPaused: false, phase: 'idle', past: [], all: false, raf: 0, last: 0, shotGreen: null };
-    rpSize();
+    rpSize(width);
     rpFilter();
     rpShow(ui.rp.idx, false);
     if ('IntersectionObserver' in window) {
@@ -1455,8 +1754,8 @@
       rp.io.observe(canvas);
     }
   }
-  function rpSize() {
-    const w = Math.max(240, Math.floor(rp.canvas.parentElement.getBoundingClientRect().width));
+  function rpSize(width) {
+    const w = chartWidth(width);
     const h = Math.round(Math.min(460, Math.max(200, w * 0.62)));
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     rp.canvas.width = Math.round(w * dpr);
@@ -1472,12 +1771,17 @@
     const clubs = ui.rp.club === 'All' ? C.sortClubs(Array.from(new Set(rp.items.map((i) => i.shot.club)))) : [ui.rp.club];
     rp.list = [];
     clubs.forEach((c) => {
-      const best = C.bestShots(rp.entries[c], c, data.equipment, 10);
+      const best = C.bestShots(rp.entries[c], c, data.equipment, 10, rpAim(c));
       best.forEach((shot, k) => {
         const it = rp.items.find((x) => x.shot === shot);
         if (it) rp.list.push(Object.assign(it, { rank: k + 1, of: best.length }));
       });
     });
+  }
+  // The pure-strike carry Best 10 ranks against: his usual one (Practice's), the same as the club card's.
+  function rpAim(club) {
+    const U = statsCtx && statsCtx.usual && statsCtx.usual[club], r = U ? C.strikeReference(U.pooled, club, data.equipment) : null;
+    return r ? r.carry : null;
   }
   // With Best 10, the club's other best shots stay on screen as faint tracers.
   function rpBestPast() { return rp.list.filter((i) => i !== rp.item && i.shot.club === rp.item.shot.club).map(rpTraj).filter(Boolean); }
@@ -1497,7 +1801,9 @@
   function rpClub(club) {
     const key = club + (ui.rp.best ? ' best' : '');
     if (rp.clubs[key]) return rp.clubs[key];
-    const pin = C.pinFor(rp.entries[club], club, data.equipment), trs = [];
+    // the pin at the middle of where the replay finishes his solid shots (C.pinFor), so it agrees with the balls
+    const byShot = new Map(rp.items.filter((i) => i.shot.club === club).map((i) => [i.shot, i]));
+    const pin = C.pinFor(rp.entries[club], club, data.equipment, (sh) => { const it = byShot.get(sh), t = it && rpTraj(it); return t ? t.rest.z : null; }), trs = [];
     (ui.rp.best ? rp.list : rp.items).forEach((i) => { if (i.shot.club === club) { const t = rpTraj(i); if (t) trs.push(t); } });
     const pts = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: pin + 15 }, { x: -13, y: 0, z: pin }, { x: 13, y: 0, z: pin }, { x: 0, y: 2.4, z: pin }];
     trs.forEach((t) => FL.keyPoints(t).forEach((p) => pts.push(p)));
@@ -1654,15 +1960,18 @@
     const best = ui.rp.best && it.rank;
     $('.rp-what', rp.card).innerHTML = `<span class="t">${esc(name)} · ${best ? `best ${it.rank} of ${it.of}` : `shot ${rp.idx + 1} of ${rp.list.length}`}</span>
       <span class="s">${esc([many ? C.fmtDate(it.session.date, { short: true }) : '', s.time, tag].filter(Boolean).join(' · '))}</span>`;
-    const dz = tr.rest.z - pin, dx = tr.rest.x, d = Math.hypot(dx, dz);
-    const onGreen = (dx / 11) * (dx / 11) + (dz / 13) * (dz / 13) <= 1;
-    const away = [Math.abs(dz) >= 1 ? `${Math.round(Math.abs(dz))} ${dz < 0 ? 'short' : 'long'}` : '', Math.abs(dx) >= 1 ? `${Math.round(Math.abs(dx))} ${dx < 0 ? 'left' : 'right'}` : ''].filter(Boolean).join(' · ');
+    // With no offline number the side is a guess: only the distance along the line, and no "on the green".
+    const sideKnown = C.isNum(s.offline_ft), dz = tr.rest.z - pin, dx = sideKnown ? tr.rest.x : 0, d = Math.hypot(dx, dz);
+    const onGreen = sideKnown && (dx / 11) * (dx / 11) + (dz / 13) * (dz / 13) <= 1;
+    const along = Math.abs(dz) >= 1 ? `${Math.round(Math.abs(dz))} ${dz < 0 ? 'short' : 'long'}` : '';
+    const away = sideKnown ? [along, Math.abs(dx) >= 1 ? `${Math.round(Math.abs(dx))} ${dx < 0 ? 'left' : 'right'}` : ''].filter(Boolean).join(' · ')
+      : `${along || 'pin high'}, line not measured`;
     const yd = (v) => `${v} ${v === 1 ? 'yd' : 'yds'}`;
     const rolled = C.isNum(s.total_yds) ? (tr.roll >= 0.5 ? `rolled ${yd(Math.round(tr.roll))}` : tr.roll <= -0.5 ? `spun back ${yd(Math.round(-tr.roll))}` : 'stopped where it landed') : 'total not on the screen';
     $('.rp-nums', rp.card).innerHTML = [
       kpi({ label: 'Carry', value: C.fmtRaw(s.carry_yds), unit: 'yds', sub: C.isNum(s.ball_speed_mph) ? `${C.fmtRaw(s.ball_speed_mph)} mph ball speed` : '' }),
       kpi({ label: 'Total', value: C.isNum(s.total_yds) ? C.fmtRaw(s.total_yds) : '—', unit: C.isNum(s.total_yds) ? 'yds' : '', sub: rolled }),
-      kpi({ label: 'To the pin', value: String(Math.round(d)), unit: Math.round(d) === 1 ? 'yd' : 'yds', sub: d < 1 ? 'next to the pin' : onGreen ? `on the green · ${away}` : away }),
+      kpi({ label: 'To the pin', value: String(Math.round(d)), unit: Math.round(d) === 1 ? 'yd' : 'yds', sub: !sideKnown ? away : d < 1 ? 'next to the pin' : onGreen ? `on the green · ${away}` : away }),
       kpi({ label: 'Peak height', value: C.isNum(s.apex_ft) ? C.fmtRaw(s.apex_ft) : '—', unit: C.isNum(s.apex_ft) ? 'ft' : '', sub: [C.isNum(s.launch_deg) ? `launch ${C.fmtRaw(s.launch_deg)}°` : '', C.isNum(s.landing_deg) ? `lands ${C.fmtRaw(s.landing_deg)}°` : ''].filter(Boolean).join(' · ') })
     ].join('');
     const bend = ftDir(s.curve_ft, 'curved'), side = ftDir(s.offline_ft, 'finished');
@@ -1672,11 +1981,10 @@
     $('.rp-avg', rp.card).textContent = best ? rpBestAverage(s.club, name, it.of) : '';
     const words = { launch: 'launch angle', apex: 'peak height', landing: 'landing angle', hang: 'time in the air', total: 'roll', curve: 'curve', offline: 'direction' };
     const est = tr.estimated.filter((k) => words[k]).map((k) => words[k]);
-    const ref = best ? C.strikeReference(rp.entries[s.club], s.club, data.equipment) : null;
-    $('.rp-hint', rp.card).textContent = (best ? `Best ${it.of}: the solid shots that came closest to an ideal one, ranked by the yards each landed short of a pure strike${ref ? ` (${ref.carry} yds)` : ''} plus the yards it finished off line. ` : '') +
-      ({ total: `The pin is where a pure strike with your ${name.toLowerCase()} finishes: ${pin} yds, carry plus roll. `,
-        carry: `The pin is where a pure strike with your ${name.toLowerCase()} lands: ${pin} yds, its carry (the screen didn’t give where it finished). `,
-        middle: `The pin is in the middle of your shots with the ${name.toLowerCase()}: ${pin} yds. ` })[C.pinBasis(rp.entries[s.club], s.club, data.equipment)] +
+    const aim = best ? rpAim(s.club) : null, ref = best && aim == null ? C.strikeReference(rp.entries[s.club], s.club, data.equipment) : null;
+    $('.rp-hint', rp.card).textContent = (best ? `Best ${it.of}: the solid shots that came closest to an ideal one, ranked by the yards each landed short of ${aim != null ? `your usual pure strike (${aim} yds)` : `a pure strike${ref ? ` (${ref.carry} yds)` : ''}`} plus the yards it finished off line. ` : '') +
+      ({ total: `The pin is at your typical finish with the ${name.toLowerCase()}${many ? ' over these sessions' : ' in this session'}: ${pin} yds, the middle of your solid shots, carry plus roll, so about half finish short of it and half past. `,
+        carry: `The pin is at your typical finish with the ${name.toLowerCase()}${many ? ' over these sessions' : ' in this session'}: ${pin} yds, the middle of your solid shots’ carry plus an estimated roll (the screen didn’t give where they finished). ` })[C.pinBasis(rp.entries[s.club], s.club, data.equipment)] +
       (est.length ? `Not on the screen, so estimated: ${est.join(', ')}.` : 'Everything is drawn from the screen’s numbers.');
     rpLabel();
   }
@@ -1691,9 +1999,9 @@
   }
   // What the picture shows, for screen readers.
   function rpLabel() {
-    const it = rp.item, s = it.shot, tr = rp.cur, pin = rp.c.pin, d = Math.hypot(tr.rest.x, tr.rest.z - pin);
+    const it = rp.item, s = it.shot, tr = rp.cur, pin = rp.c.pin, sideKnown = C.isNum(s.offline_ft), d = sideKnown ? Math.hypot(tr.rest.x, tr.rest.z - pin) : Math.abs(tr.rest.z - pin);
     const which = ui.rp.best && it.rank ? `best shot ${it.rank} of ${it.of}, shown with the others` : `shot ${rp.idx + 1} of ${rp.list.length}`;
-    rp.canvas.setAttribute('aria-label', `Replay ${RP_VIEW_WORDS[ui.rp.view]} of ${which}, ${C.clubName(s.club, data.clubs)}: ${C.fmtRaw(s.carry_yds)} yards carry, finished ${Math.round(d)} yards from the pin.`);
+    rp.canvas.setAttribute('aria-label', `Replay ${RP_VIEW_WORDS[ui.rp.view]} of ${which}, ${C.clubName(s.club, data.clubs)}: ${C.fmtRaw(s.carry_yds)} yards carry, finished ${Math.round(d) === 1 ? '1 yard' : Math.round(d) + ' yards'} ${sideKnown ? 'from' : tr.rest.z < pin ? 'short of' : 'past'} the pin${sideKnown ? '' : ' (its line wasn’t measured)'}.`);
   }
 
   function renderStats() {
@@ -1704,16 +2012,14 @@
     const clubs = C.sortClubs(Object.keys(entries));
     const hl = C.buildHighlights(sc.sessions, baselineSession());
     const dispClubs = clubs.filter((c) => dispPoints(entries[c]).length);
-    if (ui.dispClub !== 'All' && dispClubs.indexOf(ui.dispClub) < 0) ui.dispClub = 'All';
-    const single = dispClubs.length === 1 ? dispClubs[0] : (ui.dispClub !== 'All' ? ui.dispClub : null);
     const missRows = clubs.map((c) => ({ club: c, e: entries[c], st: C.summarize(entries[c].solid, 'offline_ft') })).filter((r) => r.st.n);
-    const notes = sc.session ? C.asList(sc.session.coaching_notes) : [];
     const hasMis = clubs.some((c) => entries[c].mis.length), hasOut = clubs.some((c) => entries[c].outliers.length);
     const flagsBy = {};
     clubs.forEach((c) => { flagsBy[c] = C.needsWork(entries[c]); });
     if (!ui.statClub || clubs.indexOf(ui.statClub) < 0) ui.statClub = clubs[0];
-    // (the average-miss rule only: a club that sprays both ways can average near the line)
-    const dirFlagged = new Set(clubs.filter((c) => flagsBy[c].some((f) => f.key === 'offline_ft')));
+    // a club that misses on average, or sprays both ways (its average can sit near the line)
+    const dirFlagged = new Set(clubs.filter((c) => flagsBy[c].some((f) => f.key === 'offline_ft' || f.key === 'offline_spread')));
+    const spreadFlagged = clubs.some((c) => dirFlagged.has(c) && flagsBy[c].some((f) => f.key === 'offline_spread')), avgFlagged = clubs.some((c) => flagsBy[c].some((f) => f.key === 'offline_ft'));
     const work = hl.find((h) => h.id === 'work');
     const replayItems = rpItems(sc.sessions);
     const clubChips = clubs.map((c) => {
@@ -1721,32 +2027,12 @@
       return `<button class="chip${nw ? ' nw' : ''}" data-action="stat-club" data-club="${esc(c)}" aria-pressed="${c === ui.statClub}"${nw ? ` aria-label="${esc(c)}, needs work"` : ''}>${esc(c)}${nw ? '<span class="nw-dot" aria-hidden="true"></span>' : ''}</button>`;
     }).join('');
 
-    let disp = '';
-    if (dispClubs.length) {
-      let inner;
-      if (single) {
-        const e = entries[single];
-        const car = C.summarize(e.solid, 'carry_yds'), off = C.summarize(e.solid, 'offline_ft');
-        const spread = C.isNum(off.min) ? off.max - off.min : null;
-        const miss = dirSplit(off.avg / 3, 'yds', 1);
-        inner = `<div class="kpis four">
-            ${kpi({ label: 'Shots', value: String(e.shots.length), sub: [e.mis.length ? `${C.solidCount(e)} solid · ${plural(e.mis.length, 'mis-hit')}` : '', e.outliers.length ? plural(e.outliers.length, 'outlier') : ''].filter(Boolean).join(' · ') || C.clubName(single, data.clubs) })}
-            ${kpi({ label: 'Average carry', value: car.n ? C.fmtNum(car.avg, 1) : '—', unit: car.n ? 'yds' : '', sub: car.n ? `${C.fmtRange(car.min, car.max)} yds` : 'all mis-hits' })}
-            ${kpi({ label: 'Average miss', value: miss.value, unit: miss.unit, sub: C.isNum(off.avg) ? `${dirU(off.avg, 'ft', 1)} on the screen` : '' })}
-            ${kpi({ label: 'Left to right spread', value: C.isNum(spread) ? C.fmtNum(spread / 3, 1) : '—', unit: C.isNum(spread) ? 'yds' : '', sub: C.isNum(spread) ? `${C.fmtRange(off.min, off.max, true)} ft` : '' })}
-          </div><div class="chart" id="dispChart"></div>`;
-      } else {
-        inner = '<div class="facets" id="facets"></div>';
-      }
-      const shotsForTable = single ? entries[single].shots : [].concat(...clubs.map((c) => entries[c].shots));
-      const misSet = new Set([].concat(...clubs.map((c) => entries[c].mis))), outSet = new Set([].concat(...clubs.map((c) => entries[c].outliers)));
-      disp = `<h2>Dispersion</h2><div class="card">
-        ${dispClubs.length > 1 ? `<div class="chips" role="group" aria-label="Club">${['All'].concat(dispClubs).map((c) => `<button class="chip" data-action="disp-club" data-club="${esc(c)}" aria-pressed="${c === (single || 'All')}">${c === 'All' ? 'All clubs' : esc(c)}</button>`).join('')}</div>` : ''}
-        ${inner}
-        <p class="hint">${single ? '' : 'Each panel is one club, all drawn to the same scale. '}Up is carry in yards; across is yards left or right of the target line. The cross is the average of solid shots${hasOut ? ', leaving out outliers' : ''}. The grey band is a 30-yard-wide fairway.${hasMis ? ' Hollow dots are likely mis-hits.' : ''}${hasOut ? ' Ringed dots are outliers: solid, but far off the usual carry.' : ''}</p>
-        <details class="more"><summary>Show as a table</summary>${shotTable(shotsForTable, misSet, outSet)}</details>
-      </div>`;
-    }
+    // What the cards drawn on their own (a club chip, a dispersion chip) need: kept until the next render.
+    // When each club was last hit, for "All sessions" (a club flagged from a session long ago says so).
+    const lastHit = {};
+    sc.sessions.slice().sort(C.compareSessions).forEach((x) => C.sessionShots(x).forEach((y) => { if (y.club) lastHit[y.club] = x; }));
+    statsCtx = { sc, entries, clubs, dispClubs, hasMis, hasOut, lastHit: sc.id === 'all' ? lastHit : null, usual: practiceClubs() };
+    const disp = dispClubs.length ? `<h2>Dispersion</h2><div class="card" id="dispCard">${dispCardHtml()}</div>` : '';
 
     el.innerHTML = `
       <div class="filters"><label for="scope">Session</label><select id="scope" data-change="scope">${scopeOptions(sc.id)}</select></div>
@@ -1757,29 +2043,86 @@
       <div class="card">
         <div class="chips" role="group" aria-label="Club">${clubChips}</div>
         ${clubs.some((c) => flagsBy[c].length) ? '<p class="nw-key"><span class="nw-dot" aria-hidden="true"></span> marks a club that needs work</p>' : ''}
-        ${clubCard(entries, ui.statClub, sc.id === 'all', sc.session)}
+        <div id="clubCardBox">${clubCard(entries, ui.statClub, sc.id === 'all', sc.session)}</div>
         <details class="more"><summary>Compare all clubs in one table</summary>${matrixTable(entries, clubs)}</details>
       </div>` : ''}
       <h2>Carry gapping</h2>
       <div class="card"><div class="chart" id="gapChart"></div>
         ${gapHint(entries, clubs, hasMis, hasOut)}</div>
       ${disp}
-      ${missRows.length >= 2 ? `<h2>Average miss by club</h2><div class="card"><div class="chart" id="missChart"></div><p class="hint">Average offline of solid shots${hasOut ? ' (outliers left out)' : ''}, in yards. Bars to the right are misses right of the target line.${missRows.some((r) => dirFlagged.has(r.club)) ? ` Clubs marked “needs work” average ${C.NEEDS_WORK.missYds} yds or more off line.` : ''}</p></div>` : ''}
-      ${sc.session ? `<h2>Coaching notes</h2><div class="card">${notes.length ? `<ul class="plain">${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : '<p class="empty">No coaching notes for this session.</p>'}
-        <div class="row-actions"><button class="btn small ghost" data-action="goto-notes" data-id="${esc(sc.session.id)}">${notes.length ? 'Edit notes' : 'Add notes'}</button></div></div>` : ''}
+      ${missRows.length >= 2 ? `<h2>Average miss by club</h2><div class="card"><div class="chart" id="missChart"></div><p class="hint">Bars: the average offline of solid shots${hasOut ? ' (outliers left out)' : ''}, in yards; to the right means right of the target line. The thin line through each bar spans the middle 80% of its shots, so a club that misses both ways shows it even when its average sits near the line.${missRows.some((r) => dirFlagged.has(r.club)) ? ` Clubs marked “needs work” ${[avgFlagged ? `average ${C.NEEDS_WORK.missYds} yds or more off line` : '', spreadFlagged ? 'finish fewer than half their shots within 10 yds of it' : ''].filter(Boolean).join(', or ')}.` : ''}</p></div>` : ''}
     `;
-    rpMount(replayItems, entries);
-    drawGap($('#gapChart'), entries, clubs);
-    if ($('#dispChart')) drawDispersion($('#dispChart'), entries[single], single);
-    if ($('#facets')) drawFacets($('#facets'), entries, dispClubs);
-    if ($('#missChart')) drawMiss($('#missChart'), missRows, dirFlagged);
+    const cw = measureCharts({ gap: '#gapChart', disp: '#dispChart', facet: '#facets [data-facet]', miss: '#missChart', rp: '#replay .rp-stage' });
+    rpMount(replayItems, entries, cw.rp);
+    drawGap($('#gapChart'), entries, clubs, cw.gap);
+    drawDispCharts(cw);
+    if ($('#missChart')) drawMiss($('#missChart'), missRows, dirFlagged, cw.miss);
   }
+  let statsCtx = null;
+  function dispSingle() {
+    const x = statsCtx, d = x.dispClubs;
+    if (ui.dispClub !== 'All' && d.indexOf(ui.dispClub) < 0) ui.dispClub = 'All';
+    return d.length === 1 ? d[0] : (ui.dispClub !== 'All' ? ui.dispClub : null);
+  }
+  // The dispersion card: a club's chart with its numbers, or a panel for every club.
+  function dispCardHtml() {
+    const { entries, clubs, dispClubs, hasMis, hasOut } = statsCtx, single = dispSingle();
+    let inner;
+    if (single) {
+      const e = entries[single];
+      const car = C.summarize(e.solid, 'carry_yds'), off = C.summarize(e.solid, 'offline_ft');
+      const spread = C.isNum(off.min) ? off.max - off.min : null;
+      const miss = dirSplit(off.avg / 3, 'yds', 1);
+      inner = `<div class="kpis four">
+          ${kpi({ label: 'Shots', value: String(e.shots.length), sub: [e.mis.length ? `${C.solidCount(e)} solid · ${plural(e.mis.length, 'mis-hit')}` : '', e.outliers.length ? plural(e.outliers.length, 'outlier') : ''].filter(Boolean).join(' · ') || C.clubName(single, data.clubs) })}
+          ${kpi({ label: 'Average carry', value: car.n ? C.fmtNum(car.avg, 1) : '—', unit: car.n ? 'yds' : '', sub: car.n ? `${C.fmtRange(car.min, car.max)} yds` : 'all mis-hits' })}
+          ${kpi({ label: 'Average miss', value: miss.value, unit: miss.unit, sub: C.isNum(off.avg) ? `${dirU(off.avg, 'ft', 1)} on the screen` : '' })}
+          ${kpi({ label: 'Left to right spread', value: C.isNum(spread) ? C.fmtNum(spread / 3, 1) : '—', unit: C.isNum(spread) ? 'yds' : '', sub: C.isNum(spread) ? `${C.fmtRange(off.min, off.max, true)} ft` : '' })}
+        </div><div class="chart" id="dispChart"></div>`;
+    } else {
+      inner = `<div class="facets" id="facets">${facetsHtml(entries, dispClubs)}</div>`;
+    }
+    const shotsForTable = single ? entries[single].shots : [].concat(...clubs.map((c) => entries[c].shots));
+    const misSet = new Set([].concat(...clubs.map((c) => entries[c].mis))), outSet = new Set([].concat(...clubs.map((c) => entries[c].outliers)));
+    return `${dispClubs.length > 1 ? `<div class="chips" role="group" aria-label="Club">${['All'].concat(dispClubs).map((c) => `<button class="chip" data-action="disp-club" data-club="${esc(c)}" aria-pressed="${c === (single || 'All')}">${c === 'All' ? 'All clubs' : esc(c)}</button>`).join('')}</div>` : ''}
+      ${inner}
+      <p class="hint">${single ? '' : 'Each panel is one club, all drawn to the same scale. '}Up is carry in yards; across is yards left or right of the target line. The cross is the average of solid shots${hasOut ? ', leaving out outliers' : ''}. The pale green band is a 30-yard-wide fairway.${hasMis ? ' Hollow dots are likely mis-hits.' : ''}${hasOut ? ' Ringed dots are outliers: solid, but far off the usual carry.' : ''}</p>
+      <details class="more"><summary>Show as a table</summary>${shotTable(shotsForTable, misSet, outSet)}</details>`;
+  }
+  function drawDispCharts(cw) {
+    const single = dispSingle();
+    if ($('#dispChart')) drawDispersion($('#dispChart'), statsCtx.entries[single], single, cw.disp);
+    if ($('#facets')) drawFacets($('#facets'), statsCtx.entries, statsCtx.dispClubs, cw.facet);
+  }
+  // A dispersion chip draws only its card again (its table stays open or shut), so the replay keeps
+  // playing and the page stays where it is.
+  function renderDispCard() {
+    const card = $('#dispCard');
+    if (!card || !statsCtx) { renderStats(); return; }
+    const open = !!$('details.more[open]', card);
+    card.innerHTML = dispCardHtml();
+    if (open) { const d = $('details.more', card); if (d) d.open = true; }
+    drawDispCharts(measureCharts({ disp: '#dispChart', facet: '#facets [data-facet]' }));
+  }
+  // A club chip (or a "needs work" row) draws only the club's card; the chips change in place.
+  function renderClubCard() {
+    const box = $('#clubCardBox');
+    if (!box || !statsCtx) { renderStats(); return; }
+    $$('[data-action="stat-club"]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.club === ui.statClub)));
+    box.innerHTML = clubCard(statsCtx.entries, ui.statClub, statsCtx.sc.id === 'all', statsCtx.sc.session);
+  }
+  // The dispersion chart as a table, in the chart's units (yards), three columns so it fits a
+  // phone: the club and time, the carry (with "mis-hit" or "outlier" under it) and the offline.
   function shotTable(shots, misSet, outSet) {
     const rows = C.sortClubs(Array.from(new Set(shots.map((s) => s.club)))).map((c) => shots.filter((s) => s.club === c))
       .reduce((a, b) => a.concat(b), [])
       .filter((s) => C.isNum(s.carry_yds) || C.isNum(s.offline_ft))
-      .map((s) => `<tr><td>${esc(s.club)}</td><td>${esc(s.time || '')}</td><td>${C.fmtRaw(s.carry_yds)}</td><td>${esc(C.fmtRawDir(s.offline_ft))}</td><td>${esc(C.fmtRawDir(s.curve_ft))}</td><td>${misSet.has(s) ? 'mis-hit' : outSet && outSet.has(s) ? 'outlier' : ''}</td></tr>`);
-    return `<div class="table-wrap"><table class="matrix"><thead><tr><th>Club</th><th>Time</th><th>Carry yds</th><th>Offline ft</th><th>Curve ft</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+      .map((s) => {
+        const tag = misSet.has(s) ? 'mis-hit' : outSet && outSet.has(s) ? 'outlier' : '';
+        return `<tr${tag ? ` class="${tag === 'mis-hit' ? 'mis' : 'out'}"` : ''}><th scope="row"><span class="v">${esc(s.club)}</span>${s.time ? `<span class="n">${esc(s.time)}</span>` : ''}</th>` +
+          `<td><span class="v">${C.fmtRaw(s.carry_yds)}</span>${tag ? `<span class="n">${tag}</span>` : ''}</td><td><span class="v">${C.isNum(s.offline_ft) ? esc(C.fmtDir(s.offline_ft / 3, 1)) : '—'}</span></td></tr>`;
+      });
+    return `<div class="table-wrap"><table class="matrix disp-table"><thead><tr><th scope="col">Shot</th><th scope="col">Carry<span class="u">yds</span></th><th scope="col">Offline<span class="u">yds, L/R</span></th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
   }
 
   // ----- Progress -----
@@ -1795,14 +2138,16 @@
   function solidStat(e) { return { avg: C.solidPct(e), n: C.solidCount(e), of: e.shots.length }; }
   // Up arrows for better, down arrows for worse; more arrows for a bigger change. A
   // change within the luck of his shots is "about the same".
+  // The shot counts behind it are printed under the badge (a tooltip can't show on a phone), and
+  // with under 5 shots on either side there's no arrow (C.trend): "Too few to tell".
   function trendBadge(t) {
     if (!t) return '';
-    // With only a few shots a change can't be told from chance, so it isn't called the same.
     const unsure = t.few && t.dir === 'same';
     const full = t.basis === 'best' ? 'Can’t tell' : unsure ? 'Too few shots to tell' : t.dir === 'same' ? 'About the same' : TREND_WORDS[t.dir][t.level];
-    const note = [t.basis === 'best' ? 'the baseline kept only ranges' : '', t.few && !unsure ? 'only a few shots' : ''].filter(Boolean).join(', ');
     const word = t.basis === 'best' ? 'Can’t tell' : unsure ? 'Too few to tell' : t.dir === 'same' ? 'Same' : t.dir === 'better' ? 'Better' : 'Worse';
-    return `<span class="trend ${t.dir} l${t.dir === 'same' ? 0 : t.level}" title="${esc(full + (note ? ` (${note})` : ''))}">${trendIcon(t)}<span aria-hidden="true">${word}</span><span class="sr">${esc(full + (note ? `, ${note}` : ''))}</span></span>`;
+    const c = t.counts || [], n = (v) => (C.isNum(v) ? String(v) : 'ranges only');
+    const counts = c.length && (C.isNum(c[0]) || C.isNum(c[1])) ? `${t.basis === 'best' ? 'ranges only' : n(c[0])} vs ${plural(C.isNum(c[1]) ? c[1] : 0, 'shot')}` : '';
+    return `<span class="trend ${t.dir} l${t.dir === 'same' ? 0 : t.level}">${trendIcon(t)}<span aria-hidden="true">${word}</span><span class="sr">${esc(full)}</span></span>${counts ? `<span class="tr-n">${esc(counts)}</span>` : ''}`;
   }
   function progValue(m, st) {
     if (!st) return { value: '—', sub: 'not recorded' };
@@ -1816,26 +2161,49 @@
     return { value: '—', sub: '' };
   }
   // Baseline and latest side by side, with the change, for the metric on the chart.
-  function progKpis(P, m) {
-    if (P.rows.length < 2 || !P.baseline || !P.latest) return '';
-    const b = P.baseline, l = P.latest;
-    const lb = (word, r) => `${word} · ${C.fmtDate(r.session.date, { short: true })}`;
+  function progKpis(P, m, word) {
+    if (P.rows.length < 2 || !P.baseline || !P.latest || P.baseline === P.latest) return '';
+    const b = P.baseline, l = P.latest, since = `since ${C.fmtDate(b.session.date, { short: true })}`;
+    word = word || 'Baseline';
+    const lb = (word, r) => `${word} · ${whenOf(r.session)}`;
     if (m.key === C.SOLID_METRIC.key) {
       const pa = C.solidPct(b.entry), pl = C.solidPct(l.entry);
       const v = (pc, e) => (pc == null ? { value: '—', sub: 'ranges only' } : { value: C.roundHalfEven(pc, 0) + '%', meter: pc, sub: `${C.solidCount(e)} of ${e.shots.length}` });
       const t = pa != null && pl != null ? C.trend('solid_pct', solidStat(b.entry), solidStat(l.entry)) : null;
-      const extra = t ? trendBadge(t) + `<span class="kpi-s">${esc(C.fmtSigned(C.roundHalfEven(pl, 0) - C.roundHalfEven(pa, 0), 0))} points since the baseline</span>` : '';
-      return `<div class="kpis">${kpi(Object.assign({ label: lb('Baseline', b) }, v(pa, b.entry)))}${kpi(Object.assign({ label: lb('Latest', l), html: extra }, v(pl, l.entry)))}</div>`;
+      const extra = t ? trendBadge(t) + `<span class="kpi-s">${esc(C.fmtSigned(C.roundHalfEven(pl, 0) - C.roundHalfEven(pa, 0), 0))} points ${since}</span>` : '';
+      return `<div class="kpis">${kpi(Object.assign({ label: lb(word, b) }, v(pa, b.entry)))}${kpi(Object.assign({ label: lb('Latest', l), html: extra }, v(pl, l.entry)))}</div>`;
     }
     const a = C.metricStat(b.entry, m.key), c = C.metricStat(l.entry, m.key);
     const t = C.trend(m.key, a, c, { window: C.launchWindow(P.club || ui.progClub, data.equipment) });
     let change = '';
     if (!m.dir && a && c && C.isNum(a.avg) && C.isNum(c.avg) && !a.summaryOnly && !c.summaryOnly) {
       const txt = C.fmtSigned(c.avg - a.avg, m.dec);
-      change = `${txt}${m.unit === '°' ? '°' : ' ' + m.unit} since the baseline`;
+      change = `${txt}${m.unit === '°' ? '°' : ' ' + m.unit} ${since}`;
     }
     const extra = trendBadge(t) + (change ? `<span class="kpi-s">${esc(change)}</span>` : '');
-    return `<div class="kpis">${kpi(Object.assign({ label: lb('Baseline', b) }, progValue(m, a)))}${kpi(Object.assign({ label: lb('Latest', l), html: extra }, progValue(m, c)))}</div>`;
+    return `<div class="kpis">${kpi(Object.assign({ label: lb(word, b) }, progValue(m, a)))}${kpi(Object.assign({ label: lb('Latest', l), html: extra }, progValue(m, c)))}</div>`;
+  }
+  // What Progress sets the latest beside: the baseline, the previous session, or the first one with
+  // shots (5 or more when there is one). By default the baseline, unless it kept only ranges (Dad's
+  // Aug 9): then the first with shots, since ranges can't say better or worse. Choices that are the
+  // same session as one before them are left out.
+  function progCompare(P) {
+    const all = [['base', P.baseline, 'Baseline'], ['prev', P.prev, 'Previous'], ['first', P.first, 'First']], opts = [];
+    all.forEach(([id, row, word]) => {
+      if (!row || row === P.latest) return;
+      const same = opts.find((o) => o.row === row);
+      if (same) same.alias.push(id); else opts.push({ id, row, word, alias: [id] });
+    });
+    const rangesBase = !!P.baseline && !P.baseline.entry.shots.length;
+    let pick = opts.find((o) => o.alias.indexOf(ui.progCmp) >= 0);
+    const auto = !pick;
+    if (!pick) pick = (rangesBase && opts.find((o) => o.alias.indexOf('first') >= 0)) || opts[0] || null;
+    return { opts, pick, auto, rangesBase };
+  }
+  // "Nov 22", or "Aug 2026" for a session whose date is only roughly known.
+  function whenOf(x) {
+    const m = /^(\d{4})-(\d{2})/.exec((x && x.date) || '');
+    return dateApprox(x) && m ? `${MONTHS[+m[2] - 1]} ${m[1]}` : C.fmtDate(x && x.date, { short: true });
   }
   function renderProgress() {
     const el = $('#view-progress');
@@ -1852,30 +2220,42 @@
     const m = metrics.find((x) => x.key === ui.progMetric);
     const base = baselineSession();
     const rangeOnly = P.rows.filter((r) => !r.entry.shots.length).map((r) => C.fmtDate(r.session.date));
+    const cmp = progCompare(P), pk = cmp.pick, PC = pk ? Object.assign({}, P, { baseline: pk.row }) : P;
+    const day = (r) => whenOf(r.session);
+    const cmpSeg = cmp.opts.length > 1 ? `<span class="label" id="progCmpL" style="margin-top:6px">Compare with</span>
+        <div class="seg prog-cmp" role="group" aria-labelledby="progCmpL">${cmp.opts.map((o) => `<button type="button" data-action="prog-cmp" data-cmp="${o.id}" aria-pressed="${o === pk}">${esc(o.word)} · ${esc(day(o.row))}</button>`).join('')}</div>` : '';
     el.innerHTML = `
       <div class="filters">
         <span class="label">Club</span>
-        <div class="chips" role="group" aria-label="Club">${clubs.map((c) => `<button class="chip" data-action="prog-club" data-club="${esc(c)}" aria-pressed="${c === club}">${esc(c)}</button>`).join('')}</div>
+        <div class="chips" role="group" aria-label="Club">${clubs.map((c) => {
+          // a club with nothing to compare yet says so on its chip
+          const one = !progCompare(C.progressFor(data.sessions, c, data.baseline_session_id)).pick;
+          return `<button class="chip${one ? ' one' : ''}" data-action="prog-club" data-club="${esc(c)}" aria-pressed="${c === club}">${esc(c)}${one ? '<span class="chip-n">1 session</span>' : ''}</button>`;
+        }).join('')}</div>
         <label for="progMetric" style="margin-top:6px">Metric</label>
         <select id="progMetric" data-change="prog-metric">${metrics.map((x) => `<option value="${x.key}"${x.key === m.key ? ' selected' : ''}>${esc(x.label)}${x.key === C.SOLID_METRIC.key ? ' %' : ''}</option>`).join('')}</select>
+        ${cmpSeg}
       </div>
-      ${P.fallback && P.baseline ? `<p class="note" style="margin-bottom:14px">${base ? `The ${esc(C.fmtDate(base.date))} baseline has no ${esc(club)}, so` : 'No baseline session is set, so'} the first ${esc(club)} session (${esc(C.fmtDate(P.baseline.session.date))}) is its baseline.</p>` : ''}
-      ${P.baseline && P.latest && typeof P.baseline.session.equipment === 'string' && P.baseline.session.equipment && P.baseline.session.equipment !== P.latest.session.equipment
-        ? `<p class="note" style="margin-bottom:14px">The ${esc(C.fmtDate(P.baseline.session.date))} baseline was hit with ${esc(P.baseline.session.equipment)}, so some of the change since then is the clubs, not just the swing.</p>` : ''}
-      <div class="card"><h3 class="card-title">${esc(club)}: ${esc(m.label.toLowerCase())}${m.key === C.SOLID_METRIC.key ? ' %' : ''} by session</h3>${progKpis(P, m)}<div class="chart" id="progChart"></div>
+      ${pk && cmp.auto && cmp.rangesBase && pk.id !== 'base' ? `<p class="note" style="margin-bottom:14px">The ${esc(C.fmtDate(P.baseline.session.date))} baseline kept only ranges, which can’t say better or worse, so this compares your latest with ${pk.id === 'first' ? 'your first session with shots' : 'your previous session'} (${esc(day(pk.row))}). Pick Baseline to set the ranges side by side.</p>` : ''}
+      ${pk && pk.id === 'base' && P.fallback && P.baseline ? `<p class="note" style="margin-bottom:14px">${base ? `The ${esc(C.fmtDate(base.date))} baseline has no ${esc(club)}, so` : 'No baseline session is set, so'} the first ${esc(club)} session (${esc(C.fmtDate(P.baseline.session.date))}) is its baseline.</p>` : ''}
+      ${pk && P.latest && typeof pk.row.session.equipment === 'string' && pk.row.session.equipment && pk.row.session.equipment !== P.latest.session.equipment
+        ? `<p class="note" style="margin-bottom:14px">The ${esc(C.fmtDate(pk.row.session.date))} session was hit with ${esc(pk.row.session.equipment)}, so some of the change since then is the clubs, not just the swing.</p>` : ''}
+      ${pk && P.latest && C.shortDevice(pk.row.session.device) !== C.shortDevice(P.latest.session.device)
+        ? `<p class="note" style="margin-bottom:14px">${esc(C.shortDevice(pk.row.session.device))} (${esc(whenOf(pk.row.session))}) and ${esc(C.shortDevice(P.latest.session.device))} (${esc(whenOf(P.latest.session))}) measure a little differently, so some of the change may be the device, not just your swing.</p>` : ''}
+      <div class="card"><h3 class="card-title">${esc(club)}: ${esc(m.label.toLowerCase())}${m.key === C.SOLID_METRIC.key ? ' %' : ''} by session</h3>${pk ? progKpis(PC, m, pk.word) : ''}<div class="chart" id="progChart"></div>
         <p class="hint">${m.key === C.SOLID_METRIC.key ? `Share of shots that weren’t likely mis-hits${P.rows.some((r) => r.entry.outliers.length) ? ' (outliers count as solid)' : ''}.` : `Bar: lowest to highest. Dot and number: average. Solid shots only${P.rows.some((r) => r.entry.outliers.length) ? ', leaving out outliers' : ''}.`}${m.dir ? ' Feet; L = left, R = right.' : ''}${rangeOnly.length ? ` ${esc(rangeOnly.join(', '))} recorded ranges only, so ${rangeOnly.length > 1 ? 'their' : 'its'} numbers include any mis-hits and ${rangeOnly.length > 1 ? 'their' : 'its'} solid-contact rate is unknown.` : ''}</p></div>
-      ${P.rows.length < 2
-        ? `<div class="card"><p class="note">Only one session with the ${esc(club)} so far. Progress shows up after the next one.</p></div>`
-        : `<h2>Since the baseline</h2><div class="card">${progTable(P)}</div>`}
+      ${P.rows.length < 2 || !pk
+        ? `<div class="card"><p class="note">${P.rows.length < 2 ? `Only one session with the ${esc(club)} so far.` : `Only one session with ${C.PROGRESS_MIN} or more shots of the ${esc(club)} so far.`} Progress shows up after the next one.</p></div>`
+        : `<h2>Since ${esc(C.fmtDate(pk.row.session.date))}</h2><div class="card">${progTable(PC, pk.word)}</div>`}
     `;
-    drawProgress($('#progChart'), P, m.key);
+    drawProgress($('#progChart'), P, m.key, measureCharts({ p: '#progChart' }).p);
   }
   function statCell(m, s) {
     if (!s) return '<span class="muted">—</span>';
     if (s.allMis) return `<span class="v">—</span><span class="n">all ${s.total} were mis-hits</span>`;
     return (C.isNum(s.avg) ? `<span class="v">${esc(C.fmtAvg(m, s.avg))}</span>` : '') + `<span class="r">${esc(C.fmtRange(s.min, s.max, m.dir))}</span>`;
   }
-  function progTable(P) {
+  function progTable(P, word) {
     const b = P.baseline, l = P.latest;
     const pa = C.solidPct(b.entry), pl = C.solidPct(l.entry);
     const pctCell = (p, e) => p == null ? '<span class="v">—</span><span class="n">unknown (ranges only)</span>' : `<span class="v">${C.roundHalfEven(p, 0)}%</span><span class="r">${C.solidCount(e)} of ${e.shots.length}</span>`;
@@ -1893,21 +2273,28 @@
         if (m.dir) {
           if (t && t.basis === 'line') change = `${m.key === 'curve_ft' ? 'average bend' : 'average distance off line'} ${C.fmtNum(t.from, 1)} → ${C.fmtNum(t.to, 1)} ft`;
           else if (C.isNum(d.spreadA) && C.isNum(d.spreadB)) change = `spread ${C.fmtRaw(d.spreadA)} → ${C.fmtRaw(d.spreadB)} ft`;
-        } else {
-          const parts = [];
-          if (C.isNum(d.dMin)) parts.push('low ' + C.fmtSigned(d.dMin));
-          if (C.isNum(d.dMax)) parts.push('high ' + C.fmtSigned(d.dMax));
-          if (C.isNum(d.dAvg)) parts.push('avg ' + C.fmtSigned(d.dAvg, m.dec));
-          change = parts.join(' · ');
+        } else if ((a && a.summaryOnly) || (c && c.summaryOnly)) {
+          // A recorded range keeps every swing, mis-hits too, so the other side's lowest and highest
+          // come from all its swings as well (as the Stats highlight does), never solid shots only.
+          const all = (st, e) => (st && st.summaryOnly ? st : C.summarize(e.shots, m.key));
+          const A = all(a, b.entry), B = all(c, l.entry), dd = C.compareStats(A, B), parts = [];
+          if (dd && C.isNum(dd.dMin)) parts.push('low ' + C.fmtSigned(dd.dMin));
+          if (dd && C.isNum(dd.dMax)) parts.push('high ' + C.fmtSigned(dd.dMax));
+          const shotSide = a && a.summaryOnly ? B : A;
+          if (parts.length) change = `all swings${C.isNum(shotSide.min) ? ` (${C.fmtRange(shotSide.min, shotSide.max)} ${a && a.summaryOnly ? 'now' : 'then'})` : ''}: ${parts.join(' · ')}`;
+        } else if (C.isNum(d.dAvg)) {
+          // both from solid shots: the average (a longer list of shots has a wider lowest-to-highest)
+          change = 'avg ' + C.fmtSigned(d.dAvg, m.dec);
         }
       }
       return `<tr><th scope="row">${esc(m.label)}${m.unit ? `<span class="u">${esc(unitLabel(m))}</span>` : ''}</th><td>${statCell(m, a)}</td><td>${statCell(m, c)}${trendBadge(t)}${change ? `<span class="chg">${esc(change)}</span>` : ''}</td></tr>`;
     }).join('');
     const head = (r, label) => `${label}<span class="u">${esc([C.fmtDate(r.session.date, { short: true }), C.shortDevice(r.session.device), sessTag(r.session)].filter(Boolean).join(' · '))}</span>`;
-    return `<div class="table-wrap"><table class="matrix cmp"><thead><tr><th scope="col">Metric</th><th scope="col">${head(b, 'Baseline')}</th><th scope="col">${head(l, 'Latest')}</th></tr></thead><tbody>${solidRow}${rows}</tbody></table></div>
+    return `<div class="table-wrap"><table class="matrix cmp"><thead><tr><th scope="col">Metric</th><th scope="col">${head(b, word || 'Baseline')}</th><th scope="col">${head(l, 'Latest')}</th></tr></thead><tbody>${solidRow}${rows}</tbody></table></div>
       <p class="hint trend-key"><span class="trend better l2">${trendIcon({ dir: 'better', level: 2 })}<span aria-hidden="true">Better</span></span> <span class="trend worse l2">${trendIcon({ dir: 'worse', level: 2 })}<span aria-hidden="true">Worse</span></span>
-        Up arrows mean better since the baseline and down arrows worse: one arrow is a small change, three a big one. An arrow shows only when the change is bigger than the spread of his shots could make by luck, so a few more shots one way don’t count as better or worse. Launch is better when it moves toward the club’s target window; curve and offline when shots finish closer to the line on average. When the baseline kept only ranges, the longest shots are set side by side with no arrow, since a longer list of shots has a longer longest. Peak height, landing and hang time get no arrow, since higher isn’t always better.</p>
-      <p class="hint">Each cell shows the average (when individual shots exist), then lowest–highest, from solid shots. Changes are latest minus baseline.</p>`;
+        Up arrows: better; down arrows: worse; more arrows, a bigger change.</p>
+      <details class="more"><summary>How the arrows work</summary><p class="hint">An arrow shows only when the change is bigger than the spread of your shots could make by luck, so a few more shots one way don’t count as better or worse, and with under ${C.PROGRESS_MIN} shots on either side there’s no arrow at all. Launch is better when it moves toward your club’s target window; curve and offline when your shots finish closer to the line on average. Against a session that kept only ranges, your longest shots are set side by side with no arrow, since a longer list of shots has a longer longest. Peak height, landing angle and hang time get no arrow, since higher isn’t always better.</p></details>
+      <p class="hint">Each cell shows the average (when individual shots exist), then lowest–highest, from solid shots. Changes are latest minus the earlier session: the average, or against a recorded range (which keeps every swing) the lowest and highest of all swings.</p>`;
   }
 
   // ----- Practice (the "tips" tab): numbers to aim for at the range, a live shot check, then tips -----
@@ -1971,6 +2358,8 @@
   // How his latest session with the club went, from its goals' counts ("Your Nov 22 session: 12 of 26
   // in the zone, 15 of 26 on line, 25 of 26 solid."), and where the numbers to aim for come from.
   function sessionWords(iso) { return C.fmtDate(iso, { short: String(iso || '').slice(0, 4) === todayISO().slice(0, 4) }); }
+  // Which sessions a club's usual numbers come from, in words ("your last 3 sessions"), for the Stats card.
+  function poolWords(sel) { const ss = sel.sessions || []; return ss.length > 1 ? `your last ${ss.length} sessions` : `your ${sessionWords((ss[0] || sel.session).date)} session`; }
   function howItWent(sel, G) {
     const cnt = (id, words) => { const g = G.goals.find((x) => x.id === id); return g && g.of ? `${g.n} of ${g.of} ${words}` : ''; };
     const how = [cnt('carry', 'in the zone'), cnt('line', 'on line'), cnt('contact', 'solid')].filter(Boolean).join(', ');
@@ -4735,7 +5124,7 @@
     return `<button class="session-card" data-action="open-session" data-id="${esc(s.id)}">
       ${calTile(s.date)}
       <span class="sc-body">
-        <span class="sc-title">${esc(longDate(s.date))}</span>
+        <span class="sc-title">${esc(sessionDate(s))}</span>
         <span class="sc-meta">${esc(deviceLine(s))} · ${n ? plural(n, 'shot') : 'no individual shots'}${twin ? ' · ' + esc(twin[0]) : ''}</span>
         ${clubs.length ? `<span class="sc-clubs">${clubs.map((c) => `<span class="sc-club">${esc(c)}</span>`).join('')}</span>` : ''}
         ${badges.length ? `<span class="badges">${badges.map((b) => `<span class="badge${b === 'Baseline' ? ' base' : ''}">${esc(b)}</span>`).join('')}</span>` : ''}
@@ -4754,21 +5143,61 @@
       <div class="row-actions"><button class="btn" data-action="create-session">Create session</button><button class="btn ghost" data-action="cancel-new-session">Cancel</button></div>
     </div>`;
   }
+  // "the coaching notes, 2 shots added and 1 deleted": what this device changed in a file session.
+  function editWords(id) {
+    const e = local.edits[id];
+    if (C.emptyEdit(e)) return '';
+    const parts = [Array.isArray(e.notes) ? 'the coaching notes' : '', e.added && e.added.length ? plural(e.added.length, 'shot') + ' added' : '',
+      e.gone && e.gone.length ? (e.added && e.added.length ? e.gone.length : plural(e.gone.length, 'shot')) + ' deleted' : ''].filter(Boolean);
+    return parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0];
+  }
+  // A session's notes on its data, in plain words: its notes (data caveats), what its summary leaves
+  // out (summary_note), the numbers worked out rather than measured (estimated), and what's known
+  // only about groups of its shots (group_details), like M2's August sessions.
+  function numText(k, v) {
+    const m = C.METRIC[k], u = m ? (m.unit === '°' ? '°' : m.unit ? ' ' + m.unit : '') : '';
+    const t = C.isNum(v) ? C.fmtRaw(v) : typeof v === 'string' ? v.trim().replace(/^(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)$/, '$1–$2') : '';
+    return t ? t + u : '';
+  }
+  function rangeText(k, r) {
+    if (!r || typeof r !== 'object') return numText(k, r);
+    if (C.isNum(r.min) && C.isNum(r.max)) return numText(k, r.min === r.max ? r.min : `${r.min}-${r.max}`);
+    return C.isNum(r.avg) ? numText(k, r.avg) + ' average' : '';
+  }
+  function joinAnd(a) { return a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0] || ''; }
+  function dataNotes(s) {
+    const out = C.asList(s.notes);
+    if (typeof s.summary_note === 'string' && s.summary_note.trim()) out.push(s.summary_note.trim());
+    const est = s.estimated && typeof s.estimated === 'object' ? Object.keys(s.estimated).map((k) => { const t = numText(k, s.estimated[k]); return t ? `${keyName(k).toLowerCase()} ${t}` : ''; }).filter(Boolean) : [];
+    if (est.length) out.push(`Worked out from other numbers, not measured: ${joinAnd(est)}.`);
+    (Array.isArray(s.group_details) ? s.group_details : []).forEach((g) => {
+      if (!g || typeof g !== 'object' || !Array.isArray(g.shots) || !g.shots.length) return;
+      const nums = Object.keys(g).filter((k) => !/^(shots|label|note|carry_note)$/.test(k)).map((k) => { const t = rangeText(k, g[k]); return t ? `${keyName(k).toLowerCase()} ${t}` : ''; }).filter(Boolean);
+      const extra = [g.note, g.carry_note].filter((x) => typeof x === 'string' && x.trim());
+      out.push(`Shot${g.shots.length > 1 ? 's' : ''} ${joinAnd(g.shots.map(String))}${g.label ? ` (${g.label})` : ''}${nums.length ? ': ' + nums.join(', ') : ''}${extra.length ? `; ${extra.join('; ')}` : ''}.`);
+    });
+    return out;
+  }
+  // The player's notes on all of his data (M2's data_quality), under a session's own.
+  function dataQualityHtml() {
+    const q = data.dataQuality || [];
+    return q.length ? `<h4 class="dq-h">About all of ${esc(playerName())}’s data</h4>${listHtml(q)}` : '';
+  }
   function listHtml(items) { return items.length ? `<ul class="plain">${items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''; }
   function renderSessionDetail(el, s) {
     const n = shotCount(s);
-    const dataNotes = C.asList(s.notes);
+    const dnotes = dataNotes(s);
     const notMeasured = Array.isArray(s.metrics_not_available) ? s.metrics_not_available.map((k) => keyName(k).toLowerCase()) : [];
     const coaching = C.asList(s.coaching_notes);
     if (!ui.addMode) ui.addMode = n ? 'enter' : 'paste';
     el.innerHTML = `
       <button class="back" data-action="close-session">${icon('chevron')}All sessions</button>
       <div class="detail-head">${calTile(s.date)}<div>
-        <h2>${esc(longDate(s.date))}</h2>
+        <h2>${esc(sessionDate(s))}</h2>
         <p class="meta">${esc(deviceLine(s))}${s.equipment ? ' · ' + esc(s.equipment) : ''} · ${n ? plural(n, 'shot') : 'no individual shots'}</p></div></div>
       <div class="detail-extra">
         ${s.date_note ? `<p class="hint" style="margin-top:0">${esc(s.date_note)}</p>` : ''}
-        ${s._source === 'edited' ? '<div class="edited"><span class="badge">Edited on this device</span><button class="btn small ghost" data-action="revert-session">Revert to file version</button></div>' : ''}
+        ${s._source === 'edited' ? `<div class="edited"><span class="badge">Edited on this device</span><button class="btn small ghost" data-action="revert-session">Revert to file version</button></div>${editWords(s.id) ? `<p class="hint" style="margin-top:6px">Changed here: ${esc(editWords(s.id))}. Anything fixed in the data file still shows.</p>` : ''}` : ''}
         ${s._source === 'local' ? '<div class="edited"><span class="badge">Added on this device</span></div>' : ''}
       </div>
       <div class="card">
@@ -4778,7 +5207,7 @@
              <div class="row-actions"><button class="btn small" data-action="save-notes">Save notes</button><button class="btn small ghost" data-action="cancel-notes">Cancel</button></div>`
           : (listHtml(coaching) || '<p class="empty">No coaching notes yet.</p>')}
       </div>
-      ${dataNotes.length || notMeasured.length ? `<div class="card"><h3>Data notes</h3>${listHtml(dataNotes)}${notMeasured.length ? `<p class="hint">Not measured: ${esc(notMeasured.join(', '))}.</p>` : ''}</div>` : ''}
+      ${dnotes.length || notMeasured.length || (data.dataQuality || []).length ? `<div class="card"><h3>Data notes</h3>${listHtml(dnotes)}${notMeasured.length ? `<p class="hint">Not measured: ${esc(notMeasured.join(', '))}.</p>` : ''}${dataQualityHtml()}</div>` : ''}
       ${s.screen_averages ? screenAvgCard(s) : ''}
       ${C.hasSummary(s) ? summaryCard(s) : ''}
       <div class="card">
@@ -4812,15 +5241,34 @@
       ${keys.map((k) => `<tr><th scope="row">${esc(label(k))}</th>${clubs.map((c) => `<td>${esc(fmt(k, (sa[c] || {})[k]))}</td>`).join('')}</tr>`).join('')}
       </tbody></table></div></div>`;
   }
+  // What a session kept only as a summary: each club's recorded ranges and averages (M2's Aug 16
+  // Rapsodo session kept averages only). Its summary_note, when it has one, says what the summary
+  // leaves out; otherwise recorded numbers include any mis-hits.
+  function summaryNote(s) { return typeof s.summary_note === 'string' && s.summary_note.trim() ? s.summary_note.trim() : ''; }
   function summaryCard(s) {
     const sum = s.summary || {};
     const clubs = C.sortClubs(Object.keys(sum));
-    const keys = C.METRICS.map((m) => m.key).filter((k) => clubs.some((c) => sum[c] && sum[c][k]));
-    return `<div class="card"><h3>Recorded ranges</h3><p class="hint" style="margin:4px 0 8px">${C.sessionShots(s).length ? 'Some numbers from this session were kept only as ranges' : 'Only ranges were kept from this session'}, so they include any mis-hits.</p>
+    const all = [];
+    clubs.forEach((c) => Object.keys(sum[c] || {}).forEach((k) => { if (all.indexOf(k) < 0) all.push(k); }));
+    const order = C.METRICS.map((m) => m.key), rank = (k) => (order.indexOf(k) < 0 ? 99 : order.indexOf(k));
+    const keys = all.filter((k) => clubs.some((c) => sum[c] && sum[c][k] && typeof sum[c][k] === 'object')).sort((x, y) => rank(x) - rank(y));
+    const vals = [].concat(...clubs.map((c) => keys.map((k) => (sum[c] || {})[k]).filter(Boolean)));
+    const hasRange = vals.some((r) => C.isNum(r.min) || C.isNum(r.max)), hasAvg = vals.some((r) => C.isNum(r.avg));
+    const title = hasRange && hasAvg ? 'Recorded numbers' : hasAvg ? 'Recorded averages' : 'Recorded ranges';
+    const what = hasAvg && !hasRange ? 'averages' : hasAvg ? 'numbers' : 'ranges';
+    const note = summaryNote(s);
+    const head = (k) => { const m = C.METRIC[k]; return `${esc(keyName(k))}${m && m.unit ? `<span class="u">${esc(unitLabel(m))}</span>` : /_deg$/.test(k) ? '<span class="u">°</span>' : ''}`; };
+    const cell = (k, r) => {
+      if (!r) return '<td>—</td>';
+      const m = C.METRIC[k], avg = C.isNum(r.avg) ? (m ? C.fmtAvg(m, r.avg) : C.fmtRaw(r.avg)) : '', rng = C.isNum(r.min) && C.isNum(r.max) && m && m.dec > 1 ? `${C.fmtNum(r.min, m.dec)}–${C.fmtNum(r.max, m.dec)}` : C.isNum(r.min) || C.isNum(r.max) ? C.fmtRange(r.min, r.max, m && m.dir) : '';
+      return `<td>${avg ? `<span class="v">${esc(avg)}</span>` : ''}${rng ? `<span class="r">${esc(rng)}</span>` : ''}${!avg && !rng ? '—' : ''}</td>`;
+    };
+    return `<div class="card"><h3>${title}</h3><p class="hint" style="margin:4px 0 8px">${C.sessionShots(s).length ? `Some numbers from this session were kept only as ${what}` : `Only ${what} were kept from this session`}${note ? `. ${esc(note)}` : ', so they include any mis-hits.'}</p>
       <div class="table-wrap"><table class="matrix"><thead><tr><th>Metric</th>${clubs.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>
-      ${keys.map((k) => `<tr><th scope="row">${esc(C.METRIC[k].label)}<span class="u">${esc(unitLabel(C.METRIC[k]))}</span></th>${clubs.map((c) => { const r = (sum[c] || {})[k]; return `<td>${r ? esc(C.fmtRange(r.min, r.max, C.METRIC[k].dir)) : '—'}</td>`; }).join('')}</tr>`).join('')}
+      ${keys.map((k) => `<tr><th scope="row">${head(k)}</th>${clubs.map((c) => cell(k, (sum[c] || {})[k])).join('')}</tr>`).join('')}
       </tbody></table></div></div>`;
   }
+
   function shotList(s) {
     const shots = s.shots || [];
     if (!C.sessionShots(s).length) return `<p class="empty">${C.isSummaryOnly(s) ? 'Ranges only. Individual shots weren’t recorded.' : 'No shots yet.'}</p>`;
@@ -4858,12 +5306,14 @@
   }
 
   // ----- Enter a shot -----
+  // In the Toptracer screen's order (time, club, carry, total, ball speed, launch, apex, landing,
+  // curve, offline); the numbers most screens don't show (hang time, club speed, spin) under More.
   const ENTRY_FIELDS = [
     { key: 'carry_yds', label: 'Carry (yds)', req: true }, { key: 'total_yds', label: 'Total (yds)' },
     { key: 'ball_speed_mph', label: 'Ball speed (mph)' }, { key: 'launch_deg', label: 'Launch (°)' },
     { key: 'apex_ft', label: 'Apex (ft)' }, { key: 'landing_deg', label: 'Landing (°)' },
-    { key: 'hang_time_s', label: 'Hang time (s)' }, { key: 'club_speed_mph', label: 'Club speed (mph)' },
-    { key: 'spin_rpm', label: 'Spin (rpm)' }
+    { key: 'hang_time_s', label: 'Hang time (s)', more: true }, { key: 'club_speed_mph', label: 'Club speed (mph)', more: true },
+    { key: 'spin_rpm', label: 'Spin (rpm)', more: true }
   ];
   function knownClubs() {
     const set = new Set(Object.keys(C.clubData(data.sessions)).concat(Object.keys(data.clubs || {})));
@@ -4876,34 +5326,26 @@
       <button type="button" class="chip" data-action="entry-dir" data-key="${key}" data-dir="L" aria-pressed="${ui.entry.dir[key] === 'L'}" aria-label="${label} left">L</button>
       <input id="e_${key}" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
       <button type="button" class="chip" data-action="entry-dir" data-key="${key}" data-dir="R" aria-pressed="${ui.entry.dir[key] === 'R'}" aria-label="${label} right">R</button></div></div>`;
+    // the time starts at the session's last shot's (shots from one screen are minutes apart), not now
+    const times = C.sessionShots(getSession(ui.sessionId)).map((x) => C.normTime(x.time)).filter(Boolean);
+    const field = (f) => `<div class="field"><label for="e_${f.key}">${f.label}${f.req ? ' <span class="req">*</span>' : ''}</label><input id="e_${f.key}" type="number" inputmode="decimal" step="any"></div>`;
     return `
+      <div class="field" style="max-width:14em"><label for="e_time">Time</label><input id="e_time" type="time" value="${esc(times.length ? times[times.length - 1].slice(0, 5) : '')}"></div>
       <div class="field"><span class="label">Club <span class="req">*</span></span>
         <div class="chips" id="entryClubs">${clubs.map((c) => `<button type="button" class="chip" data-action="entry-club" data-club="${esc(c)}" aria-pressed="${c === ui.entry.club}">${esc(c)}</button>`).join('')}
           <button type="button" class="chip" data-action="entry-other" aria-pressed="${ui.entry.other}">Other…</button></div>
         <select id="entryOther" data-change="entry-other-club" style="margin-top:10px"${ui.entry.other ? '' : ' hidden'} aria-label="Another club"><option value="">Pick another club</option>
           ${C.STANDARD_CLUBS.filter((c) => clubs.indexOf(c) < 0).map((c) => `<option value="${c}">${esc(C.clubName(c))} (${c})</option>`).join('')}</select>
       </div>
-      <div class="grid2">${ENTRY_FIELDS.map((f) => `<div class="field"><label for="e_${f.key}">${f.label}${f.req ? ' <span class="req">*</span>' : ''}</label><input id="e_${f.key}" type="number" inputmode="decimal" step="any"></div>`).join('')}</div>
+      <div class="grid2">${ENTRY_FIELDS.filter((f) => !f.more).map(field).join('')}</div>
       ${dirField('curve_ft', 'Curve (ft)')}${dirField('offline_ft', 'Offline (ft)')}
-      <div class="grid2"><div class="field"><label for="e_time">Time</label><input id="e_time" type="time" value="${nowHHMM()}"></div>
-        <div class="field"><label for="e_note">Note</label><input id="e_note" type="text" placeholder="optional"></div></div>
+      <details class="more"><summary>More: hang time, club speed, spin</summary><div class="grid2">${ENTRY_FIELDS.filter((f) => f.more).map(field).join('')}</div></details>
+      <div class="field"><label for="e_note">Note</label><input id="e_note" type="text" placeholder="optional"></div>
       <button class="btn block" data-action="save-shot">Save shot</button>
       <p class="hint">Only the club and carry are needed. Leave anything you don’t have blank.</p>`;
   }
-  function nextShotId(s) {
-    const shots = (s.shots || []).filter(Boolean);
-    const ids = new Set(shots.map((x) => x.id));
-    const ms = shots.map((x) => /^(.*?)(\d+)$/.exec(x.id || '')).filter(Boolean);
-    let prefix = s.id + '-', width = 3, n = shots.length + 1;
-    if (ms.length && ms.length === shots.length && ms.every((m) => m[1] === ms[0][1])) {
-      prefix = ms[0][1]; width = ms[0][2].length; n = Math.max(...ms.map((m) => +m[2])) + 1;
-    }
-    let id;
-    do { id = prefix + String(n).padStart(width, '0'); n++; } while (ids.has(id));
-    return id;
-  }
   function finalizeShot(session, src) {
-    const shot = { id: nextShotId(session), time: src.time || null, club: src.club };
+    const shot = { id: C.nextShotId(session), time: src.time || null, club: src.club };
     C.CORE_KEYS.forEach((k) => { shot[k] = C.isNum(src[k]) ? src[k] : null; });
     OPTIONAL_KEYS.forEach((k) => { if (C.isNum(src[k])) shot[k] = src[k]; });
     if (src.note) shot.note = src.note;
@@ -4929,12 +5371,17 @@
       src[k] = v == null ? null : Math.abs(v) * (d === 'L' ? -1 : 1) || 0;
     }
     if (!C.isNum(src.carry_yds) || src.carry_yds <= 0) { toast('Enter the carry distance'); $('#e_carry_yds').focus(); return; }
+    // The limits Paste rows uses (C.SANE), so a typo (a 1,200-yd 7 iron) isn't saved as a shot.
+    const bad = Object.keys(C.SANE).find((k) => C.isNum(src[k]) && (src[k] < C.SANE[k][0] || src[k] > C.SANE[k][1]));
+    if (bad) {
+      const m = C.METRIC[bad];
+      toast(`That ${m.label.toLowerCase()} (${C.fmtRaw(Math.abs(src[bad]))}${m.unit === '°' ? '°' : ' ' + (m.dir ? 'ft' : m.unit)}) looks wrong. Check the number on the screen.`);
+      const f = $('#e_' + bad); if (f) f.focus();
+      return;
+    }
     const note = $('#e_note').value.trim();
     if (note) src.note = note;
-    editSession(s.id, (x) => {
-      if (x.shot_level_data === false) x.shot_level_data = true;
-      x.shots.push(finalizeShot(x, src));
-    });
+    addShots(s.id, [src]);
     ui.entry.dir = { curve_ft: null, offline_ft: null };
     toast(`${club} · ${C.fmtRaw(src.carry_yds)} yds saved`);
     const c = $('#e_carry_yds');
@@ -4976,8 +5423,13 @@
     const imp = ui.imp, p = imp.parsed;
     if (!p || !p.rows.length) return [];
     const built = C.buildShots(p, imp.columns, { lateralUnit: imp.lateralUnit, apexUnit: imp.apexUnit, defaultClub: imp.defaultClub || null });
+    // A row the session already has (the same time, club and every number: overlapping screenshots)
+    // is marked "already here" and starts unticked.
+    const have = C.sessionShots(getSession(ui.sessionId));
     built.forEach((b, i) => {
       ['curve_ft', 'offline_ft'].forEach((f) => { if (imp.flips[i + ':' + f] && C.isNum(b.shot[f]) && b.shot[f] !== 0) b.shot[f] = -b.shot[f]; });
+      b.dup = have.some((x) => C.sameShot(x, b.shot));
+      if (b.dup) { b.warn.unshift('Already here'); b.include = false; }
       if (imp.include[i] !== undefined) b.include = imp.include[i] && !!b.shot.club;
     });
     return built;
@@ -4989,7 +5441,7 @@
     const v = b.shot[f], m = C.METRIC[f];
     const shown = C.isNum(v) ? (m.dir ? C.fmtRawDir(v) : C.fmtRaw(v)) : '—';
     if (m.dir && C.isNum(v) && v !== 0) {
-      return `<td class="${b.bad[f] ? 'bad' : ''}"><button type="button" class="flip" data-action="imp-flip" data-i="${i}" data-f="${f}" title="Tap to flip left/right" aria-label="${esc(m.label)} ${esc(shown)}, tap to flip left or right">${esc(shown)}</button></td>`;
+      return `<td class="flipc${b.bad[f] ? ' bad' : ''}"><button type="button" class="flip" data-action="imp-flip" data-i="${i}" data-f="${f}" aria-label="${esc(m.label)} ${esc(shown)}, tap to flip left or right"><span class="flip-v">${esc(shown)}</span></button></td>`;
     }
     return `<td class="${b.bad[f] ? 'bad' : ''}">${esc(shown)}</td>`;
   }
@@ -5003,12 +5455,14 @@
     const built = importRows();
     const included = built.filter((b) => b.include);
     const cols = imp.columns;
-    const facts = [plural(built.length, 'row'), p.hasHeader ? 'header row found' : 'no header: Toptracer order', p.reversed ? 'newest-first list put back in order' : ''].filter(Boolean).join(' · ');
+    const dups = built.filter((b) => b.dup).length;
+    const facts = [plural(built.length, 'row'), p.hasHeader ? 'header row found' : 'no header: Toptracer order', p.reversed ? 'newest-first list put back in order' : '',
+      dups ? `${dups === built.length ? 'all' : dups} already in this session, so unticked` : ''].filter(Boolean).join(' · ');
     box.innerHTML = `
       <p class="hint">${esc(facts)}. Check the columns, untick rows you don’t want, and tap a curve or offline value to flip L/R.</p>
       <div class="table-wrap"><table class="preview">
         <thead><tr><th>Add</th><th>Club</th>${cols.map((f, j) => `<th><select data-change="imp-col" data-j="${j}" aria-label="Column ${j + 1}">${fieldOptions(f)}</select>${p.headerLabels && p.headerLabels[j] ? `<span class="raw-h">${esc(p.headerLabels[j])}</span>` : ''}</th>`).join('')}<th>Check</th></tr></thead>
-        <tbody>${built.map((b, i) => `<tr class="${b.include ? '' : 'off'}"><td><input type="checkbox" data-change="imp-inc" data-i="${i}"${b.include ? ' checked' : ''} aria-label="Add row ${i + 1}"></td><td>${esc(b.shot.club || '—')}</td>${cols.map((f, j) => previewCell(b, f, p.rows[i].cells[j], i)).join('')}<td class="warn">${esc(b.warn.join('; '))}</td></tr>`).join('')}</tbody>
+        <tbody>${built.map((b, i) => `<tr class="${b.include ? '' : 'off'}"><td class="pick"><label class="pick-l"><input type="checkbox" data-change="imp-inc" data-i="${i}"${b.include ? ' checked' : ''} aria-label="Add row ${i + 1}"></label></td><td>${esc(b.shot.club || '—')}</td>${cols.map((f, j) => previewCell(b, f, p.rows[i].cells[j], i)).join('')}<td class="warn">${esc(b.warn.join('; '))}</td></tr>`).join('')}</tbody>
       </table></div>
       <div class="row-actions"><button class="btn" data-action="imp-add"${included.length ? '' : ' disabled'}>Add ${plural(included.length, 'shot')}</button><button class="btn ghost" data-action="imp-clear">Clear</button></div>`;
   }
@@ -5018,10 +5472,7 @@
   function addImported() {
     const rows = importRows().filter((b) => b.include);
     if (!rows.length) return;
-    editSession(ui.sessionId, (x) => {
-      if (x.shot_level_data === false) x.shot_level_data = true;
-      rows.forEach((b) => x.shots.push(finalizeShot(x, b.shot)));
-    });
+    addShots(ui.sessionId, rows.map((b) => b.shot));
     resetImport();
     renderSessions();
     toast(`Added ${plural(rows.length, 'shot')}`);
@@ -5030,11 +5481,11 @@
   // ----- Data & backup (inside Sessions) -----
   function localCounts() {
     const added = local.sessions.filter((s) => !fileSession(s.id)).length;
-    const edited = local.sessions.length - added;
+    const edited = local.sessions.length - added + Object.keys(local.edits).filter((id) => !C.emptyEdit(local.edits[id]) && !ownSession(id)).length;
     const other = (local.player ? 1 : 0) + (local.baselineSessionId != null ? 1 : 0);
     const lg = local.goals || emptyGoals();
     const goals = lg.added.length + Object.keys(lg.edits).length + lg.removed.length;
-    return { added, edited, hidden: local.hidden.length, other, goals, total: local.sessions.length + local.hidden.length + other + goals };
+    return { added, edited, hidden: local.hidden.length, other, goals, total: added + edited + local.hidden.length + other + goals };
   }
   function renderData(el) {
     const c = localCounts();
@@ -5136,8 +5587,11 @@
     clean.forEach((s) => {
       local.sessions = local.sessions.filter((x) => x.id !== s.id);
       local.hidden = local.hidden.filter((id) => id !== s.id);
-      const f = fileSession(s.id);
-      if (!(f && JSON.stringify(f) === JSON.stringify(s))) local.sessions.push(s);
+      // A session the data file has keeps only what the import changes in it (C.sessionDiff).
+      const f = fileSession(s.id), d2 = f ? C.sessionDiff(f, s) : null;
+      if (!f) local.sessions.push(s);
+      else if (d2) local.edits[s.id] = d2;
+      else delete local.edits[s.id];
     });
     if (!Array.isArray(d)) {
       const b = bundle || {};
@@ -6024,8 +6478,8 @@
     'bk-sync'() { rkError = ''; syncRounds(true); },
     // a copy in the data file's format (rounds and all), which Import JSON takes back
     'bk-export'() { download(exportName('.json'), JSON.stringify(exportObject(), null, 2), 'application/json'); },
-    'disp-club'(b) { ui.dispClub = b.dataset.club; renderStats(); },
-    'stat-club'(b) { ui.statClub = b.dataset.club; renderStats(); },
+    'disp-club'(b) { ui.dispClub = b.dataset.club; renderDispCard(); },
+    'stat-club'(b) { ui.statClub = b.dataset.club; renderClubCard(); },
     // The replay updates in place, so a shot that's playing keeps playing.
     'rp-play'() { rpToggle(); },
     'rp-step'(b) {
@@ -6229,7 +6683,7 @@
       gmDraw();
     },
     'focus-club'(b) {
-      ui.statClub = b.dataset.club; renderStats();
+      ui.statClub = b.dataset.club; renderClubCard();
       const sec = $('#clubSection'); if (sec) sec.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' });
     },
     'goals-edit'() { ui.goalsEdit = true; renderGoals(); const t = $('#goalText'); if (t) t.focus(); },
@@ -6350,6 +6804,7 @@
       if (d) d.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0);
     },
     'prog-club'(b) { ui.progClub = b.dataset.club; renderProgress(); },
+    'prog-cmp'(b) { ui.progCmp = b.dataset.cmp; renderProgress(); },
     'goto-notes'(b) { Object.assign(ui, { tab: 'sessions', sessionsView: 'list', sessionId: b.dataset.id, editNotes: true, addMode: null }); render(); window.scrollTo(0, 0); },
     'open-data'() { ui.sessionsView = 'data'; ui.sessionId = null; renderSessions(); window.scrollTo(0, 0); },
     'close-data'() { ui.sessionsView = 'list'; renderSessions(); window.scrollTo(0, 0); },
@@ -6375,7 +6830,7 @@
     'save-notes'() {
       const lines = $('#notesText').value.split('\n').map((x) => x.trim()).filter(Boolean);
       ui.editNotes = false;
-      editSession(ui.sessionId, (x) => { x.coaching_notes = lines; });
+      setNotes(ui.sessionId, lines);
       toast('Notes saved');
     },
     'add-mode'(b) { ui.addMode = b.dataset.mode; renderSessions(); },
@@ -6400,7 +6855,7 @@
       const s = getSession(ui.sessionId), idx = +b.dataset.idx;
       const x = s && s.shots && s.shots[idx];
       if (!x || !confirm(`Delete this ${x.club} shot${C.isNum(x.carry_yds) ? ` (${C.fmtRaw(x.carry_yds)} yds)` : ''}?`)) return;
-      editSession(s.id, (y) => { y.shots.splice(idx, 1); });
+      removeShot(s.id, x);
       toast('Shot deleted');
     },
     'imp-unit'(b) {
@@ -6415,7 +6870,11 @@
     'export-csv'() { exportCSV(); },
     'import-json'() { $('#importFile').click(); },
     'reset-local'() {
-      if (!confirm(`Discard every change made on this device to ${playerName()}’s data (added, edited and deleted sessions, and settings) and go back to the data file?`)) return;
+      // Says what goes, goal changes not saved to the data file yet among them.
+      const c = localCounts(), what = [c.added ? `${plural(c.added, 'session')} added` : '', c.edited ? `${plural(c.edited, 'session')} edited` : '',
+        c.hidden ? `${plural(c.hidden, 'session')} deleted` : '', c.other ? plural(c.other, 'setting') : '',
+        c.goals ? `${plural(c.goals, 'goal change')} not saved to the data file yet (${c.goals === 1 ? 'it' : 'they'}’ll be lost)` : ''].filter(Boolean);
+      if (!confirm(`Discard every change made on this device to ${playerName()}’s data and go back to the data file? That’s ${what.length > 1 ? what.slice(0, -1).join(', ') + ' and ' + what[what.length - 1] : what[0] || 'nothing'}.`)) return;
       local = emptyLocal(); saveLocal(); ui.sessionId = null; refresh(); toast('Local changes reset');
     }
   };
@@ -6489,8 +6948,8 @@
   // Tooltip: hover with a mouse, tap on touch, focus with the keyboard.
   const tip = $('#tip');
   let tipFor = null;
-  function showTip(target) {
-    const lines = (target.getAttribute('data-tip') || '').split('\n').filter(Boolean);
+  function showTip(target, given) {
+    const lines = given || (target.getAttribute('data-tip') || '').split('\n').filter(Boolean);
     if (!lines.length) return;
     tip.textContent = '';
     lines.forEach((l, i) => { const d = document.createElement('div'); d.className = i ? 'tl' : 'tv'; d.textContent = l; tip.appendChild(d); });
@@ -6506,13 +6965,28 @@
   }
   function hideTip() { tip.hidden = true; tipFor = null; }
   const closestTip = (el) => (el && el.closest ? el.closest('[data-tip]') : null);
-  document.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') { const t = closestTip(e.target); if (t) showTip(t); } });
+  const inChart = (el) => (el && el.closest ? el.closest('.chart svg') : null);
+  document.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse' && !inChart(e.target)) { const t = closestTip(e.target); if (t) showTip(t); } });
   document.addEventListener('pointerout', (e) => {
     if (e.pointerType !== 'mouse') return;
+    const c = inChart(e.target);
+    if (c) { if (!(e.relatedTarget && c.contains(e.relatedTarget))) { chartSelect(null); hideTip(); } return; }
     const t = closestTip(e.target);
     if (t && !(e.relatedTarget && t.contains(e.relatedTarget))) hideTip();
   });
-  document.addEventListener('focusin', (e) => { const t = closestTip(e.target); if (t) showTip(t); });
+  // A mouse over a chart shows the nearest dot's numbers (once a frame).
+  let chartHover = 0;
+  document.addEventListener('pointermove', (e) => {
+    const c = e.pointerType === 'mouse' ? inChart(e.target) : null;
+    if (!c || chartHover) return;
+    chartHover = requestAnimationFrame(() => {
+      chartHover = 0;
+      if (!c.isConnected) return;
+      const pt = chartPoint(c, e), g = chartPick(c, pt.x, pt.y);
+      if (g && g !== tipFor) { chartSelect(g); showTip(g, chartTip(g)); } else if (!g && tipFor && c.contains(tipFor)) { chartSelect(null); hideTip(); }
+    });
+  });
+  document.addEventListener('focusin', (e) => { const t = closestTip(e.target); if (t) { if (inChart(t)) chartSelect(t); showTip(t, inChart(t) ? chartTip(t) : null); } });
   document.addEventListener('focusout', (e) => { if (tipFor && e.target === tipFor) hideTip(); });
   window.addEventListener('scroll', hideTip, { passive: true });
 
@@ -6550,21 +7024,34 @@
     if (r && typeof r.then === 'function') r.then(() => keepFocus(spot), () => keepFocus(spot));
   }
   document.addEventListener('click', (e) => {
+    const c = inChart(e.target);
+    if (c) {
+      // a tap on a chart: the nearest dot or bar, or nothing when it's in an empty part
+      const pt = chartPoint(c, e), g = chartPick(c, pt.x, pt.y);
+      chartSelect(g);
+      if (g) showTip(g, chartTip(g)); else hideTip();
+      return;
+    }
     const t = closestTip(e.target);
     if (t) showTip(t); else if (!e.target.closest('#tip')) hideTip();
     const a = e.target.closest ? e.target.closest('[data-action]') : null;
     if (a && actions[a.dataset.action] && !a.disabled) act(actions[a.dataset.action], a, e);
   });
   document.addEventListener('keydown', (e) => {
-    // On a chart, the arrow keys move from dot to dot (only one of them is a tab stop).
+    // On a chart (the one tab stop), the arrow keys move from dot to dot; Escape goes back to the chart.
     const pt = e.target && e.target.closest ? e.target.closest('g.pt') : null;
-    if (pt && /^(ArrowRight|ArrowDown|ArrowLeft|ArrowUp|Home|End)$/.test(e.key) && pt.ownerSVGElement) {
-      const all = Array.from(pt.ownerSVGElement.querySelectorAll('g.pt')), i = all.indexOf(pt);
-      const j = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : /Right|Down/.test(e.key) ? Math.min(all.length - 1, i + 1) : Math.max(0, i - 1);
+    const chartEl = pt ? pt.ownerSVGElement : e.target && e.target.matches && e.target.matches('.chart svg') ? e.target : null;
+    if (chartEl && /^(ArrowRight|ArrowDown|ArrowLeft|ArrowUp|Home|End)$/.test(e.key)) {
+      const all = Array.from(chartEl.querySelectorAll('g.pt'));
+      if (!all.length) return;
+      const sel = all.find((x) => x.classList.contains('sel')), i = pt ? all.indexOf(pt) : -1;
+      const j = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : i < 0 ? Math.max(0, all.indexOf(sel))
+        : /Right|Down/.test(e.key) ? Math.min(all.length - 1, i + 1) : Math.max(0, i - 1);
       e.preventDefault();
-      if (all[j] && j !== i) { pt.setAttribute('tabindex', '-1'); all[j].setAttribute('tabindex', '0'); all[j].focus(); }
+      if (all[j] && j !== i) all[j].focus();
       return;
     }
+    if (chartEl && pt && e.key === 'Escape') { e.preventDefault(); chartSelect(null); hideTip(); chartEl.focus(); return; }
     if (e.key === 'Escape' && lv && lv.mark) { e.preventDefault(); lvMarkClose(); lvRender(); return; }
     if (e.key === 'Enter' && e.target && e.target.id === 'goalText') { e.preventDefault(); addGoal(); }
     if (e.key === 'Enter' && e.target && /^ck(Carry|Ball|Launch|Off)$/.test(e.target.id)) { e.preventDefault(); runCheck(); }

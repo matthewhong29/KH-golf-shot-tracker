@@ -434,6 +434,140 @@
     return out;
   }
 
+  // ---------------------------------------------------------------------------
+  // This device's changes to the sessions in the data file
+  // ---------------------------------------------------------------------------
+  // A phone keeps only what it changed in a session from the data file, never a copy of the
+  // whole session, so fixes made in the file later (a shot added, a number corrected) still
+  // reach it. An edit: { notes: [coaching notes, when changed here], gone: [ids of the file's
+  // shots deleted here], added: [shots added here, in order] }. Sessions added on the phone
+  // itself are kept whole (local.sessions); local.edits maps a file session's id to its edit.
+  function cloneJSON(o) { return JSON.parse(JSON.stringify(o)); }
+  function emptyEdit(e) { return !e || (!Array.isArray(e.notes) && !(e.gone && e.gone.length) && !(e.added && e.added.length)); }
+  // Two rows that are one shot: the same time, club and every number.
+  function sameShot(a, b) {
+    if (!a || !b || (a.club || null) !== (b.club || null) || (normTime(a.time) || null) !== (normTime(b.time) || null)) return false;
+    return METRICS.every(function (m) { var x = a[m.key], y = b[m.key]; return isNum(x) || isNum(y) ? isNum(x) && isNum(y) && Math.abs(x - y) < 1e-9 : true; });
+  }
+  // The next shot id for a session, continuing its sequence ("2026-11-01-049" after "-048");
+  // a session whose ids don't share one pattern numbers on from "{session id}-".
+  function nextShotId(s) {
+    var shots = sessionShots(s);
+    var ids = new Set(shots.map(function (x) { return x.id; }));
+    var ms = shots.map(function (x) { return /^(.*?)(\d+)$/.exec(x.id || ''); }).filter(Boolean);
+    var prefix = s.id + '-', width = 3, n = shots.length + 1, id;
+    if (ms.length && ms.length === shots.length && ms.every(function (m) { return m[1] === ms[0][1]; })) {
+      prefix = ms[0][1]; width = ms[0][2].length; n = Math.max.apply(null, ms.map(function (m) { return +m[2]; })) + 1;
+    }
+    do { id = prefix + String(n).padStart(width, '0'); n++; } while (ids.has(id));
+    return id;
+  }
+  // A file session with this device's changes on top.
+  function applyEdits(s, e) {
+    if (emptyEdit(e)) return s;
+    var gone = new Set(e.gone || []), have = new Set();
+    var shots = sessionShots(s).filter(function (x) { return !(x.id && gone.has(x.id)); });
+    shots.forEach(function (x) { if (x.id) have.add(x.id); });
+    var added = (e.added || []).filter(function (x) { return x && typeof x === 'object' && !(x.id && have.has(x.id)); });
+    var out = Object.assign({}, s, { shots: shots.concat(added) });
+    if (Array.isArray(e.notes)) out.coaching_notes = e.notes.slice();
+    if (added.length && out.shot_level_data === false) out.shot_level_data = true;
+    return out;
+  }
+  // What a whole copy of a file session (the way older versions of the page kept a change, or
+  // an imported session) changed, as an edit: its coaching notes when they differ, the shots it
+  // has that the file doesn't (added here), and the file's shots it doesn't have that come
+  // before the last file shot it does have (deleted here). A file shot after that is one the file
+  // gained since the copy was made, so it shows. A shot in both keeps the file's numbers: the page
+  // can't change a shot's numbers, so a difference is a fix made in the file. null: no change.
+  function sessionDiff(fileS, copy) {
+    var fs = sessionShots(fileS), cs = sessionShots(copy);
+    var cIds = new Set(cs.map(function (x) { return x.id; }).filter(Boolean));
+    var fIds = new Set(fs.map(function (x) { return x.id; }).filter(Boolean));
+    var last = -1;
+    fs.forEach(function (x, i) { if (x.id && cIds.has(x.id)) last = i; });
+    var e = {};
+    var fn = asList(fileS && fileS.coaching_notes), cn = asList(copy && copy.coaching_notes);
+    if (JSON.stringify(fn) !== JSON.stringify(cn)) e.notes = cn;
+    var gone = fs.filter(function (x, i) { return x.id && !cIds.has(x.id) && i < last; }).map(function (x) { return x.id; });
+    if (gone.length) e.gone = gone;
+    var added = cs.filter(function (x) { return !x.id || !fIds.has(x.id); }).map(cloneJSON);
+    if (added.length) e.added = added;
+    return emptyEdit(e) ? null : e;
+  }
+  function combineEdits(a, b) {
+    if (emptyEdit(a)) return b;
+    if (emptyEdit(b)) return a;
+    var out = {};
+    if (Array.isArray(b.notes) || Array.isArray(a.notes)) out.notes = Array.isArray(b.notes) ? b.notes : a.notes;
+    var gone = (a.gone || []).concat((b.gone || []).filter(function (id) { return (a.gone || []).indexOf(id) < 0; }));
+    if (gone.length) out.gone = gone;
+    var ids = new Set((a.added || []).map(function (x) { return x.id; }));
+    var added = (a.added || []).concat((b.added || []).filter(function (x) { return !ids.has(x.id); }));
+    if (added.length) out.added = added;
+    return out;
+  }
+  // This device's changes brought up to date with the data file: a whole copy of a session the
+  // file has (from an older version of the page, or a session added here and since put in the
+  // file) becomes an edit; a change the file has caught up with goes (notes the same as the file's,
+  // a deleted shot the file no longer has, an added shot the file now has); an added shot that only
+  // shares its id with one of the file's gets a new id. local: { sessions, edits, ... }.
+  // → { local (a new object), changed }
+  function reconcileLocal(fileSessions, local) {
+    local = local || {};
+    var byId = {}, changed = false, edits = {};
+    (fileSessions || []).forEach(function (s) { if (s && s.id) byId[s.id] = s; });
+    Object.keys(local.edits || {}).forEach(function (id) { edits[id] = local.edits[id]; });
+    var sessions = (local.sessions || []).filter(function (s) {
+      var f = s && byId[s.id];
+      if (!f) return true;
+      var d = sessionDiff(f, s);
+      if (d) edits[s.id] = combineEdits(edits[s.id], d);
+      changed = true;
+      return false;
+    });
+    Object.keys(edits).forEach(function (id) {
+      var f = byId[id], e = edits[id];
+      if (!f) return; // kept for when the file has the session again
+      var fileShots = sessionShots(f), ids = new Set(fileShots.map(function (x) { return x.id; }).filter(Boolean));
+      var out = {};
+      if (Array.isArray(e && e.notes)) {
+        if (JSON.stringify(asList(f.coaching_notes)) !== JSON.stringify(asList(e.notes))) out.notes = e.notes; else changed = true;
+      }
+      var gone = ((e && e.gone) || []).filter(function (g) { return ids.has(g); });
+      if (gone.length) out.gone = gone;
+      if (gone.length !== ((e && e.gone) || []).length) changed = true;
+      var added = [], cur = { id: id, shots: fileShots.slice() };
+      ((e && e.added) || []).forEach(function (x) {
+        if (!x || typeof x !== 'object') { changed = true; return; }
+        if (x.id && ids.has(x.id)) {
+          var twin = fileShots.filter(function (y) { return y.id === x.id; })[0];
+          changed = true;
+          if (sameShot(twin, x)) return; // the file has it now
+          x = Object.assign({}, x, { id: nextShotId({ id: id, shots: cur.shots.concat(added) }) });
+        }
+        if (x.id) ids.add(x.id);
+        added.push(x);
+      });
+      if (added.length) out.added = added;
+      if (emptyEdit(out)) { delete edits[id]; changed = true; } else edits[id] = out;
+    });
+    return { local: Object.assign({}, local, { sessions: sessions, edits: edits }), changed: changed };
+  }
+  // The sessions to show: the file's (minus the ones deleted on this device), each with this
+  // device's changes on top, and the ones added on this device, in date order.
+  // → [{ s, source: 'file' | 'edited' | 'local' }]
+  function mergeLocalSessions(fileSessions, local) {
+    var L = reconcileLocal(fileSessions, local).local, hidden = new Set(L.hidden || []), byId = new Map();
+    (fileSessions || []).forEach(function (s) {
+      if (!s || !s.id || hidden.has(s.id) || byId.has(s.id)) return;
+      var e = L.edits[s.id];
+      byId.set(s.id, emptyEdit(e) ? { s: s, source: 'file' } : { s: applyEdits(s, e), source: 'edited' });
+    });
+    L.sessions.forEach(function (s) { if (s && s.id && !byId.has(s.id)) byId.set(s.id, { s: s, source: 'local' }); });
+    return Array.from(byId.values()).sort(function (a, b) { return compareSessions(a.s, b.s); });
+  }
+
   // Ballpark launch windows (degrees) for a modest swing speed. Slower swings
   // launch a little higher than tour players, so these sit a few degrees above
   // tour averages. They're targets to aim at, not hard rules. The wedges follow the
@@ -524,20 +658,21 @@
     return entry && entry.solid ? quantile(entry.solid.map(function (s) { return s.ball_speed_mph; }), 0.1) : null;
   }
 
-  // The shot replay's pin for a club: where a pure strike finishes (its carry plus
-  // roll), in whole yards; without pure strikes, the middle of his shots with it.
-  function pinFor(entry, club, equip) {
-    var ref = entry ? strikeReference(entry, club, equip) : null, v = null;
-    if (ref) v = ref.metrics.total_yds && isNum(ref.metrics.total_yds.avg) ? ref.metrics.total_yds.avg : ref.carry;
-    if (!isNum(v) && entry) v = median(entry.shots.map(function (s) { return isNum(s.total_yds) ? s.total_yds : s.carry_yds; }));
+  // The shot replay's pin for a club: his typical finish with it, the middle of his solid shots'
+  // totals (carry plus roll), in whole yards, so about half his shots finish short of it and half
+  // past; his typical carry when the screen gave no totals. (A pure strike's finish put most balls
+  // short.) finish(shot), when given, says where a shot finished (the replay passes where it draws
+  // each one, with any roll it had to estimate), so the pin and the balls agree.
+  function pinPool(entry) { return entry ? (entry.solid && entry.solid.length ? entry.solid : entry.shots || []) : []; }
+  function pinFor(entry, club, equip, finish) {
+    var pool = pinPool(entry), tot = pool.map(function (s) { return finish ? finish(s) : s.total_yds; }).filter(isNum);
+    var v = tot.length ? median(tot) : median(pool.map(function (s) { return s.carry_yds; }));
     return Math.max(25, Math.round(isNum(v) ? v : 100));
   }
-  // What pinFor went by: 'total' (a pure strike's carry plus roll), 'carry' (a pure strike's
-  // carry, when the screen gave no totals) or 'middle' (the middle of his shots).
+  // What pinFor went by: 'total' (the middle of his solid shots' carry plus roll) or 'carry' (their
+  // carry, when the screen gave no totals).
   function pinBasis(entry, club, equip) {
-    var ref = entry ? strikeReference(entry, club, equip) : null;
-    if (ref) return ref.metrics.total_yds && isNum(ref.metrics.total_yds.avg) ? 'total' : 'carry';
-    return 'middle';
+    return pinPool(entry).some(function (s) { return isNum(s.total_yds); }) ? 'total' : 'carry';
   }
   // His best shots with a club, to picture an ideal flight: solid shots (no mis-hits or
   // outliers) launched at a normal height, as for pure strikes, ranked by how close each
@@ -547,11 +682,12 @@
   // missing offline counts as on line). So a weak shot that rolls out straight doesn't
   // make the list, and a long, straight one does. Lowest score first; on a tie, the
   // faster ball speed first. Up to n (10) of them.
-  function bestShots(entry, club, equip, n) {
+  // aim: the pure-strike carry to rank against, when the page has his usual one (Practice's).
+  function bestShots(entry, club, equip, n, aim) {
     if (!entry || !entry.solid) return [];
     var win = launchWindow(club, equip), floor = win ? win[0] - 4 : -Infinity;
-    var ref = strikeReference(entry, club, equip);
-    var aim = ref ? ref.carry : median(entry.solid.map(function (s) { return s.carry_yds; }));
+    var ref = isNum(aim) ? null : strikeReference(entry, club, equip);
+    if (!isNum(aim)) aim = ref ? ref.carry : median(entry.solid.map(function (s) { return s.carry_yds; }));
     if (!isNum(aim)) return [];
     return entry.solid
       .filter(function (s) { return isNum(s.carry_yds) && !(isNum(s.launch_deg) && s.launch_deg < floor); })
@@ -588,7 +724,7 @@
     if (!entry || !entry.shots || !entry.shots.length) return null;
     var goals = [], g = {};
     function add(x) { goals.push(x); g[x.id] = x; }
-    var ref = strikeReference(entry, club, equip);
+    var ref = opts && opts.ref !== undefined ? opts.ref : strikeReference(entry, club, equip);
     var solidCarry = entry.solid.map(function (s) { return s.carry_yds; }).filter(isNum);
     if (solidCarry.length) {
       var center = roundHalfEven(opts && isNum(opts.typical) ? opts.typical : median(solidCarry), 0), half = minCarryWindow(club);
@@ -946,17 +1082,27 @@
 
   // Sessions that have data for a club, oldest first, with the baseline picked
   // from baselineId when that session has the club, else the club's first session.
+  // latest: the last session with 5 or more shots of the club (one best shot isn't a session to
+  // judge by), else the last one; a row with 1 to 4 shots is `few`. first: the first with 5 or more
+  // shots (else the first with any); prev: the one before latest, the same way. They're what
+  // Progress can compare the latest with.
+  var PROGRESS_MIN = 5;
   function progressFor(sessions, club, baselineId) {
     var rows = [];
     (sessions || []).slice().sort(compareSessions).forEach(function (s) {
       var e = clubData([s])[club];
-      if (entryHasData(e)) rows.push({ session: s, entry: e });
+      if (entryHasData(e)) rows.push({ session: s, entry: e, few: e.shots.length > 0 && e.shots.length < PROGRESS_MIN });
     });
     var baseline = null;
     rows.forEach(function (r) { if (r.session.id === baselineId) baseline = r; });
     var fallback = !baseline && rows.length > 0;
     if (!baseline) baseline = rows[0] || null;
-    return { rows: rows, baseline: baseline, latest: rows.length ? rows[rows.length - 1] : null, fallback: fallback };
+    var enough = rows.filter(function (r) { return r.entry.shots.length >= PROGRESS_MIN; }), shot = rows.filter(function (r) { return r.entry.shots.length; });
+    var latest = enough.length ? enough[enough.length - 1] : rows.length ? rows[rows.length - 1] : null;
+    var before = function (list) { var b = list.filter(function (r) { return rows.indexOf(r) < rows.indexOf(latest); }); return b.length ? b[b.length - 1] : null; };
+    var first = enough[0] || shot[0] || null;
+    var prev = before(enough) || before(shot) || before(rows);
+    return { rows: rows, baseline: baseline, latest: latest, fallback: fallback, first: first !== latest ? first : null, prev: prev };
   }
   function compareStats(a, b) {
     if (!a || !b) return null;
@@ -1030,8 +1176,9 @@
     var count = function (x) { return key === 'solid_pct' ? x.of : x.n; };
     var few = basis !== 'best' && ((count(a) != null && count(a) < TREND_FEW) || (count(b) != null && count(b) < TREND_FEW));
     var sig = basis !== 'best' && isNum(se) && se > 0 && Math.abs(gain) >= TREND_SIG * se;
-    var level = !sig ? 0 : size < t.steps[0] ? 0 : size < t.steps[1] ? 1 : size < t.steps[2] ? 2 : 3;
-    return { dir: level === 0 ? 'same' : gain > 0 ? 'better' : 'worse', level: level, basis: basis, from: from, to: to, few: !!few, sig: !!sig };
+    // With fewer than 5 shots on either side there's no arrow at all: a change can't be told from luck.
+    var level = !sig || few ? 0 : size < t.steps[0] ? 0 : size < t.steps[1] ? 1 : size < t.steps[2] ? 2 : 3;
+    return { dir: level === 0 ? 'same' : gain > 0 ? 'better' : 'worse', level: level, basis: basis, from: from, to: to, few: !!few, sig: !!sig, counts: [count(a), count(b)] };
   }
 
   // The change in a rate (solid contact, or on line) from one session to the next, judged
@@ -1558,10 +1705,11 @@
     solidCount: solidCount, solidPct: solidPct, SOLID_METRIC: SOLID_METRIC, latestShotSession: latestShotSession,
     needsWork: needsWork, NEEDS_WORK: NEEDS_WORK, clubGoals: clubGoals, GOALS: GOALS, LAUNCH_WINDOWS: LAUNCH_WINDOWS,
     mergeGoals: mergeGoals, applyGoals: applyGoals,
+    sameShot: sameShot, nextShotId: nextShotId, applyEdits: applyEdits, sessionDiff: sessionDiff, emptyEdit: emptyEdit, reconcileLocal: reconcileLocal, mergeLocalSessions: mergeLocalSessions,
     bestStrikes: bestStrikes, strikeReference: strikeReference, pureSpeed: pureSpeed, slowSpeed: slowSpeed, pinFor: pinFor, pinBasis: pinBasis, bestShots: bestShots, checkShot: checkShot,
     launchWindow: launchWindow, launchFocus: launchFocus, clubLoft: clubLoft, clubSpec: clubSpec, clubKind: clubKind, LAUNCH_PER_LOFT: LAUNCH_PER_LOFT,
     sessionCallout: sessionCallout, resolvePlayer: resolvePlayer, fmtHeight: fmtHeight, youtubeSearchUrl: youtubeSearchUrl,
-    buildHighlights: buildHighlights, progressFor: progressFor, compareStats: compareStats, trend: trend, TREND: TREND,
+    buildHighlights: buildHighlights, progressFor: progressFor, PROGRESS_MIN: PROGRESS_MIN, compareStats: compareStats, trend: trend, TREND: TREND,
     parsePaste: parsePaste, parsedFromRows: parsedFromRows, buildShots: buildShots, normTime: normTime, quantile: quantile, parseCell: parseCell, defaultColumns: defaultColumns, unitOf: unitOf
   };
 });
