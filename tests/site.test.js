@@ -52,3 +52,6 @@ const css = (html.match(/<style>([\s\S]*?)<\/style>/) || ['', ''])[1];
   ok(strong && (1.05 / (lum(strong) + 0.05)) >= 3, `--border-strong (${strong}) is at least 3:1 on white`);
   ok(/\ninput,select,textarea\{[^}]*border:1\.5px solid var\(--border-strong\)/.test(css) && /\n\.chip\{[^}]*border:1\.5px solid var\(--border-strong\)/.test(css), 'inputs, selects, textareas and chips have that edge');
 }
+
+// On a phone a control reached with the keyboard stops above the bottom tab bar.
+ok(/@media \(max-width:1023px\)\{html\{scroll-padding-bottom:calc\(88px \+ env\(safe-area-inset-bottom\)\)\}\}/.test(css), 'phones keep focus clear of the tab bar (scroll-padding-bottom)');
