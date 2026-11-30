@@ -5077,6 +5077,21 @@
     if (cur && !ui.book.home) { el.innerHTML = bkHoleHtml(cur); bkThumb(cur); bkClubsInView(); return; }
     el.innerHTML = bkMainHtml(s);
   }
+  // The day a round was last changed (on this phone's clock), YYYY-MM-DD.
+  function bkDay(iso) { const d = new Date(iso || ''); return isNaN(d) ? '' : d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+  // At the top of a round's hole page: Finish and save once every hole is marked, and a round
+  // left unfinished on an earlier day asks whether to finish it (until he says keep going).
+  function bkAskHtml(r) {
+    if (r.reopened) return '';
+    const n = bkPlayed(r), last = bkDay(r.updated);
+    if (n && last && last < todayISO() && ui.book.kept !== r.id) {
+      const p = dateParts(last);
+      return `<div class="bk-banner bk-ask" role="status"><span>This round isn’t finished: you last marked a hole on ${p ? `${p.weekday}, ${p.mon} ${p.day}` : esc(last)}. Finish and save it?</span>
+        <span class="bk-ask-b"><button class="btn small primary" data-action="bk-finish">${icon('check')}<span>Finish and save</span></button><button class="btn small ghost" data-action="bk-kept">Keep going</button></span></div>`;
+    }
+    if (n === r.cards.length) return `<div class="bk-banner" role="status"><span>All ${plural(n, 'hole')} marked.</span><button class="btn small primary" data-action="bk-finish">${icon('check')}<span>Finish and save</span></button></div>`;
+    return '';
+  }
   // The round in progress (or a finished one being changed), on top of the tab's page.
   function bkCurHtml(r) {
     const n = bkPlayed(r), over = r.cards.filter((x) => BK.holeParts(x).done).reduce((t, x) => t + BK.scoreOf(x) - x.par, 0), p = dateParts(r.date);
@@ -5254,6 +5269,7 @@
     const doneCards = r.cards.filter((x) => BK.holeParts(x).done), over = doneCards.reduce((t, x) => t + BK.scoreOf(x) - x.par, 0);
     const prev = r.cards[i - 1], next = r.cards[i + 1], day = dateParts(r.date);
     return `<button class="back" data-action="bk-home">${icon('chevron')}Rounds</button>
+      ${bkAskHtml(r)}
       ${r.reopened ? `<div class="bk-banner" role="status"><span>Changing your ${day ? `${day.mon} ${day.day} ` : ''}round</span><button class="btn small primary" data-action="bk-quit">${icon('check')}<span>Done</span></button></div>` : ''}
       <div class="bk-rh">
         <div class="bk-rh-txt"><p class="bk-rh-k">${esc(r.name)}${r.teeName ? ` · ${esc(r.teeName)} tees` : ''}</p>
@@ -5578,7 +5594,11 @@
   function bkFinish(quit) {
     const s = bkState(), r = bkCur(s);
     if (!r) return;
-    if (quit && !r.reopened && !window.confirm(bkPlayed(r) ? `End the round here? The ${plural(bkPlayed(r), 'hole')} you’ve marked are kept.` : 'End this round? Nothing’s marked yet, so it’s deleted.')) return;
+    const n = bkPlayed(r), all = r.cards.length;
+    if (!r.reopened && n < all) {
+      const few = n < BK_MIN_HOLES && all >= BK_MIN_HOLES ? ` A round of fewer than ${BK_MIN_HOLES} holes isn’t counted in your averages.` : '';
+      if (!window.confirm(!n ? 'End this round? Nothing’s marked yet, so it’s deleted.' : `${quit ? 'End the round here' : 'Finish the round'}? Only ${n} of ${all} holes are marked.${few} The holes you’ve marked are kept.`)) return;
+    }
     if (!bkPlayed(r)) { s.rounds = s.rounds.filter((x) => x !== r); delete s.pending[r.id]; }
     else { r.done = true; delete r.reopened; ui.book.open = r.id; }
     s.cur = null;
@@ -5600,6 +5620,7 @@
       gmScrollOnLoad = ui.tab === 'game' && !ui.game.setup && !!gmState().round;
     },
     player(b) { if (b.dataset.id !== playerId) switchPlayer(b.dataset.id); },
+    'bk-kept'() { const r = bkCur(bkState()); ui.book.kept = r ? r.id : null; renderRounds(); },
     'bk-home'() { ui.book.home = true; renderRounds(); window.scrollTo(0, 0); },
     'bk-resume'() { ui.book.home = false; ui.book.open = null; renderRounds(); bkScroll(); },
     'bk-new'() { ui.book.setup = true; ui.book.set = { date: todayISO() }; ui.book.open = null; renderRounds(); window.scrollTo(0, 0); },
