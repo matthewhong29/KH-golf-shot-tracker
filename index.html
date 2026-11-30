@@ -873,6 +873,10 @@ nav.tabs.compact button:not([aria-selected="true"]) .tl{position:absolute;width:
 .rv-m.ref .rv-ink{stroke:#ffffff}.rv-m.ref .rv-ink.rv-fill{fill:#ffffff}
 .rv-pin{position:absolute;display:flex;align-items:center;gap:6px;transform:translate(-50%,-50%);pointer-events:none}
 .rv-pin.lab{transform:translate(6px,-50%)}
+/* a line's or an arrow's pin, set off its start so it doesn't cover the mark (SwingReview.markup's at) */
+.rv-pin.at-above-start{transform:translate(-14px,calc(-100% - 8px))}.rv-pin.at-above-end{transform:translate(calc(-100% + 14px),calc(-100% - 8px))}
+.rv-pin.at-below-start{transform:translate(-14px,8px)}.rv-pin.at-below-end{transform:translate(calc(-100% + 14px),8px)}
+.rv-pin.at-left{transform:translate(calc(-100% - 8px),-50%)}.rv-pin.at-right{transform:translate(8px,-50%)}
 .rv-pin b{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:#0f1d16;color:#fff;font-size:16px;font-weight:800;box-shadow:0 0 0 3px var(--pin),0 2px 6px rgba(0,0,0,.4)}
 .rv-pin span{font-size:16px;font-weight:700;color:#fff;background:rgba(16,24,40,.88);border-radius:8px;padding:1px 8px;white-space:nowrap}
 .rv-pin.issue{--pin:#ff7a45}.rv-pin.fix{--pin:#34d17d}.rv-pin.good{--pin:#5fb4ff}.rv-pin.ref{--pin:#ffffff}
@@ -1234,13 +1238,13 @@ nav.tabs.compact button:not([aria-selected="true"]) .tl{position:absolute;width:
 <script src="js/core.js?v=65e59ced"></script>
 <script src="js/tips.js?v=49cf868d"></script>
 <script src="js/drillart.js?v=64c6566c"></script>
-<script src="js/review.js?v=0db0c842"></script>
+<script src="js/review.js?v=30caf246"></script>
 <script src="js/flight.js?v=72b04d70"></script>
 <script src="js/courses.js?v=ea8933d2"></script>
 <script src="js/game.js?v=5f97a15b"></script>
 <script src="js/book.js?v=f41ddde4"></script>
 <script src="js/club.js?v=ce5a3c40"></script>
 <script src="js/live.js?v=aa9bcfe3"></script>
-<script src="js/app.js?v=38e3df7c"></script>
+<script src="js/app.js?v=faef930e"></script>
 </body>
 </html>

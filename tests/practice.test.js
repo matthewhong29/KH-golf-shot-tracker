@@ -82,3 +82,17 @@ section('Practice: ball speed in whole mph (item 13)');
   eq([ref.metrics.ball_speed_mph.min, C.pureSpeed(ref), C.pureSpeed(null)], [110.2, 110, null], 'M2’s Aug 16 7 iron: a 110.2 mph pure strike needs 110+, in whole mph');
   eq(C.checkShot(e, '7i', { ball_speed_mph: 110 }, m2.equipment).lines[0].text, 'Ball speed 110 mph: pure-strike speed (110+).', 'the check uses the same whole number it shows');
 }
+
+section('Practice: a review arrow’s label sits clear of the arrow (item 14)');
+{
+  const SR = require('../js/review.js');
+  const pinOf = (m) => SR.markup({ w: 360, h: 640, marks: [Object.assign({ kind: 'fix', n: 1, label: 'Turn your chest' }, m)] }).pins[0];
+  eq([pinOf({ type: 'arrow', from: [100, 300], to: [200, 300] }).at, pinOf({ type: 'arrow', from: [200, 300], to: [100, 300] }).at,
+    pinOf({ type: 'arrow', from: [100, 300], to: [180, 250] }).at, pinOf({ type: 'arrow', from: [180, 300], to: [180, 400] }).at,
+    pinOf({ type: 'arrow', from: [300, 300], to: [300, 400] }).at, pinOf({ type: 'arrow', from: [100, 40], to: [200, 40] }).at],
+    ['above-start', 'above-end', 'below-start', 'right', 'left', 'below-start'],
+    'off the arrow: above a level one, running its way; below one that climbs; beside an upright one; turned round at the edges');
+  const p = pinOf({ type: 'arrow', from: [100, 300], to: [200, 300] });
+  eq([p.x, p.y], [100 / 360 * 100, 300 / 640 * 100], 'the pin is still placed at the arrow’s start');
+  eq(pinOf({ type: 'circle', at: [100, 100], r: 10 }).at, null, 'a circle’s pin is placed as before');
+}

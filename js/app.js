@@ -2179,7 +2179,7 @@
     const f = r.frames[i], mk = SR ? SR.markup(f) : { svg: '', pins: [] };
     const fw = Number(f.w) || 1, fh = Number(f.h) || 1, ratio = Math.round(fw / fh * 1000) / 1000;
     const media = f.svg || `<img src="${esc(f.src)}" alt="" width="${fw}" height="${fh}" decoding="async">`;
-    const pins = mk.pins.map((p) => `<span class="rv-pin ${p.kind}${p.n == null ? ' lab' : ''}" style="left:${f1(p.x)}%;top:${f1(p.y)}%">${p.n != null ? `<b>${esc(String(p.n))}</b>` : ''}${p.label ? `<span>${esc(p.label)}</span>` : ''}</span>`).join('');
+    const pins = mk.pins.map((p) => `<span class="rv-pin ${p.kind}${p.n == null ? ' lab' : ''}${p.at ? ' at-' + p.at : ''}" style="left:${f1(p.x)}%;top:${f1(p.y)}%">${p.n != null ? `<b>${esc(String(p.n))}</b>` : ''}${p.label ? `<span>${esc(p.label)}</span>` : ''}</span>`).join('');
     const notes = (f.notes || []).map((n) => {
       const kind = SR && SR.KINDS[n.kind] ? n.kind : 'ref';
       return `<li class="${kind}"><span class="rv-num${n.n == null ? ' dot' : ''}" aria-hidden="true">${n.n != null ? esc(String(n.n)) : ''}</span><span><strong>${esc(SR ? SR.KINDS[kind] : '')}${n.n != null ? ' ' + esc(String(n.n)) : ''}:</strong> ${esc(n.text)}</span></li>`;
