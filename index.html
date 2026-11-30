@@ -71,13 +71,11 @@ h4{font-size:1.1rem;line-height:1.3;font-weight:700}
 
 /* ----- App bar (phones): white, with the brand and the players ----- */
 header.top{position:relative;color:var(--ink);background:var(--surface);border-bottom:1px solid var(--line);padding:calc(14px + env(safe-area-inset-top)) 0 16px}
-header.top::after{display:none}
 .top-inner{position:relative;max-width:760px;margin:0 auto;padding:0 16px}
 .brand{display:flex;align-items:center;gap:13px}
 .logo{flex:none;width:44px;height:44px;border-radius:12px}
 .brand-text{display:flex;flex-direction:column;line-height:1.15;font-size:inherit;font-weight:inherit;letter-spacing:0;color:var(--ink)}
 .brand-name{font-family:var(--display);font-size:1.35rem;font-weight:800;letter-spacing:-.03em}
-.brand-the{font-weight:inherit;color:inherit}
 .brand-sub{margin-top:1px;font-size:16px;font-weight:550;letter-spacing:0;color:var(--muted)}
 .players{display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;gap:4px;margin-top:16px;padding:4px;border-radius:14px;background:var(--soft-2)}
 .players button{min-height:48px;border:0;border-radius:11px;background:transparent;color:var(--ink-2);font-size:1.05rem;font-weight:650;letter-spacing:-.01em;cursor:pointer;padding:8px;transition:background-color .2s,color .2s,box-shadow .2s}
@@ -109,7 +107,6 @@ main{max-width:760px;margin:0 auto;padding:0 16px;position:relative}
 .row-between h2{margin:34px 0 14px}
 .row-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
 .filters{display:flex;flex-direction:column;gap:6px;margin:24px 0 18px}
-.sec-sub{font-size:16px;color:var(--muted);margin:-6px 0 12px}
 
 /* ----- Form controls ----- */
 label,.label{display:block;font-size:16px;font-weight:650;color:var(--ink-2);margin-bottom:6px}
@@ -351,7 +348,6 @@ details.more[open]>summary::after{transform:rotate(-135deg) translate(-2px,-2px)
 .gm-mo-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px 0}
 .gm-mo-arm{flex:1 1 auto;min-height:52px;font-size:1.08rem}
 .gm-mo-arm[aria-pressed="true"]{background:transparent;border-color:rgba(255,255,255,.55);color:#fff}
-.gm-mo-note{padding:6px 12px 0}
 .gm-mo-safe{flex:1 1 auto;min-width:0;font-size:16px;line-height:1.35;color:rgba(255,255,255,.88)}
 .gm-mo-ask{margin:10px 12px 0;padding:12px 14px;border-radius:13px;background:rgba(0,0,0,.22);box-shadow:inset 0 0 0 1px rgba(255,255,255,.16)}
 .gm-mo-ask .t{font-weight:750;font-size:1.02rem;margin-bottom:4px}
@@ -476,7 +472,6 @@ body.lv-open{overflow:hidden}
 .drill li::marker{color:var(--g600);font-weight:700}
 .reps{margin:8px 0 12px}
 .lesson{background:linear-gradient(180deg,var(--surface),var(--g50));background-color:var(--g50)}
-.lib-title{margin-top:30px}
 .look .ico{width:20px;height:20px}
 
 /* ----- Sessions ----- */
@@ -605,7 +600,6 @@ nav.tabs.compact button:not([aria-selected="true"]) .tl{position:absolute;width:
 /* ----- Goals pinned at the top of every tab: personal goals and goals from a coach ----- */
 .goals-bar{position:relative;z-index:2;margin:16px 0 8px}
 .gb{position:relative;overflow:hidden;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:16px 16px 14px;box-shadow:var(--shadow)}
-.gb::before{display:none}
 .gb-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .gb-title{display:flex;align-items:center;gap:11px;min-width:0;overflow-wrap:anywhere;font-family:var(--display);font-size:1.15rem;font-weight:750;color:var(--ink);letter-spacing:-.02em}
 .gb-ico{flex:none;display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:11px;background:var(--accent-soft);color:var(--g700)}
@@ -643,7 +637,6 @@ nav.tabs.compact button:not([aria-selected="true"]) .tl{position:absolute;width:
 
 /* ----- Practice: numbers to aim for at the range, a live shot check, then tips ----- */
 .hero{position:relative;overflow:hidden;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:22px 20px 20px;margin:24px 0 18px;box-shadow:var(--shadow)}
-.hero::after{display:none}
 .hero h2{margin:0 0 6px;color:var(--ink);font-size:1.7rem}
 .hero p{position:relative;color:var(--ink-2);font-size:17px;max-width:30em}
 .hero-art{position:absolute;right:16px;top:16px;width:84px;height:auto;color:var(--g600);opacity:.18;pointer-events:none}
@@ -778,7 +771,6 @@ nav.tabs.compact button:not([aria-selected="true"]) .tl{position:absolute;width:
 .da .da-grip{stroke:#2b3a33;stroke-width:4.6;stroke-linecap:round}
 .da .da-head{fill:#3d4a43;stroke:#3d4a43}
 .da .da-ball{fill:#fff;stroke:#55625a;stroke-width:1.6}
-.da .da-ghost{fill:none;stroke:#9aa79f;stroke-width:1.4;stroke-dasharray:2 2}
 .da .da-tee{fill:#d9a441;stroke:#b07f22;stroke-width:.8}
 .da .da-towel{fill:#3b6fb0}
 .da .da-towel2{stroke:#fff;stroke-width:1.6}
@@ -816,7 +808,6 @@ nav.tabs.compact button:not([aria-selected="true"]) .tl{position:absolute;width:
 .da .da-bracket{fill:none;stroke:#f2c94c;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 .da .da-shutter{fill:#fff;stroke:#2b3a33;stroke-width:2.5}
 .da .da-bubble{fill:#e3f1e8;stroke:#9fd0b2;stroke-width:2}
-.da .da-lens{fill:#2b3a33}
 .da .da-seg{fill:#d6ebde}
 .da .da-seg.on{fill:#17744c}
 .da .da-letter{fill:#fff;stroke:#c4e2cf;stroke-width:2}
@@ -932,9 +923,7 @@ nav.tabs.compact button:not([aria-selected="true"]) .tl{position:absolute;width:
 @media (min-width:1024px){
   body{display:grid;grid-template-columns:276px minmax(0,1fr);padding-bottom:0;background:var(--bg)}
   .side{position:sticky;top:0;height:100vh;overflow-y:auto;display:flex;flex-direction:column;background:var(--surface);color:var(--ink);box-shadow:inset -1px 0 0 var(--line);scrollbar-width:thin;scrollbar-color:rgba(16,24,40,.2) transparent}
-  .side::after{display:none}
   header.top{background:none;border-bottom:0;padding:28px 0 6px;overflow:visible}
-  header.top::after{display:none}
   .top-inner{max-width:none;padding:0 20px}
   .brand-name{font-size:1.4rem}
   .players{margin-top:24px}
@@ -1171,7 +1160,7 @@ nav.tabs.compact button:not([aria-selected="true"]) .tl{position:absolute;width:
         <path d="M31.2 14.6V6.2" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
         <path d="M32 5.6l7.4 3-7.4 3z" fill="#fff"/>
       </svg>
-      <h1 class="brand-text"><span class="brand-name"><span class="brand-the">The</span> H Golf</span><span class="brand-sub">Shot Tracker</span></h1>
+      <h1 class="brand-text"><span class="brand-name">The H Golf</span><span class="brand-sub">Shot Tracker</span></h1>
     </div>
     <div class="players" id="players" role="group" aria-label="Whose shots"></div>
     <p class="who" id="who"></p>
