@@ -206,7 +206,7 @@
         {
           id: 'speed',
           title: 'Speed and distance, the fun way',
-          why: 'Swinging faster is a skill you can train, and knowing how far each club goes helps you pick the right one. After a range session, the carry chart on the Stats tab shows your numbers.',
+          why: 'Swinging faster is a skill you can train, and knowing how far each club goes helps you pick the right one. After a range session, Your yardages on the Practice tab shows each club’s typical carry.',
           callout: 'carry',
           drills: [
             { name: 'Whoosh drill', reps: '3 sets of 5 swings', search: 'golf whoosh drill swing speed',
@@ -216,7 +216,7 @@
             { name: 'Know your carry', reps: '5 shots per club', search: 'how far should each golf club go juniors',
               video: { id: 'a-BJyJz67uA', title: 'How to Find Your Stock Yardages with Joanna Coe', by: 'Joanna Coe for Titleist' },
               art: { scene: 'range', flags: [['Wedge', 0.24], ['7 iron', 0.55], ['Driver', 0.9]], frames: [{ step: 1, cap: 'Hit 5 shots with each club on Toptracer' }, { step: 2, cap: 'See how far each club carries' }, { step: 3, cap: 'On the course, pick the club that matches' }] },
-              steps: ['At the range, hit 5 shots with each club on Toptracer.', 'Take a photo of the screen and text it to Matthew.', 'Check the Stats tab: the carry chart shows how far each club goes.', 'On the course, pick the club whose carry matches the distance.'] },
+              steps: ['At the range, hit 5 shots with each club on Toptracer.', 'Take a photo of the screen and text it to Matthew.', 'Check Your yardages on the Practice tab: the big number is each club’s typical carry, the middle of your solid shots.', 'On the course, pick the club whose typical carry matches the distance.'] },
             { name: 'Wedge ladder', reps: '5 balls at each of 3 swing lengths, PW and SW', search: 'wedge distance control drill clock system',
               art: { scene: 'swing', club: 'wedge', frames: [{ pose: 'halfBack', cap: 'Hands to your hip: your shortest wedge' }, { pose: 'top', cap: 'Then to your shoulder, then a full swing' }, { pose: 'finish', cap: 'Six swings, six distances: note each one' }] },
               steps: ['With your PW, hit 5 with your hands back to hip height, 5 to shoulder height, then 5 full.', 'Do the same with your SW.', 'Tell Matthew which ones were the short swings, so they don’t count as mis-hits.', 'Now you’ve got six numbers: a club and a swing for six different distances, up to a full pitching wedge.'] }

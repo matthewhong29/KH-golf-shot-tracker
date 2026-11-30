@@ -144,3 +144,11 @@ section('Practice: no made-up numbers or fixed claims in M3’s drills (item 19)
   const TIPS = require('../js/tips.js'), txt = JSON.stringify(TIPS.brother);
   ok(!/40 to 95/.test(txt) && !/start a little right and draw back/.test(txt), 'the wedge ladder promises no distances and the gate drill doesn’t claim his shape');
 }
+
+section('Practice: “typical carry” everywhere (item 21)');
+{
+  const TIPS = require('../js/tips.js'), speed = TIPS.brother.focus.find((f) => f.id === 'speed');
+  const kyc = speed.drills.find((d) => d.name === 'Know your carry');
+  ok(/typical carry/.test(speed.why) && kyc.steps.some((s) => /Your yardages/.test(s) && /typical carry/.test(s)) && !/Stats tab/.test(kyc.steps.join(' ') + speed.why),
+    'M3’s Know your carry points at the typical carry in Your yardages, as Dad’s does');
+}

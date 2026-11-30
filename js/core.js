@@ -1085,8 +1085,9 @@
       list = per('offline_ft', function (v) { return fmtDir(v / 3, 1); });
       if (list.length) text = 'Average miss: ' + list.join(' · ') + ' yds.' + note;
     } else if (kind === 'carry') {
-      list = per('carry_yds', function (v) { return fmtNum(v, 1); });
-      if (list.length) text = 'Average carry: ' + list.join(' · ') + ' yds.' + note;
+      // each club's typical carry, the middle of its solid shots in whole yards, as Practice's Your yardages says it
+      list = clubs.map(function (c) { var v = median(data[c].solid.map(function (x) { return x.carry_yds; })); return isNum(v) ? c + ' ' + fmtNum(roundHalfEven(v, 0), 0) : null; }).filter(Boolean);
+      if (list.length) text = 'Typical carry: ' + list.join(' · ') + ' yds.' + note;
     }
     return text ? { sessionId: s.id, title: 'From your last session (' + fmtDate(s.date) + ')', text: text } : null;
   }

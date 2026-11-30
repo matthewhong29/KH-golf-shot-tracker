@@ -214,7 +214,7 @@ eq(C.buildHighlights([olSession], null).map((h) => h.text).slice(1, 4), [
   'No likely mis-hits, lowest launch 20° (7i).',
   '2 outliers, far off the usual carry: 7i 90 and 150 yds (usually 120). They’re left out of the numbers but still count as solid contact.',
 ], 'highlights list the outliers');
-eq(C.sessionCallout('carry', [olSession]).text, 'Average carry: 7i 120.0 yds. Outliers are left out.', 'callout says outliers are left out');
+eq(C.sessionCallout('carry', [olSession]).text, 'Typical carry: 7i 120 yds. Outliers are left out.', 'callout says outliers are left out');
 eq(C.sessionCallout('mishits', [olSession]).text, 'No likely mis-hits in 10 shots.', 'outliers are not mis-hits');
 
 section('Needs work and per-club goals');
@@ -398,7 +398,7 @@ eq(C.sessionCallout('mishits', data.sessions), { sessionId: '2026-11-01-toptrace
   text: '3 likely mis-hits, all with the 5w (2 thin or topped, launch as low as 2°; 1 fat or mis-struck, carry as short as 26 yds at a normal height). Solid contact: 45 of 48 shots (94%).' }, 'mis-hits callout');
 eq(C.sessionCallout('launch', data.sessions).text, 'Average launch: SW 40.0° · PW 34.1° · 9i 31.7° · 7i 26.0° · 5hy 20.8° · 5w 10.0°. Mis-hits are left out.', 'launch callout');
 eq(C.sessionCallout('miss', data.sessions).text, 'Average miss: SW 3.2 R · PW 0.6 L · 9i 2.4 R · 7i 4.6 R · 5hy 28.3 R · 5w 16.2 R yds. Mis-hits are left out.', 'miss callout');
-eq(C.sessionCallout('carry', data.sessions).text, 'Average carry: SW 67.7 · PW 83.4 · 9i 100.7 · 7i 114.5 · 5hy 141.0 · 5w 137.0 yds. Mis-hits are left out.', 'carry callout');
+eq(C.sessionCallout('carry', data.sessions).text, 'Typical carry: SW 64 · PW 82 · 9i 100 · 7i 114 · 5hy 140 · 5w 137 yds. Mis-hits are left out.', 'carry callout: the typical carry, as Your yardages says it');
 eq(C.sessionCallout('mishits', [nov36]).text, 'No likely mis-hits in 36 shots.', 'clean-session callout');
 eq([C.sessionCallout('mishits', [aug]), C.sessionCallout('launch', []), C.sessionCallout('nope', data.sessions)], [null, null, null], 'no callout without shot data');
 
