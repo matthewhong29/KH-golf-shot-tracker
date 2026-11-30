@@ -102,6 +102,27 @@
     return c;
   }
 
+  // The approach's yardage: what he set, or else what the card works out: the hole's yardage on
+  // a par 3, and the hole's less the drive's on a par 4 or 5 (to the nearest 5), worked out
+  // again whenever the drive changes. Blank when it can't be known: a drive topped, in the
+  // water, out of bounds or lost, or an extra full shot (a punch-out) before the approach.
+  function round5(v) { return Math.max(0, Math.round(v / 5) * 5); }
+  function appYds(c) {
+    var a = c.app || {}, t = c.tee || {};
+    if (isNum(a.yds)) return a.yds;
+    if (!isNum(c.yds)) return null;
+    if (c.par === 3) return c.yds;
+    if (!isNum(t.yds) || t.to === 'short' || !t.to || teePen(c) || n0(c.extra) !== 0) return null;
+    return round5(c.yds - t.yds);
+  }
+  // A version 1 card's approach yardage that was only the page's sum (the hole's less the drive's,
+  // saved when he marked where it finished) where that sum was wrong: a par 5 (where it was the
+  // lay-up's), or after a penalty off the tee or an extra shot. It isn't counted in the bands.
+  function v1Guess(c) {
+    var a = c.app || {}, t = c.tee || {};
+    return isNum(a.yds) && isNum(c.yds) && isNum(t.yds) && (c.par === 5 || !!t.pen || n0(c.extra) > 0) && a.yds === round5(c.yds - t.yds);
+  }
+
   // What one hole's card says.
   function holeParts(c) {
     var par = c.par, score = scoreOf(c), putts = isNum(c.putts) ? c.putts : null, chips = n0(c.chips), sand = n0(c.sand), pen = n0(c.pen);
@@ -184,7 +205,12 @@
     });
     // approach yardages, where he wrote them: how often each band found the green
     var ap = [];
-    rounds.forEach(function (r) { (r.cards || []).forEach(function (c) { var p = holeParts(c); if (p.done && c.app && isNum(c.app.yds) && c.app.to) ap.push({ yds: c.app.yds, on: c.app.to === 'green' }); }); });
+    rounds.forEach(function (r) {
+      (r.cards || []).forEach(function (c) {
+        var p = holeParts(c), y = appYds(c);
+        if (p.done && c.app && c.app.to && isNum(y) && !(!(r.v >= 2) && v1Guess(c))) ap.push({ yds: y, on: c.app.to === 'green' || p.fringe });
+      });
+    });
     S.approaches = [[0, 100, 'Under 100 yds'], [100, 150, '100–149 yds'], [150, 200, '150–199 yds'], [200, Infinity, '200 yds and more']].map(function (b) {
       var xs = ap.filter(function (q) { return q.yds >= b[0] && q.yds < b[1]; });
       return { label: b[2], n: xs.length, on: xs.filter(function (q) { return q.on; }).length };
@@ -359,6 +385,6 @@
   }
 
   return { FAIRWAY: FAIRWAY, MISS: MISS, PART_NAMES: PART_NAMES, driveZone: driveZone, greenZone: greenZone, missParts: missParts, newRound: newRound,
-    autoScore: autoScore, scoreOf: scoreOf, teePen: teePen, setTeePen: setTeePen, setPar: setPar, holeParts: holeParts, stats: stats, weakness: weakness, callouts: callouts, check: check, pct: pct,
+    autoScore: autoScore, scoreOf: scoreOf, appYds: appYds, teePen: teePen, setTeePen: setTeePen, setPar: setPar, holeParts: holeParts, stats: stats, weakness: weakness, callouts: callouts, check: check, pct: pct,
     cleanRound: cleanRound, okRound: okRound, mergeRounds: mergeRounds, applyRounds: applyRounds };
 });

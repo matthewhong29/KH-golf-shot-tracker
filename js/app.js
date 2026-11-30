@@ -5044,14 +5044,8 @@
     });
     return best && best.d <= 20 ? best : null;
   }
-  // The approach's yardage: what he set, or the hole's yardage less the drive's.
-  function bkAppYds(c) {
-    const a = c.app || {};
-    if (C.isNum(a.yds)) return a.yds;
-    if (c.par === 3) return C.isNum(c.yds) ? c.yds : null;
-    const t = c.tee || {};
-    return C.isNum(c.yds) && C.isNum(t.yds) && t.to !== 'short' ? Math.max(0, Math.round((c.yds - t.yds) / 5) * 5) : null;
-  }
+  // The approach's yardage: what he set, or what the card works out (BK.appYds).
+  function bkAppYds(c) { return BK.appYds(c); }
   function bkScoreWord(score, par) { return GM && GM.scoreName ? GM.scoreName(score, par) : (score - par > 0 ? '+' : '') + (score - par); }
   function bkToPar(v) { return v === 0 ? 'Even' : (v > 0 ? '+' : '') + v; }
   // “Off the tee and approach shots”: the first as written, the rest in lower case.
@@ -5474,15 +5468,15 @@
     c.tee = t;
   }
   // Where the approach finished: on the green (no chips or bunker shot needed) or off it
-  // (one chip, unless he's marked them himself), and the yardage and club shown, kept.
+  // (one chip, unless he's marked them himself). The yardage shown isn't kept: it's worked out
+  // again from the drive until he sets it himself.
   function bkSetGreen(c, to, x, y) {
-    const a = Object.assign({}, c.app), yds = bkAppYds(c);
+    const a = Object.assign({}, c.app);
     a.to = to;
     a.x = C.isNum(x) ? x : null;
     a.y = C.isNum(y) ? y : null;
     a.holed = false;
     if (to === 'green') a.sand = false;
-    if (!C.isNum(a.yds) && C.isNum(yds)) a.yds = yds;
     c.app = a;
     const mine = c.set || {};
     if (!mine.chips) c.chips = to === 'green' || a.sand ? 0 : 1;

@@ -105,3 +105,20 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
   const S = B.stats([rnd(cards)]), c = B.callouts(S).find((x) => x.key === 'scramble');
   eq([S.scramble.of, S.misses.n, c && c.text], [4, 3, 'Saved par without a green in regulation 2 of 4 times.'], 'par saves: 4 holes without a green in regulation (one reached in 3 after a punch-out), of which 3 approaches missed the green');
 }
+
+// Item 4: the approach's yardage is worked out from the drive until he sets it, and left blank when it can't be known.
+{
+  const c = hole({ yds: 375, tee: { to: 'fairway', yds: 250 } });
+  eq(B.appYds(c), 125, 'the hole’s yardage less the drive’s');
+  c.tee.yds = 230;
+  eq(B.appYds(c), 145, 'worked out again when the drive is changed');
+  c.app = { to: 'green', yds: 150 };
+  eq(B.appYds(c), 150, 'his own number stays');
+  eq([B.appYds(B.setTeePen(hole({ yds: 375, tee: { to: 'right', yds: 230 } }), 'ob')), B.appYds(hole({ yds: 400, tee: { to: 'left', yds: 150 }, extra: 1 })), B.appYds(hole({ yds: 400, tee: { to: 'short', yds: 90 } })), B.appYds(hole({ par: 3, yds: 160 }))],
+    [null, null, null, 160], 'blank after out of bounds, a punch-out or a topped drive; a par 3 is the hole’s yardage');
+  // the bands: a version 1 card’s saved guess after a penalty isn’t counted; his own numbers and version 2’s sums are
+  const S1 = B.stats([rnd([hole({ yds: 375, tee: { to: 'right', yds: 230, pen: 'ob' }, pen: 1, extra: 1, app: { to: 'green', yds: 145 }, putts: 2 }),
+    hole({ yds: 375, tee: { to: 'right', yds: 230 }, app: { to: 'green', yds: 150 }, putts: 2 })], { v: 1 })]);
+  const S2 = B.stats([rnd([hole({ yds: 375, tee: { to: 'fairway', yds: 250 }, app: { to: 'green' }, putts: 2 })])]);
+  eq([S1.approaches.map((b) => b.n), S2.approaches.map((b) => b.n)], [[0, 0, 1, 0], [0, 1, 0, 0]], 'bands: an old saved guess after out of bounds is left out; a new card’s worked-out 125 yds counts');
+}
