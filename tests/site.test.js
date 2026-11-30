@@ -37,3 +37,10 @@ const css = (html.match(/<style>([\s\S]*?)<\/style>/) || ['', ''])[1];
   const render = (app.match(/function render\(\) \{[\s\S]*?\n {2}\}/) || [''])[0];
   ok(/\[ui\.tab\]\(\);\s*fitTabs\(\)/.test(render), 'the tab bar is fitted after the tab is drawn (what a tab holds can change the phone’s layout width)');
 }
+
+// The selected segment (the player, and every segmented control) is green with a green ring,
+// not a white pill on light grey (WCAG 1.4.11 asks 3:1 for a state; #0b7a4b is 4.5:1 on the track).
+{
+  const sel = ['.players', '.seg', '.pv'].map((k) => (css.match(new RegExp(k.replace('.', '\\.') + ' button\\[aria-pressed="true"\\]\\{([^}]*)\\}')) || ['', ''])[1]);
+  ok(sel.every((r) => /color:var\(--g700\)/.test(r) && /inset 0 0 0 2px var\(--g600\)/.test(r)), 'the players, .seg and .pv selected segments share the green text and ring');
+}
