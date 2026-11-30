@@ -115,12 +115,15 @@
       H: [Sc[0] + p.hx, Sc[1] + p.hy]
     };
   }
-  // Where the ball sits and where the clubhead meets it.
+  // Where the ball sits and where the clubhead meets it. With the feet together the ball sits right in
+  // front of them, so it's drawn nearer the camera (lower, on the ground in front of the shoes), where the
+  // legs and shoes don't hide it or the clubhead behind it.
+  var NEAR = { together: 12 };
   function ballPoint(art) {
     var c = CLUBS[art.club] || CLUBS.iron, b = art.ball || {};
-    var lift = b.tee ? 6 : 0;
+    var lift = b.tee ? 6 : 0, near = NEAR[art.stance] || 0;
     var x = CX + c.ball + (b.x || 0);
-    return { ball: [x, GY - 4.5 - lift], contact: [x, GY - 1.5 - lift], tee: !!b.tee };
+    return { ball: [x, GY - 4.5 - lift + near], contact: [x, GY - 1.5 - lift + near], tee: !!b.tee };
   }
   // The angle that points the club from the hands at the ball.
   function aimAngle(Hp, contact) { var dx = contact[0] - Hp[0], dy = contact[1] - Hp[1]; return Math.atan2(-dx, dy) * 180 / Math.PI; }
@@ -286,11 +289,14 @@
     var props = (art.props || []).concat(frame.props || []);
     var fig = drawFigure(p, art);
     var out = [ground(), propsUnder(props, art, bp)];
+    var ball = [];
     if (art.club !== 'none' && art.club !== 'cross' && !p.arms && art.ballShown !== false && frame.ball !== false) {
-      if (bp.tee) out.push(tee([bp.ball[0], GY - 7]));
-      out.push(dot('da-ball', bp.ball, 4.5));
+      if (bp.tee) ball.push(tee([bp.ball[0], GY - 7]));
+      ball.push(dot('da-ball', bp.ball, 4.5));
     }
-    out.push(fig.svg, marks(frame.marks, o, fig.B, p, art, bp));
+    // a ball nearer the camera (feet together) is in front of the golfer and the clubhead
+    if (NEAR[art.stance]) out.push(fig.svg, ball.join(''), marks(frame.marks, o, fig.B, p, art, bp));
+    else out.push(ball.join(''), fig.svg, marks(frame.marks, o, fig.B, p, art, bp));
     return out.join('');
   }
 

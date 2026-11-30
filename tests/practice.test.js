@@ -96,3 +96,16 @@ section('Practice: a review arrow’s label sits clear of the arrow (item 14)');
   eq([p.x, p.y], [100 / 360 * 100, 300 / 640 * 100], 'the pin is still placed at the arrow’s start');
   eq(pinOf({ type: 'circle', at: [100, 100], r: 10 }).at, null, 'a circle’s pin is placed as before');
 }
+
+section('Practice: the feet-together drill shows the ball and the club (item 16)');
+{
+  const DA = require('../js/drillart.js'), TIPS = require('../js/tips.js');
+  const art = TIPS.dad.focus.find((f) => f.id === 'contact').drills.find((d) => /Feet-together/.test(d.name)).art;
+  const ok16 = art.frames.map((f, i) => {
+    const svg = DA.render(art, i, {}), ball = svg.indexOf('class="da-ball"'), cy = +(/class="da-ball" cx="[\d.]+" cy="([\d.]+)"/.exec(svg) || [])[1];
+    return ball > svg.lastIndexOf('class="da-leg"') && ball > svg.lastIndexOf('class="da-head') && cy - 4.5 > 178.5;
+  });
+  eq(ok16, [true, true, true], 'every frame: the ball is drawn after the legs and the clubhead, on the ground in front of the shoes');
+  const towel = TIPS.dad.focus.find((f) => f.id === 'contact').drills[0].art, t0 = DA.render(towel, 0, {});
+  ok(t0.indexOf('class="da-ball"') < t0.indexOf('class="da-leg"'), 'a normal stance still draws the ball where it was');
+}
