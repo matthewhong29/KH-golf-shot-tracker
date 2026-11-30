@@ -622,21 +622,28 @@
     var rest = project(cam, tr.rest.x, 0, tr.rest.z);
     if (!rest) return;
     if (view === 'overhead') {
-      var pin = project(cam, 0, 0, c.pin), d = Math.hypot(tr.rest.x, tr.rest.z - c.pin);
+      var pin = project(cam, 0, 0, c.pin), d = toPin(tr, c);
       var boxes = [], box = null;
       if (pin && d >= 1) {
         ctx.setLineDash([7, 6]);
         strokePath(ctx, [rest, pin], 'rgba(255,255,255,0.95)', 2);
         ctx.setLineDash([]);
-        box = pill(ctx, cam, (rest.x + pin.x) / 2, Math.min(rest.y, pin.y) - 30, yds(d) + ' to the pin');
-      } else if (pin) box = pill(ctx, cam, rest.x, rest.y - 30, 'Next to the pin');
+        box = pill(ctx, cam, (rest.x + pin.x) / 2, Math.min(rest.y, pin.y) - 30, pinWords(tr, c, d));
+      } else if (pin) box = pill(ctx, cam, rest.x, rest.y - 30, pinWords(tr, c, d));
       if (box) boxes.push(box);
       var lq = project(cam, tr.land.x, 0, tr.land.z);
       if (lq && Math.abs(tr.roll) >= 3) pill(ctx, cam, lq.x, Math.max(lq.y, rest.y) + 52, 'Landed at ' + yds(tr.carry), boxes);
       return;
     }
   }
-  function toPin(tr, c) { return Math.hypot(tr.rest.x, tr.rest.z - c.pin); }
+  // How far from the pin it finished. When the screen gave no offline number the side is a guess,
+  // so only the distance along the line counts, and the words say short or past.
+  function sideGuessed(tr) { return !!tr.estimated && tr.estimated.indexOf('offline') >= 0; }
+  function toPin(tr, c) { return sideGuessed(tr) ? Math.abs(tr.rest.z - c.pin) : Math.hypot(tr.rest.x, tr.rest.z - c.pin); }
+  function pinWords(tr, c, d) {
+    if (d < 1) return sideGuessed(tr) ? 'Pin high' : 'Next to the pin';
+    return sideGuessed(tr) ? yds(d) + (tr.rest.z < c.pin ? ' short of the pin' : ' past the pin') : yds(d) + ' to the pin';
+  }
   // The readout in the top corner: how far out and how high the ball is while it flies,
   // then the carry and total once it stops (and, from the tee, how close to the pin).
   function hudLines(tr, t, c, view) {
@@ -645,7 +652,7 @@
     if (p.phase === 'flight') return [Math.round(tr.along ? tr.along(t) : p.z) + ' yds · ' + Math.round(p.y * 3) + ' ft high'];
     if (p.phase === 'roll') return [Math.round(tr.carry) + ' carry · rolling'];
     var out = [Math.round(tr.carry) + ' carry · ' + Math.round(tr.total) + ' total'];
-    if (view === 'tee') { var d = toPin(tr, c); out.push(d < 1 ? 'Next to the pin' : yds(d) + ' to the pin'); }
+    if (view === 'tee') out.push(pinWords(tr, c, toPin(tr, c)));
     if (view === 'game' && tr.apex * 3 >= 6) out.push('Peak ' + Math.round(tr.apex * 3) + ' ft');
     return out;
   }

@@ -651,10 +651,11 @@
   // The shot replay's pin for a club: his typical finish with it, the middle of his solid shots'
   // totals (carry plus roll), in whole yards, so about half his shots finish short of it and half
   // past; his typical carry when the screen gave no totals. (A pure strike's finish put most balls
-  // short.) entry: the shots to go by (the page passes his last few sessions, as Practice uses).
+  // short.) finish(shot), when given, says where a shot finished (the replay passes where it draws
+  // each one, with any roll it had to estimate), so the pin and the balls agree.
   function pinPool(entry) { return entry ? (entry.solid && entry.solid.length ? entry.solid : entry.shots || []) : []; }
-  function pinFor(entry, club, equip) {
-    var pool = pinPool(entry), tot = pool.map(function (s) { return s.total_yds; }).filter(isNum);
+  function pinFor(entry, club, equip, finish) {
+    var pool = pinPool(entry), tot = pool.map(function (s) { return finish ? finish(s) : s.total_yds; }).filter(isNum);
     var v = tot.length ? median(tot) : median(pool.map(function (s) { return s.carry_yds; }));
     return Math.max(25, Math.round(isNum(v) ? v : 100));
   }

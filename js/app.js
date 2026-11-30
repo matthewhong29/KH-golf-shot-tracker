@@ -1695,7 +1695,9 @@
   function rpClub(club) {
     const key = club + (ui.rp.best ? ' best' : '');
     if (rp.clubs[key]) return rp.clubs[key];
-    const pin = C.pinFor(rp.entries[club], club, data.equipment), trs = [];
+    // the pin at the middle of where the replay finishes his solid shots (C.pinFor), so it agrees with the balls
+    const byShot = new Map(rp.items.filter((i) => i.shot.club === club).map((i) => [i.shot, i]));
+    const pin = C.pinFor(rp.entries[club], club, data.equipment, (sh) => { const it = byShot.get(sh), t = it && rpTraj(it); return t ? t.rest.z : null; }), trs = [];
     (ui.rp.best ? rp.list : rp.items).forEach((i) => { if (i.shot.club === club) { const t = rpTraj(i); if (t) trs.push(t); } });
     const pts = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: pin + 15 }, { x: -13, y: 0, z: pin }, { x: 13, y: 0, z: pin }, { x: 0, y: 2.4, z: pin }];
     trs.forEach((t) => FL.keyPoints(t).forEach((p) => pts.push(p)));
@@ -1852,15 +1854,18 @@
     const best = ui.rp.best && it.rank;
     $('.rp-what', rp.card).innerHTML = `<span class="t">${esc(name)} · ${best ? `best ${it.rank} of ${it.of}` : `shot ${rp.idx + 1} of ${rp.list.length}`}</span>
       <span class="s">${esc([many ? C.fmtDate(it.session.date, { short: true }) : '', s.time, tag].filter(Boolean).join(' · '))}</span>`;
-    const dz = tr.rest.z - pin, dx = tr.rest.x, d = Math.hypot(dx, dz);
-    const onGreen = (dx / 11) * (dx / 11) + (dz / 13) * (dz / 13) <= 1;
-    const away = [Math.abs(dz) >= 1 ? `${Math.round(Math.abs(dz))} ${dz < 0 ? 'short' : 'long'}` : '', Math.abs(dx) >= 1 ? `${Math.round(Math.abs(dx))} ${dx < 0 ? 'left' : 'right'}` : ''].filter(Boolean).join(' · ');
+    // With no offline number the side is a guess: only the distance along the line, and no "on the green".
+    const sideKnown = C.isNum(s.offline_ft), dz = tr.rest.z - pin, dx = sideKnown ? tr.rest.x : 0, d = Math.hypot(dx, dz);
+    const onGreen = sideKnown && (dx / 11) * (dx / 11) + (dz / 13) * (dz / 13) <= 1;
+    const along = Math.abs(dz) >= 1 ? `${Math.round(Math.abs(dz))} ${dz < 0 ? 'short' : 'long'}` : '';
+    const away = sideKnown ? [along, Math.abs(dx) >= 1 ? `${Math.round(Math.abs(dx))} ${dx < 0 ? 'left' : 'right'}` : ''].filter(Boolean).join(' · ')
+      : `${along || 'pin high'}, line not measured`;
     const yd = (v) => `${v} ${v === 1 ? 'yd' : 'yds'}`;
     const rolled = C.isNum(s.total_yds) ? (tr.roll >= 0.5 ? `rolled ${yd(Math.round(tr.roll))}` : tr.roll <= -0.5 ? `spun back ${yd(Math.round(-tr.roll))}` : 'stopped where it landed') : 'total not on the screen';
     $('.rp-nums', rp.card).innerHTML = [
       kpi({ label: 'Carry', value: C.fmtRaw(s.carry_yds), unit: 'yds', sub: C.isNum(s.ball_speed_mph) ? `${C.fmtRaw(s.ball_speed_mph)} mph ball speed` : '' }),
       kpi({ label: 'Total', value: C.isNum(s.total_yds) ? C.fmtRaw(s.total_yds) : '—', unit: C.isNum(s.total_yds) ? 'yds' : '', sub: rolled }),
-      kpi({ label: 'To the pin', value: String(Math.round(d)), unit: Math.round(d) === 1 ? 'yd' : 'yds', sub: d < 1 ? 'next to the pin' : onGreen ? `on the green · ${away}` : away }),
+      kpi({ label: 'To the pin', value: String(Math.round(d)), unit: Math.round(d) === 1 ? 'yd' : 'yds', sub: !sideKnown ? away : d < 1 ? 'next to the pin' : onGreen ? `on the green · ${away}` : away }),
       kpi({ label: 'Peak height', value: C.isNum(s.apex_ft) ? C.fmtRaw(s.apex_ft) : '—', unit: C.isNum(s.apex_ft) ? 'ft' : '', sub: [C.isNum(s.launch_deg) ? `launch ${C.fmtRaw(s.launch_deg)}°` : '', C.isNum(s.landing_deg) ? `lands ${C.fmtRaw(s.landing_deg)}°` : ''].filter(Boolean).join(' · ') })
     ].join('');
     const bend = ftDir(s.curve_ft, 'curved'), side = ftDir(s.offline_ft, 'finished');
@@ -1873,7 +1878,7 @@
     const ref = best ? C.strikeReference(rp.entries[s.club], s.club, data.equipment) : null;
     $('.rp-hint', rp.card).textContent = (best ? `Best ${it.of}: the solid shots that came closest to an ideal one, ranked by the yards each landed short of a pure strike${ref ? ` (${ref.carry} yds)` : ''} plus the yards it finished off line. ` : '') +
       ({ total: `The pin is at your typical finish with the ${name.toLowerCase()}${many ? ' over these sessions' : ' in this session'}: ${pin} yds, the middle of your solid shots, carry plus roll, so about half finish short of it and half past. `,
-        carry: `The pin is at your typical carry with the ${name.toLowerCase()}${many ? ' over these sessions' : ' in this session'}: ${pin} yds (the screen didn’t give where the shots finished). ` })[C.pinBasis(rp.entries[s.club], s.club, data.equipment)] +
+        carry: `The pin is at your typical finish with the ${name.toLowerCase()}${many ? ' over these sessions' : ' in this session'}: ${pin} yds, the middle of your solid shots’ carry plus an estimated roll (the screen didn’t give where they finished). ` })[C.pinBasis(rp.entries[s.club], s.club, data.equipment)] +
       (est.length ? `Not on the screen, so estimated: ${est.join(', ')}.` : 'Everything is drawn from the screen’s numbers.');
     rpLabel();
   }
@@ -1888,9 +1893,9 @@
   }
   // What the picture shows, for screen readers.
   function rpLabel() {
-    const it = rp.item, s = it.shot, tr = rp.cur, pin = rp.c.pin, d = Math.hypot(tr.rest.x, tr.rest.z - pin);
+    const it = rp.item, s = it.shot, tr = rp.cur, pin = rp.c.pin, sideKnown = C.isNum(s.offline_ft), d = sideKnown ? Math.hypot(tr.rest.x, tr.rest.z - pin) : Math.abs(tr.rest.z - pin);
     const which = ui.rp.best && it.rank ? `best shot ${it.rank} of ${it.of}, shown with the others` : `shot ${rp.idx + 1} of ${rp.list.length}`;
-    rp.canvas.setAttribute('aria-label', `Replay ${RP_VIEW_WORDS[ui.rp.view]} of ${which}, ${C.clubName(s.club, data.clubs)}: ${C.fmtRaw(s.carry_yds)} yards carry, finished ${Math.round(d)} yards from the pin.`);
+    rp.canvas.setAttribute('aria-label', `Replay ${RP_VIEW_WORDS[ui.rp.view]} of ${which}, ${C.clubName(s.club, data.clubs)}: ${C.fmtRaw(s.carry_yds)} yards carry, finished ${Math.round(d) === 1 ? '1 yard' : Math.round(d) + ' yards'} ${sideKnown ? 'from' : tr.rest.z < pin ? 'short of' : 'past'} the pin${sideKnown ? '' : ' (its line wasn’t measured)'}.`);
   }
 
   function renderStats() {
