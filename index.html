@@ -216,14 +216,14 @@ table{border-collapse:collapse;font-variant-numeric:tabular-nums}
 .preview td.warn{color:var(--warn);text-align:left;white-space:normal;min-width:12em}
 .preview .flip{background:none;border:0;border-bottom:2px dashed var(--muted);padding:4px 0;min-height:44px;cursor:pointer;color:inherit;font:inherit;font-variant-numeric:tabular-nums}
 
-/* ----- Charts (drawn at their real pixel width, so these sizes are what you see) ----- */
+/* ----- Charts (drawn at their real pixel width, so these sizes are what you see: nothing under 16px) ----- */
 .chart{width:100%;min-width:0;margin-top:8px}
 .chart svg{display:block}
-.chart text{font-family:var(--font);font-size:15px;fill:var(--muted);font-variant-numeric:tabular-nums}
+.chart text{font-family:var(--font);font-size:16px;fill:var(--muted);font-variant-numeric:tabular-nums}
 .chart .rowlbl{fill:var(--ink);font-size:16px;font-weight:700}
-.chart .rowsub{fill:var(--muted);font-size:15px}
+.chart .rowsub{fill:var(--muted);font-size:16px}
 .chart .val{fill:var(--ink);font-size:16px;font-weight:750}
-.chart .sub{fill:var(--muted);font-size:15px;font-weight:450}
+.chart .sub{fill:var(--muted);font-size:16px;font-weight:450}
 .chart .grid{stroke:var(--grid);stroke-width:1;shape-rendering:crispEdges}
 .chart .axis{stroke:var(--axis);stroke-width:1.5}
 .chart .target{stroke:var(--ink-2);stroke-width:1.5}
@@ -272,7 +272,7 @@ table{border-collapse:collapse;font-variant-numeric:tabular-nums}
 .rp-line{margin:10px 0 0;font-size:1rem;color:var(--ink-2)}
 .rp-line:empty{display:none}
 .chart .nwband{fill:var(--nw-bg);stroke:var(--nw-line);stroke-width:1.5}
-.chart .nwtext{fill:var(--nw-ink);font-size:15px;font-weight:700}
+.chart .nwtext{fill:var(--nw-ink);font-size:16px;font-weight:700}
 .facets{display:grid;grid-template-columns:1fr;gap:18px;margin-top:14px}
 @media (min-width:600px){.facets{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .facet{min-width:0;border-top:1px solid var(--line);padding-top:12px}
