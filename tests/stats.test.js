@@ -69,3 +69,15 @@ section('stats');
   ok(usual.length === 10 && usual.every((s, i, a) => !i || score(a[i - 1]) <= score(s)), 'Best 10 ranks against his usual pure strike (151) when given it');
   eq(C.bestShots(nov22, '5hy', fileData.equipment, 10, null).map((s) => s.id), own.map((s) => s.id), 'with no usual one, Best 10 ranks against the session’s own pure strike as before');
 }
+
+// ----- Items 20 and 21: no arrow with under 5 shots either side; Latest needs 5 or more -----
+{
+  const { fileData } = global.T;
+  const sum = (vals) => C.summarize(vals.map((v) => ({ carry_yds: v })), 'carry_yds');
+  const t = C.trend('carry_yds', sum([140, 141, 139, 142]), sum([110, 112, 109, 111, 113, 110, 112, 108]));
+  eq([t.dir, t.level, t.few, t.counts], ['same', 0, true, [4, 8]], 'a 4-shot baseline 30 yds longer: no arrow (too few to tell), and the counts are given');
+  const m2 = C.progressFor(require('../data/matthew_golf_data.json').sessions, 'Driver', null);
+  ok(m2.latest && m2.latest.entry.shots.length >= 5 && m2.rows.some((r) => r.few), 'M2’s Driver: Latest is a session with 5 or more shots, not his one Aug 16 best shot (marked few)');
+  const d5 = C.progressFor(fileData.sessions, '5hy', fileData.baseline_session_id);
+  eq([d5.latest.session.id, d5.first.session.id, d5.prev && d5.prev.session.id], ['2026-11-22-toptracer', '2026-11-10-toptracer', '2026-11-12-toptracer'], 'Dad’s 5 hybrid: the first session with 5 or more (Nov 1 had 4) and the previous one, to compare with');
+}

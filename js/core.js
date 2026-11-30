@@ -1145,8 +1145,9 @@
     var count = function (x) { return key === 'solid_pct' ? x.of : x.n; };
     var few = basis !== 'best' && ((count(a) != null && count(a) < TREND_FEW) || (count(b) != null && count(b) < TREND_FEW));
     var sig = basis !== 'best' && isNum(se) && se > 0 && Math.abs(gain) >= TREND_SIG * se;
-    var level = !sig ? 0 : size < t.steps[0] ? 0 : size < t.steps[1] ? 1 : size < t.steps[2] ? 2 : 3;
-    return { dir: level === 0 ? 'same' : gain > 0 ? 'better' : 'worse', level: level, basis: basis, from: from, to: to, few: !!few, sig: !!sig };
+    // With fewer than 5 shots on either side there's no arrow at all: a change can't be told from luck.
+    var level = !sig || few ? 0 : size < t.steps[0] ? 0 : size < t.steps[1] ? 1 : size < t.steps[2] ? 2 : 3;
+    return { dir: level === 0 ? 'same' : gain > 0 ? 'better' : 'worse', level: level, basis: basis, from: from, to: to, few: !!few, sig: !!sig, counts: [count(a), count(b)] };
   }
 
   // The change in a rate (solid contact, or on line) from one session to the next, judged

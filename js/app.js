@@ -2106,14 +2106,16 @@
   function solidStat(e) { return { avg: C.solidPct(e), n: C.solidCount(e), of: e.shots.length }; }
   // Up arrows for better, down arrows for worse; more arrows for a bigger change. A
   // change within the luck of his shots is "about the same".
+  // The shot counts behind it are printed under the badge (a tooltip can't show on a phone), and
+  // with under 5 shots on either side there's no arrow (C.trend): "Too few to tell".
   function trendBadge(t) {
     if (!t) return '';
-    // With only a few shots a change can't be told from chance, so it isn't called the same.
     const unsure = t.few && t.dir === 'same';
     const full = t.basis === 'best' ? 'Can’t tell' : unsure ? 'Too few shots to tell' : t.dir === 'same' ? 'About the same' : TREND_WORDS[t.dir][t.level];
-    const note = [t.basis === 'best' ? 'the baseline kept only ranges' : '', t.few && !unsure ? 'only a few shots' : ''].filter(Boolean).join(', ');
     const word = t.basis === 'best' ? 'Can’t tell' : unsure ? 'Too few to tell' : t.dir === 'same' ? 'Same' : t.dir === 'better' ? 'Better' : 'Worse';
-    return `<span class="trend ${t.dir} l${t.dir === 'same' ? 0 : t.level}" title="${esc(full + (note ? ` (${note})` : ''))}">${trendIcon(t)}<span aria-hidden="true">${word}</span><span class="sr">${esc(full + (note ? `, ${note}` : ''))}</span></span>`;
+    const c = t.counts || [], n = (v) => (C.isNum(v) ? String(v) : 'ranges only');
+    const counts = c.length && (C.isNum(c[0]) || C.isNum(c[1])) ? `${t.basis === 'best' ? 'ranges only' : n(c[0])} vs ${plural(C.isNum(c[1]) ? c[1] : 0, 'shot')}` : '';
+    return `<span class="trend ${t.dir} l${t.dir === 'same' ? 0 : t.level}">${trendIcon(t)}<span aria-hidden="true">${word}</span><span class="sr">${esc(full)}</span></span>${counts ? `<span class="tr-n">${esc(counts)}</span>` : ''}`;
   }
   function progValue(m, st) {
     if (!st) return { value: '—', sub: 'not recorded' };
