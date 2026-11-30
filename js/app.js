@@ -1570,7 +1570,7 @@
   }
 
   // ----- Shot replay: each shot's flight drawn from its numbers, on a course -----
-  // The pin sits where a pure strike with that club finishes. Pick the camera: from the
+  // The pin sits at his typical finish with that club (C.pinFor). Pick the camera: from the
   // tee box (the golfer's view, the default), from the side (the whole arc), or above
   // the green (where it landed and how close it finished). Switching mid-shot cuts to
   // the new camera without restarting. "Play all" runs the shots in order and keeps
@@ -1872,9 +1872,8 @@
     const est = tr.estimated.filter((k) => words[k]).map((k) => words[k]);
     const ref = best ? C.strikeReference(rp.entries[s.club], s.club, data.equipment) : null;
     $('.rp-hint', rp.card).textContent = (best ? `Best ${it.of}: the solid shots that came closest to an ideal one, ranked by the yards each landed short of a pure strike${ref ? ` (${ref.carry} yds)` : ''} plus the yards it finished off line. ` : '') +
-      ({ total: `The pin is where a pure strike with your ${name.toLowerCase()} finishes: ${pin} yds, carry plus roll. `,
-        carry: `The pin is where a pure strike with your ${name.toLowerCase()} lands: ${pin} yds, its carry (the screen didn’t give where it finished). `,
-        middle: `The pin is in the middle of your shots with the ${name.toLowerCase()}: ${pin} yds. ` })[C.pinBasis(rp.entries[s.club], s.club, data.equipment)] +
+      ({ total: `The pin is at your typical finish with the ${name.toLowerCase()}${many ? ' over these sessions' : ' in this session'}: ${pin} yds, the middle of your solid shots, carry plus roll, so about half finish short of it and half past. `,
+        carry: `The pin is at your typical carry with the ${name.toLowerCase()}${many ? ' over these sessions' : ' in this session'}: ${pin} yds (the screen didn’t give where the shots finished). ` })[C.pinBasis(rp.entries[s.club], s.club, data.equipment)] +
       (est.length ? `Not on the screen, so estimated: ${est.join(', ')}.` : 'Everything is drawn from the screen’s numbers.');
     rpLabel();
   }

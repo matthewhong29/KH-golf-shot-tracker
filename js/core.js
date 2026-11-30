@@ -648,20 +648,20 @@
     return { club: club, n: b.shots.length, solid: entry.solid.length, by: b.by, carry: roundHalfEven(m.carry_yds.avg, 0), metrics: m };
   }
 
-  // The shot replay's pin for a club: where a pure strike finishes (its carry plus
-  // roll), in whole yards; without pure strikes, the middle of his shots with it.
+  // The shot replay's pin for a club: his typical finish with it, the middle of his solid shots'
+  // totals (carry plus roll), in whole yards, so about half his shots finish short of it and half
+  // past; his typical carry when the screen gave no totals. (A pure strike's finish put most balls
+  // short.) entry: the shots to go by (the page passes his last few sessions, as Practice uses).
+  function pinPool(entry) { return entry ? (entry.solid && entry.solid.length ? entry.solid : entry.shots || []) : []; }
   function pinFor(entry, club, equip) {
-    var ref = entry ? strikeReference(entry, club, equip) : null, v = null;
-    if (ref) v = ref.metrics.total_yds && isNum(ref.metrics.total_yds.avg) ? ref.metrics.total_yds.avg : ref.carry;
-    if (!isNum(v) && entry) v = median(entry.shots.map(function (s) { return isNum(s.total_yds) ? s.total_yds : s.carry_yds; }));
+    var pool = pinPool(entry), tot = pool.map(function (s) { return s.total_yds; }).filter(isNum);
+    var v = tot.length ? median(tot) : median(pool.map(function (s) { return s.carry_yds; }));
     return Math.max(25, Math.round(isNum(v) ? v : 100));
   }
-  // What pinFor went by: 'total' (a pure strike's carry plus roll), 'carry' (a pure strike's
-  // carry, when the screen gave no totals) or 'middle' (the middle of his shots).
+  // What pinFor went by: 'total' (the middle of his solid shots' carry plus roll) or 'carry' (their
+  // carry, when the screen gave no totals).
   function pinBasis(entry, club, equip) {
-    var ref = entry ? strikeReference(entry, club, equip) : null;
-    if (ref) return ref.metrics.total_yds && isNum(ref.metrics.total_yds.avg) ? 'total' : 'carry';
-    return 'middle';
+    return pinPool(entry).some(function (s) { return isNum(s.total_yds); }) ? 'total' : 'carry';
   }
   // His best shots with a club, to picture an ideal flight: solid shots (no mis-hits or
   // outliers) launched at a normal height, as for pure strikes, ranked by how close each

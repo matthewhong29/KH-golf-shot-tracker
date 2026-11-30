@@ -651,7 +651,7 @@ eq([bsRef.carry, bsAll.length], [123, 12], 'pure-strike carry 123 (the three fas
 ok(bsAll.findIndex((s) => s.id === 'c') < bsAll.findIndex((s) => s.id === 'd'), 'a long shot 10 yds right beats a straight one 13 yds short of a pure strike');
 eq(bsBest.slice(0, 2).map((s) => s.id), ['e', 'a'], 'equal scores (3): the faster ball speed first');
 eq([C.bestShots(bsEntry, '7i', null, 3).length, C.bestShots(null, '7i', null).length], [3, 0], 'n caps the list; no shots, no list');
-eq(C.pinFor(bsEntry, '7i', null), Math.round(bsRef.metrics.total_yds.avg), 'the pin is where a pure strike finishes, carry plus roll');
+eq(C.pinFor(bsEntry, '7i', null), 123, 'the pin is at his typical finish: the middle of his solid shots’ totals, carry plus roll (119 + 4)');
 const dadNov22 = C.clubData([fileData.sessions.find((s) => s.id === '2026-11-22-toptracer')]);
 eq(C.bestShots(dadNov22['5hy'], '5hy', fileData.equipment, 10).slice(0, 2).map((s) => [s.id, s.carry_yds]), [['2026-11-22-toptracer-080', 146], ['2026-11-22-toptracer-067', 152]],
   'Dad Nov 22: the best hybrids are his longest straight ones (146 yds 6 right, 152 yds 7 left)');
