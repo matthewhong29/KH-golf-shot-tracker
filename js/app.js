@@ -5246,6 +5246,14 @@
       src[k] = v == null ? null : Math.abs(v) * (d === 'L' ? -1 : 1) || 0;
     }
     if (!C.isNum(src.carry_yds) || src.carry_yds <= 0) { toast('Enter the carry distance'); $('#e_carry_yds').focus(); return; }
+    // The limits Paste rows uses (C.SANE), so a typo (a 1,200-yd 7 iron) isn't saved as a shot.
+    const bad = Object.keys(C.SANE).find((k) => C.isNum(src[k]) && (src[k] < C.SANE[k][0] || src[k] > C.SANE[k][1]));
+    if (bad) {
+      const m = C.METRIC[bad];
+      toast(`That ${m.label.toLowerCase()} (${C.fmtRaw(Math.abs(src[bad]))}${m.unit === '°' ? '°' : ' ' + (m.dir ? 'ft' : m.unit)}) looks wrong. Check the number on the screen.`);
+      const f = $('#e_' + bad); if (f) f.focus();
+      return;
+    }
     const note = $('#e_note').value.trim();
     if (note) src.note = note;
     addShots(s.id, [src]);
