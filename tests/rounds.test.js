@@ -32,3 +32,12 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
   eq(B.newRound({ date: '2026-11-29', seq: 2, salt: 'ab12', holes: [] }).id, 'r-20261129-2-ab12', 'the id: the date, that day’s count on this phone, the random part');
   ok(B.okRound({ id: 'r-20261129-1', date: '2026-11-29', cards: [{ n: 1, par: 4 }] }), 'an id made before (no random part) still works');
 }
+
+// Item 23: putting from the fringe (marked just off the green, no chip, two putts) counts the green as hit everywhere.
+{
+  const c = hole({ par: 3, app: { to: 'long', x: 0, y: 1.1 }, chips: 0, set: { chips: 1 }, putts: 2 }), p = B.holeParts(c);
+  eq([p.score, p.gir, p.missedGreen, p.fringe, JSON.stringify(p.parts)], [3, true, false, true, '{"tee":0,"approach":0,"short":0,"putting":0}'],
+    'a putt from the fringe: par, green hit, not a missed green, and no −1 around the green for a chip that never happened');
+  const S = B.stats([rnd([c, hole({ par: 3, app: { to: 'long' }, chips: 1, putts: 1 })])]);
+  eq([S.greens.hit, S.misses.n, S.misses.long], [1, 1, 1], 'only the real miss (a chip followed) counts in the missed greens');
+}

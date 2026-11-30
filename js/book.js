@@ -72,8 +72,11 @@
     var full = score - putts - chips - sand - pen;
     out.full = full;
     out.gir = score - putts <= par - 2;
-    // the approach missed the green when he marked it so; unmarked, when he chipped
-    var missed = appTo ? appTo !== 'green' : !out.gir && chips + sand > 0;
+    // the approach missed the green when he marked it so and a chip or bunker shot followed
+    // (marked off it but putted from there, it was on the fringe: it counts as on, the same
+    // on the card, in the misses and in where the strokes went); unmarked, when he chipped
+    out.fringe = !!appTo && appTo !== 'green' && chips + sand === 0;
+    var missed = appTo ? appTo !== 'green' && !out.fringe : !out.gir && chips + sand > 0;
     out.missedGreen = missed;
     out.scramble = out.gir ? null : score <= par;
     out.sandSave = sand > 0 ? sand === 1 && chips === 0 && putts <= 1 : null;
@@ -107,7 +110,7 @@
     S.fairways = { hit: drives.filter(function (h) { return h.fir; }).length, of: drives.length, left: drives.filter(function (h) { return h.teeTo === 'left'; }).length,
       right: drives.filter(function (h) { return h.teeTo === 'right'; }).length, short: drives.filter(function (h) { return h.teeTo === 'short'; }).length, pen: drives.filter(function (h) { return h.teePen; }).length };
     S.greens = { hit: holes.filter(function (h) { return h.gir; }).length, of: holes.length };
-    var misses = holes.filter(function (h) { return h.appTo && h.appTo !== 'green'; }), mp = { short: 0, long: 0, left: 0, right: 0 };
+    var misses = holes.filter(function (h) { return h.missedGreen && h.appTo && h.appTo !== 'green'; }), mp = { short: 0, long: 0, left: 0, right: 0 };
     misses.forEach(function (h) { var q = missParts(h.appTo); mp.short += q.short; mp.long += q.long; mp.left += q.left; mp.right += q.right; });
     S.misses = { n: misses.length, short: mp.short, long: mp.long, left: mp.left, right: mp.right };
     var sc = holes.filter(function (h) { return h.scramble !== null; });

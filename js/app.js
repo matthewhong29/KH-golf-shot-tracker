@@ -5288,7 +5288,8 @@
   }
   function bkAppHtml(c) {
     const a = c.app || {}, yds = bkAppYds(c), club = bkAppClub(c) || '', clubs = bkClubs();
-    const res = a.holed ? 'Holed it!' : a.to === 'green' ? 'On the green' : a.to ? `Missed ${a.to.replace('-', ' and ')}${a.sand ? ', in a bunker' : ''}` : '';
+    const fringe = a.to && a.to !== 'green' && !(c.chips || 0) && !(c.sand || 0) && c.putts > 0;
+    const res = a.holed ? 'Holed it!' : a.to === 'green' ? 'On the green' : a.to ? `Missed ${a.to.replace('-', ' and ')}${a.sand ? ', in a bunker' : ''}${fringe ? ' · putted from the fringe, so it counts as on' : ''}` : '';
     return `<section class="bk-sec" aria-labelledby="bkAppH">
       <h4 id="bkAppH">${c.par === 3 ? 'Tee shot' : 'Approach'}</h4>
       <div class="bk-yds">
@@ -5379,7 +5380,7 @@
       return `<td><span class="bk-s ${cls}">${p.score}</span></td>`;
     };
     const fw = (c) => { const p = BK.holeParts(c); if (c.par < 4) return '<td class="bk-na"></td>'; if (p.teePen) return '<td class="bk-miss">P</td>'; return p.teeTo === 'fairway' ? '<td class="bk-hit">✓</td>' : p.teeTo === 'short' ? '<td class="bk-miss">↓</td>' : p.teeTo ? `<td class="bk-miss">${BK_ARROW[p.teeTo]}</td>` : '<td></td>'; };
-    const gr = (c) => { const p = BK.holeParts(c); if (!p.done) return '<td></td>'; if (p.gir) return '<td class="bk-hit">✓</td>'; return `<td class="bk-miss">${p.appTo && p.appTo !== 'green' ? BK_ARROW[p.appTo] : '·'}</td>`; };
+    const gr = (c) => { const p = BK.holeParts(c); if (!p.done) return '<td></td>'; if (p.gir) return '<td class="bk-hit">✓</td>'; return `<td class="bk-miss">${p.missedGreen && BK_ARROW[p.appTo] ? BK_ARROW[p.appTo] : '·'}</td>`; };
     const cols = (xs, f, tot) => xs.map(f).join('') + (tot === undefined ? '' : `<th>${tot}</th>`);
     const label = halves.length > 1 ? ['Out', 'In'] : ['Tot'];
     const rows = [
