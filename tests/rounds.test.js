@@ -169,3 +169,9 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
     'three bunker misses with no side: missed greens, but not short, and no “take one more club”; the card checks out');
   eq(B.missParts('miss'), { short: 0, long: 0, left: 0, right: 0 }, 'a miss with no side has no parts');
 }
+
+// Item 8: a chip-in after a missed green is a birdie, not an eagle (the chip stays, 0 putts).
+{
+  const p = B.holeParts(hole({ tee: { to: 'fairway' }, app: { to: 'short' }, chips: 1, putts: 0 }));
+  eq([p.score, p.parts.approach, p.parts.short, p.missedGreen], [3, 1, -2, true], 'missed short, chipped in: 3 (a birdie), the miss +1 to the approach, the chip-in −2 around the green');
+}

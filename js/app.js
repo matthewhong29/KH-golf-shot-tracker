@@ -5331,8 +5331,9 @@
   }
   function bkAppHtml(c, r) {
     const a = c.app || {}, yds = bkAppYds(c), club = a.club || '', clubs = bkClubs(), sug = club ? null : bkSuggest(yds, r), air = bkAir(r);
-    const fringe = a.to && a.to !== 'green' && !(c.chips || 0) && !(c.sand || 0) && c.putts > 0;
-    const res = a.holed ? 'Holed it!' : a.to === 'green' ? 'On the green' : a.to === 'miss' ? `Missed the green${a.sand ? ', in a bunker' : ''} · tap the side it missed` : a.to ? `Missed ${a.to.replace('-', ' and ')}${a.sand ? ', in a bunker' : ''}${fringe ? ' · putted from the fringe, so it counts as on' : ''}` : '';
+    const miss = !!a.to && a.to !== 'green', fringe = miss && !(c.chips || 0) && !(c.sand || 0) && c.putts > 0, inn = miss && bkHoledOut(c);
+    const res = a.holed ? (c.par === 3 ? 'A hole in one!' : 'Holed it!') : a.to === 'green' ? 'On the green' : a.to === 'miss' ? `Missed the green${a.sand ? ', in a bunker' : ''}${inn ? ' · holed it from there!' : ' · tap the side it missed'}`
+      : a.to ? `Missed ${a.to.replace('-', ' and ')}${a.sand ? ', in a bunker' : ''}${inn ? (a.sand ? ' · holed from the bunker!' : ' · chipped in!') : fringe ? ' · putted from the fringe, so it counts as on' : ''}` : '';
     return `<section class="bk-sec" aria-labelledby="bkAppH">
       <h4 id="bkAppH">${c.par === 3 ? 'Tee shot' : c.par === 5 && c.sec && c.sec.go ? 'Approach · your second shot' : 'Approach'}</h4>
       <div class="bk-yds">
@@ -5345,7 +5346,7 @@
       ${bkGreenSvg(c)}
       <p class="bk-res" aria-live="polite">${res ? esc(res) + (club && !a.holed ? ` · ${esc(club)}` : '') : 'Tap where it finished: on the green, or off it.'}</p>
       <div class="chips bk-zones" role="group" aria-label="Where it finished">
-        ${bkPick('bk-gzone', 'green', 'On the green', a.to === 'green' && !a.holed)}${bkPick('bk-asand', 1, 'In a bunker', a.sand)}${bkPick('bk-holed', 1, 'Holed it!', a.holed)}
+        ${bkPick('bk-gzone', 'green', 'On the green', a.to === 'green' && !a.holed)}${bkPick('bk-asand', 1, 'In a bunker', a.sand)}${bkPick('bk-holed', 1, miss ? (a.sand ? 'Holed from the bunker' : 'Chipped in') : c.par === 3 ? 'Hole in one' : 'Approach holed', bkHoledOut(c))}
       </div>
     </section>`;
   }
@@ -5502,6 +5503,12 @@
     if (!mine.chips) c.chips = to === 'green' || a.sand ? 0 : 1;
     if (!mine.sand) c.sand = a.sand ? 1 : 0;
   }
+  // Whether the hole was holed from off the putting surface: the approach, or a chip or bunker
+  // shot after a missed green (0 putts).
+  function bkHoledOut(c) {
+    const a = c.app || {};
+    return !!a.holed || (c.putts === 0 && !!a.to && a.to !== 'green' && (c.chips || 0) + (c.sand || 0) > 0);
+  }
   function bkGo(i) {
     const s = bkState(), r = bkCur(s);
     if (!r) return;
@@ -5604,15 +5611,23 @@
         if (!mine.chips) c.chips = a.sand ? 0 : a.to && a.to !== 'green' ? 1 : 0;
       });
     },
+    // Holed: with a miss marked, the chip (or the bunker shot) after it went in; otherwise the
+    // approach itself (a par 3's tee shot) did.
     'bk-holed'() {
       bkEdit((c) => {
-        if ((c.app || {}).holed) { c.app = Object.assign({}, c.app, { holed: false }); c.putts = null; return; }
+        const a = c.app || {};
+        if (bkHoledOut(c)) { c.app = Object.assign({}, a, { holed: false }); c.putts = null; return; }
+        c.first = null;
+        if (a.to && a.to !== 'green') {
+          if (a.sand) c.sand = Math.max(1, c.sand || 0); else c.chips = Math.max(1, c.chips || 0);
+          c.putts = 0;
+          return;
+        }
         bkSetGreen(c, 'green', 0, 0);
         c.app.holed = true;
         c.chips = 0;
         c.sand = 0;
         c.putts = 0;
-        c.first = null;
       });
     },
     // tapping the putts marked again takes them off (the hole isn't marked then)
