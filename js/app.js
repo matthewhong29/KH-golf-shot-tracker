@@ -5393,10 +5393,11 @@
       <section class="bk-sec"><label class="bk-sub" for="bkNote">Notes</label>
         <textarea id="bkNote" rows="2" data-input="bk-note" placeholder="The wind, the pin, what you’d do again">${esc(c.note || '')}</textarea></section>`;
   }
-  // Each row of clubs scrolled so the one picked shows.
+  // Each row of clubs scrolled so the one picked (or suggested) shows, and the strip of holes
+  // so the hole he's on does (hole 18 is off the right of a phone).
   function bkClubsInView() {
-    $$('.bk-clubs').forEach((row) => {
-      const on = row.querySelector('[aria-pressed="true"]') || row.querySelector('[data-sug]');
+    $$('.bk-clubs, .bk-strip').forEach((row) => {
+      const on = row.querySelector('[aria-pressed="true"], [aria-current="true"]') || row.querySelector('[data-sug]');
       if (on && row.scrollWidth > row.clientWidth) row.scrollLeft = Math.max(0, on.offsetLeft - row.offsetLeft - (row.clientWidth - on.offsetWidth) / 2);
     });
   }
