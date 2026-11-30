@@ -4,3 +4,16 @@
 const { eq, ok, section, C } = global.T;
 
 section('rounds');
+const B = require('../js/book.js');
+const hole = (o) => Object.assign({ n: 1, par: 4 }, o);
+const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', name: 'Test', cards: cards.map((c, i) => Object.assign({ n: i + 1 }, c)) }, o || {});
+
+// Item 25: the yardage and first-putt bands take decimals (a 5.5 ft putt, a 99.5 yd approach).
+{
+  const S = B.stats([rnd([
+    hole({ par: 3, app: { to: 'green', yds: 99.5 }, putts: 1, first: 5.5 }),
+    hole({ par: 3, app: { to: 'green', yds: 149.5 }, putts: 2, first: 15.5 }),
+    hole({ par: 3, app: { to: 'green', yds: 100 }, putts: 2, first: 6 })
+  ])]);
+  eq([S.approaches.map((b) => b.n), S.firstPutts.map((b) => b.n)], [[1, 2, 0, 0], [1, 2, 0]], 'bands: 99.5 yds is under 100, 149.5 in 100–149; a 5.5 ft putt is inside 6 ft, 15.5 ft in 6–15');
+}

@@ -129,15 +129,16 @@
     // the first putt's length, where he marked it: how often it dropped, by distance
     var fp = [];
     rounds.forEach(function (r) { (r.cards || []).forEach(function (c) { var p = holeParts(c); if (p.done && isNum(c.first) && p.putts > 0) fp.push({ ft: c.first, made: p.putts === 1, three: p.putts >= 3 }); }); });
-    S.firstPutts = [[0, 5, 'Inside 6 ft'], [6, 15, '6–15 ft'], [16, 999, '16 ft and more']].map(function (b) {
-      var xs = fp.filter(function (q) { return q.ft >= b[0] && q.ft <= b[1]; });
+    // each band from its low end up to (not including) the next band's, so 5.5 ft is inside 6 ft
+    S.firstPutts = [[0, 6, 'Inside 6 ft'], [6, 16, '6–15 ft'], [16, Infinity, '16 ft and more']].map(function (b) {
+      var xs = fp.filter(function (q) { return q.ft >= b[0] && q.ft < b[1]; });
       return { label: b[2], n: xs.length, made: xs.filter(function (q) { return q.made; }).length, three: xs.filter(function (q) { return q.three; }).length };
     });
     // approach yardages, where he wrote them: how often each band found the green
     var ap = [];
     rounds.forEach(function (r) { (r.cards || []).forEach(function (c) { var p = holeParts(c); if (p.done && c.app && isNum(c.app.yds) && c.app.to) ap.push({ yds: c.app.yds, on: c.app.to === 'green' }); }); });
-    S.approaches = [[0, 99, 'Under 100 yds'], [100, 149, '100–149 yds'], [150, 199, '150–199 yds'], [200, 999, '200 yds and more']].map(function (b) {
-      var xs = ap.filter(function (q) { return q.yds >= b[0] && q.yds <= b[1]; });
+    S.approaches = [[0, 100, 'Under 100 yds'], [100, 150, '100–149 yds'], [150, 200, '150–199 yds'], [200, Infinity, '200 yds and more']].map(function (b) {
+      var xs = ap.filter(function (q) { return q.yds >= b[0] && q.yds < b[1]; });
       return { label: b[2], n: xs.length, on: xs.filter(function (q) { return q.on; }).length };
     });
     return S;
