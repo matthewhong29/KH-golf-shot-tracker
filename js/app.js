@@ -1848,7 +1848,7 @@
       const typical = carries.length ? C.roundHalfEven(C.median(carries), 0) : null, chart = stand[c] || null;
       // play: the number to play on the course (the chart's while it stands in for the club);
       // carries: how many solid shots the typical carry comes from (some screens give no carry)
-      Object.assign(out[c], { pooled, sessions: recent[c], typical, carries: carries.length, chart, play: chart ? C.chartMid(chart.carry_yds) : typical });
+      Object.assign(out[c], { pooled, sessions: recent[c], typical, carries: carries.length, chart, play: chart ? C.chartMid(chart.carry_yds) : typical, last: newest[c].session.date || '' });
     });
     return out;
   }
@@ -1861,6 +1861,9 @@
     Object.keys(ch.clubs).forEach((c) => { if (!since[c]) out[c] = ch.clubs[c]; });
     return out;
   }
+  // Numbers more than about 6 weeks old are shown muted: his swing has likely moved on since.
+  const OLD_DAYS = 42;
+  function daysSince(iso) { const t = Date.parse(iso || ''); return isFinite(t) ? (Date.parse(todayISO()) - t) / 864e5 : 0; }
   const FEW_CARRIES = 4;  // fewer solid shots with a carry than this, and the typical carry says how many
   function fewCarries(sel) { return sel.carries < FEW_CARRIES ? ` from ${sel.carries === 1 ? 'just 1 shot' : `only ${sel.carries} shots`} so far` : ''; }
   // A pure strike from only a few shots (the top quarter of 12 or fewer) says how many, so it doesn't
@@ -2094,15 +2097,20 @@
     clubs.forEach((c) => { refs[c] = C.strikeReference(pc[c].pooled, c, data.equipment); });
     const longest = Math.max(1, ...clubs.map((c) => pc[c].chart ? C.chartMid(pc[c].chart.carry_yds) : Math.max(refs[c] ? refs[c].carry : 0, pc[c].typical || 0)));
     const charted = clubs.filter((c) => pc[c].chart);
+    const latestHit = clubs.reduce((m, c) => (pc[c].last > m ? pc[c].last : m), '');
+    // how old a club's numbers are: its newest session in the pool
+    const numbersDate = (c) => pc[c].sessions.reduce((m, x) => (String(x.date || '') > m ? String(x.date || '') : m), '');
+    const isOld = (c) => !pc[c].chart && daysSince(numbersDate(c)) > OLD_DAYS;
     const rows = clubs.map((c) => {
       const e = pc[c].entry, r = refs[c], ty = pc[c].typical, nw = C.needsWork(e).length, ch = pc[c].chart;
       let sub = [r ? `pure strike\u00a0${r.carry}${pureFrom(r)}` : '', r && r.metrics.ball_speed_mph ? `${Math.floor(r.metrics.ball_speed_mph.min)}+\u00a0mph ball\u00a0speed` : '',
-        pc[c].carries < FEW_CARRIES ? `only ${plural(pc[c].carries, 'solid shot')} with a carry so far` : ''].filter(Boolean).join(' · ');
+        pc[c].carries < FEW_CARRIES ? `only ${plural(pc[c].carries, 'solid shot')} with a carry so far` : '',
+        pc[c].last && (pc[c].last < latestHit || isOld(c)) ? `last hit ${C.fmtDate(pc[c].last, { short: true })}` : ''].filter(Boolean).join(' · ');
       // A club the chart stands in for leads with the chart's number; the older range numbers go under it, dated.
       if (ch) sub = `Range, ${dateSpan(pc[c].sessions)}: ${[C.isNum(ty) ? `typical\u00a0${ty}${fewCarries(pc[c])}` : '', r ? `pure strike\u00a0${r.carry}${pureFrom(r)}` : ''].filter(Boolean).join(' · ')}`;
       const big = ch ? C.chartMid(ch.carry_yds) : C.isNum(ty) ? ty : r ? r.carry : null;
       const bigTxt = ch ? `${chartNum(ch.carry_yds)} <span class="yr-u">yds · your chart</span>` : big != null ? `${big} <span class="yr-u">yds</span>` : '—';
-      return `<li><button class="yard-row" data-action="practice-club" data-club="${esc(c)}" aria-pressed="${c === ui.practiceClub}">
+      return `<li><button class="yard-row${isOld(c) ? ' old' : ''}" data-action="practice-club" data-club="${esc(c)}" aria-pressed="${c === ui.practiceClub}">
         ${clubBadge(c, true)}
         <span class="yr-main"><span class="yr-top"><span class="yr-carry">${bigTxt}</span>${nw ? NW_PILL : ''}</span>
           ${big != null ? `<span class="yr-bar" aria-hidden="true"><span style="width:${f1(big / longest * 100)}%"></span>${!ch && r && r.carry > big ? `<span class="yr-pure" style="left:${f1(big / longest * 100)}%;width:${f1((r.carry - big) / longest * 100)}%"></span>` : ''}</span>` : ''}
@@ -2121,7 +2129,7 @@
         <div class="card"><div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title">Your yardages</h3></div>
           <p class="note">How far each club usually carries: the middle of your solid shots, the number to play on the course. The lighter bar is how far a pure strike goes. Tap a club for its numbers.${charted.length ? ` Your yardage chart’s number leads for ${charted.length === clubs.length ? 'every club' : plural(charted.length, 'club')} until a range session from ${esc(C.fmtDate(data.yardageChart.date, { short: true }))} on has it, as in the game; your earlier range numbers are under it.` : ''}</p>
           <ul class="yard-list">${rows}</ul>
-          <p class="hint">A pure strike is one of your best-struck shots: the top quarter by ball speed, launched at a normal height. Each club uses its last ${PRACTICE_POOL} sessions, so these grow as you improve, and one bad day doesn’t move them.</p></div>
+          <p class="hint">A pure strike is one of your best-struck shots: the top quarter by ball speed, launched at a normal height. Each club uses its last ${PRACTICE_POOL} sessions, so these grow as you improve, and one bad day doesn’t move them.${clubs.some(isOld) ? ' Numbers in grey are more than 6 weeks old: hit those clubs again to bring them up to date.' : ''}</p></div>
         ${chartCard()}
         <div class="card" id="practiceCard">${practiceCard(ui.practiceClub, pc[ui.practiceClub], t)}</div>
         ${clubsCard(clubs)}`
