@@ -110,3 +110,8 @@ ok(!/behavior: 'smooth'/.test(app) && (app.match(/behavior: REDUCED \? 'auto' : 
 // skeleton line while it loads, and a plain note when it couldn't load.
 ok(/if \(!bundle && bundleStatus === 'loading'\) \{\s*el\.innerHTML = `<div class="gb gb-loading" role="status">/.test(app) && /goals aren’t on this phone yet: they come with his shots\./.test(app),
   'goals: a skeleton while the file loads, “not on this phone yet” when it couldn’t');
+
+// Past 1 MB GitHub's contents API leaves the file out (encoding "none"): it's fetched raw then,
+// keeping the sha from the metadata, so saves keep working as the file grows.
+ok(/if \(typeof j\.content !== 'string' \|\| !j\.content \|\| j\.encoding === 'none'\) return \{ text: await ghRequest\('GET', path, null, token, true\), sha: j\.sha \};/.test(app) && /Accept: raw \? 'application\/vnd\.github\.raw'/.test(app),
+  'a data file past 1 MB is read raw from GitHub, with the sha from its metadata');

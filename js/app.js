@@ -824,18 +824,23 @@
     const bin = atob(String(b64).replace(/\s/g, ''));
     return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
   }
-  async function ghRequest(method, path, body, token) {
+  // raw: ask for the file itself (Accept: application/vnd.github.raw) and return its text.
+  async function ghRequest(method, path, body, token, raw) {
     const r = await fetch(`https://api.github.com/repos/${github.repo}/${path}`, {
       method, cache: 'no-store',
-      headers: Object.assign({ Authorization: 'Bearer ' + (token || ghToken()), Accept: 'application/vnd.github+json' },
+      headers: Object.assign({ Authorization: 'Bearer ' + (token || ghToken()), Accept: raw ? 'application/vnd.github.raw' : 'application/vnd.github+json' },
         body ? { 'Content-Type': 'application/json' } : {}),
       body: body ? JSON.stringify(body) : undefined
     });
     if (!r.ok) { const e = new Error('GitHub ' + r.status); e.status = r.status; throw e; }
-    return r.json();
+    return raw ? r.text() : r.json();
   }
+  // The file's text and its sha (which a save must name). Past 1 MB the contents API leaves the
+  // file out (no content, encoding "none"), so then it's fetched raw, keeping the sha from here.
   async function ghGetFile(file, token) {
-    const j = await ghRequest('GET', `contents/${file}?ref=${encodeURIComponent(github.branch)}&t=${Date.now()}`, null, token);
+    const path = `contents/${file}?ref=${encodeURIComponent(github.branch)}&t=${Date.now()}`;
+    const j = await ghRequest('GET', path, null, token);
+    if (typeof j.content !== 'string' || !j.content || j.encoding === 'none') return { text: await ghRequest('GET', path, null, token, true), sha: j.sha };
     return { text: b64decode(j.content), sha: j.sha };
   }
   function ghErrorText(e) {
