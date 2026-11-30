@@ -5260,6 +5260,7 @@
         ${course ? '' : `<div class="bk-setpar"><div class="chips bk-pars" role="group" aria-label="Par">${[3, 4, 5].map((p) => bkPick('bk-par', p, 'Par ' + p, c.par === p)).join('')}</div>
           <label class="bk-hyds"><input type="number" inputmode="numeric" min="50" max="700" value="${C.isNum(c.yds) ? c.yds : ''}" placeholder="Yardage" data-change="bk-hyds" aria-label="The hole’s yardage"><span>yds</span></label></div>`}
         ${c.par >= 4 ? bkTeeHtml(r, c) : ''}
+        ${c.par === 5 ? bkSecHtml(c) : ''}
         ${bkAppHtml(c, r)}
         <section class="bk-sec bk-two">
           <div><h4>Chips and pitches</h4>${bkStep('chips', c.chips || 0, 'Chips and pitches')}</div>
@@ -5292,18 +5293,36 @@
       </div>
     </section>`;
   }
-  function bkDriveSvg(c) {
-    const F = BK_FW, t = c.tee || {}, k = (F.tee - F.top) / F.yds, xL = F.w / 2 * (1 - BK.FAIRWAY), xR = F.w / 2 * (1 + BK.FAIRWAY);
+  // A par 5's second shot: a lay-up (its club, and where it finished and how far it went, from a
+  // tap on the drawing), or Went for the green, when the approach below was the second shot.
+  function bkSecHtml(c) {
+    const t = c.sec || {}, clubs = bkClubs(), club = t.club || '';
+    const res = t.to === 'short' ? 'Topped or short' : t.to ? `${t.to === 'fairway' ? 'In the fairway' : t.to === 'left' ? 'Missed left' : 'Missed right'}${C.isNum(t.yds) ? ` · ${t.yds} yds` : ''}` : '';
+    return `<section class="bk-sec" aria-labelledby="bkSecH">
+      <h4 id="bkSecH">Second shot</h4>
+      <div class="chips bk-go">${bkPick('bk-sgo', 1, 'Went for the green', t.go)}</div>
+      ${t.go ? '<p class="bk-res">The approach below was your second shot.</p>' : `
+      <div class="chips bk-clubs" role="group" aria-label="Club for the second shot">${clubs.map((k) => bkPick('bk-sclub', k, esc(k), club === k)).join('')}</div>
+      ${bkDriveSvg(c, true)}
+      <p class="bk-res" aria-live="polite">${res ? `${esc(res)}${club ? ` · ${esc(club)}` : ''}` : 'A lay-up: tap where it finished.'}</p>
+      <div class="chips bk-zones" role="group" aria-label="Where the second shot finished">
+        ${bkPick('bk-szone', 'left', 'Left', t.to === 'left')}${bkPick('bk-szone', 'fairway', 'Fairway', t.to === 'fairway')}${bkPick('bk-szone', 'right', 'Right', t.to === 'right')}${bkPick('bk-szone', 'short', 'Topped', t.to === 'short')}
+      </div>`}
+    </section>`;
+  }
+  // The fairway drawing, for the drive (or, sec, a par 5's second shot from where it lay).
+  function bkDriveSvg(c, sec) {
+    const F = BK_FW, t = (sec ? c.sec : c.tee) || {}, k = (F.tee - F.top) / F.yds, xL = F.w / 2 * (1 - BK.FAIRWAY), xR = F.w / 2 * (1 + BK.FAIRWAY);
     const ticks = [100, 150, 200, 250, 300].map((y) => { const yy = F.tee - y * k; return `<line x1="8" x2="${F.w - 8}" y1="${yy}" y2="${yy}" class="bk-tick"/><text x="10" y="${yy - 4}" class="bk-tt">${y}</text>`; }).join('');
     let ball = '';
     if (t.to && t.to !== 'short' && C.isNum(t.x)) {
       const bx = F.w / 2 + t.x * F.w / 2, by = F.tee - (C.isNum(t.yds) ? t.yds : 230) * k;
       ball = `<line x1="${F.w / 2}" y1="${F.tee}" x2="${bx}" y2="${by}" class="bk-path"/><circle cx="${bx}" cy="${by}" r="7.5" class="bk-ball"/>`;
     }
-    return `<svg class="bk-draw bk-fw" viewBox="0 0 ${F.w} ${F.h}" data-action="bk-drive" role="img" aria-label="The fairway, the tee at the bottom: tap where the drive finished">
+    return `<svg class="bk-draw bk-fw" viewBox="0 0 ${F.w} ${F.h}" data-action="${sec ? 'bk-sdrive' : 'bk-drive'}" role="img" aria-label="${sec ? 'The fairway, the ball at the bottom: tap where the second shot finished' : 'The fairway, the tee at the bottom: tap where the drive finished'}">
       <rect width="${F.w}" height="${F.h}" rx="18" class="bk-rough"/>
       <path d="M${xL} ${F.tee + 8} C ${xL - 6} 170, ${xL + 4} 100, ${xL - 2} 5 L ${xR + 2} 5 C ${xR - 4} 100, ${xR + 6} 170, ${xR} ${F.tee + 8} Z" class="bk-fwy"/>
-      <rect x="${F.w / 2 - 18}" y="${F.tee - 4}" width="36" height="12" rx="3" class="bk-teebox"/>
+      ${sec ? '' : `<rect x="${F.w / 2 - 18}" y="${F.tee - 4}" width="36" height="12" rx="3" class="bk-teebox"/>`}
       ${ticks}
       <text x="${F.w / 2}" y="${F.top + 18}" class="bk-zl">Fairway</text>
       ${ball}
@@ -5314,7 +5333,7 @@
     const fringe = a.to && a.to !== 'green' && !(c.chips || 0) && !(c.sand || 0) && c.putts > 0;
     const res = a.holed ? 'Holed it!' : a.to === 'green' ? 'On the green' : a.to ? `Missed ${a.to.replace('-', ' and ')}${a.sand ? ', in a bunker' : ''}${fringe ? ' · putted from the fringe, so it counts as on' : ''}` : '';
     return `<section class="bk-sec" aria-labelledby="bkAppH">
-      <h4 id="bkAppH">${c.par === 3 ? 'Tee shot' : 'Approach'}</h4>
+      <h4 id="bkAppH">${c.par === 3 ? 'Tee shot' : c.par === 5 && c.sec && c.sec.go ? 'Approach · your second shot' : 'Approach'}</h4>
       <div class="bk-yds">
         <button type="button" class="bk-sb" data-action="bk-ayds" data-d="-5" aria-label="5 yds less">−</button>
         <label class="bk-ydsv"><input type="number" inputmode="numeric" min="0" max="700" value="${C.isNum(yds) ? yds : ''}" placeholder="–" data-change="bk-ayds" aria-label="The ${c.par === 3 ? 'tee shot’s' : 'approach’s'} yardage"><span>yds</span></label>
@@ -5534,6 +5553,22 @@
         bkSetDrive(c, r, v, v === 'left' ? -0.62 : v === 'right' ? 0.62 : v === 'fairway' ? 0 : null, v === 'short' ? null : undefined);
       });
     },
+    'bk-sdrive'(b, e) {
+      const p = bkTap(b, e, BK_FW.w, BK_FW.h);
+      if (!p) return;
+      const x = bkClamp((p.x - BK_FW.w / 2) / (BK_FW.w / 2), -1, 1), yds = Math.round(bkClamp((BK_FW.tee - p.y) / ((BK_FW.tee - BK_FW.top) / BK_FW.yds), 0, BK_FW.yds) / 5) * 5;
+      bkEdit((c) => BK.setSec(c, { to: BK.driveZone(x), x, yds }));
+    },
+    'bk-szone'(b) {
+      const v = b.dataset.v;
+      bkEdit((c) => {
+        const t = c.sec || {};
+        if (t.to === v) BK.setSec(c, { to: null, x: null });
+        else BK.setSec(c, Object.assign({ to: v, x: v === 'left' ? -0.62 : v === 'right' ? 0.62 : v === 'fairway' ? 0 : null }, v === 'short' ? { yds: null } : {}));
+      });
+    },
+    'bk-sclub'(b) { bkEdit((c) => BK.setSec(c, { club: (c.sec || {}).club === b.dataset.v ? null : b.dataset.v })); },
+    'bk-sgo'() { bkEdit((c) => BK.setSec(c, { go: !(c.sec && c.sec.go) })); },
     'bk-tclub'(b) { bkEdit((c) => { c.tee = Object.assign({}, c.tee, { club: (c.tee || {}).club === b.dataset.v ? null : b.dataset.v }); }); },
     'bk-tpen'(b) { bkEdit((c) => BK.setTeePen(c, b.dataset.v)); },
     'bk-ayds'(b) {

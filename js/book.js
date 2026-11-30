@@ -88,9 +88,27 @@
     c.tee = t;
     return c;
   }
+  // A par 5's second shot (c.sec): a lay-up, o { to: fairway, left, right or short (topped),
+  // x, yds: how far it went, club }, or o { go: true }: it went for the green, so the approach
+  // was the second shot and the par's three full shots were two (extra −1, given back when
+  // it's changed back to a lay-up).
+  function setSec(c, o) {
+    if (c.par !== 5) return c;
+    var s = Object.assign({}, c.sec), go = !!s.go, want = 'go' in o ? !!o.go : 'to' in o ? false : go;
+    if (want !== go) c.extra = want ? Math.max(3 - c.par, n0(c.extra) - 1) : n0(c.extra) + 1;
+    Object.keys(o).forEach(function (k) { s[k] = o[k]; });
+    s.go = want;
+    if (want) { delete s.to; delete s.x; delete s.yds; delete s.club; }
+    c.sec = s;
+    return c;
+  }
   // A hole's par changed (on a course he typed in). A par 3 has no drive, so the drive goes, and
-  // with it its penalty stroke and the shot played again it added.
+  // with it its penalty stroke and the shot played again it added; only a par 5 has a second shot.
   function setPar(c, par) {
+    if (par !== 5 && c.sec) {
+      if (c.sec.go) c.extra = n0(c.extra) + 1;
+      delete c.sec;
+    }
     if (par < 4 && c.tee) {
       var tp = teePen(c);
       if (tp && c.tee.re && (c.tee.pen === 'ob' || c.tee.pen === 'lost')) c.extra = n0(c.extra) - 1;
@@ -107,12 +125,17 @@
   // again whenever the drive changes. Blank when it can't be known: a drive topped, in the
   // water, out of bounds or lost, or an extra full shot (a punch-out) before the approach.
   function round5(v) { return Math.max(0, Math.round(v / 5) * 5); }
+  // On a par 5 the approach is the shot into the green: the hole's yardage less the drive's and
+  // the second shot's (or, when the second shot went for the green, less the drive's).
   function appYds(c) {
-    var a = c.app || {}, t = c.tee || {};
+    var a = c.app || {}, t = c.tee || {}, sec = c.par === 5 ? c.sec || {} : null;
     if (isNum(a.yds)) return a.yds;
     if (!isNum(c.yds)) return null;
     if (c.par === 3) return c.yds;
-    if (!isNum(t.yds) || t.to === 'short' || !t.to || teePen(c) || n0(c.extra) !== 0) return null;
+    // the extra full shots he's added himself (a par 5 gone for in two counts one fewer)
+    var added = n0(c.extra) + (sec && sec.go ? 1 : 0);
+    if (!isNum(t.yds) || t.to === 'short' || !t.to || teePen(c) || added !== 0) return null;
+    if (sec && !sec.go) return isNum(sec.yds) && sec.to && sec.to !== 'short' ? round5(c.yds - t.yds - sec.yds) : null;
     return round5(c.yds - t.yds);
   }
   // A version 1 card's approach yardage that was only the page's sum (the hole's less the drive's,
@@ -283,6 +306,8 @@
       if (c.tee && c.tee.pen && !/^(water|ob|lost|both)$/.test(c.tee.pen)) errs.push(w + 'the penalty off the tee is ' + c.tee.pen + '?');
       if (c.par >= 4 && teePens(c) > n0(c.pen)) warn.push(w + 'a penalty off the tee (' + c.tee.pen + ') but no penalty stroke for it, so it counts none');
       if (c.par < 4 && c.tee) warn.push(w + 'a drive marked on a par 3 (it doesn’t count)');
+      if (c.sec && c.par !== 5) warn.push(w + 'a second shot marked on a par ' + c.par + ' (only a par 5 has one)');
+      if (c.sec && c.sec.to && !/^(fairway|left|right|short)$/.test(c.sec.to)) errs.push(w + 'the second shot went ' + c.sec.to + '?');
       if (p.done && c.app && c.app.to && c.app.to !== 'green' && !c.app.holed && !n0(c.chips) && !n0(c.sand) && p.putts === 0) warn.push(w + 'the approach is marked off the green but nothing was played after it, so it counts as on');
       if (c.app && c.app.to && c.app.to !== 'green' && MISS.indexOf(c.app.to) < 0) errs.push(w + 'the approach went ' + c.app.to + '?');
     });
@@ -385,6 +410,6 @@
   }
 
   return { FAIRWAY: FAIRWAY, MISS: MISS, PART_NAMES: PART_NAMES, driveZone: driveZone, greenZone: greenZone, missParts: missParts, newRound: newRound,
-    autoScore: autoScore, scoreOf: scoreOf, appYds: appYds, teePen: teePen, setTeePen: setTeePen, setPar: setPar, holeParts: holeParts, stats: stats, weakness: weakness, callouts: callouts, check: check, pct: pct,
+    autoScore: autoScore, scoreOf: scoreOf, appYds: appYds, teePen: teePen, setTeePen: setTeePen, setSec: setSec, setPar: setPar, holeParts: holeParts, stats: stats, weakness: weakness, callouts: callouts, check: check, pct: pct,
     cleanRound: cleanRound, okRound: okRound, mergeRounds: mergeRounds, applyRounds: applyRounds };
 });

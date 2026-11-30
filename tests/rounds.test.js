@@ -122,3 +122,25 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
   const S2 = B.stats([rnd([hole({ yds: 375, tee: { to: 'fairway', yds: 250 }, app: { to: 'green' }, putts: 2 })])]);
   eq([S1.approaches.map((b) => b.n), S2.approaches.map((b) => b.n)], [[0, 0, 1, 0], [0, 1, 0, 0]], 'bands: an old saved guess after out of bounds is left out; a new card’s worked-out 125 yds counts');
 }
+
+// Item 3: a par 5's second shot. The approach is the shot into the green, its yardage what's left; reached in 2, 3 or 4 adds up.
+{
+  const p5 = (o) => hole(Object.assign({ par: 5, yds: 520, tee: { to: 'fairway', yds: 250 } }, o));
+  const lay = B.setSec(p5({ app: { to: 'green' }, putts: 2 }), { to: 'fairway', x: 0, yds: 180 });
+  const pl = B.holeParts(lay);
+  eq([B.appYds(lay), pl.score, pl.gir, lay.extra || 0], [90, 5, true, 0], 'reached in 3: drive 250, lay-up 180, the approach from 90 yds; par and a green in regulation');
+  eq(B.appYds(p5({})), null, 'the second shot not marked: the approach’s yardage isn’t guessed (it was the lay-up’s 270 before)');
+  const go = B.setSec(p5({ app: { to: 'green' }, putts: 2 }), { go: true }), pg = B.holeParts(go);
+  eq([B.appYds(go), go.extra, pg.score, pg.gir, pg.parts.approach], [270, -1, 4, true, -1], 'went for the green in two and found it: the approach from 270, a birdie, counted back to the approach');
+  const goMiss = B.setSec(p5({ app: { to: 'short-left' }, chips: 1, putts: 2 }), { go: true }), pm = B.holeParts(goMiss);
+  eq([pm.score, pm.gir, pm.missedGreen, JSON.stringify(pm.parts)], [5, true, true, '{"tee":0,"approach":0,"short":0,"putting":0}'], 'went for it and missed, chipped on in 3: par, a green in regulation by the count, the miss and the chip even out');
+  B.setSec(go, { to: 'right', x: 0.6, yds: 170 });
+  eq([go.extra, go.sec.go, B.appYds(go)], [0, false, 100], 'changed back to a lay-up: the shot comes back, and the approach is from what’s left');
+  const in4 = B.setSec(p5({ app: { to: 'green' }, putts: 2, extra: 1 }), { to: 'short' }), p4 = B.holeParts(in4);
+  eq([p4.score, p4.gir, B.appYds(in4)], [6, false, null], 'reached in 4 (a topped second shot, then another): bogey, no green in regulation, the approach’s yardage unknown');
+  const back = B.setPar(B.setSec(p5({ putts: 2 }), { go: true }), 4);
+  eq([back.par, 'sec' in back, back.extra], [4, false, 0], 'a par 5 gone for in two changed to a par 4: the second shot goes, and its −1 with it');
+  const S = B.stats([rnd([lay])]);
+  eq(S.approaches.map((b) => b.n), [1, 0, 0, 0], 'the band is the shot into the green (90 yds), not the lay-up');
+  eq(B.check(rnd([lay, go, goMiss]), []), [], 'second shots marked on the page check out');
+}
