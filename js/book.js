@@ -39,11 +39,14 @@
   }
 
   // A new round: o { course (an id from GolfCourses, or null), name, tee, teeName, date,
-  // holes: [{ n, par, yds }] }.
+  // holes: [{ n, par, yds }] }. Its id is the date, a count of that day's rounds on this phone
+  // and a random part, so two phones starting a round the same day don't make the same id
+  // (ids made before, like r-20261129-1, still work).
+  function idSalt() { return (Math.random().toString(36) + '0000').slice(2, 6); }
   function newRound(o) {
     var d = o.date || '';
     return {
-      v: 1, id: 'r-' + d.replace(/-/g, '') + '-' + (o.seq || 1), date: d, course: o.course || null, name: o.name || 'A course', tee: o.tee || null, teeName: o.teeName || '',
+      v: 1, id: 'r-' + d.replace(/-/g, '') + '-' + (o.seq || 1) + '-' + (o.salt || idSalt()), date: d, course: o.course || null, name: o.name || 'A course', tee: o.tee || null, teeName: o.teeName || '',
       cards: (o.holes || []).map(function (h) { return { n: h.n, par: h.par, yds: isNum(h.yds) ? h.yds : null }; }), idx: 0, done: false
     };
   }

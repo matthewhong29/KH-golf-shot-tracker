@@ -1758,8 +1758,8 @@ section('Game: a yardage chart (M2’s), until range sessions replace it');
   const round = B.newRound({ date: '2026-11-29', name: 'Test', holes: cases.map((c, i) => ({ n: i + 1, par: c[0].par })) });
   round.cards = cases.map((c, i) => Object.assign({}, c[0], { n: i + 1 }));
   const S = B.stats([round]);
-  eq([S.holes, S.score, S.over, S.fairways.hit, S.fairways.of, S.greens.hit, S.misses.n, S.misses.short, S.threePutts, S.scramble.made, S.scramble.of, JSON.stringify(S.parts), B.weakness(S).tied, round.id],
-    [9, 41, 5, 5, 8, 3, 4, 3, 1, 2, 6, '{"tee":3,"approach":3,"short":-1,"putting":0}', ['tee', 'approach'], 'r-20261129-1'],
+  eq([S.holes, S.score, S.over, S.fairways.hit, S.fairways.of, S.greens.hit, S.misses.n, S.misses.short, S.threePutts, S.scramble.made, S.scramble.of, JSON.stringify(S.parts), B.weakness(S).tied, /^r-20261129-1-[a-z0-9]{4}$/.test(round.id)],
+    [9, 41, 5, 5, 8, 3, 4, 3, 1, 2, 6, '{"tee":3,"approach":3,"short":-1,"putting":0}', ['tee', 'approach'], true],
     'a round’s numbers: score, fairways, greens, missed greens and their sides, three-putts, par saves; off the tee and approach shots cost 3 each, named together');
   ok(B.callouts(S).some((c) => c.key === 'miss-short' && /take one more club/.test(c.text)), 'most missed greens short: “take one more club”');
   eq([B.weakness(B.stats([{ cards: [hole({ tee: { to: 'fairway' }, app: { to: 'green' }, putts: 2 })] }])), B.stats([]).holes], [null, 0], 'a clean card has no weakness; no rounds, no numbers');

@@ -24,3 +24,11 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
   eq([S.greens.hit, S.puttsPerGir], [2, 2], 'a hole-in-one is a green hit but not a green putted on: 2.0 putts a green, not 1.0');
   eq(B.stats([rnd([hole({ par: 3, app: { to: 'green', holed: true }, putts: 0 })])]).puttsPerGir, null, 'only a hole-out: no putts-per-green number at all (not “0.0 a green hit”)');
 }
+
+// Item 28: two phones starting the same player's round the same day don't make the same id.
+{
+  const a = B.newRound({ date: '2026-11-29', name: 'X', holes: [{ n: 1, par: 4 }] }), b = B.newRound({ date: '2026-11-29', name: 'X', holes: [{ n: 1, par: 4 }] });
+  ok(/^r-20261129-1-[a-z0-9]{4}$/.test(a.id) && a.id !== b.id, `new round ids have a random part: ${a.id}, ${b.id}`);
+  eq(B.newRound({ date: '2026-11-29', seq: 2, salt: 'ab12', holes: [] }).id, 'r-20261129-2-ab12', 'the id: the date, that day’s count on this phone, the random part');
+  ok(B.okRound({ id: 'r-20261129-1', date: '2026-11-29', cards: [{ n: 1, par: 4 }] }), 'an id made before (no random part) still works');
+}
