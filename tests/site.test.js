@@ -105,3 +105,8 @@ ok(!/behavior: 'smooth'/.test(app) && (app.match(/behavior: REDUCED \? 'auto' : 
     'with nothing loaded, the empty state says the shots aren’t on this phone yet instead of “No sessions yet”');
   ok(/r\.headers\.get\('X-Offline-Copy'\)/.test(app) && /if \(!bundle && d\.offlineCopy/.test(app), 'the service worker’s offline copy counts as no signal and never replaces a newer copy saved on this phone');
 }
+
+// The goals bar never invites a first goal before the file has said whether there are any: a
+// skeleton line while it loads, and a plain note when it couldn't load.
+ok(/if \(!bundle && bundleStatus === 'loading'\) \{\s*el\.innerHTML = `<div class="gb gb-loading" role="status">/.test(app) && /goals aren’t on this phone yet: they come with his shots\./.test(app),
+  'goals: a skeleton while the file loads, “not on this phone yet” when it couldn’t');

@@ -751,8 +751,14 @@
       return;
     }
     if (!goals.length) {
+      // No copy of the file on this phone yet: its goals are still on their way (a line of
+      // skeleton), or couldn't come (no signal). Either way, no "add your first goal" prompt.
+      if (!bundle && bundleStatus === 'loading') {
+        el.innerHTML = `<div class="gb gb-loading" role="status"><div class="gb-head">${title}</div><span class="sr">Loading the goals</span><span class="sk sk-line" aria-hidden="true"></span><span class="sk sk-line short" aria-hidden="true"></span></div>`;
+        return;
+      }
       el.innerHTML = `<div class="gb gb-empty"><div class="gb-head">${title}<button class="btn small ghost" data-action="goals-edit">+ Add a goal</button></div>
-        <p class="gb-note">Add a goal from a coach, or one of your own, to keep it here as a reminder.</p></div>`;
+        <p class="gb-note">${!bundle ? `${esc(playerName())}’s goals aren’t on this phone yet: they come with his shots.` : 'Add a goal from a coach, or one of your own, to keep it here as a reminder.'}</p></div>`;
       return;
     }
     const shown = ui.goalsAll ? active : active.slice(0, GOALS_SHOWN);
