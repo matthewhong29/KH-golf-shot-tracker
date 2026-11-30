@@ -5187,12 +5187,14 @@
   }
 
   // ----- Enter a shot -----
+  // In the Toptracer screen's order (time, club, carry, total, ball speed, launch, apex, landing,
+  // curve, offline); the numbers most screens don't show (hang time, club speed, spin) under More.
   const ENTRY_FIELDS = [
     { key: 'carry_yds', label: 'Carry (yds)', req: true }, { key: 'total_yds', label: 'Total (yds)' },
     { key: 'ball_speed_mph', label: 'Ball speed (mph)' }, { key: 'launch_deg', label: 'Launch (°)' },
     { key: 'apex_ft', label: 'Apex (ft)' }, { key: 'landing_deg', label: 'Landing (°)' },
-    { key: 'hang_time_s', label: 'Hang time (s)' }, { key: 'club_speed_mph', label: 'Club speed (mph)' },
-    { key: 'spin_rpm', label: 'Spin (rpm)' }
+    { key: 'hang_time_s', label: 'Hang time (s)', more: true }, { key: 'club_speed_mph', label: 'Club speed (mph)', more: true },
+    { key: 'spin_rpm', label: 'Spin (rpm)', more: true }
   ];
   function knownClubs() {
     const set = new Set(Object.keys(C.clubData(data.sessions)).concat(Object.keys(data.clubs || {})));
@@ -5205,17 +5207,21 @@
       <button type="button" class="chip" data-action="entry-dir" data-key="${key}" data-dir="L" aria-pressed="${ui.entry.dir[key] === 'L'}" aria-label="${label} left">L</button>
       <input id="e_${key}" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
       <button type="button" class="chip" data-action="entry-dir" data-key="${key}" data-dir="R" aria-pressed="${ui.entry.dir[key] === 'R'}" aria-label="${label} right">R</button></div></div>`;
+    // the time starts at the session's last shot's (shots from one screen are minutes apart), not now
+    const times = C.sessionShots(getSession(ui.sessionId)).map((x) => C.normTime(x.time)).filter(Boolean);
+    const field = (f) => `<div class="field"><label for="e_${f.key}">${f.label}${f.req ? ' <span class="req">*</span>' : ''}</label><input id="e_${f.key}" type="number" inputmode="decimal" step="any"></div>`;
     return `
+      <div class="field" style="max-width:14em"><label for="e_time">Time</label><input id="e_time" type="time" value="${esc(times.length ? times[times.length - 1].slice(0, 5) : '')}"></div>
       <div class="field"><span class="label">Club <span class="req">*</span></span>
         <div class="chips" id="entryClubs">${clubs.map((c) => `<button type="button" class="chip" data-action="entry-club" data-club="${esc(c)}" aria-pressed="${c === ui.entry.club}">${esc(c)}</button>`).join('')}
           <button type="button" class="chip" data-action="entry-other" aria-pressed="${ui.entry.other}">Other…</button></div>
         <select id="entryOther" data-change="entry-other-club" style="margin-top:10px"${ui.entry.other ? '' : ' hidden'} aria-label="Another club"><option value="">Pick another club</option>
           ${C.STANDARD_CLUBS.filter((c) => clubs.indexOf(c) < 0).map((c) => `<option value="${c}">${esc(C.clubName(c))} (${c})</option>`).join('')}</select>
       </div>
-      <div class="grid2">${ENTRY_FIELDS.map((f) => `<div class="field"><label for="e_${f.key}">${f.label}${f.req ? ' <span class="req">*</span>' : ''}</label><input id="e_${f.key}" type="number" inputmode="decimal" step="any"></div>`).join('')}</div>
+      <div class="grid2">${ENTRY_FIELDS.filter((f) => !f.more).map(field).join('')}</div>
       ${dirField('curve_ft', 'Curve (ft)')}${dirField('offline_ft', 'Offline (ft)')}
-      <div class="grid2"><div class="field"><label for="e_time">Time</label><input id="e_time" type="time" value="${nowHHMM()}"></div>
-        <div class="field"><label for="e_note">Note</label><input id="e_note" type="text" placeholder="optional"></div></div>
+      <details class="more"><summary>More: hang time, club speed, spin</summary><div class="grid2">${ENTRY_FIELDS.filter((f) => f.more).map(field).join('')}</div></details>
+      <div class="field"><label for="e_note">Note</label><input id="e_note" type="text" placeholder="optional"></div>
       <button class="btn block" data-action="save-shot">Save shot</button>
       <p class="hint">Only the club and carry are needed. Leave anything you don’t have blank.</p>`;
   }
