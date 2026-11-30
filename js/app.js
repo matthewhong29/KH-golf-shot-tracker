@@ -5254,14 +5254,14 @@
       <article class="card bk-page" aria-label="Hole ${c.n}">
         <header class="bk-ph">
           <div class="bk-ph-n"><span class="bk-hk">Hole</span><span class="bk-hn">${c.n}</span></div>
-          <div class="bk-ph-m">
+          <div class="bk-ph-m" data-live="ph">
             <p class="bk-par">Par ${c.par}</p>${C.isNum(c.yds) ? `<p class="bk-yd">${c.yds} yds${r.teeName ? ` · ${esc(r.teeName)}` : ''}</p>` : ''}
           </div>
           ${course ? '<canvas class="bk-thumb" aria-hidden="true"></canvas>' : ''}
         </header>
         ${def && def.note ? `<p class="bk-hnote">${esc(def.note)}</p>` : ''}
         ${course ? '' : `<div class="bk-setpar"><div class="chips bk-pars" role="group" aria-label="Par">${[3, 4, 5].map((p) => bkPick('bk-par', p, 'Par ' + p, c.par === p)).join('')}</div>
-          <label class="bk-hyds"><input type="number" inputmode="numeric" min="50" max="700" value="${C.isNum(c.yds) ? c.yds : ''}" placeholder="Yardage" data-change="bk-hyds" aria-label="The hole’s yardage"><span>yds</span></label></div>`}
+          <label class="bk-hyds"><input type="number" inputmode="numeric" min="50" max="700" value="${C.isNum(c.yds) ? c.yds : ''}" placeholder="Yardage" data-input="bk-hyds" aria-label="The hole’s yardage"><span>yds</span></label></div>`}
         ${c.par >= 4 ? bkTeeHtml(r, c) : ''}
         ${c.par === 5 ? bkSecHtml(c) : ''}
         ${bkAppHtml(c, r)}
@@ -5340,7 +5340,7 @@
       <h4 id="bkAppH">${c.par === 3 ? 'Tee shot' : c.par === 5 && c.sec && c.sec.go ? 'Approach · your second shot' : 'Approach'}</h4>
       <div class="bk-yds">
         <button type="button" class="bk-sb" data-action="bk-ayds" data-d="-5" aria-label="5 yds less">−</button>
-        <label class="bk-ydsv"><input type="number" inputmode="numeric" min="0" max="700" value="${C.isNum(yds) ? yds : ''}" placeholder="–" data-change="bk-ayds" aria-label="The ${c.par === 3 ? 'tee shot’s' : 'approach’s'} yardage"><span>yds</span></label>
+        <label class="bk-ydsv"><input type="number" inputmode="numeric" min="0" max="700" value="${C.isNum(yds) ? yds : ''}" placeholder="–" data-input="bk-ayds" data-live="ayds" aria-label="The ${c.par === 3 ? 'tee shot’s' : 'approach’s'} yardage"><span>yds</span></label>
         <button type="button" class="bk-sb" data-action="bk-ayds" data-d="5" aria-label="5 yds more">+</button>
       </div>
       <p class="bk-hint" data-live="sug">${sug ? `Suggested: ${esc(sug.c)}, your typical carry ${sug.base} yds${air > 1.005 ? ` (about ${sug.carry} here, in the thin air)` : ''}. Tap the club you hit.` : 'Tap the club you hit.'}</p>
@@ -5484,6 +5484,34 @@
     bkMark(s, r);
     bkStore(s);
     renderRounds();
+  }
+  // A number typed into the page: kept at once, and what follows from it (the yardage shown at
+  // the top, the approach's worked-out yardage, the club suggested) brought up to date in place.
+  // Redrawing the page would swallow the tap that ends the typing: the input's change event
+  // fires as that tap starts, and the button under the finger would be gone by its end.
+  function bkKeep(fn) {
+    const s = bkState(), r = bkCur(s);
+    if (!r) return;
+    fn(r.cards[r.idx], r, s);
+    bkMark(s, r);
+    bkStore(s);
+    bkLive(r);
+  }
+  function bkLive(r) {
+    const page = $('#view-rounds .bk-page');
+    if (!page) return;
+    const t = document.createElement('template');
+    t.innerHTML = bkHoleHtml(r);
+    $$('[data-live]', page).forEach((el) => {
+      const nu = t.content.querySelector(`[data-live="${el.dataset.live}"]`);
+      if (!nu) return;
+      if (el.tagName === 'INPUT') { if (el !== document.activeElement && el.value !== nu.value) el.value = nu.value; }
+      else if (el.innerHTML !== nu.innerHTML) el.innerHTML = nu.innerHTML;
+    });
+    $$('.bk-clubs [data-action]', page).forEach((b) => {
+      const nu = t.content.querySelector(`.bk-clubs [data-action="${b.dataset.action}"][data-v="${CSS.escape(b.dataset.v)}"]`);
+      if (nu) b.toggleAttribute('data-sug', nu.hasAttribute('data-sug'));
+    });
   }
   // A tap on a drawing, in its own units.
   function bkTap(svg, e, W, H) {
@@ -6092,8 +6120,6 @@
     }
   };
   const changes = {
-    'bk-ayds'(el) { const v = parseInt(el.value, 10); bkEdit((c) => { c.app = Object.assign({}, c.app, { yds: C.isNum(v) && v >= 0 && v <= 700 ? v : null }); }); },
-    'bk-hyds'(el) { const v = parseInt(el.value, 10); bkEdit((c) => { c.yds = C.isNum(v) && v >= 50 && v <= 700 ? v : null; }); },
     'bk-date'(el) { ui.book.set = Object.assign(ui.book.set || {}, { date: el.value }); },
     scope(el) { ui.scope = el.value; renderStats(); },
     'gm-easy'(el) { const st = gmState(); st.last = Object.assign(gmSettings(st, gmPools()), { easy: el.checked }); gmStore(st); },
@@ -6123,6 +6149,9 @@
   const inputs = {
     'bk-name'(el) { ui.book.set = Object.assign(ui.book.set || {}, { name: el.value }); },
     'bk-note'(el) { const s2 = bkState(), r = bkCur(s2); if (!r) return; r.cards[r.idx].note = el.value.slice(0, 500); bkMark(s2, r); bkStore(s2); },
+    // typed yardages are kept as he types, with no redraw (see bkKeep)
+    'bk-ayds'(el) { const v = parseInt(el.value, 10); bkKeep((c) => { c.app = Object.assign({}, c.app, { yds: C.isNum(v) && v >= 0 && v <= 700 ? v : null }); }); },
+    'bk-hyds'(el) { const v = parseInt(el.value, 10); bkKeep((c) => { c.yds = C.isNum(v) && v >= 50 && v <= 700 ? v : null; }); },
     'paste-text'(el) {
       ui.imp.text = el.value;
       ui.imp.include = {}; ui.imp.flips = {};
