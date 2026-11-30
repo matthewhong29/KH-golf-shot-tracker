@@ -195,10 +195,11 @@
     if (!S || !S.holes || !S.parts) return null;
     var ks = Object.keys(S.parts).sort(function (a, b) { return S.parts[b] - S.parts[a]; }), k = ks[0], v = S.parts[k];
     if (v <= 0) return null;
-    // parts that cost just as much are named together
-    var tied = ks.filter(function (x) { return Math.abs(S.parts[x] - v) < 1e-9; });
+    // parts that cost just as much are named together; clear when they cost 2 or more and at
+    // least 1 more than the next part (otherwise nothing stands out enough to work on)
+    var tied = ks.filter(function (x) { return Math.abs(S.parts[x] - v) < 1e-9; }), next = ks.filter(function (x) { return tied.indexOf(x) < 0; })[0];
     return { key: k, name: PART_NAMES[k], tied: tied, names: tied.map(function (x) { return PART_NAMES[x]; }), strokes: v, perRound: S.rounds ? v / S.rounds : v,
-      share: S.over > 0 ? v / S.over : 1, clear: v >= 2 && (ks.length < 2 || v >= S.parts[ks[1]] + 1) };
+      share: S.over > 0 ? v / S.over : 1, clear: v >= 2 && (next === undefined || v >= S.parts[next] + 1) };
   }
 
   // What stands out, in a sentence or two each, only where the card shows it clearly.
@@ -220,10 +221,11 @@
     if (short && short.n >= 3 && short.made <= short.n - 2) out.push({ key: 'short-putts', text: 'Holed ' + short.made + ' of ' + short.n + ' first putts inside 6 ft.' });
     if (S.pens && S.pens.all >= 2) out.push({ key: 'penalties', text: S.pens.all + ' penalty strokes' + (S.pens.tee ? ', ' + S.pens.tee + ' off the tee' : '') + '.' });
     if (S.scramble && S.scramble.of >= 4) out.push({ key: 'scramble', text: 'Saved par after missing the green ' + S.scramble.made + ' of ' + S.scramble.of + ' times.' });
+    // the hardest par, only from 4 holes or more of each par set side by side (a round's par 5s)
     if (S.byPar) {
       var worst = null;
-      for (k in S.byPar) { var o = S.byPar[k].avg - k; if (S.byPar[k].n >= 2 && (!worst || o > worst.o)) worst = { p: +k, o: o }; }
-      var others = Object.keys(S.byPar).filter(function (p) { return +p !== (worst && worst.p) && S.byPar[p].n >= 2; });
+      for (k in S.byPar) { var o = S.byPar[k].avg - k; if (S.byPar[k].n >= 4 && (!worst || o > worst.o)) worst = { p: +k, o: o }; }
+      var others = Object.keys(S.byPar).filter(function (p) { return +p !== (worst && worst.p) && S.byPar[p].n >= 4; });
       if (worst && others.length && others.every(function (p) { return S.byPar[p].avg - p <= worst.o - 0.5; })) out.push({ key: 'par-' + worst.p, text: 'Par ' + worst.p + 's are the hardest: ' + (worst.o >= 0 ? '+' : '') + worst.o.toFixed(1) + ' a hole.' });
     }
     return out;

@@ -5101,7 +5101,7 @@
       return `<li class="bk-bar ${cls}"><span class="bk-bar-l">${label}</span><span class="bk-bar-t" aria-hidden="true"><span style="width:${wd}%"></span></span>
         <span class="bk-bar-v">${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)}</span></li>`;
     }).join('');
-    const lead = !w ? (S.over <= 0 ? 'No strokes over par: a clean card.' : 'Nothing stands out yet. A few more holes will show the pattern.')
+    const lead = !w || !w.clear ? (S.over <= 0 ? 'No strokes over par: a clean card.' : w ? 'Nothing stands out yet: no part cost clearly more than the others. A few more holes will show the pattern.' : 'Nothing stands out yet. A few more holes will show the pattern.')
       : w.tied.length > 1 ? `<strong>${esc(bkAnd(w.names))}</strong> cost the most: ${per(w.strokes)} ${per(w.strokes) === 1 ? 'stroke' : 'strokes'} each${n > 1 ? ' a round' : ''}${S.over > 0 ? `, of the ${per(S.over)} over par` : ''}.`
       : `<strong>${esc(w.name)}</strong> cost the most: ${per(w.strokes)} ${per(w.strokes) === 1 ? 'stroke' : 'strokes'}${n > 1 ? ' a round' : ''}${S.over > 0 ? ` of the ${per(S.over)} over par` : ''}.`;
     const calls = BK.callouts(S);
@@ -5111,7 +5111,7 @@
       <ul class="bk-bars" aria-label="Strokes over par by part of the game${n > 1 ? ', a round' : ''}">${bars}</ul>
       <p class="hint">Strokes over par${n > 1 ? ', a round on average' : ''}: a missed green counts one to the approach, chips and bunker shots after it count to the short game, putts over two to putting.</p>
       ${calls.length ? `<ul class="bk-calls">${calls.map((c) => `<li>${esc(c.text)}</li>`).join('')}</ul>` : ''}
-      ${w ? bkWorkHtml(w) : ''}
+      ${w && w.clear ? bkWorkHtml(w) : ''}
     </div>`;
   }
   function bkWorkHtml(w) {

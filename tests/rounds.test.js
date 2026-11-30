@@ -78,3 +78,15 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
   eq(B.check(r).length, 4, 'without a list for warnings, they come back with the errors');
   eq(B.check(rnd([B.setTeePen(hole({ tee: { to: 'left' }, putts: 2 }), 'lost'), hole({ par: 3, app: { to: 'long' }, putts: 2 })]), []), [], 'a lost ball marked on the page, and a putt from the fringe, check out');
 }
+
+// Item 20: the lead and the drills only when a part stands out; the hardest par only from 4 holes or more of each.
+{
+  const S1 = B.stats([rnd([hole({ tee: { to: 'left' }, app: { to: 'green' }, putts: 2, extra: 1 }), hole({ tee: { to: 'fairway' }, app: { to: 'short' }, chips: 1, putts: 2 })])]);
+  eq([B.weakness(S1).strokes, B.weakness(S1).clear], [1, false], 'a 1-stroke edge doesn’t stand out (no “cost the most”, no drills)');
+  const S2 = B.stats([rnd([hole({ tee: { to: 'fairway' }, app: { to: 'short' }, chips: 1, putts: 2 }), hole({ tee: { to: 'fairway' }, app: { to: 'long' }, chips: 1, putts: 2 }), hole({ tee: { to: 'fairway' }, app: { to: 'green' }, putts: 3 })])]);
+  eq([B.weakness(S2).key, B.weakness(S2).clear], ['approach', true], 'approach shots 2, putting 1: approach shots stand out');
+  const nine = rnd([5, 5, 4, 4, 4, 4, 4, 3, 3].map((par) => hole({ par, tee: par > 3 ? { to: 'fairway' } : undefined, app: { to: 'green' }, putts: par === 5 ? 4 : 2 })));
+  ok(!B.callouts(B.stats([nine])).some((c) => /^par-/.test(c.key)), 'two par 5s at +2 aren’t enough to call par 5s the hardest');
+  const eighteen = rnd([].concat(...[0, 1].map(() => [5, 5, 4, 4, 4, 4, 4, 3, 3])).map((par) => hole({ par, tee: par > 3 ? { to: 'fairway' } : undefined, app: { to: 'green' }, putts: par === 5 ? 4 : 2 })));
+  ok(B.callouts(B.stats([eighteen])).some((c) => c.key === 'par-5'), 'four par 5s at +2 against par everywhere else: par 5s are the hardest');
+}
