@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://i.ytimg.com; connect-src 'self' https://api.github.com; frame-src https://www.youtube-nocookie.com; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <title>The H Golf · Shot Tracker</title>
-<meta name="description" content="The H Golf shot tracker for the family: launch monitor sessions, per-club averages, carry gapping, dispersion, progress, and tips and drills.">
+<meta name="description" content="The H Golf shot tracker for the family: range sessions club by club, progress, practice targets and drills, a stat book for rounds on the course, and a game on real courses played with your own shots.">
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#ffffff">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="The H Golf">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -57,6 +57,8 @@
   --display:var(--font);
 }
 html{-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;scroll-padding-top:16px}
+/* on a phone the tab bar covers the bottom of the screen: a control reached with the keyboard stops above it */
+@media (max-width:1023px){html{scroll-padding-bottom:calc(88px + env(safe-area-inset-bottom))}}
 body{background:var(--bg);color:var(--ink);font-family:var(--font);font-optical-sizing:auto;font-size:18px;font-weight:450;line-height:1.5;min-height:100vh;padding-bottom:calc(104px + env(safe-area-inset-bottom));overflow-x:hidden;overflow-wrap:break-word;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility}
 ::selection{background:rgba(14,143,89,.22);color:var(--ink)}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -71,18 +73,16 @@ h4{font-size:1.1rem;line-height:1.3;font-weight:700}
 
 /* ----- App bar (phones): white, with the brand and the players ----- */
 header.top{position:relative;color:var(--ink);background:var(--surface);border-bottom:1px solid var(--line);padding:calc(14px + env(safe-area-inset-top)) 0 16px}
-header.top::after{display:none}
 .top-inner{position:relative;max-width:760px;margin:0 auto;padding:0 16px}
 .brand{display:flex;align-items:center;gap:13px}
 .logo{flex:none;width:44px;height:44px;border-radius:12px}
 .brand-text{display:flex;flex-direction:column;line-height:1.15;font-size:inherit;font-weight:inherit;letter-spacing:0;color:var(--ink)}
 .brand-name{font-family:var(--display);font-size:1.35rem;font-weight:800;letter-spacing:-.03em}
-.brand-the{font-weight:inherit;color:inherit}
 .brand-sub{margin-top:1px;font-size:16px;font-weight:550;letter-spacing:0;color:var(--muted)}
 .players{display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;gap:4px;margin-top:16px;padding:4px;border-radius:14px;background:var(--soft-2)}
 .players button{min-height:48px;border:0;border-radius:11px;background:transparent;color:var(--ink-2);font-size:1.05rem;font-weight:650;letter-spacing:-.01em;cursor:pointer;padding:8px;transition:background-color .2s,color .2s,box-shadow .2s}
 @media (hover:hover){.players button:hover{background:rgba(255,255,255,.65);color:var(--ink)}}
-.players button[aria-pressed="true"]{background:var(--surface);color:var(--ink);font-weight:750;box-shadow:0 1px 2px rgba(16,24,40,.1),0 1px 3px rgba(16,24,40,.08)}
+.players button[aria-pressed="true"]{background:var(--surface);color:var(--g700);font-weight:750;box-shadow:inset 0 0 0 2px var(--g600),0 1px 2px rgba(16,24,40,.1)}
 .players button:focus-visible{outline:3px solid var(--g500);outline-offset:2px}
 .who{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;min-height:30px}
 .who:empty{display:none}
@@ -109,12 +109,11 @@ main{max-width:760px;margin:0 auto;padding:0 16px;position:relative}
 .row-between h2{margin:34px 0 14px}
 .row-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
 .filters{display:flex;flex-direction:column;gap:6px;margin:24px 0 18px}
-.sec-sub{font-size:16px;color:var(--muted);margin:-6px 0 12px}
 
 /* ----- Form controls ----- */
 label,.label{display:block;font-size:16px;font-weight:650;color:var(--ink-2);margin-bottom:6px}
-input,select,textarea{width:100%;font-size:1.05rem;background:var(--surface);border:1.5px solid var(--line-2);border-radius:12px;padding:12px 14px;min-height:54px;box-shadow:0 1px 2px rgba(16,24,40,.05),inset 0 1px 0 rgba(255,255,255,.6);transition:border-color .15s,box-shadow .15s}
-@media (hover:hover){input:hover,select:hover,textarea:hover{border-color:var(--border-strong)}}
+input,select,textarea{width:100%;font-size:1.05rem;background:var(--surface);border:1.5px solid var(--border-strong);border-radius:12px;padding:12px 14px;min-height:54px;box-shadow:0 1px 2px rgba(16,24,40,.05),inset 0 1px 0 rgba(255,255,255,.6);transition:border-color .15s,box-shadow .15s}
+@media (hover:hover){input:hover,select:hover,textarea:hover{border-color:var(--muted)}}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--g500);box-shadow:var(--ring)}
 select{appearance:none;-webkit-appearance:none;padding-right:48px;font-weight:650;cursor:pointer;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230b7a4b' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
@@ -126,14 +125,14 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
 .req{color:var(--warn)}
 .chips{display:flex;flex-wrap:wrap;gap:10px}
-.chip{display:inline-flex;align-items:center;justify-content:center;font-size:1.05rem;font-weight:650;padding:8px 18px;min-height:48px;min-width:60px;border-radius:999px;border:1.5px solid var(--line-2);background:var(--surface);color:var(--ink-2);cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.05);transition:background-color .15s,border-color .15s,color .15s,box-shadow .15s,transform .1s}
+.chip{display:inline-flex;align-items:center;justify-content:center;font-size:1.05rem;font-weight:650;padding:8px 18px;min-height:48px;min-width:60px;border-radius:999px;border:1.5px solid var(--border-strong);background:var(--surface);color:var(--ink-2);cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.05);transition:background-color .15s,border-color .15s,color .15s,box-shadow .15s,transform .1s}
 @media (hover:hover){.chip:hover{border-color:var(--g400);color:var(--g700)}}
 .chip:active{transform:translateY(1px)}
 .chip[aria-pressed="true"]{background:var(--g600);border-color:var(--g600);color:#fff;font-weight:700;box-shadow:none}
 .seg{display:inline-flex;gap:4px;padding:4px;border-radius:14px;background:var(--soft-2);max-width:100%}
 .seg button{border:0;border-radius:11px;background:transparent;color:var(--ink-2);font-weight:650;padding:8px 16px;min-height:46px;font-size:1rem;cursor:pointer;transition:background-color .15s,color .15s,box-shadow .15s}
 @media (hover:hover){.seg button:hover{background:rgba(255,255,255,.75)}}
-.seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);font-weight:750;box-shadow:0 1px 2px rgba(16,24,40,.1),0 1px 3px rgba(16,24,40,.08)}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--g700);font-weight:750;box-shadow:inset 0 0 0 2px var(--g600),0 1px 2px rgba(16,24,40,.1)}
 .lr{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:700;font-size:1.05rem;letter-spacing:-.005em;padding:12px 20px;min-height:52px;border-radius:12px;border:1.5px solid transparent;background-color:var(--g600);background-image:none;color:#fff;cursor:pointer;text-decoration:none;text-align:center;box-shadow:0 1px 2px rgba(16,24,40,.16);transition:transform .1s,box-shadow .15s,background-color .15s,filter .15s}
 @media (hover:hover){.btn:hover{background-color:var(--g700)}.btn.primary:hover{background-color:var(--g700)}}
@@ -351,7 +350,6 @@ details.more[open]>summary::after{transform:rotate(-135deg) translate(-2px,-2px)
 .gm-mo-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px 0}
 .gm-mo-arm{flex:1 1 auto;min-height:52px;font-size:1.08rem}
 .gm-mo-arm[aria-pressed="true"]{background:transparent;border-color:rgba(255,255,255,.55);color:#fff}
-.gm-mo-note{padding:6px 12px 0}
 .gm-mo-safe{flex:1 1 auto;min-width:0;font-size:16px;line-height:1.35;color:rgba(255,255,255,.88)}
 .gm-mo-ask{margin:10px 12px 0;padding:12px 14px;border-radius:13px;background:rgba(0,0,0,.22);box-shadow:inset 0 0 0 1px rgba(255,255,255,.16)}
 .gm-mo-ask .t{font-weight:750;font-size:1.02rem;margin-bottom:4px}
@@ -476,7 +474,6 @@ body.lv-open{overflow:hidden}
 .drill li::marker{color:var(--g600);font-weight:700}
 .reps{margin:8px 0 12px}
 .lesson{background:linear-gradient(180deg,var(--surface),var(--g50));background-color:var(--g50)}
-.lib-title{margin-top:30px}
 .look .ico{width:20px;height:20px}
 
 /* ----- Sessions ----- */
@@ -526,14 +523,14 @@ body.lv-open{overflow:hidden}
 /* ----- Bottom tab bar (phones), tooltip, toast ----- */
 nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;background:rgba(255,255,255,.9);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-top:1px solid rgba(16,24,40,.08);box-shadow:0 -14px 34px -22px rgba(16,24,40,.4);display:grid;grid-template-columns:repeat(6,minmax(0,1fr));padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
 nav.tabs button{position:relative;background:none;border:0;color:var(--muted);font-size:16px;font-weight:650;letter-spacing:-.01em;min-height:70px;padding:4px 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;cursor:pointer;border-radius:14px;min-width:0;white-space:nowrap;transition:color .2s}
-nav.tabs .ti{display:flex;align-items:center;justify-content:center;width:58px;height:32px;border-radius:999px;transition:background-color .2s,color .2s,box-shadow .2s}
+nav.tabs .ti{display:flex;align-items:center;justify-content:center;width:58px;max-width:100%;height:32px;border-radius:999px;transition:background-color .2s,color .2s,box-shadow .2s}
 nav.tabs button svg{width:24px;height:24px}
 @media (hover:hover){nav.tabs button:hover{color:var(--g700)}}
-nav.tabs button[aria-selected="true"]{color:var(--ink);font-weight:750}
-nav.tabs button[aria-selected="true"] .ti{background:var(--accent-soft);color:var(--g700)}
-nav.tabs button[aria-selected="true"]::before{content:none}
-nav.tabs.compact button:not([aria-selected="true"]) .tl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-@media (max-width:400px){nav.tabs button{font-size:15px;letter-spacing:-.02em}}
+nav.tabs button[aria-current="page"]{color:var(--ink);font-weight:750}
+nav.tabs button[aria-current="page"] .ti{background:var(--accent-soft);color:var(--g700)}
+nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media (max-width:400px){nav.tabs button{letter-spacing:-.02em}}
+@media (max-width:1023px){nav.tabs.compact{display:flex}nav.tabs.compact button{flex:1 1 0}nav.tabs.compact button[aria-current="page"]{flex:0 0 auto;padding:4px 6px}}
 @media (min-width:760px) and (max-width:1023px){nav.tabs{padding-left:calc(50vw - 360px);padding-right:calc(50vw - 360px)}}
 .tip{position:fixed;z-index:60;max-width:260px;background:rgba(16,24,40,.96);color:#fff;border-radius:13px;padding:10px 14px;font-size:16px;line-height:1.4;pointer-events:none;box-shadow:0 14px 34px rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.08)}
 .tip .tv{font-weight:700;font-size:17px}
@@ -605,9 +602,8 @@ nav.tabs.compact button:not([aria-selected="true"]) .tl{position:absolute;width:
 /* ----- Goals pinned at the top of every tab: personal goals and goals from a coach ----- */
 .goals-bar{position:relative;z-index:2;margin:16px 0 8px}
 .gb{position:relative;overflow:hidden;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:16px 16px 14px;box-shadow:var(--shadow)}
-.gb::before{display:none}
-.gb-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.gb-title{display:flex;align-items:center;gap:11px;min-width:0;overflow-wrap:anywhere;font-family:var(--display);font-size:1.15rem;font-weight:750;color:var(--ink);letter-spacing:-.02em}
+.gb-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.gb-title{display:flex;align-items:center;gap:11px;flex:1 1 auto;min-width:min(100%,8em);overflow-wrap:anywhere;font-family:var(--display);font-size:1.15rem;font-weight:750;color:var(--ink);letter-spacing:-.02em}
 .gb-ico{flex:none;display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:11px;background:var(--accent-soft);color:var(--g700)}
 .gb-list{list-style:none;margin-top:6px}
 .gb-item{display:flex;align-items:flex-start;gap:12px;padding:12px 0 6px;border-top:1px solid var(--line)}
@@ -640,10 +636,10 @@ nav.tabs.compact button:not([aria-selected="true"]) .tl{position:absolute;width:
 .gh-steps{margin:10px 0 14px 1.3em;font-size:17px}
 .gh-steps li{padding:4px 0}
 .gh-steps a{color:var(--accent);font-weight:700}
+.gh-msg{margin-top:12px;font-size:17px;font-weight:600;color:var(--warn)}
 
 /* ----- Practice: numbers to aim for at the range, a live shot check, then tips ----- */
 .hero{position:relative;overflow:hidden;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:22px 20px 20px;margin:24px 0 18px;box-shadow:var(--shadow)}
-.hero::after{display:none}
 .hero h2{margin:0 0 6px;color:var(--ink);font-size:1.7rem}
 .hero p{position:relative;color:var(--ink-2);font-size:17px;max-width:30em}
 .hero-art{position:absolute;right:16px;top:16px;width:84px;height:auto;color:var(--g600);opacity:.18;pointer-events:none}
@@ -705,11 +701,14 @@ nav.tabs.compact button:not([aria-selected="true"]) .tl{position:absolute;width:
 /* ----- Empty and loading states ----- */
 .empty-card{text-align:center;padding:30px 20px 28px;margin-top:24px}
 .empty-art{display:block;width:190px;max-width:70%;height:auto;margin:0 auto 16px}
+.empty-art .ea-sky{fill:var(--g100)}.empty-art .ea-ground{fill:var(--g150)}.empty-art .ea-green{fill:var(--g200)}
+.empty-art .ea-pole{stroke:var(--g700)}.empty-art .ea-flag{fill:var(--accent)}.empty-art .ea-path{fill:none;stroke:var(--g500)}
+.empty-art .ea-hole{fill:var(--g800)}.empty-art .ea-ball{fill:var(--surface);stroke:var(--g700)}
 .empty-card h3{font-family:var(--display);font-size:1.4rem;font-weight:750;margin-bottom:8px}
 .empty-card p{max-width:28em;margin:0 auto}
 .empty-card p+p{margin-top:8px}
 .skel{margin-top:24px}
-.sk{display:block;border-radius:10px;background:linear-gradient(90deg,#e8e5dc 0%,#f5f3ee 45%,#e8e5dc 90%);background-size:300% 100%;animation:sk 1.4s ease-in-out infinite}
+.sk{display:block;border-radius:10px;background:linear-gradient(90deg,var(--soft-2) 0%,var(--soft) 45%,var(--soft-2) 90%);background-size:300% 100%;animation:sk 1.4s ease-in-out infinite}
 @keyframes sk{0%{background-position:100% 0}100%{background-position:0 0}}
 .sk-title{height:24px;width:55%}
 .sk-line{height:16px;margin-top:14px}
@@ -778,7 +777,6 @@ nav.tabs.compact button:not([aria-selected="true"]) .tl{position:absolute;width:
 .da .da-grip{stroke:#2b3a33;stroke-width:4.6;stroke-linecap:round}
 .da .da-head{fill:#3d4a43;stroke:#3d4a43}
 .da .da-ball{fill:#fff;stroke:#55625a;stroke-width:1.6}
-.da .da-ghost{fill:none;stroke:#9aa79f;stroke-width:1.4;stroke-dasharray:2 2}
 .da .da-tee{fill:#d9a441;stroke:#b07f22;stroke-width:.8}
 .da .da-towel{fill:#3b6fb0}
 .da .da-towel2{stroke:#fff;stroke-width:1.6}
@@ -816,7 +814,6 @@ nav.tabs.compact button:not([aria-selected="true"]) .tl{position:absolute;width:
 .da .da-bracket{fill:none;stroke:#f2c94c;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 .da .da-shutter{fill:#fff;stroke:#2b3a33;stroke-width:2.5}
 .da .da-bubble{fill:#e3f1e8;stroke:#9fd0b2;stroke-width:2}
-.da .da-lens{fill:#2b3a33}
 .da .da-seg{fill:#d6ebde}
 .da .da-seg.on{fill:#17744c}
 .da .da-letter{fill:#fff;stroke:#c4e2cf;stroke-width:2}
@@ -838,7 +835,7 @@ nav.tabs.compact button:not([aria-selected="true"]) .tl{position:absolute;width:
 .pv{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-top:18px;padding:4px;border-radius:14px;background:var(--soft-2)}
 .pv button{min-height:48px;border:0;border-radius:11px;background:transparent;color:var(--ink-2);font-weight:650;font-size:1.05rem;cursor:pointer;transition:background-color .2s,color .2s}
 @media (hover:hover){.pv button:hover{background:rgba(255,255,255,.65);color:var(--ink)}}
-.pv button[aria-pressed="true"]{background:var(--surface);color:var(--ink);font-weight:750;box-shadow:0 1px 2px rgba(16,24,40,.1),0 1px 3px rgba(16,24,40,.08)}
+.pv button[aria-pressed="true"]{background:var(--surface);color:var(--g700);font-weight:750;box-shadow:inset 0 0 0 2px var(--g600),0 1px 2px rgba(16,24,40,.1)}
 .pv button:focus-visible{outline:3px solid var(--g500);outline-offset:2px}
 .rv-teaser{margin:0 0 16px}
 /* ----- Swing reviews ----- */
@@ -932,9 +929,7 @@ nav.tabs.compact button:not([aria-selected="true"]) .tl{position:absolute;width:
 @media (min-width:1024px){
   body{display:grid;grid-template-columns:276px minmax(0,1fr);padding-bottom:0;background:var(--bg)}
   .side{position:sticky;top:0;height:100vh;overflow-y:auto;display:flex;flex-direction:column;background:var(--surface);color:var(--ink);box-shadow:inset -1px 0 0 var(--line);scrollbar-width:thin;scrollbar-color:rgba(16,24,40,.2) transparent}
-  .side::after{display:none}
   header.top{background:none;border-bottom:0;padding:28px 0 6px;overflow:visible}
-  header.top::after{display:none}
   .top-inner{max-width:none;padding:0 20px}
   .brand-name{font-size:1.4rem}
   .players{margin-top:24px}
@@ -945,10 +940,10 @@ nav.tabs.compact button:not([aria-selected="true"]) .tl{position:absolute;width:
   nav.tabs .ti{width:38px;height:38px;border-radius:10px;background:var(--soft);box-shadow:none}
   nav.tabs button svg{width:21px;height:21px}
   nav.tabs button:hover{background:var(--soft);color:var(--ink)}
-  nav.tabs button[aria-selected="true"]{background:var(--accent-soft);color:var(--g700);font-weight:700;box-shadow:none}
-  nav.tabs button[aria-selected="true"] .ti{background:var(--g600);color:#fff;box-shadow:none}
-  nav.tabs button[aria-selected="true"]::before{content:"";position:absolute;top:50%;left:-14px;width:4px;height:26px;margin:-13px 0 0;border-radius:0 4px 4px 0;background:var(--g600)}
-  nav.tabs.compact button:not([aria-selected="true"]) .tl{position:static;width:auto;height:auto;overflow:visible;clip:auto}
+  nav.tabs button[aria-current="page"]{background:var(--accent-soft);color:var(--g700);font-weight:700;box-shadow:none}
+  nav.tabs button[aria-current="page"] .ti{background:var(--g600);color:#fff;box-shadow:none}
+  nav.tabs button[aria-current="page"]::before{content:"";position:absolute;top:50%;left:-14px;width:4px;height:26px;margin:-13px 0 0;border-radius:0 4px 4px 0;background:var(--g600)}
+  nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{position:static;width:auto;height:auto;overflow:visible;clip:auto}
   nav.tabs button:focus-visible{outline:3px solid var(--g500);outline-offset:-3px}
   main{max-width:none;width:100%;margin:0;padding:34px clamp(28px,4vw,56px) 72px}
   main>*{max-width:880px;margin-left:auto;margin-right:auto}
@@ -977,10 +972,11 @@ nav.tabs.compact button:not([aria-selected="true"]) .tl{position:absolute;width:
 @media (min-width:640px){.sum-hero,.gm-hero{margin:-24px -24px 20px;padding:24px 24px 22px}}
 @media (max-width:359px){.sum-hero,.gm-hero{margin:-16px -14px 16px;padding:16px 14px 16px}}
 .sum-hero .card-title,.gm-hero .card-title{font-family:var(--display);font-size:1.35rem;font-weight:750;letter-spacing:-.02em;color:var(--ink)}
-/* ----- The page's title (computers only: on a phone the tab bar says where you are) ----- */
-.page-head{display:none}
+/* ----- The page's title (shown on computers; on a phone the tab bar says where you are, and
+   the title is kept for screen readers, as the heading the tab's own headings sit under) ----- */
+.page-head{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (min-width:1024px){
-  .page-head{display:block;margin-top:4px;margin-bottom:24px}
+  .page-head{position:static;width:auto;height:auto;overflow:visible;clip:auto;white-space:normal;display:block;margin-top:4px;margin-bottom:24px}
   #view-sessions>.row-between{justify-content:flex-end}
   #view-sessions>.row-between>h2{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   .hero .hero-k{display:none}
@@ -1186,19 +1182,19 @@ nav.tabs.compact button:not([aria-selected="true"]) .tl{position:absolute;width:
         <path d="M31.2 14.6V6.2" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
         <path d="M32 5.6l7.4 3-7.4 3z" fill="#fff"/>
       </svg>
-      <h1 class="brand-text"><span class="brand-name"><span class="brand-the">The</span> H Golf</span><span class="brand-sub">Shot Tracker</span></h1>
+      <h1 class="brand-text"><span class="brand-name">The H Golf</span> <span class="brand-sub">Shot Tracker</span></h1>
     </div>
     <div class="players" id="players" role="group" aria-label="Whose shots"></div>
     <p class="who" id="who"></p>
   </div>
 </header>
-<nav class="tabs" role="tablist" aria-label="Sections">
-  <button role="tab" data-action="tab" data-tab="stats" aria-selected="true"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span><span class="tl">Stats</span></button>
-  <button role="tab" data-action="tab" data-tab="progress" aria-selected="false"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg></span><span class="tl">Progress</span></button>
-  <button role="tab" data-action="tab" data-tab="tips" aria-selected="false"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg></span><span class="tl">Practice</span></button>
-  <button role="tab" data-action="tab" data-tab="rounds" aria-selected="false"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.5h11a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-11z"/><path d="M8.5 3.5v17"/><path d="M11.5 8.5h4M11.5 12h4"/></svg></span><span class="tl">Rounds</span></button>
-  <button role="tab" data-action="tab" data-tab="game" aria-selected="false"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 19.5V3.5l9 3.8-9 3.8"/><ellipse cx="8" cy="19.8" rx="5.5" ry="1.7"/></svg></span><span class="tl">Game</span></button>
-  <button role="tab" data-action="tab" data-tab="sessions" aria-selected="false"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg></span><span class="tl">Sessions</span></button>
+<nav class="tabs" aria-label="Sections">
+  <button type="button" data-action="tab" data-tab="stats" aria-current="page"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span><span class="tl">Stats</span></button>
+  <button type="button" data-action="tab" data-tab="progress"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg></span><span class="tl">Progress</span></button>
+  <button type="button" data-action="tab" data-tab="tips"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg></span><span class="tl">Practice</span></button>
+  <button type="button" data-action="tab" data-tab="rounds"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.5h11a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-11z"/><path d="M8.5 3.5v17"/><path d="M11.5 8.5h4M11.5 12h4"/></svg></span><span class="tl">Rounds</span></button>
+  <button type="button" data-action="tab" data-tab="game"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 19.5V3.5l9 3.8-9 3.8"/><ellipse cx="8" cy="19.8" rx="5.5" ry="1.7"/></svg></span><span class="tl">Game</span></button>
+  <button type="button" data-action="tab" data-tab="sessions"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg></span><span class="tl">Sessions</span></button>
 </nav>
 </aside>
 
@@ -1230,6 +1226,6 @@ nav.tabs.compact button:not([aria-selected="true"]) .tl{position:absolute;width:
 <script src="js/book.js?v=f41ddde4"></script>
 <script src="js/club.js?v=ce5a3c40"></script>
 <script src="js/live.js?v=aa9bcfe3"></script>
-<script src="js/app.js?v=1978fc57"></script>
+<script src="js/app.js?v=7bd62660"></script>
 </body>
 </html>

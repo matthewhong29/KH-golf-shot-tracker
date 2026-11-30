@@ -1,0 +1,145 @@
+#!/usr/bin/env node
+// Checks the page against the design's rules in a browser: every player and every tab, at 320 and
+// 390 px (a phone) and 1280 px (a computer). It fails on errors in the console, sideways scrolling,
+// visible text under 16px (chart labels included), tap targets under 44px tall or 24px wide (inline
+// links in a sentence excepted), and text under WCAG AA contrast (4.5:1, or 3:1 for large text;
+// switched-off buttons excepted). Needs Playwright (preinstalled in Claude's cloud sessions).
+// Usage: node scripts/ui-check.js [--players dad,brother] [--tabs stats,game] [--widths 390]
+//        (PORT=8815 to choose the port)
+'use strict';
+const path = require('path');
+const http = require('http');
+const { spawn } = require('child_process');
+
+const ROOT = path.join(__dirname, '..');
+const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
+const BASE = `http://localhost:${PORT}/`;
+const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return i > 0 && process.argv[i + 1] ? process.argv[i + 1].split(',') : def; };
+const PLAYERS = arg('players', ['dad', 'matthew', 'brother']);
+const TABS = arg('tabs', ['stats', 'progress', 'tips', 'rounds', 'game', 'sessions']);
+const WIDTHS = arg('widths', ['320', '390', '1280']).map(Number);
+const BLOCKED = /fonts\.googleapis\.com|fonts\.gstatic\.com|i\.ytimg\.com|youtube/;
+
+// Runs in the page: what breaks the rules on screen now.
+function audit(W) {
+  const out = { scroll: 0, overflow: [], small: [], taps: [], contrast: [] };
+  const shown = (el) => {
+    if (!el.getClientRects().length || el.closest('[hidden]')) return false;
+    const s = getComputedStyle(el), b = el.getBoundingClientRect();
+    return s.visibility !== 'hidden' && s.display !== 'none' && b.width > 1 && b.height > 1; // a 1px box is for screen readers
+  };
+  const name = (el) => {
+    const parts = [];
+    for (let e = el, i = 0; e && i < 3 && e !== document.body; i++, e = e.parentElement) {
+      let s = e.tagName.toLowerCase();
+      if (e.id) { parts.unshift(s + '#' + e.id); break; }
+      const c = (typeof e.className === 'string' ? e.className : (e.className && e.className.baseVal) || '').trim().split(/\s+/).filter(Boolean).slice(0, 2).join('.');
+      parts.unshift(c ? s + '.' + c : s);
+    }
+    return parts.join('>');
+  };
+  const own = (el) => Array.prototype.filter.call(el.childNodes, (n) => n.nodeType === 3).map((n) => n.textContent).join('').replace(/\s+/g, ' ').trim();
+  const inScroller = (el) => { for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) if (/(auto|scroll|hidden|clip)/.test(getComputedStyle(p).overflowX)) return true; return false; };
+  const all = Array.from(document.querySelectorAll('body *')).filter((el) => !el.closest('.tip,.toast'));
+  out.scroll = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - W;
+  for (const el of all) {
+    if (!shown(el)) continue;
+    const b = el.getBoundingClientRect();
+    if ((b.right > W + 1 || b.left < -1) && !inScroller(el)) {
+      const p = el.parentElement && el.parentElement.getBoundingClientRect();
+      if (p && (p.right > W + 1 || p.left < -1) && el.parentElement !== document.body) continue; // the outermost only
+      out.overflow.push(`${name(el)} (${Math.round(b.left)}–${Math.round(b.right)}px)`);
+    }
+  }
+  for (const el of all) {
+    const svg = el instanceof SVGElement;
+    const t = svg ? (/^(text|tspan)$/.test(el.tagName) ? el.textContent.trim() : '') : own(el);
+    if (!t || !shown(el)) continue;
+    let px = parseFloat(getComputedStyle(el).fontSize);
+    if (svg) { const m = el.getScreenCTM(); if (m) px *= Math.hypot(m.a, m.b); }
+    if (px < 15.95) out.small.push([name(el) + ' ' + Math.round(px * 10) / 10 + 'px', t.slice(0, 30)]);
+  }
+  for (const el of document.querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea, summary, [role=button], [tabindex]:not([tabindex="-1"])')) {
+    if (!shown(el) || el.closest('.tip')) continue;
+    if (el.tagName === 'A' && getComputedStyle(el).display === 'inline') continue; // a link in a sentence
+    let b = el.getBoundingClientRect();
+    if (el.matches('input[type=checkbox],input[type=radio]') && el.closest('label')) b = el.closest('label').getBoundingClientRect();
+    if (b.height < 43.5 || b.width < 23.5) out.taps.push([name(el) + (b.height < 43.5 ? ' under 44px tall' : ' under 24px wide'), `${Math.round(b.width)}×${Math.round(b.height)} “${(el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 30)}”`]);
+  }
+  const rgba = (c) => { const m = /rgba?\(([^)]+)\)/.exec(c); if (!m) return null; const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 }; };
+  const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
+  const over = (top, bot) => ({ r: top.r * top.a + bot.r * (1 - top.a), g: top.g * top.a + bot.g * (1 - top.a), b: top.b * top.a + bot.b * (1 - top.a), a: 1 });
+  const ground = (el) => {
+    const layers = [];
+    for (let e = el; e; e = e.parentElement) { const c = rgba(getComputedStyle(e).backgroundColor); if (c && c.a > 0) { layers.push(c); if (c.a >= 1) break; } }
+    let c = { r: 255, g: 255, b: 255, a: 1 };
+    for (let i = layers.length - 1; i >= 0; i--) c = over(layers[i], c);
+    return c;
+  };
+  for (const el of all) {
+    if (el instanceof SVGElement) continue;
+    const t = own(el);
+    if (!t || !shown(el) || el.closest('button:disabled,[aria-disabled=true]')) continue; // a switched-off control is exempt
+    const s = getComputedStyle(el);
+    let fg = rgba(s.color); if (!fg) continue;
+    let op = 1; for (let e = el; e; e = e.parentElement) op *= parseFloat(getComputedStyle(e).opacity);
+    const bg = ground(el);
+    fg = over({ r: fg.r, g: fg.g, b: fg.b, a: fg.a * op }, bg);
+    const L1 = lum(fg), L2 = lum(bg), ratio = (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05);
+    const px = parseFloat(s.fontSize), large = px >= 24 || (px >= 18.66 && parseInt(s.fontWeight, 10) >= 700);
+    if (ratio < (large ? 3 : 4.5) - 0.005) out.contrast.push([name(el) + ` needs ${large ? 3 : 4.5}:1`, `${Math.round(ratio * 100) / 100}:1 “${t.slice(0, 30)}”`]);
+  }
+  return out;
+}
+
+(async () => {
+  const { chromium } = require('playwright');
+  const srv = spawn('python3', ['-m', 'http.server', String(PORT)], { cwd: ROOT, stdio: 'ignore' });
+  const stop = () => { try { srv.kill(); } catch (e) { /* gone */ } };
+  process.on('exit', stop);
+  await new Promise((res, rej) => { const t0 = Date.now(); const go = () => http.get(BASE, (r) => { r.resume(); res(); }).on('error', () => (Date.now() - t0 > 8000 ? rej(new Error('the server didn’t start')) : setTimeout(go, 120))); go(); });
+  const browser = await chromium.launch();
+  const found = {}; // rule -> what -> { where: [...], eg }: one line for each element, with an example
+  const add = (rule, what, where, eg) => { found[rule] = found[rule] || {}; const f = (found[rule][what] = found[rule][what] || { where: [], eg }); if (f.where.indexOf(where) < 0) f.where.push(where); };
+  try {
+    for (const w of WIDTHS) {
+      for (const pid of PLAYERS) {
+        const phone = w < 1024;
+        const ctx = await browser.newContext(Object.assign({ viewport: { width: w, height: phone ? 844 : 860 }, deviceScaleFactor: 1, serviceWorkers: 'block' }, phone ? { isMobile: true, hasTouch: true } : {}));
+        await ctx.route(BLOCKED, (r) => r.abort());
+        await ctx.route(/api\.github\.com/, (r) => r.abort()); // never the real GitHub (there's no key here anyway)
+        const page = await ctx.newPage();
+        let tab = 'load';
+        page.on('pageerror', (e) => add('console errors', e.message.split('\n')[0], `${pid} ${tab} @${w}`));
+        page.on('console', (m) => { if (m.type() === 'error' && !BLOCKED.test((m.location() || {}).url || '') && !BLOCKED.test(m.text())) add('console errors', m.text().split('\n')[0].slice(0, 160), `${pid} ${tab} @${w}`); });
+        await page.goto(`${BASE}?player=${pid}#stats`, { waitUntil: 'load' });
+        await page.waitForTimeout(1200);
+        for (tab of TABS) {
+          await page.evaluate((t) => document.querySelector(`nav.tabs button[data-tab="${t}"]`).click(), tab);
+          await page.waitForTimeout(600);
+          await page.evaluate(() => window.scrollTo(0, 0));
+          const r = await page.evaluate(audit, w);
+          const where = `${pid} ${tab} @${w}`;
+          if (r.scroll > 1) add('sideways scroll', `the page is ${r.scroll}px wider than the screen${r.overflow.length ? ': ' + r.overflow.slice(0, 2).join(', ') : ''}`, where);
+          r.small.forEach((x) => add('text under 16px', x[0], where, x[1]));
+          r.taps.forEach((x) => add('tap targets under 44px', x[0], where, x[1]));
+          r.contrast.forEach((x) => add('contrast under AA', x[0], where, x[1]));
+        }
+        await ctx.close();
+      }
+    }
+  } finally {
+    await browser.close();
+    stop();
+  }
+  const rules = Object.keys(found);
+  let n = 0;
+  for (const rule of rules) {
+    const items = Object.entries(found[rule]);
+    n += items.length;
+    console.log(`\n✗ ${rule} (${items.length})`);
+    items.forEach(([what, f]) => console.log(`  ${what}${f.eg ? ` (e.g. ${f.eg})` : ''}\n      ${f.where.length > 4 ? f.where.slice(0, 4).join(', ') + ` and ${f.where.length - 4} more` : f.where.join(', ')}`));
+  }
+  console.log(n ? `\n${n} problems` : `\n✓ ${PLAYERS.length} players × ${TABS.length} tabs × ${WIDTHS.join(', ')}px: no console errors, sideways scroll, small text, small tap targets or low contrast`);
+  process.exit(n ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

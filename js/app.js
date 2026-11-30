@@ -42,12 +42,15 @@
   let askedFor = urlPlayer();
   let playerId = C.resolvePlayer(players, urlPlayer(), lastPlayer());
   let bundle = null;            // this player's data file
-  let bundleStatus = 'loading'; // loading | fresh | offline | missing
+  let bundleStatus = 'loading'; // loading | fresh | offline (an older copy) | missing (no copy)
+  let bundleError = null;       // why the newest copy didn't load: { kind: 'offline' | 'http' | 'bad', status }
   let local = null;             // this player's edits on this device
   let data = null;              // merged view
-  // The tab open before a reload, kept for this browser tab only (a new visit opens on Stats).
+  // The tab is in the address (?player=dad#rounds), so a link or a reload opens on it; without
+  // one, the tab open before a reload, kept for this browser tab only (a new visit opens on Stats).
   const TAB_KEY = LS + '.tab', TAB_IDS = ['stats', 'progress', 'tips', 'rounds', 'game', 'sessions'];
-  function savedTab() { try { const t = sessionStorage.getItem(TAB_KEY); return TAB_IDS.indexOf(t) >= 0 ? t : 'stats'; } catch (e) { return 'stats'; } }
+  function hashTab() { const m = /^#([a-z]+)/.exec(window.location.hash || ''); return m && TAB_IDS.indexOf(m[1]) >= 0 ? m[1] : null; }
+  function savedTab() { const h = hashTab(); if (h) return h; try { const t = sessionStorage.getItem(TAB_KEY); return TAB_IDS.indexOf(t) >= 0 ? t : 'stats'; } catch (e) { return 'stats'; } }
   function saveTab(t) { try { sessionStorage.setItem(TAB_KEY, t); } catch (e) { /* private mode: it just opens on Stats */ } }
   const ui = freshUI();
 
@@ -99,12 +102,18 @@
     data = merge();
     gmApplyReset();
   }
+  // The address says whose page and which tab: ?player=dad#rounds. It's rewritten in place (the
+  // history entry keeps its state, which says when a session's details are open, unless the
+  // player changed).
   function setURL() {
     try {
-      const want = '?player=' + encodeURIComponent(playerId);
-      if (window.location.search !== want) history.replaceState(null, '', window.location.pathname + want + window.location.hash);
+      const q = '?player=' + encodeURIComponent(playerId), want = q + '#' + ui.tab;
+      if (window.location.search + window.location.hash !== want) history.replaceState(window.location.search === q ? history.state : null, '', window.location.pathname + want);
     } catch (e) { /* file:// or sandboxed */ }
   }
+  // A session's details open as a page of their own in the history, so Back closes them.
+  function pushSession(id) { try { history.pushState({ session: id }, '', window.location.pathname + '?player=' + encodeURIComponent(playerId) + '#sessions'); } catch (e) { /* sandboxed */ } }
+  function pushedSession() { try { return history.state && history.state.session ? String(history.state.session) : null; } catch (e) { return null; } }
   function switchPlayer(id) {
     if (!players.some((p) => p.id === id)) return;
     askedFor = null;
@@ -146,10 +155,10 @@
       sessions
     };
   }
-  function refresh() { data = merge(); render(); }
+  function refresh() { const spot = focusSpot(document.activeElement); data = merge(); render(); keepFocus(spot); }
   // Goals only change the goals bar, so that's all that's drawn again (a full redraw would
   // stop a shot in flight on the Game tab, or clear a number being typed).
-  function refreshGoals() { data = merge(); renderGoals(); }
+  function refreshGoals() { const spot = focusSpot(document.activeElement); data = merge(); renderGoals(); keepFocus(spot); }
   // New data that arrives while he's typing a number or in the middle of a swing waits until
   // he's done, so it never clears what he typed or resets the meter mid-swing.
   let refreshTimer = 0;
@@ -652,6 +661,7 @@
   // ---------------------------------------------------------------------------
   function render() {
     saveTab(ui.tab);
+    setURL();
     artStop();
     rpStop();
     gmStop();
@@ -660,11 +670,12 @@
     renderHeader();
     renderGoals();
     renderBanner();
-    $$('nav.tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === ui.tab)));
-    fitTabs();
+    // The sections are pages (each has its own address, like #rounds): the one shown is aria-current.
+    $$('nav.tabs button').forEach((b) => { if (b.dataset.tab === ui.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     $$('section.view').forEach((v) => { v.hidden = v.dataset.view !== ui.tab; });
     pageHead();
     ({ stats: renderStats, progress: renderProgress, tips: renderTips, rounds: renderRounds, game: renderGame, sessions: renderSessions })[ui.tab]();
+    fitTabs(); // after the tab is drawn: what it holds can change the phone's layout width
     lvSync();
   }
   // The page's title on a computer (the tab bar does this job on a phone).
@@ -685,12 +696,16 @@
   }
   // Six tabs: when a tab's name won't fit (a narrow phone, or a wide font), only the tab
   // you're on shows its name; the others keep their icons, and their names for screen readers.
+  // Narrower still (a phone zoomed to 200%), where that would squeeze the others under 30px,
+  // every tab shows just its icon.
   function fitTabs() {
     const nav = $('nav.tabs');
     if (!nav) return;
-    nav.classList.remove('compact');
+    nav.classList.remove('compact', 'bare');
     const tight = $$('.tl', nav).some((t) => t.getBoundingClientRect().width > t.parentElement.getBoundingClientRect().width - 4);
-    nav.classList.toggle('compact', tight);
+    if (!tight) return;
+    nav.classList.add('compact');
+    if ($$('button:not([aria-current="page"])', nav).some((b) => b.getBoundingClientRect().width < 30)) nav.classList.replace('compact', 'bare');
   }
   function renderHeader() {
     const box = $('#players');
@@ -699,7 +714,7 @@
     const pl = data.player || {};
     $('#who').innerHTML = [pl.level ? cap(pl.level) : '', C.isNum(pl.age) ? 'Age ' + pl.age : '', C.fmtHeight(pl.height_in)]
       .filter(Boolean).map((t) => `<span class="who-chip">${esc(t)}</span>`).join('');
-    document.title = playerName() + ' · The H Golf';
+    document.title = (PAGE_HEADS[ui.tab] ? PAGE_HEADS[ui.tab][0] + ' · ' : '') + playerName() + ' · The H Golf';
     const meta = $('meta[name="apple-mobile-web-app-title"]');
     if (meta) meta.setAttribute('content', playerName() + ' · Golf');
   }
@@ -711,7 +726,7 @@
     if (!el) return;
     const goals = data.goals || [];
     const active = goals.filter((g) => !g.done), done = goals.filter((g) => g.done);
-    const title = `<span class="gb-title"><span class="gb-ico">${icon('target')}</span>${esc(playerName())}’s goals</span>`;
+    const title = `<h3 class="gb-title"><span class="gb-ico">${icon('target')}</span>${esc(playerName())}’s goals</h3>`;
     if (ui.goalsEdit) {
       const row = (g) => `<li class="${g.done ? 'done' : ''}"><div class="gb-body"><span class="gb-text">${esc(g.text)}</span>${goalBadge(g)}</div>
         <button class="btn small ghost" data-action="goal-done" data-id="${esc(g.id)}">${g.done ? 'Undo' : 'Done'}</button>
@@ -736,8 +751,14 @@
       return;
     }
     if (!goals.length) {
+      // No copy of the file on this phone yet: its goals are still on their way (a line of
+      // skeleton), or couldn't come (no signal). Either way, no "add your first goal" prompt.
+      if (!bundle && bundleStatus === 'loading') {
+        el.innerHTML = `<div class="gb gb-loading" role="status"><div class="gb-head">${title}</div><span class="sr">Loading the goals</span><span class="sk sk-line" aria-hidden="true"></span><span class="sk sk-line short" aria-hidden="true"></span></div>`;
+        return;
+      }
       el.innerHTML = `<div class="gb gb-empty"><div class="gb-head">${title}<button class="btn small ghost" data-action="goals-edit">+ Add a goal</button></div>
-        <p class="gb-note">Add a goal from a coach, or one of your own, to keep it here as a reminder.</p></div>`;
+        <p class="gb-note">${!bundle ? `${esc(playerName())}’s goals aren’t on this phone yet: they come with his shots.` : 'Add a goal from a coach, or one of your own, to keep it here as a reminder.'}</p></div>`;
       return;
     }
     const shown = ui.goalsAll ? active : active.slice(0, GOALS_SHOWN);
@@ -803,19 +824,59 @@
     const bin = atob(String(b64).replace(/\s/g, ''));
     return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
   }
-  async function ghRequest(method, path, body, token) {
+  // raw: ask for the file itself (Accept: application/vnd.github.raw) and return its text.
+  async function ghRequest(method, path, body, token, raw) {
     const r = await fetch(`https://api.github.com/repos/${github.repo}/${path}`, {
       method, cache: 'no-store',
-      headers: Object.assign({ Authorization: 'Bearer ' + (token || ghToken()), Accept: 'application/vnd.github+json' },
+      headers: Object.assign({ Authorization: 'Bearer ' + (token || ghToken()), Accept: raw ? 'application/vnd.github.raw' : 'application/vnd.github+json' },
         body ? { 'Content-Type': 'application/json' } : {}),
       body: body ? JSON.stringify(body) : undefined
     });
     if (!r.ok) { const e = new Error('GitHub ' + r.status); e.status = r.status; throw e; }
-    return r.json();
+    return raw ? r.text() : r.json();
   }
+  // The file's text and its sha (which a save must name). Past 1 MB the contents API leaves the
+  // file out (no content, encoding "none"), so then it's fetched raw, keeping the sha from here.
   async function ghGetFile(file, token) {
-    const j = await ghRequest('GET', `contents/${file}?ref=${encodeURIComponent(github.branch)}&t=${Date.now()}`, null, token);
+    const path = `contents/${file}?ref=${encodeURIComponent(github.branch)}&t=${Date.now()}`;
+    const j = await ghRequest('GET', path, null, token);
+    if (typeof j.content !== 'string' || !j.content || j.encoding === 'none') return { text: await ghRequest('GET', path, null, token, true), sha: j.sha };
     return { text: b64decode(j.content), sha: j.sha };
+  }
+  // Ask the browser to keep this site's storage: in a Safari tab, WebKit may clear a site's data
+  // after 7 days without a visit, which would take goals and rounds not yet on GitHub, sessions
+  // added here, and the key. Asked when a key is saved, and at start when this phone holds
+  // changes that aren't saved anywhere else.
+  function keepStorage() {
+    try {
+      const st = navigator.storage;
+      if (st && st.persist && st.persisted) st.persisted().then((yes) => yes || st.persist()).catch(() => {});
+    } catch (e) { /* not offered here */ }
+  }
+  function unsavedHere() {
+    return players.some((p) => {
+      const l = loadJSON(LS + '.' + p.id + '.local'), bk = loadJSON(LS + '.' + p.id + '.book');
+      const g = l && typeof l === 'object' && l.goals && typeof l.goals === 'object' ? l.goals : {};
+      const goals = (Array.isArray(g.added) ? g.added.length : 0) + Object.keys(g.edits || {}).length + (Array.isArray(g.removed) ? g.removed.length : 0);
+      const sessions = l && Array.isArray(l.sessions) ? l.sessions.length : 0;
+      const rounds = bk && Array.isArray(bk.rounds) ? (bk.v !== 2 ? bk.rounds.length : Object.keys(bk.pending || {}).length + (Array.isArray(bk.gone) ? bk.gone.length : 0)) : 0;
+      return goals + sessions + rounds > 0;
+    });
+  }
+  // Can this key save to the repo? Any key can read a public repo, so reading proves nothing.
+  // Making a blob needs Contents: write, and makes no commit: no branch or file changes (the
+  // same small text every time, so it's one unreferenced object that GitHub tidies away).
+  function ghCanWrite(token) {
+    return ghRequest('POST', 'git/blobs', { content: 'The H Golf Shot Tracker: checking the key can save', encoding: 'utf-8' }, token)
+      .catch((e) => { if (e.status === 403 || e.status === 404) e.readOnly = true; throw e; });
+  }
+  // Why a key couldn't be added, in words that say what to change on GitHub.
+  function ghKeyText(e) {
+    const name = esc(github.repo.split('/')[1]);
+    if (e && e.readOnly) return `This key can read the repo but can’t save to it. On GitHub, edit the key: under Repository access pick ${name}, and under Permissions change Contents to “Read and write”. Then paste it here again.`;
+    if (e && e.status === 401) return 'GitHub didn’t accept the key. Check it was copied in full, or make a new one (it may have expired).';
+    if (e && (e.status === 403 || e.status === 404)) return `This key can’t open ${name}. On GitHub, edit the key and pick ${name} under Repository access.`;
+    return ghErrorText(e);
   }
   function ghErrorText(e) {
     if (e && e.status === 401) return 'GitHub didn’t accept the key. It may have expired; make a new one in Data & backup.';
@@ -960,29 +1021,48 @@
     return `<p class="gb-sync warn">Not on other phones yet. ${esc(ghError)} <button class="link-btn" data-action="gh-retry">Try again</button></p>`;
   }
 
+  function loadKind() { return (bundleError && bundleError.kind) || 'offline'; }
+  function whyNot() {
+    const k = loadKind();
+    return k === 'offline' ? 'No signal' : k === 'http' ? `The site answered ${bundleError.status || 'with an error'}` : 'The newest copy didn’t download properly';
+  }
+  function bannerHtml() {
+    if (bundleStatus !== 'offline' && bundleStatus !== 'missing') return '';
+    const who = esc(playerName()), file = esc(playerInfo().file), k = loadKind();
+    const again = ' <button type="button" class="link-btn" data-action="reload-data">Try again</button>';
+    if (bundleStatus === 'offline') {
+      return k === 'offline' ? `No signal: showing ${who}’s shots as this phone saved them last time.`
+        : `${whyNot()}, so this is the copy of ${who}’s shots this phone saved last time.${again}`;
+    }
+    if (data.sessions.length) return `${whyNot()}: only the sessions added on this phone are shown.${again}`;
+    if (window.location.protocol === 'file:') return `Couldn’t load ${file}. If you opened index.html straight from your computer, serve the folder instead (for example python3 -m http.server), or use Sessions → Data &amp; backup → Import JSON.`;
+    return k === 'offline' ? `No signal: ${who}’s shots aren’t on this phone yet.${again}`
+      : k === 'http' ? `Couldn’t load ${who}’s shots: the site answered ${bundleError.status || 'with an error'}.${again}`
+        : `${who}’s shots didn’t download properly.${again}`;
+  }
   function renderBanner() {
     const el = $('#banner');
-    let msg = '';
-    const file = playerInfo().file;
-    if (bundleStatus === 'missing') {
-      msg = data.sessions.length
-        ? `Couldn’t load ${file}, so only sessions saved on this device are shown.`
-        : `Couldn’t load ${file}. If you opened index.html straight from your computer, serve the folder instead (for example python3 -m http.server), or use Sessions → Data & backup → Import JSON.`;
-    } else if (bundleStatus === 'offline') {
-      msg = 'Offline: showing the last downloaded copy of the data.';
-    }
-    el.textContent = msg;
+    const msg = bannerHtml();
+    el.innerHTML = msg ? `<span>${msg}</span>` : ''; // one line of text, its button inline
     el.hidden = !msg;
   }
+  // The file's state for Data & backup: "Loaded data/dad_golf_data.json", or why not.
+  function fileStatusWords() {
+    if (bundleStatus === 'fresh') return 'Loaded';
+    if (bundleStatus === 'loading') return 'Loading';
+    if (bundleStatus === 'offline') return whyNot() + '. Showing this phone’s last copy of';
+    return loadKind() === 'offline' ? 'No signal, so this phone doesn’t have' : 'Couldn’t load';
+  }
+  // Its colours are the design's tokens (the .ea-* rules in index.html).
   const EMPTY_ART = `<svg class="empty-art" viewBox="0 0 200 130" aria-hidden="true">
-    <circle cx="100" cy="64" r="62" fill="#e3f1e8"/>
-    <path d="M14 108c28-15 58-21 88-21s58 6 84 21v6H14z" fill="#c4e2cf"/>
-    <ellipse cx="134" cy="98" rx="32" ry="7.5" fill="#9fd0b2"/>
-    <path d="M136 34v62" stroke="#0f5135" stroke-width="4" stroke-linecap="round"/>
-    <path d="M138.5 34l25 9.5-25 9.5z" fill="#f2c94c"/>
-    <path d="M34 104C44 40 92 24 115 88" fill="none" stroke="#187a4e" stroke-width="4.5" stroke-linecap="round" stroke-dasharray=".01 12"/>
-    <ellipse cx="136" cy="97.5" rx="5.5" ry="2" fill="#0f5135"/>
-    <circle cx="118" cy="94" r="6.5" fill="#fff" stroke="#0f5135" stroke-width="2.5"/>
+    <circle class="ea-sky" cx="100" cy="64" r="62"/>
+    <path class="ea-ground" d="M14 108c28-15 58-21 88-21s58 6 84 21v6H14z"/>
+    <ellipse class="ea-green" cx="134" cy="98" rx="32" ry="7.5"/>
+    <path class="ea-pole" d="M136 34v62" stroke-width="4" stroke-linecap="round"/>
+    <path class="ea-flag" d="M138.5 34l25 9.5-25 9.5z"/>
+    <path class="ea-path" d="M34 104C44 40 92 24 115 88" stroke-width="4.5" stroke-linecap="round" stroke-dasharray=".01 12"/>
+    <ellipse class="ea-hole" cx="136" cy="97.5" rx="5.5" ry="2"/>
+    <circle class="ea-ball" cx="118" cy="94" r="6.5" stroke-width="2.5"/>
   </svg>`;
   function skeleton() {
     return `<div class="skel" role="status"><span class="sr">Loading</span>
@@ -996,6 +1076,11 @@
   function sendTo(what) { return isMatthew() ? `send the ${what} to Claude` : `text the ${what} to Matthew`; }
   function emptyState(onSessionsTab) {
     if (bundleStatus === 'loading' && !data.sessions.length) return skeleton();
+    if (bundleStatus === 'missing' && window.location.protocol !== 'file:') {
+      return `<div class="card empty-card">${EMPTY_ART}<h3>Not on this phone yet</h3>
+        <p>${loadKind() === 'offline' ? `${esc(playerName())}’s shots load the first time the page opens with signal.` : `${esc(playerName())}’s shots didn’t load. Try again in a minute.`}</p>
+        <p><button type="button" class="btn small ghost" data-action="reload-data">Try again</button></p></div>`;
+    }
     return `<div class="card empty-card">${EMPTY_ART}<h3>No sessions yet</h3>
       <p>After a range session, ${sendTo('screen photos')}.</p>
       <p class="hint">${onSessionsTab ? 'Or tap “+ New session” to add shots yourself.' : 'You can also add shots yourself on the Sessions tab.'}</p></div>`;
@@ -1836,7 +1921,7 @@
     const off = ck.off == null ? null : (ck.dir === 'L' ? -Math.abs(ck.off) : Math.abs(ck.off));
     ck.result = C.checkShot(sel.pooled, c, { carry_yds: ck.carry, ball_speed_mph: ck.ball, launch_deg: ck.launch, offline_ft: off }, data.equipment);
     renderTips();
-    const r = $('#checkResult'); if (r) r.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const r = $('#checkResult'); if (r) r.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'center' });
   }
   function checkResultHtml(r) {
     const good = r.verdict === 'pure' || r.verdict === 'good';
@@ -4838,7 +4923,7 @@
   function renderData(el) {
     const c = localCounts();
     const file = playerInfo().file;
-    const status = { fresh: 'Loaded', offline: 'Offline, using the last downloaded copy of', missing: 'Couldn’t load', loading: 'Loading' }[bundleStatus];
+    const status = fileStatusWords();
     const parts = [];
     if (c.added) parts.push(`${c.added} added`);
     if (c.edited) parts.push(`${c.edited} edited`);
@@ -4863,10 +4948,11 @@
             <li>On GitHub, open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Settings → Fine-grained tokens → Generate new token</a>.</li>
             <li>Name it “Shot tracker”, set an expiration, and under <strong>Repository access</strong> pick <strong>Only select repositories → ${esc(github.repo.split('/')[1])}</strong>.</li>
             <li>Under <strong>Permissions</strong>, tap <strong>+ Add permissions</strong>, tick <strong>Contents</strong>, then change it from Read-only to <strong>Read and write</strong>. GitHub adds Metadata (read-only) by itself; leave it.</li>
-            <li>Set an expiration, tap <strong>Generate token</strong>, and copy it right away (GitHub shows it only once). Paste it here on each phone.</li>
+            <li>Tap <strong>Generate token</strong> and copy it right away (GitHub shows it only once). Paste it here on each phone.</li>
           </ol>
           <div class="field"><label for="ghTokenInput">GitHub key</label><input id="ghTokenInput" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…"></div>
           <button class="btn block" data-action="gh-connect">Save key on this phone</button>
+          <p class="gh-msg" id="ghKeyMsg" role="alert" hidden></p>
           <p class="hint">The key stays in this phone’s browser and is never added to the site or the repo. It can only change files in ${esc(github.repo.split('/')[1])}, and you can delete it on GitHub any time.</p>`}
       </div>
       <div class="card"><h3 class="card-title">Backup</h3>
@@ -6032,7 +6118,7 @@
     },
     'focus-club'(b) {
       ui.statClub = b.dataset.club; renderStats();
-      const sec = $('#clubSection'); if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const sec = $('#clubSection'); if (sec) sec.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' });
     },
     'goals-edit'() { ui.goalsEdit = true; renderGoals(); const t = $('#goalText'); if (t) t.focus(); },
     'goals-close'() { ui.goalsEdit = false; renderGoals(); },
@@ -6071,7 +6157,7 @@
     },
     'practice-club'(b) {
       ui.practiceClub = b.dataset.club; ui.check = {}; renderTips();
-      const card = $('#practiceCard'); if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const card = $('#practiceCard'); if (card) card.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' });
     },
     'check-dir'(b) {
       // Update in place so typed numbers stay put.
@@ -6081,6 +6167,7 @@
     'check-shot'() { runCheck(); },
     'check-clear'() { ui.check = {}; renderTips(); const f = $('#ckCarry'); if (f) f.focus(); },
     'gh-retry'() { ghError = ''; syncGoals(); },
+    'reload-data'(b) { b.disabled = true; b.textContent = 'Trying again…'; fetchBundle(); },
     'open-gh'() {
       ui.tab = 'sessions'; ui.sessionsView = 'data'; ui.sessionId = null; ui.goalsEdit = false; render();
       const c = $('#ghCard'); if (c) c.scrollIntoView({ block: 'start' });
@@ -6089,17 +6176,23 @@
       const input = $('#ghTokenInput');
       const token = input ? input.value.trim() : '';
       if (!token) { toast('Paste the GitHub key first'); if (input) input.focus(); return; }
+      const say = (t) => { const m = $('#ghKeyMsg'); if (m) { m.textContent = t; m.hidden = !t; } };
+      say('');
       b.disabled = true; b.textContent = 'Checking the key…';
       try {
-        await ghGetFile(playerInfo().file, token);
+        await ghGetFile(playerInfo().file, token); // it can read the file,
+        await ghCanWrite(token);                   // and save to the repo (without making a commit)
         try { localStorage.setItem(GH_TOKEN, token); } catch (e) { throw new Error('storage'); }
+        keepStorage();
         ghError = '';
         toast('Key saved. Goals and rounds on this phone now save to GitHub.');
         renderSessions(); renderGoals();
         syncGoals();
         syncRounds(true);
       } catch (e) {
-        toast(e.message === 'storage' ? 'This browser won’t save the key (private mode?).' : ghErrorText(e));
+        const t = e.message === 'storage' ? 'This browser won’t save the key (private mode?).' : ghKeyText(e);
+        say(t.replace(/&amp;/g, '&'));
+        toast(e && e.readOnly ? 'This key can’t save to the repo yet' : t.replace(/&amp;/g, '&'));
         b.disabled = false; b.textContent = 'Save key on this phone';
       }
     },
@@ -6143,8 +6236,8 @@
     'new-session'() { ui.newSession = true; renderSessions(); const d = $('#nsDate'); if (d) d.focus(); },
     'cancel-new-session'() { ui.newSession = false; renderSessions(); },
     'create-session'() { createSession(); },
-    'open-session'(b) { Object.assign(ui, { sessionsView: 'list', sessionId: b.dataset.id, editNotes: false, addMode: null }); resetImport(); renderSessions(); window.scrollTo(0, 0); },
-    'close-session'() { ui.sessionId = null; ui.editNotes = false; renderSessions(); window.scrollTo(0, 0); },
+    'open-session'(b) { Object.assign(ui, { sessionsView: 'list', sessionId: b.dataset.id, editNotes: false, addMode: null }); resetImport(); renderSessions(); pushSession(b.dataset.id); window.scrollTo(0, 0); },
+    'close-session'() { if (pushedSession() === ui.sessionId) { history.back(); return; } ui.sessionId = null; ui.editNotes = false; renderSessions(); window.scrollTo(0, 0); },
     'revert-session'() {
       if (confirm('Discard this device’s changes to this session and go back to the version in the data file?')) { revertSession(ui.sessionId); toast('Reverted to the file version'); }
     },
@@ -6301,11 +6394,44 @@
   document.addEventListener('focusout', (e) => { if (tipFor && e.target === tipFor) hideTip(); });
   window.addEventListener('scroll', hideTip, { passive: true });
 
+  // Focus survives a redraw: most actions draw their part of the page again, which takes away the
+  // control that had the focus (Enter on M3, or on a club), and the focus would fall back to the
+  // page. So when the focused control is gone afterwards, the focus goes to its new copy (the same
+  // id, or the same data-action and data-* attributes), or else to the nearest part of the page
+  // around it that's still there. Actions that move the focus themselves (to a field) keep theirs.
+  function focusSpot(el) {
+    if (!el || el !== document.activeElement || el === document.body) return null;
+    let sel = el.id ? '#' + CSS.escape(el.id) : '';
+    if (!sel) {
+      const at = Array.prototype.filter.call(el.attributes, (x) => /^data-/.test(x.name) && x.name !== 'data-tip');
+      if (at.length) sel = el.tagName.toLowerCase() + at.map((x) => `[${x.name}="${CSS.escape(x.value)}"]`).join('');
+    }
+    const ids = [];
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) if (p.id) ids.push(p.id);
+    return { sel, ids };
+  }
+  function keepFocus(spot) {
+    const a = document.activeElement;
+    if (!spot || (a && a !== document.body && a.isConnected)) return;
+    const shown = (x) => !!x && x.isConnected && x.getClientRects().length > 0 && !x.closest('[hidden]');
+    let to = spot.sel ? $$(spot.sel).find((x) => shown(x) && !x.disabled) : null;
+    if (!to) {
+      to = spot.ids.map((id) => document.getElementById(id)).find(shown);
+      if (to && !to.matches('a[href],button,input,select,textarea,summary,[tabindex]')) to.setAttribute('tabindex', '-1');
+    }
+    if (to) to.focus({ preventScroll: true });
+  }
+  function act(fn, el, e) {
+    const spot = focusSpot(el);
+    const r = fn(el, e);
+    keepFocus(spot);
+    if (r && typeof r.then === 'function') r.then(() => keepFocus(spot), () => keepFocus(spot));
+  }
   document.addEventListener('click', (e) => {
     const t = closestTip(e.target);
     if (t) showTip(t); else if (!e.target.closest('#tip')) hideTip();
     const a = e.target.closest ? e.target.closest('[data-action]') : null;
-    if (a && actions[a.dataset.action] && !a.disabled) actions[a.dataset.action](a, e);
+    if (a && actions[a.dataset.action] && !a.disabled) act(actions[a.dataset.action], a, e);
   });
   document.addEventListener('keydown', (e) => {
     // On a chart, the arrow keys move from dot to dot (only one of them is a tab stop).
@@ -6324,7 +6450,7 @@
   });
   document.addEventListener('change', (e) => {
     const el = e.target.closest ? e.target.closest('[data-change]') : null;
-    if (el && changes[el.dataset.change]) changes[el.dataset.change](el, e);
+    if (el && changes[el.dataset.change]) act(changes[el.dataset.change], el, e);
   });
   document.addEventListener('input', (e) => {
     const el = e.target.closest ? e.target.closest('[data-input]') : null;
@@ -6357,8 +6483,24 @@
     if (i >= 0 && i < r.frames.length) actions['rv-frame']({ dataset: { id, i: String(i) } });
   }, { passive: true });
 
+  // Back and Forward (and a typed #tab): the address says whose page and which tab, and the
+  // entry's state which session's details are open.
+  window.addEventListener('popstate', () => {
+    const want = urlPlayer();
+    if (want && want !== playerId && players.some((p) => p.id === want)) { switchPlayer(want); return; }
+    const tab = hashTab() || ui.tab, sid = pushedSession();
+    const open = sid && getSession(sid) ? sid : null;
+    if (tab === ui.tab && (tab !== 'sessions' || open === ui.sessionId)) return;
+    const spot = focusSpot(document.activeElement);
+    ui.tab = tab; ui.openTip = null; hideTip();
+    if (tab === 'sessions') Object.assign(ui, { sessionsView: 'list', sessionId: open, editNotes: false, addMode: null });
+    render();
+    keepFocus(spot);
+    window.scrollTo(0, 0);
+  });
+
   // Back in signal (after a round out of range): goals and rounds made meanwhile go up.
-  window.addEventListener('online', () => { ghError = ''; rkError = ''; syncGoals(); syncRounds(false); });
+  window.addEventListener('online', () => { ghError = ''; rkError = ''; if (bundleStatus === 'offline' || bundleStatus === 'missing') fetchBundle(); syncGoals(); syncRounds(false); });
 
   // A replay pauses while the page is in the background, and picks up when it's back;
   // a swing on the game's meter starts over.
@@ -6391,24 +6533,35 @@
     const id = playerId, file = playerInfo().file;
     // With a GitHub key, read the newest file straight from the repo, so a goal saved on
     // another phone shows up without waiting for the site to rebuild.
-    const fromPages = () => fetch(file, { cache: 'no-cache' })
-      .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+    const failed = (kind, status) => Object.assign(new Error(kind), { kind, status });
+    const fromPages = () => fetch(file, { cache: 'no-cache' }).then((r) => {
+      if (!r.ok) throw failed('http', r.status);
+      const copy = !!r.headers.get('X-Offline-Copy'); // the service worker's copy: no signal
+      return r.text().then((t) => { let d; try { d = JSON.parse(t); } catch (e) { throw failed('bad'); } return copy ? { offlineCopy: d } : d; });
+    }, () => { throw failed('offline'); });
     const load = ghReady() ? ghGetFile(file).then((f) => JSON.parse(f.text)).catch(fromPages) : fromPages();
     load
       .then((d) => {
         if (id !== playerId) return;
-        if (!d || !Array.isArray(d.sessions)) throw new Error('Unexpected data file');
+        if (d && d.offlineCopy) {
+          if (!bundle && d.offlineCopy && Array.isArray(d.offlineCopy.sessions)) bundle = d.offlineCopy;
+          throw failed('offline');
+        }
+        if (!d || !Array.isArray(d.sessions)) throw failed('bad');
         const changed = JSON.stringify(d) !== JSON.stringify(bundle);
         bundle = d;
         bundleStatus = 'fresh';
+        bundleError = null;
         saveJSON(key('bundle'), d);
         if (gmApplyReset() && ui.tab === 'game') refreshWhenFree();
         if (changed || !data.sessions.length) refreshWhenFree(); else renderBanner();
         syncGoals(); // upload goal changes made earlier on this phone, if it has a key
         syncRounds(false); // and rounds finished or deleted here (it waits its turn after the goals)
       })
-      .catch(() => {
+      .catch((e) => {
         if (id !== playerId) return;
+        bundleError = { kind: e && e.kind ? e.kind : 'bad', status: e && e.status };
+        if (navigator.onLine === false) bundleError = { kind: 'offline' };
         bundleStatus = bundle ? 'offline' : 'missing';
         refreshWhenFree();
       });
@@ -6440,6 +6593,12 @@
   loadPlayerState();
   setURL();
   try { localStorage.setItem(LS + '.lastPlayer', playerId); } catch (e) { /* ignore */ }
+  if (unsavedHere()) keepStorage();
+  // The service worker (sw.js) keeps the page, its scripts and the last data files, so the page
+  // opens with no signal; when online it always gets the newest page from the site.
+  if ('serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) {
+    window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* private mode, or blocked */ }); });
+  }
   render();
   fetchBundle();
   setTimeout(gmPrefetch, 1500);

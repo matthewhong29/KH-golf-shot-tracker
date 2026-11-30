@@ -4,3 +4,146 @@
 const { eq, ok, section, C } = global.T;
 
 section('site');
+const fs = require('fs');
+const path = require('path');
+const root = path.join(__dirname, '..');
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const app = fs.readFileSync(path.join(root, 'js', 'app.js'), 'utf8');
+const css = (html.match(/<style>([\s\S]*?)<\/style>/) || ['', ''])[1];
+
+// The tab bar is site navigation: plain buttons, the section shown marked aria-current="page".
+{
+  const nav = (html.match(/<nav class="tabs"[\s\S]*?<\/nav>/) || [''])[0];
+  const btns = nav.match(/<button[^>]*>/g) || [];
+  ok(btns.length === 6 && btns.every((b) => /data-action="tab"/.test(b) && /data-tab="\w+"/.test(b) && /type="button"/.test(b)) && /aria-current="page"/.test(btns[0]),
+    'the tab bar: six buttons with data-tab, the first marked aria-current="page"');
+  ok(!/role="tab|aria-selected/.test(nav + css) && /setAttribute\('aria-current', 'page'\)/.test(app), 'no half-done tabs pattern left (role=tab, aria-selected); render() moves aria-current');
+}
+
+// Tab names are 16px everywhere (only the current one shows on a narrow phone, and its button
+// takes the width of its name, so it never runs past the edge of the screen).
+{
+  const tabRules = css.split('}').filter((r) => /nav\.tabs/.test(r));
+  ok(!tabRules.some((r) => /font-size:\s*1[0-5](\.\d+)?px/.test(r)), 'no tab bar rule sets text under 16px');
+  ok(/nav\.tabs\.compact button\[aria-current="page"\]\{flex:0 0 auto/.test(css), 'on a narrow phone the current tab is as wide as its name');
+}
+
+// Zoomed to 150% and 200% (260 and 195 CSS px): the tab icons stay inside their buttons (icons
+// only when even the current tab's name won't fit), and the goals heading keeps its words whole.
+{
+  ok(/nav\.tabs \.ti\{[^}]*max-width:100%/.test(css) && /nav\.tabs\.bare \.tl\{position:absolute/.test(css.replace(/nav\.tabs\.compact button:not\(\[aria-current="page"\]\) \.tl,/g, '')),
+    'tab icons never wider than their buttons, and a bare tab bar hides every name but keeps it for screen readers');
+  ok(/\.gb-head\{[^}]*flex-wrap:wrap/.test(css) && /\.gb-title\{[^}]*min-width:min\(100%,8em\)/.test(css), 'the goals heading wraps its button under it rather than squeezing to a letter a line');
+  const render = (app.match(/function render\(\) \{[\s\S]*?\n {2}\}/) || [''])[0];
+  ok(/\[ui\.tab\]\(\);\s*fitTabs\(\)/.test(render), 'the tab bar is fitted after the tab is drawn (what a tab holds can change the phone’s layout width)');
+}
+
+// The selected segment (the player, and every segmented control) is green with a green ring,
+// not a white pill on light grey (WCAG 1.4.11 asks 3:1 for a state; #0b7a4b is 4.5:1 on the track).
+{
+  const sel = ['.players', '.seg', '.pv'].map((k) => (css.match(new RegExp(k.replace('.', '\\.') + ' button\\[aria-pressed="true"\\]\\{([^}]*)\\}')) || ['', ''])[1]);
+  ok(sel.every((r) => /color:var\(--g700\)/.test(r) && /inset 0 0 0 2px var\(--g600\)/.test(r)), 'the players, .seg and .pv selected segments share the green text and ring');
+}
+
+// A field's edge at 3:1 or more on white (WCAG 1.4.11): inputs, selects and chips use --border-strong.
+{
+  const lum = (hex) => { const c = hex.match(/\w\w/g).map((h) => parseInt(h, 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const strong = (css.match(/--border-strong:(#[0-9a-f]{6})/) || [])[1];
+  ok(strong && (1.05 / (lum(strong) + 0.05)) >= 3, `--border-strong (${strong}) is at least 3:1 on white`);
+  ok(/\ninput,select,textarea\{[^}]*border:1\.5px solid var\(--border-strong\)/.test(css) && /\n\.chip\{[^}]*border:1\.5px solid var\(--border-strong\)/.test(css), 'inputs, selects, textareas and chips have that edge');
+}
+
+// On a phone a control reached with the keyboard stops above the bottom tab bar.
+ok(/@media \(max-width:1023px\)\{html\{scroll-padding-bottom:calc\(88px \+ env\(safe-area-inset-bottom\)\)\}\}/.test(css), 'phones keep focus clear of the tab bar (scroll-padding-bottom)');
+
+// Smooth scrolling only when the phone isn't set to reduce motion (as the drill animations do).
+ok(!/behavior: 'smooth'/.test(app) && (app.match(/behavior: REDUCED \? 'auto' : 'smooth'/g) || []).length >= 3, 'every smooth scroll checks prefers-reduced-motion');
+
+// No colours left from the old look: the loading skeleton and the empty-state drawing use the tokens.
+{
+  const art = (app.match(/const EMPTY_ART = `([\s\S]*?)`;/) || ['', ''])[1];
+  ok(art && !/#[0-9a-f]{3,6}\b/i.test(art) && (art.match(/class="ea-/g) || []).length === 8, 'the empty-state drawing has no colours of its own, only its .ea-* classes');
+  ok(!/#e8e5dc|#f5f3ee/i.test(css) && /\.sk\{[^}]*var\(--soft-2\)/.test(css), 'the loading skeleton is grey from the tokens, not the old beige');
+}
+
+// Headings: the h1 reads as words, the page's h2 is there for screen readers on a phone, and the
+// goals' title is an h3, so its "On the list" and "Done" (h4) don't skip a level.
+{
+  const h1 = (html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/) || ['', ''])[1].replace(/<[^>]+>/g, '');
+  eq(h1, 'The H Golf Shot Tracker', 'the h1’s text has a space between its two lines');
+  ok(/\n\.page-head\{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect\(0 0 0 0\)/.test(css) && !/\.page-head\{display:none\}/.test(css), 'on a phone the page title is visually hidden, not display:none');
+  ok(/<h3 class="gb-title">/.test(app) && /<h4 class="gb-sub">On the list<\/h4>/.test(app), 'the goals’ title is an h3 above its h4s');
+}
+
+// Focus survives a redraw: actions, changes and data arriving put the focus back on the control's
+// new copy (same id, or same data-action and data-*), or on the part of the page around it.
+{
+  ok(/actions\[a\.dataset\.action\] && !a\.disabled\) act\(actions\[a\.dataset\.action\], a, e\)/.test(app) && /changes\[el\.dataset\.change\]\) act\(changes\[el\.dataset\.change\], el, e\)/.test(app),
+    'clicks and changes go through act(), which keeps the focus');
+  ok(/function refresh\(\) \{ const spot = focusSpot\(document\.activeElement\);[^\n]*keepFocus\(spot\); \}/.test(app) && /function refreshGoals\(\) \{ const spot = focusSpot\(document\.activeElement\);[^\n]*keepFocus\(spot\); \}/.test(app),
+    'a redraw when data arrives keeps the focus too');
+}
+
+// The tab is in the address (?player=dad#rounds) and the window's title; a session's details are
+// a history entry of their own, so Back closes them.
+{
+  ok(/function savedTab\(\) \{ const h = hashTab\(\); if \(h\) return h;/.test(app) && /want = q \+ '#' \+ ui\.tab/.test(app) && /function render\(\) \{\s*saveTab\(ui\.tab\);\s*setURL\(\);/.test(app),
+    'the page opens on the tab in its address and keeps the address in step');
+  ok(/document\.title = \(PAGE_HEADS\[ui\.tab\] \? PAGE_HEADS\[ui\.tab\]\[0\] \+ ' · ' : ''\) \+ playerName\(\)/.test(app), 'the title names the tab: “Rounds · Dad · The H Golf”');
+  ok(/'open-session'\(b\) \{[^\n]*pushSession\(b\.dataset\.id\)/.test(app) && /'close-session'\(\) \{ if \(pushedSession\(\) === ui\.sessionId\) \{ history\.back\(\); return; \}/.test(app) && /addEventListener\('popstate'/.test(app),
+    'opening a session pushes a history entry, its back button and Back close it');
+}
+
+// Loading the data file: no signal, an HTTP error and a damaged file are told apart, in plain words,
+// and a player never loaded on this phone isn't shown "No sessions yet" (nor a developer's note).
+{
+  ok(/throw failed\('http', r\.status\)/.test(app) && /catch \(e\) \{ throw failed\('bad'\); \}/.test(app) && /\}, \(\) => \{ throw failed\('offline'\); \}\);/.test(app),
+    'fetchBundle tags each failure: http (with its status), bad (cut-off or not a data file), offline');
+  ok(/No signal: \$\{who\}’s shots aren’t on this phone yet\./.test(app) && /The site answered \$\{bundleError\.status/.test(app) && /The newest copy didn’t download properly/.test(app) && !/Offline: showing the last downloaded copy/.test(app),
+    'the banner says “No signal”, “The site answered 500” or “didn’t download properly”, never “Offline” for a broken file');
+  ok(/if \(bundleStatus === 'missing' && window\.location\.protocol !== 'file:'\) \{\s*return `<div class="card empty-card">\$\{EMPTY_ART\}<h3>Not on this phone yet<\/h3>/.test(app),
+    'with nothing loaded, the empty state says the shots aren’t on this phone yet instead of “No sessions yet”');
+  ok(/r\.headers\.get\('X-Offline-Copy'\)/.test(app) && /if \(!bundle && d\.offlineCopy/.test(app), 'the service worker’s offline copy counts as no signal and never replaces a newer copy saved on this phone');
+}
+
+// The goals bar never invites a first goal before the file has said whether there are any: a
+// skeleton line while it loads, and a plain note when it couldn't load.
+ok(/if \(!bundle && bundleStatus === 'loading'\) \{\s*el\.innerHTML = `<div class="gb gb-loading" role="status">/.test(app) && /goals aren’t on this phone yet: they come with his shots\./.test(app),
+  'goals: a skeleton while the file loads, “not on this phone yet” when it couldn’t');
+
+// Past 1 MB GitHub's contents API leaves the file out (encoding "none"): it's fetched raw then,
+// keeping the sha from the metadata, so saves keep working as the file grows.
+ok(/if \(typeof j\.content !== 'string' \|\| !j\.content \|\| j\.encoding === 'none'\) return \{ text: await ghRequest\('GET', path, null, token, true\), sha: j\.sha \};/.test(app) && /Accept: raw \? 'application\/vnd\.github\.raw'/.test(app),
+  'a data file past 1 MB is read raw from GitHub, with the sha from its metadata');
+
+// A key is saved only when it can save: any key can read a public repo, so the check makes a blob
+// (Contents: write; no commit, no branch changes) and says what to change on GitHub when it can't.
+{
+  const connect = (app.match(/async 'gh-connect'\(b\) \{[\s\S]*?\n {4}\},/) || [''])[0];
+  ok(/await ghGetFile\(playerInfo\(\)\.file, token\);[^\n]*\n\s*await ghCanWrite\(token\);[^\n]*\n\s*try \{ localStorage\.setItem\(GH_TOKEN, token\);/.test(connect), 'gh-connect reads the file, then checks it can write, before saving the key');
+  ok(/ghRequest\('POST', 'git\/blobs', \{ content: [^}]*encoding: 'utf-8' \}, token\)/.test(app) && /can read the repo but can’t save to it/.test(app) && /id="ghKeyMsg" role="alert"/.test(app), 'the write check is a blob (no commit), and a read-only key gets a clear note in the card');
+}
+
+// Persistent storage (a Safari tab can lose a site's data after 7 days without a visit): asked for
+// when a key is saved, and at start when this phone holds goals, rounds or sessions saved nowhere else.
+ok(/localStorage\.setItem\(GH_TOKEN, token\); \} catch \(e\) \{ throw new Error\('storage'\); \}\s*keepStorage\(\);/.test(app) && /if \(unsavedHere\(\)\) keepStorage\(\);/.test(app) && /st\.persisted\(\)\.then\(\(yes\) => yes \|\| st\.persist\(\)\)/.test(app),
+  'navigator.storage.persist() is asked for when a key is saved and when there are unsaved changes at start');
+
+// The service worker: stamp.js keeps its list (index.html and each stamped script) and version in
+// step with index.html, so a deploy that changes a script installs a new worker. Its rules: the page
+// and the data files from the network first (the last copy only with no signal, a data file's marked),
+// stamped scripts from the cache, a course's files kept once used, other sites never touched.
+// (node scripts/offline-check.js runs it in a browser: no signal, and a new deploy.)
+{
+  const { swStamped, shellList } = require('../scripts/stamp.js');
+  const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
+  ok(swStamped(sw, html) === sw, 'sw.js’s list and version are current (run node scripts/stamp.js)');
+  const listed = eval((sw.match(/const SHELL = (\[[^\]]*\]);/) || [])[1] || '[]');
+  const tags = Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g), (m) => m[1]);
+  eq(listed, ['index.html'].concat(tags), 'the worker keeps index.html and exactly the scripts index.html asks for');
+  eq(shellList(html).length, tags.length + 1, 'shellList reads them from index.html');
+  ok(/if \(url\.origin !== scope\.origin \|\| url\.pathname\.indexOf\(scope\.pathname\) !== 0\) return;/.test(sw) && /if \(req\.method !== 'GET'\) return;/.test(sw), 'requests to other sites (and anything but GET) never reach the worker’s caches');
+  ok(/fetch\(req\.url, \{ cache: 'no-cache'/.test(sw) && /headers\.set\('X-Offline-Copy', '1'\)/.test(sw) && /k\.indexOf\(PREFIX\) === 0 && KEEP\.indexOf\(k\) < 0/.test(sw) && !/caches\.open\(SHELL_CACHE\)\)\.put|await c\.put[^\n]*\n[^\n]*SHELL_CACHE/.test(sw),
+    'the page is revalidated with the site every time; old caches (only this site’s) go when a new worker takes over');
+  ok(/navigator\.serviceWorker\.register\('sw\.js'\)/.test(app) && /worker-src 'self'/.test(html), 'app.js registers it, and the CSP allows a worker from the site');
+}

@@ -1,7 +1,7 @@
 {
   "name": "The H Golf Shot Tracker",
   "short_name": "The H Golf",
-  "description": "Range sessions, club yardages, goals and practice targets for the family.",
+  "description": "Range sessions, club yardages, goals, practice, a stat book for rounds and a game on real courses, for the family.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
