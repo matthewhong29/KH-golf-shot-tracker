@@ -5298,8 +5298,13 @@
     const imp = ui.imp, p = imp.parsed;
     if (!p || !p.rows.length) return [];
     const built = C.buildShots(p, imp.columns, { lateralUnit: imp.lateralUnit, apexUnit: imp.apexUnit, defaultClub: imp.defaultClub || null });
+    // A row the session already has (the same time, club and every number: overlapping screenshots)
+    // is marked "already here" and starts unticked.
+    const have = C.sessionShots(getSession(ui.sessionId));
     built.forEach((b, i) => {
       ['curve_ft', 'offline_ft'].forEach((f) => { if (imp.flips[i + ':' + f] && C.isNum(b.shot[f]) && b.shot[f] !== 0) b.shot[f] = -b.shot[f]; });
+      b.dup = have.some((x) => C.sameShot(x, b.shot));
+      if (b.dup) { b.warn.unshift('Already here'); b.include = false; }
       if (imp.include[i] !== undefined) b.include = imp.include[i] && !!b.shot.club;
     });
     return built;
@@ -5325,7 +5330,9 @@
     const built = importRows();
     const included = built.filter((b) => b.include);
     const cols = imp.columns;
-    const facts = [plural(built.length, 'row'), p.hasHeader ? 'header row found' : 'no header: Toptracer order', p.reversed ? 'newest-first list put back in order' : ''].filter(Boolean).join(' · ');
+    const dups = built.filter((b) => b.dup).length;
+    const facts = [plural(built.length, 'row'), p.hasHeader ? 'header row found' : 'no header: Toptracer order', p.reversed ? 'newest-first list put back in order' : '',
+      dups ? `${dups === built.length ? 'all' : dups} already in this session, so unticked` : ''].filter(Boolean).join(' · ');
     box.innerHTML = `
       <p class="hint">${esc(facts)}. Check the columns, untick rows you don’t want, and tap a curve or offline value to flip L/R.</p>
       <div class="table-wrap"><table class="preview">
