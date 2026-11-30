@@ -25,7 +25,7 @@
           drills: [
             { name: 'Alignment sticks', reps: 'Every shot in one block', search: 'alignment sticks golf setup drill',
               video: { id: 'Q8Y44h_MKx0', title: 'Improve Your Aim with these Alignment Stick Drills', by: 'John Kostis for Titleist' },
-              art: { scene: 'swing', club: 'iron', props: ['sticks', 'target'], frames: [{ pose: 'address', cap: 'One stick at the target, one along your toes' }, { pose: 'address', cap: 'Feet, hips and shoulders parallel to them' }, { pose: 'finish', cap: 'Then swing to a full finish at the target' }] },
+              art: { scene: 'swing', club: 'iron', props: ['sticks', 'target'], frames: [{ pose: 'address', cap: 'One stick at the target, one along your toes' }, { pose: 'address', cap: 'Feet, hips and shoulders parallel to them', marks: ['parallel'] }, { pose: 'finish', cap: 'Then swing to a full finish at the target' }] },
               steps: ['Lay one stick or club pointing at your target, just outside the ball.', 'Lay a second one along your toes, parallel to the first.', 'Set your feet, hips and shoulders parallel to them before every shot.'] },
             { name: 'Toe up to toe up', reps: '10 swings, then 10 balls with the 7 iron and 5 with a long club', search: 'toe up to toe up golf drill',
               art: { scene: 'swing', club: 'iron', frames: [{ pose: 'address', cap: 'Half swings with a 7 iron' }, { pose: 'halfBack', cap: 'Halfway back, the toe points at the sky', marks: ['toeUp'] }, { pose: 'halfThru', cap: 'Halfway through, the toe points up again', marks: ['toeUp'] }] },
@@ -139,7 +139,7 @@
               art: { scene: 'tracker', shots: '10 shots', frames: [{ step: 0, cap: 'Finish with 10 test shots on Toptracer' }, { step: 1, cap: 'Open the All shots screen' }, { step: 2, cap: 'Photograph every row, scrolling if you need to' }, { step: 3, cap: 'Text the photos to Matthew' }] },
               steps: ['Make your last 10 balls a test: a different club and target each ball, with your full routine.', 'Toptracer records every ball, so open the “All shots” screen and photograph the whole list, scrolling if you need to.', 'Text the photos to Matthew, and tell him which balls were drills or half swings, so they’re kept out of your full-swing numbers.'] },
             { name: 'Carry-zone test', reps: '10 balls with one club', search: 'golf distance control drill same distance',
-              art: { scene: 'range', flags: [['Zone', 0.62]], frames: [{ step: 0, cap: 'Note the club’s zone under Aim for' }, { step: 1, cap: 'Hit 10 at one target, full routine' }, { step: 1, cap: 'Count how many land in the zone' }] },
+              art: { scene: 'range', flags: [['Zone', 0.62]], zone: [0.54, 0.7], frames: [{ step: 0, cap: 'Note the club’s zone under Aim for' }, { step: 1, balls: 10, cap: 'Hit 10 at one target, full routine' }, { step: 1, balls: 10, count: '7 of 10', cap: 'Count how many land in the zone' }] },
               steps: ['Note the club’s distance zone under Aim for on the Practice tab.', 'Hit 10 balls at one target with your full routine.', 'Count how many carry into the zone. 7 of 10 meets the goal.'] }
           ]
         }
@@ -252,7 +252,7 @@
               art: { scene: 'tracker', shots: '5 shots', frames: [{ step: 0, cap: 'Finish with 5 shots on Toptracer' }, { step: 2, cap: 'Take a photo of the screen' }, { step: 3, cap: 'Text it to Matthew' }] },
               steps: ['At the range, finish with 5 shots on Toptracer.', 'Take a photo of the screen and text it to Matthew, and tell him which ones were warm-ups or short swings.', 'Watch your numbers show up on the Stats and Progress tabs.'] },
             { name: 'Carry-zone test', reps: '10 balls with one club', search: 'golf distance control drill same distance',
-              art: { scene: 'range', flags: [['Zone', 0.62]], frames: [{ step: 0, cap: 'Check your zone under Aim for' }, { step: 1, cap: 'Hit 10 balls at one target' }, { step: 1, cap: 'Count how many land in your zone' }] },
+              art: { scene: 'range', flags: [['Zone', 0.62]], zone: [0.54, 0.7], frames: [{ step: 0, cap: 'Check your zone under Aim for' }, { step: 1, balls: 10, cap: 'Hit 10 balls at one target' }, { step: 1, balls: 10, count: '7 of 10', cap: 'Count how many land in your zone' }] },
               steps: ['Check your club’s distance zone under Aim for on the Practice tab.', 'Hit 10 balls at one target.', 'Count how many land in your zone. 7 of 10 and you’ve nailed it!'] }
           ]
         }

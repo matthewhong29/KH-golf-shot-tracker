@@ -123,3 +123,18 @@ section('Practice: range-scene flag labels never run together (item 17)');
   })));
   eq(clash, [], 'every range scene’s labels sit apart and inside the picture (M3’s Wedge and 7 iron included)');
 }
+
+section('Practice: every drill frame shows its own step (item 18)');
+{
+  const DA = require('../js/drillart.js'), TIPS = require('../js/tips.js'), same = [];
+  ['dad', 'brother'].forEach((p) => TIPS[p].focus.forEach((f) => f.drills.forEach((d) => {
+    if (!d.art) return;
+    const r = d.art.frames.map((x, i) => DA.render(d.art, i, {}));
+    r.forEach((a, i) => r.forEach((b, j) => { if (j > i && a === b) same.push(`${p} ${d.name}: frames ${i + 1} and ${j + 1}`); }));
+  })));
+  eq(same, [], 'no drill draws two frames the same (Alignment sticks, both Carry-zone tests)');
+  const cz = TIPS.dad.focus.find((f) => f.id === 'plan').drills.find((d) => d.name === 'Carry-zone test').art;
+  const f3 = DA.render(cz, 2, {});
+  eq([/class="da-zone"/.test(DA.render(cz, 0, {})), (f3.match(/class="da-ball"/g) || []).length - 1, (f3.match(/da-out/g) || []).length, />7 of 10</.test(f3)],
+    [true, 7, 3, true], 'the carry-zone test draws its zone, then 7 balls landing in it and 3 outside, with the count');
+}

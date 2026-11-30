@@ -280,6 +280,11 @@
       else if (k === 'tooLong') { var e2 = at(B.H, dir(p.cl), clubLength(art)); out.push(dot('da-ring', [e2[0] + 4, e2[1] - 2], 11), label(o, 'toe up', e2[0] + 22, e2[1] - 18)); }
       else if (k === 'choke') { out.push(arrow('da-mark', [B.H[0] + 26, B.H[1] - 20], [B.H[0] + 8, B.H[1] - 6]), label(o, v || '1 in down', B.H[0] + 28, B.H[1] - 24)); }
       else if (k === 'hold') { out.push(badge(o, v || 'hold', 176, 10, 60)); }
+      else if (k === 'parallel') {
+        // shoulders, hips and feet each on a line parallel to the sticks
+        [B.Sc[1], B.P[1], GY - 2].forEach(function (y) { out.push('<path class="da-guide" d="M' + pt([40, y]) + 'L' + pt([200, y]) + '"/>'); });
+        out.push(label(o, v || 'parallel', 236, B.P[1] - 10, 'end'));
+      }
     });
     return out.join('');
   }
@@ -439,21 +444,37 @@
     L.forEach(function (l) { at[l.i] = l.x; });
     return at;
   }
+  // A carry zone (art.zone: its near and far ends, as fractions like the flags): the band on the ground
+  // in every frame, with its label; frame.balls: that many shots flying at it; frame.count: where they
+  // landed instead, in the zone or faded outside it, and the count. The landing spots are fixed: 7 of
+  // the 10 land in a zone from 0.54 to 0.7.
+  var ZONE_LANDS = [0.5, 0.575, 0.595, 0.61, 0.625, 0.64, 0.66, 0.68, 0.74, 0.79];
   function rangeScene(art, frame, o) {
     var flags = art.flags || [['PW', 0.36], ['7i', 0.62], ['5hy', 0.9]], step = frame.step == null ? flags.length : frame.step;
     var out = [rect('da-ground', 0, 166, W, H - 166), ln('da-gline', [0, 166], [W, 166])];
-    var tee0 = [14, 164], spots = labelSpots(flags);
+    var tee0 = [14, 164], spots = labelSpots(flags), zone = Array.isArray(art.zone) ? art.zone : null;
+    var zx = zone ? [24 + zone[0] * 206, 24 + zone[1] * 206] : null;
+    if (zx) out.push(rect('da-zone', zx[0], 159, zx[1] - zx[0], 14, 3));
     out.push(dot('da-ball', tee0, 4));
     flags.forEach(function (f, i) {
-      var x = 24 + f[1] * 206, show = i < step;
+      var x = 24 + f[1] * 206, show = zone || i < step;
       out.push(ln('da-pole', [x, 166], [x, 126]), path('da-flag', [[x, 126], [x + 13, 131], [x, 136]], true));
-      if (show) {
-        out.push(curve('da-flight', tee0, [(tee0[0] + x) / 2, 166 - 70 - f[1] * 90], [x - 4, 166]));
-        out.push(label(o, f[0], spots[i], 188, 'middle'));
-      }
+      if (show && !zone) out.push(curve('da-flight', tee0, [(tee0[0] + x) / 2, 166 - 70 - f[1] * 90], [x - 4, 166]));
+      if (show) out.push(label(o, f[0], spots[i], 188, 'middle'));
     });
+    if (zx && frame.balls) {
+      var lands = ZONE_LANDS.slice(0, frame.balls).map(function (f) { return 24 + f * 206; });
+      if (frame.count) {
+        lands.forEach(function (x, k) { out.push(dot(x >= zx[0] && x <= zx[1] ? 'da-ball' : 'da-ball da-out', [x, 162.5 - (k % 2) * 4], 3.2)); });
+        out.push(badge(o, frame.count, 150, 10, 84));
+      } else {
+        lands.forEach(function (x) { out.push(curve('da-flight', tee0, [(tee0[0] + x) / 2, 166 - 70 - (x - 24) / 206 * 90], [x, 164])); });
+        out.push(badge(o, plural0(frame.balls, 'ball'), 150, 10, 84));
+      }
+    }
     return out.join('');
   }
+  function plural0(n, w) { return n + ' ' + (n === 1 ? w : w + 's'); }
 
   // ---------------------------------------------------------------------------
   // The tracker: the range screen, a phone photo, then a text to Matthew
