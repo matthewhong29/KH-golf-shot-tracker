@@ -152,3 +152,23 @@ section('Practice: “typical carry” everywhere (item 21)');
   ok(/typical carry/.test(speed.why) && kyc.steps.some((s) => /Your yardages/.test(s) && /typical carry/.test(s)) && !/Stats tab/.test(kyc.steps.join(' ') + speed.why),
     'M3’s Know your carry points at the typical carry in Your yardages, as Dad’s does');
 }
+
+section('Practice: drill text stays at 16 px or more in a small picture (item 24)');
+{
+  const DA = require('../js/drillart.js'), TIPS = require('../js/tips.js'), u = 240 / 117, small = [], out = [];
+  const BASE = { 'da-t': 18, 'da-bt': 17, 'da-n': 17, 'da-lt': 24, 'da-lt on': 24, 'da-big': 40 };
+  ['dad', 'brother'].forEach((p) => TIPS[p].focus.forEach((f) => f.drills.forEach((d) => d.art && d.art.frames.forEach((fr, i) => {
+    const svg = DA.render(d.art, i, { u });
+    for (const m of svg.matchAll(/<text class="([^"]+)"[^>]*?(?: style="font-size:([\d.]+)px")?>/g)) {
+      const px = (m[2] ? +m[2] : BASE[m[1]]) / u;
+      if (px < 15.99) small.push(`${p} ${d.name} ${i + 1}: ${m[1]} ${px.toFixed(1)}px`);
+    }
+    for (const m of svg.matchAll(/<rect class="da-badge" x="([\d.-]+)" y="[\d.-]+" width="([\d.]+)"/g)) if (+m[1] < 0 || +m[1] + +m[2] > 240) out.push(`${p} ${d.name} ${i + 1}: badge`);
+  }))));
+  eq([small, out], [[], []], 'in a picture 117 px wide (a phone at 200% zoom) every label, badge, number and letter shows at 16 px or more, badges inside the picture');
+  const kyc = TIPS.brother.focus.find((f) => f.id === 'speed').drills.find((d) => d.name === 'Know your carry').art;
+  const L = [...DA.render(kyc, 2, { u }).matchAll(/<text class="da-t" x="([\d.]+)" y="([\d.]+)"/g)].map((m) => [+m[1], +m[2]]);
+  eq([L.length, L.filter((l) => l[1] === 188).length, L.filter((l) => l[1] === 120).length], [3, 2, 1], 'M3’s three range labels that can’t share a row at that size: two under the flags, one above');
+  const t = TIPS.dad.focus[0].drills[2].art;
+  eq(DA.render(t, 0, { u: 0.8, label: 'x' }), DA.render(t, 0, { label: 'x' }), 'a picture big enough draws exactly as before');
+}

@@ -33,12 +33,18 @@
   }
   function curve(cls, a, c, b) { return '<path class="' + cls + '" d="M' + pt(a) + 'Q' + pt(c) + ' ' + pt(b) + '"/>'; }
   // Labels are drawn only on the big stage; the small frames in the strip have no text.
+  // Text never shows under 16 CSS px: o.u is the picture's view-box units per CSS px (the page
+  // measures it), and a size that would show smaller is drawn bigger (fs), a badge growing with it.
+  var U = 0;
+  function fs(base) { return Math.max(base, 16 * U); }
+  function fsAttr(base) { return fs(base) > base ? ' style="font-size:' + r1(fs(base)) + 'px"' : ''; }
   function label(o, s, x, y, anchor) {
-    return o.thumb ? '' : '<text class="da-t" x="' + r1(x) + '" y="' + r1(y) + '"' + (anchor ? ' text-anchor="' + anchor + '"' : '') + '>' + esc(s) + '</text>';
+    return o.thumb ? '' : '<text class="da-t" x="' + r1(x) + '" y="' + r1(y) + '"' + (anchor ? ' text-anchor="' + anchor + '"' : '') + fsAttr(18) + '>' + esc(s) + '</text>';
   }
   function badge(o, s, x, y, w) {
     w = w || 52;
-    return rect('da-badge', x, y, w, 28, 14) + (o.thumb ? '' : '<text class="da-bt" x="' + r1(x + w / 2) + '" y="' + r1(y + 19.5) + '" text-anchor="middle">' + esc(s) + '</text>');
+    var k = fs(17) / 17, bw = w * k, bx = Math.max(2, Math.min(x, W - 2 - bw));  // grown, it stays inside the picture
+    return rect('da-badge', bx, y, bw, 28 * k, 14 * k) + (o.thumb ? '' : '<text class="da-bt" x="' + r1(bx + bw / 2) + '" y="' + r1(y + 19.5 * k) + '" text-anchor="middle"' + fsAttr(17) + '>' + esc(s) + '</text>');
   }
   function arrowHead(cls, tip, from, size) {
     var dx = tip[0] - from[0], dy = tip[1] - from[1], d = Math.sqrt(dx * dx + dy * dy) || 1, ux = dx / d, uy = dy / d, s = size || 7;
@@ -418,7 +424,7 @@
       var balls = [[96, 132], [158, 74], [134, 112]];
       balls.forEach(function (b, j) {
         out.push(dot('da-ball', b, 5.5));
-        if (!o.thumb) out.push('<text class="da-n" x="' + r1(b[0]) + '" y="' + r1(b[1] + 22) + '" text-anchor="middle">' + (j + 1) + '</text>');
+        if (!o.thumb) out.push('<text class="da-n" x="' + r1(b[0]) + '" y="' + r1(b[1] + 22) + '" text-anchor="middle"' + fsAttr(17) + '>' + (j + 1) + '</text>');
       });
       if (step >= 1) balls.forEach(function (b) { out.push('<path class="da-guide" d="M' + pt(b) + 'L' + pt(fl) + '"/>'); });
       if (step >= 2) out.push(dot('da-ring', balls[2], 10), badge(o, '+1 point', 152, 10, 82));
@@ -429,19 +435,30 @@
   // ---------------------------------------------------------------------------
   // The range, side-on: how far each club carries
   // ---------------------------------------------------------------------------
-  // Where each flag's label goes: under its flag, inside the picture, and nudged apart so no two run
-  // together (worked out for every flag at once, so a label doesn't move as the frames add flags).
+  // Where each flag's label goes ({ x, y }): under its flag, inside the picture, and nudged apart so no
+  // two run together (worked out for every flag at once, so a label doesn't move as the frames add
+  // flags). When they can't all fit in a row (big text in a small picture), every other one goes above
+  // the flags.
   var LABEL_GAP = 8;
-  function labelSpots(flags) {
-    var L = flags.map(function (f, i) { var half = f[0].length * 5.6; return { i: i, half: half, x: Math.max(half + 2, Math.min(W - 2 - half, 24 + f[1] * 206)) }; })
-      .sort(function (a, b) { return a.x - b.x; });
+  function spread(L) {
     for (var k = 1; k < L.length; k++) L[k].x = Math.max(L[k].x, L[k - 1].x + L[k - 1].half + LABEL_GAP + L[k].half);
     for (k = L.length - 1; k >= 0; k--) {
       if (k === L.length - 1) L[k].x = Math.min(L[k].x, W - 2 - L[k].half);
       else L[k].x = Math.min(L[k].x, L[k + 1].x - L[k + 1].half - LABEL_GAP - L[k].half);
     }
+  }
+  function labelSpots(flags) {
+    var L = flags.map(function (f, i) { var half = f[0].length * 5.6 * fs(18) / 18; return { i: i, half: half, x: Math.max(half + 2, Math.min(W - 2 - half, 24 + f[1] * 206)), y: 188 }; })
+      .sort(function (a, b) { return a.x - b.x; });
+    var need = L.reduce(function (t, l) { return t + 2 * l.half; }, 0) + LABEL_GAP * (L.length - 1);
+    if (need > W - 4 && L.length > 1) {
+      var up = L.filter(function (l, j) { return j % 2 === 1; });
+      up.forEach(function (l) { l.y = 120; });
+      spread(L.filter(function (l, j) { return j % 2 === 0; }));
+      spread(up);
+    } else spread(L);
     var at = [];
-    L.forEach(function (l) { at[l.i] = l.x; });
+    L.forEach(function (l) { at[l.i] = { x: l.x, y: l.y }; });
     return at;
   }
   // A carry zone (art.zone: its near and far ends, as fractions like the flags): the band on the ground
@@ -460,7 +477,7 @@
       var x = 24 + f[1] * 206, show = zone || i < step;
       out.push(ln('da-pole', [x, 166], [x, 126]), path('da-flag', [[x, 126], [x + 13, 131], [x, 136]], true));
       if (show && !zone) out.push(curve('da-flight', tee0, [(tee0[0] + x) / 2, 166 - 70 - f[1] * 90], [x - 4, 166]));
-      if (show) out.push(label(o, f[0], spots[i], 188, 'middle'));
+      if (show) out.push(label(o, f[0], spots[i].x, spots[i].y, 'middle'));
     });
     if (zx && frame.balls) {
       var lands = ZONE_LANDS.slice(0, frame.balls).map(function (f) { return 24 + f * 206; });
@@ -512,7 +529,7 @@
     });
     var cur = blocks[step] || ['', 0];
     if (!o.thumb) {
-      out.push('<text class="da-big" x="120" y="92" text-anchor="middle">' + esc(cur[2] || String(cur[1])) + '</text>');
+      out.push('<text class="da-big" x="120" y="92" text-anchor="middle"' + fsAttr(40) + '>' + esc(cur[2] || String(cur[1])) + '</text>');
       out.push(label(o, cur[0], 120, 126, 'middle'));
     } else {
       out.push(rect('da-seg on', 84, 60, 72, 40, 10));
@@ -533,7 +550,7 @@
     for (var i = 0; i < 5; i++) {
       var on = step >= 3 ? i < 2 : step === 2 ? i < 1 : false;
       out.push(rect(on ? 'da-letter on' : 'da-letter', 22 + i * 40, 18, 34, 40, 8));
-      if (!o.thumb) out.push('<text class="' + (on ? 'da-lt on' : 'da-lt') + '" x="' + (39 + i * 40) + '" y="46" text-anchor="middle">' + letters[i] + '</text>');
+      if (!o.thumb) out.push('<text class="' + (on ? 'da-lt on' : 'da-lt') + '" x="' + (39 + i * 40) + '" y="46" text-anchor="middle"' + fsAttr(24) + '>' + letters[i] + '</text>');
     }
     return out.join('');
   }
@@ -562,6 +579,7 @@
   // One frame of a drill, as an SVG string.
   function render(art, i, o) {
     o = o || {};
+    U = o.thumb ? 0 : +o.u || 0;
     var frame = art.frames[Math.max(0, Math.min(art.frames.length - 1, i))];
     var scene = SCENES[frameScene(art, frame)];
     return wrap(scene ? scene(art, frame, o) : '', o);
@@ -570,6 +588,7 @@
   // A frame part way between two frames (t from 0 to 1). Swing and posture scenes move; others cut.
   function tween(art, from, to, t, o) {
     o = o || {};
+    U = o.thumb ? 0 : +o.u || 0;
     var fa = art.frames[from], fb = art.frames[to], sa = frameScene(art, fa), sb = frameScene(art, fb);
     if (t >= 1 || sa !== sb || sa !== 'swing') return render(art, t < 0.5 ? from : to, o);
     var e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;

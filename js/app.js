@@ -2019,9 +2019,10 @@
     if (!DA) return;
     artBoxes = $$('.da-box').filter((el) => !el.closest('[hidden]')).map((el) => {
       const d = drillFor(el.dataset.art);
-      return d && d.art ? { el, art: d.art, name: el.dataset.name, i: 0, playing: !REDUCED && d.art.auto !== false, visible: false, next: 0, raf: 0 } : null;
+      return d && d.art ? { el, art: d.art, name: el.dataset.name, i: 0, playing: !REDUCED && d.art.auto !== false, visible: false, next: 0, raf: 0, u: 0 } : null;
     }).filter(Boolean);
     if (!artBoxes.length) return;
+    artFit();
     if ('IntersectionObserver' in window) {
       artIO = new IntersectionObserver((entries) => entries.forEach((en) => {
         const b = artBoxes.find((x) => x.el === en.target);
@@ -2042,9 +2043,23 @@
   }
   function artShow(b, i) {
     b.i = i;
-    b.el.querySelector('.da-stage').innerHTML = DA.render(b.art, i, { label: artLabel(b.name, b.art, i) });
+    b.el.querySelector('.da-stage').innerHTML = DA.render(b.art, i, { label: artLabel(b.name, b.art, i), u: b.u });
     artMark(b);
   }
+  // How big each picture shows (its view-box units per CSS px), so DrillArt keeps its text at 16px or
+  // more when the picture is small (a narrow phone, or zoomed in); redrawn when that changes.
+  function artFit() {
+    artBoxes.forEach((b) => {
+      const svg = b.el.querySelector('.da-stage svg'), w = svg ? svg.getBoundingClientRect().width : 0;
+      const u = w ? Math.round(240 / w * 100) / 100 : 0;
+      if (u === b.u) return;
+      const was = 16 * b.u > 17;
+      b.u = u;
+      if ((was || 16 * u > 17) && !b.raf) artShow(b, b.i);
+    });
+  }
+  let artFitTimer = null;
+  window.addEventListener('resize', () => { clearTimeout(artFitTimer); artFitTimer = setTimeout(artFit, 200); });
   function artTick() {
     const now = performance.now();
     artBoxes.forEach((b) => {
@@ -2057,7 +2072,7 @@
       const stage = b.el.querySelector('.da-stage'), t0 = now;
       const step = (ts) => {
         const t = Math.min(1, (ts - t0) / ART_MOVE);
-        if (t < 1) { stage.innerHTML = DA.tween(b.art, from, to, t, { label: artLabel(b.name, b.art, to) }); b.raf = requestAnimationFrame(step); }
+        if (t < 1) { stage.innerHTML = DA.tween(b.art, from, to, t, { label: artLabel(b.name, b.art, to), u: b.u }); b.raf = requestAnimationFrame(step); }
         else { b.raf = 0; artShow(b, to); b.next = performance.now() + ART_HOLD; }
       };
       b.raf = requestAnimationFrame(step);
