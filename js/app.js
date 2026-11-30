@@ -45,9 +45,11 @@
   let bundleStatus = 'loading'; // loading | fresh | offline | missing
   let local = null;             // this player's edits on this device
   let data = null;              // merged view
-  // The tab open before a reload, kept for this browser tab only (a new visit opens on Stats).
+  // The tab is in the address (?player=dad#rounds), so a link or a reload opens on it; without
+  // one, the tab open before a reload, kept for this browser tab only (a new visit opens on Stats).
   const TAB_KEY = LS + '.tab', TAB_IDS = ['stats', 'progress', 'tips', 'rounds', 'game', 'sessions'];
-  function savedTab() { try { const t = sessionStorage.getItem(TAB_KEY); return TAB_IDS.indexOf(t) >= 0 ? t : 'stats'; } catch (e) { return 'stats'; } }
+  function hashTab() { const m = /^#([a-z]+)/.exec(window.location.hash || ''); return m && TAB_IDS.indexOf(m[1]) >= 0 ? m[1] : null; }
+  function savedTab() { const h = hashTab(); if (h) return h; try { const t = sessionStorage.getItem(TAB_KEY); return TAB_IDS.indexOf(t) >= 0 ? t : 'stats'; } catch (e) { return 'stats'; } }
   function saveTab(t) { try { sessionStorage.setItem(TAB_KEY, t); } catch (e) { /* private mode: it just opens on Stats */ } }
   const ui = freshUI();
 
@@ -99,12 +101,18 @@
     data = merge();
     gmApplyReset();
   }
+  // The address says whose page and which tab: ?player=dad#rounds. It's rewritten in place (the
+  // history entry keeps its state, which says when a session's details are open, unless the
+  // player changed).
   function setURL() {
     try {
-      const want = '?player=' + encodeURIComponent(playerId);
-      if (window.location.search !== want) history.replaceState(null, '', window.location.pathname + want + window.location.hash);
+      const q = '?player=' + encodeURIComponent(playerId), want = q + '#' + ui.tab;
+      if (window.location.search + window.location.hash !== want) history.replaceState(window.location.search === q ? history.state : null, '', window.location.pathname + want);
     } catch (e) { /* file:// or sandboxed */ }
   }
+  // A session's details open as a page of their own in the history, so Back closes them.
+  function pushSession(id) { try { history.pushState({ session: id }, '', window.location.pathname + '?player=' + encodeURIComponent(playerId) + '#sessions'); } catch (e) { /* sandboxed */ } }
+  function pushedSession() { try { return history.state && history.state.session ? String(history.state.session) : null; } catch (e) { return null; } }
   function switchPlayer(id) {
     if (!players.some((p) => p.id === id)) return;
     askedFor = null;
@@ -652,6 +660,7 @@
   // ---------------------------------------------------------------------------
   function render() {
     saveTab(ui.tab);
+    setURL();
     artStop();
     rpStop();
     gmStop();
@@ -704,7 +713,7 @@
     const pl = data.player || {};
     $('#who').innerHTML = [pl.level ? cap(pl.level) : '', C.isNum(pl.age) ? 'Age ' + pl.age : '', C.fmtHeight(pl.height_in)]
       .filter(Boolean).map((t) => `<span class="who-chip">${esc(t)}</span>`).join('');
-    document.title = playerName() + ' · The H Golf';
+    document.title = (PAGE_HEADS[ui.tab] ? PAGE_HEADS[ui.tab][0] + ' · ' : '') + playerName() + ' · The H Golf';
     const meta = $('meta[name="apple-mobile-web-app-title"]');
     if (meta) meta.setAttribute('content', playerName() + ' · Golf');
   }
@@ -5934,8 +5943,8 @@
     'new-session'() { ui.newSession = true; renderSessions(); const d = $('#nsDate'); if (d) d.focus(); },
     'cancel-new-session'() { ui.newSession = false; renderSessions(); },
     'create-session'() { createSession(); },
-    'open-session'(b) { Object.assign(ui, { sessionsView: 'list', sessionId: b.dataset.id, editNotes: false, addMode: null }); resetImport(); renderSessions(); window.scrollTo(0, 0); },
-    'close-session'() { ui.sessionId = null; ui.editNotes = false; renderSessions(); window.scrollTo(0, 0); },
+    'open-session'(b) { Object.assign(ui, { sessionsView: 'list', sessionId: b.dataset.id, editNotes: false, addMode: null }); resetImport(); renderSessions(); pushSession(b.dataset.id); window.scrollTo(0, 0); },
+    'close-session'() { if (pushedSession() === ui.sessionId) { history.back(); return; } ui.sessionId = null; ui.editNotes = false; renderSessions(); window.scrollTo(0, 0); },
     'revert-session'() {
       if (confirm('Discard this device’s changes to this session and go back to the version in the data file?')) { revertSession(ui.sessionId); toast('Reverted to the file version'); }
     },
@@ -6179,6 +6188,22 @@
     const i = (ui.rvFrame[id] || 0) + (dx < 0 ? 1 : -1);
     if (i >= 0 && i < r.frames.length) actions['rv-frame']({ dataset: { id, i: String(i) } });
   }, { passive: true });
+
+  // Back and Forward (and a typed #tab): the address says whose page and which tab, and the
+  // entry's state which session's details are open.
+  window.addEventListener('popstate', () => {
+    const want = urlPlayer();
+    if (want && want !== playerId && players.some((p) => p.id === want)) { switchPlayer(want); return; }
+    const tab = hashTab() || ui.tab, sid = pushedSession();
+    const open = sid && getSession(sid) ? sid : null;
+    if (tab === ui.tab && (tab !== 'sessions' || open === ui.sessionId)) return;
+    const spot = focusSpot(document.activeElement);
+    ui.tab = tab; ui.openTip = null; hideTip();
+    if (tab === 'sessions') Object.assign(ui, { sessionsView: 'list', sessionId: open, editNotes: false, addMode: null });
+    render();
+    keepFocus(spot);
+    window.scrollTo(0, 0);
+  });
 
   // Back in signal (after a round out of range): goals and rounds made meanwhile go up.
   window.addEventListener('online', () => { ghError = ''; rkError = ''; syncGoals(); syncRounds(false); });

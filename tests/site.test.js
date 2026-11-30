@@ -83,3 +83,13 @@ ok(!/behavior: 'smooth'/.test(app) && (app.match(/behavior: REDUCED \? 'auto' : 
   ok(/function refresh\(\) \{ const spot = focusSpot\(document\.activeElement\);[^\n]*keepFocus\(spot\); \}/.test(app) && /function refreshGoals\(\) \{ const spot = focusSpot\(document\.activeElement\);[^\n]*keepFocus\(spot\); \}/.test(app),
     'a redraw when data arrives keeps the focus too');
 }
+
+// The tab is in the address (?player=dad#rounds) and the window's title; a session's details are
+// a history entry of their own, so Back closes them.
+{
+  ok(/function savedTab\(\) \{ const h = hashTab\(\); if \(h\) return h;/.test(app) && /want = q \+ '#' \+ ui\.tab/.test(app) && /function render\(\) \{\s*saveTab\(ui\.tab\);\s*setURL\(\);/.test(app),
+    'the page opens on the tab in its address and keeps the address in step');
+  ok(/document\.title = \(PAGE_HEADS\[ui\.tab\] \? PAGE_HEADS\[ui\.tab\]\[0\] \+ ' · ' : ''\) \+ playerName\(\)/.test(app), 'the title names the tab: “Rounds · Dad · The H Golf”');
+  ok(/'open-session'\(b\) \{[^\n]*pushSession\(b\.dataset\.id\)/.test(app) && /'close-session'\(\) \{ if \(pushedSession\(\) === ui\.sessionId\) \{ history\.back\(\); return; \}/.test(app) && /addEventListener\('popstate'/.test(app),
+    'opening a session pushes a history entry, its back button and Back close it');
+}
