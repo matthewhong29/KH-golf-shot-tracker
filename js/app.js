@@ -70,7 +70,9 @@
   function key(kind) { return LS + '.' + playerId + '.' + kind; }
   // Goals changed on this device: new ones, edits (done/text) and removals of file goals.
   function emptyGoals() { return { added: [], edits: {}, removed: [] }; }
-  function emptyLocal() { return { sessions: [], hidden: [], player: null, baselineSessionId: null, goals: emptyGoals() }; }
+  // sessions: the ones added on this device, kept whole; edits: { session id: what this device
+  // changed in a session from the data file } (C.applyEdits shows it on top of the file's copy).
+  function emptyLocal() { return { sessions: [], edits: {}, hidden: [], player: null, baselineSessionId: null, goals: emptyGoals() }; }
   // This device's edits, checked over, so a corrupt or hand-edited copy can't break the page.
   function loadLocal() {
     const d = loadJSON(key('local'));
@@ -78,6 +80,18 @@
     const obj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
     l.sessions = l.sessions.filter((s) => obj(s) && s.id != null && s.id !== '')
       .map((s) => Object.assign({}, s, { id: String(s.id), shots: Array.isArray(s.shots) ? s.shots.filter(obj) : [] }));
+    const strs = (a) => (Array.isArray(a) ? a.filter((x) => typeof x === 'string') : null);
+    const edits = obj(l.edits) ? l.edits : {};
+    l.edits = {};
+    Object.keys(edits).forEach((id) => {
+      const e = edits[id];
+      if (!obj(e)) return;
+      const o = {};
+      if (strs(e.notes)) o.notes = strs(e.notes);
+      if (strs(e.gone) && e.gone.length) o.gone = strs(e.gone);
+      if (Array.isArray(e.added) && e.added.some(obj)) o.added = e.added.filter(obj);
+      if (!C.emptyEdit(o)) l.edits[id] = o;
+    });
     if (!Array.isArray(l.hidden)) l.hidden = [];
     if (!obj(l.player)) l.player = null;
     const g = obj(l.goals) ? l.goals : {};
@@ -132,14 +146,16 @@
 
   function fileSessions() { return bundle && Array.isArray(bundle.sessions) ? bundle.sessions : []; }
   function fileSession(id) { return fileSessions().find((s) => s.id === id) || null; }
-  // Merged view: file sessions minus hidden ones, local sessions win by id.
+  // Merged view: the file's sessions minus the ones deleted here, each with this device's changes
+  // on top, plus the sessions added here (C.mergeLocalSessions). A whole copy of a file session
+  // kept by an older version of the page becomes just its changes the first time the file is here.
   function merge() {
     const b = bundle || {};
-    const hidden = new Set(local.hidden);
-    const byId = new Map();
-    fileSessions().forEach((s) => { if (s && s.id && !hidden.has(s.id)) byId.set(s.id, { s, source: 'file' }); });
-    local.sessions.forEach((s) => { if (s && s.id) byId.set(s.id, { s, source: fileSession(s.id) ? 'edited' : 'local' }); });
-    const sessions = Array.from(byId.values()).map((x) => Object.assign({}, x.s, { _source: x.source })).sort(C.compareSessions);
+    if (bundle) {
+      const rec = C.reconcileLocal(fileSessions(), local);
+      if (rec.changed) { local = rec.local; saveLocal(); }
+    }
+    const sessions = C.mergeLocalSessions(fileSessions(), local).map((x) => Object.assign({}, x.s, { _source: x.source }));
     return {
       player: local.player || b.player || { name: playerInfo().name },
       clubs: Object.assign({}, b.clubs || {}, local.clubs || {}),
@@ -179,22 +195,58 @@
   function baselineSession() { return getSession(data.baseline_session_id); }
   function playerName() { return (data.player && data.player.name) || playerInfo().name; }
 
-  function editSession(id, fn) {
-    let s = local.sessions.find((x) => x.id === id);
-    if (!s) {
-      const cur = getSession(id);
-      if (!cur) return;
-      s = clone(stripUI(cur));
-      local.sessions.push(s);
-    }
-    if (!Array.isArray(s.shots)) s.shots = [];
-    fn(s);
+  // This device's changes to a session. One added here is changed in place; for one from the data
+  // file only the change is kept (local.edits), so the file's later fixes still show under it.
+  function ownSession(id) { return local.sessions.find((x) => x.id === id) || null; }
+  function editOf(id) { return local.edits[id] || (local.edits[id] = {}); }
+  function tidyEdit(id) { if (C.emptyEdit(local.edits[id])) delete local.edits[id]; }
+  function setNotes(id, lines) {
+    const own = ownSession(id), f = fileSession(id);
+    if (own) own.coaching_notes = lines;
+    else if (f) {
+      const e = editOf(id);
+      if (JSON.stringify(C.asList(f.coaching_notes)) === JSON.stringify(lines)) delete e.notes; else e.notes = lines;
+      tidyEdit(id);
+    } else return;
     saveLocal();
     refresh();
   }
-  function revertSession(id) { local.sessions = local.sessions.filter((x) => x.id !== id); saveLocal(); refresh(); }
+  function addShots(id, list) {
+    const s = getSession(id), own = ownSession(id);
+    if (!s || !list.length) return;
+    if (own) {
+      if (!Array.isArray(own.shots)) own.shots = [];
+      if (own.shot_level_data === false) own.shot_level_data = true;
+      list.forEach((src) => own.shots.push(finalizeShot(own, src)));
+    } else {
+      const e = editOf(id), cur = { id, shots: C.sessionShots(s).slice() };
+      e.added = e.added || [];
+      list.forEach((src) => { const shot = finalizeShot(cur, src); cur.shots.push(shot); e.added.push(shot); });
+    }
+    saveLocal();
+    refresh();
+  }
+  function removeShot(id, shot) {
+    const own = ownSession(id);
+    if (own) own.shots = (own.shots || []).filter((x) => x !== shot && !(shot.id && x && x.id === shot.id));
+    else if (fileSession(id) && shot.id) {
+      const e = editOf(id), i = (e.added || []).findIndex((x) => x.id === shot.id);
+      if (i >= 0) e.added.splice(i, 1);
+      else if ((e.gone || (e.gone = [])).indexOf(shot.id) < 0) e.gone.push(shot.id);
+      tidyEdit(id);
+    } else return;
+    saveLocal();
+    refresh();
+  }
+  function revertSession(id) {
+    delete local.edits[id];
+    if (fileSession(id)) local.sessions = local.sessions.filter((x) => x.id !== id);
+    saveLocal();
+    refresh();
+  }
   function deleteSession(id) {
     local.sessions = local.sessions.filter((x) => x.id !== id);
+    delete local.edits[id];
     if (fileSession(id) && local.hidden.indexOf(id) < 0) local.hidden.push(id);
     saveLocal();
     refresh();
@@ -4638,6 +4690,14 @@
       <div class="row-actions"><button class="btn" data-action="create-session">Create session</button><button class="btn ghost" data-action="cancel-new-session">Cancel</button></div>
     </div>`;
   }
+  // "the coaching notes, 2 shots added and 1 deleted": what this device changed in a file session.
+  function editWords(id) {
+    const e = local.edits[id];
+    if (C.emptyEdit(e)) return '';
+    const parts = [Array.isArray(e.notes) ? 'the coaching notes' : '', e.added && e.added.length ? plural(e.added.length, 'shot') + ' added' : '',
+      e.gone && e.gone.length ? (e.added && e.added.length ? e.gone.length : plural(e.gone.length, 'shot')) + ' deleted' : ''].filter(Boolean);
+    return parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0];
+  }
   function listHtml(items) { return items.length ? `<ul class="plain">${items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''; }
   function renderSessionDetail(el, s) {
     const n = shotCount(s);
@@ -4652,7 +4712,7 @@
         <p class="meta">${esc(deviceLine(s))}${s.equipment ? ' · ' + esc(s.equipment) : ''} · ${n ? plural(n, 'shot') : 'no individual shots'}</p></div></div>
       <div class="detail-extra">
         ${s.date_note ? `<p class="hint" style="margin-top:0">${esc(s.date_note)}</p>` : ''}
-        ${s._source === 'edited' ? '<div class="edited"><span class="badge">Edited on this device</span><button class="btn small ghost" data-action="revert-session">Revert to file version</button></div>' : ''}
+        ${s._source === 'edited' ? `<div class="edited"><span class="badge">Edited on this device</span><button class="btn small ghost" data-action="revert-session">Revert to file version</button></div>${editWords(s.id) ? `<p class="hint" style="margin-top:6px">Changed here: ${esc(editWords(s.id))}. Anything fixed in the data file still shows.</p>` : ''}` : ''}
         ${s._source === 'local' ? '<div class="edited"><span class="badge">Added on this device</span></div>' : ''}
       </div>
       <div class="card">
@@ -4774,20 +4834,8 @@
       <button class="btn block" data-action="save-shot">Save shot</button>
       <p class="hint">Only the club and carry are needed. Leave anything you don’t have blank.</p>`;
   }
-  function nextShotId(s) {
-    const shots = (s.shots || []).filter(Boolean);
-    const ids = new Set(shots.map((x) => x.id));
-    const ms = shots.map((x) => /^(.*?)(\d+)$/.exec(x.id || '')).filter(Boolean);
-    let prefix = s.id + '-', width = 3, n = shots.length + 1;
-    if (ms.length && ms.length === shots.length && ms.every((m) => m[1] === ms[0][1])) {
-      prefix = ms[0][1]; width = ms[0][2].length; n = Math.max(...ms.map((m) => +m[2])) + 1;
-    }
-    let id;
-    do { id = prefix + String(n).padStart(width, '0'); n++; } while (ids.has(id));
-    return id;
-  }
   function finalizeShot(session, src) {
-    const shot = { id: nextShotId(session), time: src.time || null, club: src.club };
+    const shot = { id: C.nextShotId(session), time: src.time || null, club: src.club };
     C.CORE_KEYS.forEach((k) => { shot[k] = C.isNum(src[k]) ? src[k] : null; });
     OPTIONAL_KEYS.forEach((k) => { if (C.isNum(src[k])) shot[k] = src[k]; });
     if (src.note) shot.note = src.note;
@@ -4815,10 +4863,7 @@
     if (!C.isNum(src.carry_yds) || src.carry_yds <= 0) { toast('Enter the carry distance'); $('#e_carry_yds').focus(); return; }
     const note = $('#e_note').value.trim();
     if (note) src.note = note;
-    editSession(s.id, (x) => {
-      if (x.shot_level_data === false) x.shot_level_data = true;
-      x.shots.push(finalizeShot(x, src));
-    });
+    addShots(s.id, [src]);
     ui.entry.dir = { curve_ft: null, offline_ft: null };
     toast(`${club} · ${C.fmtRaw(src.carry_yds)} yds saved`);
     const c = $('#e_carry_yds');
@@ -4902,10 +4947,7 @@
   function addImported() {
     const rows = importRows().filter((b) => b.include);
     if (!rows.length) return;
-    editSession(ui.sessionId, (x) => {
-      if (x.shot_level_data === false) x.shot_level_data = true;
-      rows.forEach((b) => x.shots.push(finalizeShot(x, b.shot)));
-    });
+    addShots(ui.sessionId, rows.map((b) => b.shot));
     resetImport();
     renderSessions();
     toast(`Added ${plural(rows.length, 'shot')}`);
@@ -4914,11 +4956,11 @@
   // ----- Data & backup (inside Sessions) -----
   function localCounts() {
     const added = local.sessions.filter((s) => !fileSession(s.id)).length;
-    const edited = local.sessions.length - added;
+    const edited = local.sessions.length - added + Object.keys(local.edits).filter((id) => !C.emptyEdit(local.edits[id]) && !ownSession(id)).length;
     const other = (local.player ? 1 : 0) + (local.baselineSessionId != null ? 1 : 0);
     const lg = local.goals || emptyGoals();
     const goals = lg.added.length + Object.keys(lg.edits).length + lg.removed.length;
-    return { added, edited, hidden: local.hidden.length, other, goals, total: local.sessions.length + local.hidden.length + other + goals };
+    return { added, edited, hidden: local.hidden.length, other, goals, total: added + edited + local.hidden.length + other + goals };
   }
   function renderData(el) {
     const c = localCounts();
@@ -5020,8 +5062,11 @@
     clean.forEach((s) => {
       local.sessions = local.sessions.filter((x) => x.id !== s.id);
       local.hidden = local.hidden.filter((id) => id !== s.id);
-      const f = fileSession(s.id);
-      if (!(f && JSON.stringify(f) === JSON.stringify(s))) local.sessions.push(s);
+      // A session the data file has keeps only what the import changes in it (C.sessionDiff).
+      const f = fileSession(s.id), d2 = f ? C.sessionDiff(f, s) : null;
+      if (!f) local.sessions.push(s);
+      else if (d2) local.edits[s.id] = d2;
+      else delete local.edits[s.id];
     });
     if (!Array.isArray(d)) {
       const b = bundle || {};
@@ -6255,7 +6300,7 @@
     'save-notes'() {
       const lines = $('#notesText').value.split('\n').map((x) => x.trim()).filter(Boolean);
       ui.editNotes = false;
-      editSession(ui.sessionId, (x) => { x.coaching_notes = lines; });
+      setNotes(ui.sessionId, lines);
       toast('Notes saved');
     },
     'add-mode'(b) { ui.addMode = b.dataset.mode; renderSessions(); },
@@ -6280,7 +6325,7 @@
       const s = getSession(ui.sessionId), idx = +b.dataset.idx;
       const x = s && s.shots && s.shots[idx];
       if (!x || !confirm(`Delete this ${x.club} shot${C.isNum(x.carry_yds) ? ` (${C.fmtRaw(x.carry_yds)} yds)` : ''}?`)) return;
-      editSession(s.id, (y) => { y.shots.splice(idx, 1); });
+      removeShot(s.id, x);
       toast('Shot deleted');
     },
     'imp-unit'(b) {

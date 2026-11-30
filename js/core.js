@@ -434,6 +434,140 @@
     return out;
   }
 
+  // ---------------------------------------------------------------------------
+  // This device's changes to the sessions in the data file
+  // ---------------------------------------------------------------------------
+  // A phone keeps only what it changed in a session from the data file, never a copy of the
+  // whole session, so fixes made in the file later (a shot added, a number corrected) still
+  // reach it. An edit: { notes: [coaching notes, when changed here], gone: [ids of the file's
+  // shots deleted here], added: [shots added here, in order] }. Sessions added on the phone
+  // itself are kept whole (local.sessions); local.edits maps a file session's id to its edit.
+  function cloneJSON(o) { return JSON.parse(JSON.stringify(o)); }
+  function emptyEdit(e) { return !e || (!Array.isArray(e.notes) && !(e.gone && e.gone.length) && !(e.added && e.added.length)); }
+  // Two rows that are one shot: the same time, club and every number.
+  function sameShot(a, b) {
+    if (!a || !b || (a.club || null) !== (b.club || null) || (normTime(a.time) || null) !== (normTime(b.time) || null)) return false;
+    return METRICS.every(function (m) { var x = a[m.key], y = b[m.key]; return isNum(x) || isNum(y) ? isNum(x) && isNum(y) && Math.abs(x - y) < 1e-9 : true; });
+  }
+  // The next shot id for a session, continuing its sequence ("2026-11-01-049" after "-048");
+  // a session whose ids don't share one pattern numbers on from "{session id}-".
+  function nextShotId(s) {
+    var shots = sessionShots(s);
+    var ids = new Set(shots.map(function (x) { return x.id; }));
+    var ms = shots.map(function (x) { return /^(.*?)(\d+)$/.exec(x.id || ''); }).filter(Boolean);
+    var prefix = s.id + '-', width = 3, n = shots.length + 1, id;
+    if (ms.length && ms.length === shots.length && ms.every(function (m) { return m[1] === ms[0][1]; })) {
+      prefix = ms[0][1]; width = ms[0][2].length; n = Math.max.apply(null, ms.map(function (m) { return +m[2]; })) + 1;
+    }
+    do { id = prefix + String(n).padStart(width, '0'); n++; } while (ids.has(id));
+    return id;
+  }
+  // A file session with this device's changes on top.
+  function applyEdits(s, e) {
+    if (emptyEdit(e)) return s;
+    var gone = new Set(e.gone || []), have = new Set();
+    var shots = sessionShots(s).filter(function (x) { return !(x.id && gone.has(x.id)); });
+    shots.forEach(function (x) { if (x.id) have.add(x.id); });
+    var added = (e.added || []).filter(function (x) { return x && typeof x === 'object' && !(x.id && have.has(x.id)); });
+    var out = Object.assign({}, s, { shots: shots.concat(added) });
+    if (Array.isArray(e.notes)) out.coaching_notes = e.notes.slice();
+    if (added.length && out.shot_level_data === false) out.shot_level_data = true;
+    return out;
+  }
+  // What a whole copy of a file session (the way older versions of the page kept a change, or
+  // an imported session) changed, as an edit: its coaching notes when they differ, the shots it
+  // has that the file doesn't (added here), and the file's shots it doesn't have that come
+  // before the last file shot it does have (deleted here). A file shot after that is one the file
+  // gained since the copy was made, so it shows. A shot in both keeps the file's numbers: the page
+  // can't change a shot's numbers, so a difference is a fix made in the file. null: no change.
+  function sessionDiff(fileS, copy) {
+    var fs = sessionShots(fileS), cs = sessionShots(copy);
+    var cIds = new Set(cs.map(function (x) { return x.id; }).filter(Boolean));
+    var fIds = new Set(fs.map(function (x) { return x.id; }).filter(Boolean));
+    var last = -1;
+    fs.forEach(function (x, i) { if (x.id && cIds.has(x.id)) last = i; });
+    var e = {};
+    var fn = asList(fileS && fileS.coaching_notes), cn = asList(copy && copy.coaching_notes);
+    if (JSON.stringify(fn) !== JSON.stringify(cn)) e.notes = cn;
+    var gone = fs.filter(function (x, i) { return x.id && !cIds.has(x.id) && i < last; }).map(function (x) { return x.id; });
+    if (gone.length) e.gone = gone;
+    var added = cs.filter(function (x) { return !x.id || !fIds.has(x.id); }).map(cloneJSON);
+    if (added.length) e.added = added;
+    return emptyEdit(e) ? null : e;
+  }
+  function combineEdits(a, b) {
+    if (emptyEdit(a)) return b;
+    if (emptyEdit(b)) return a;
+    var out = {};
+    if (Array.isArray(b.notes) || Array.isArray(a.notes)) out.notes = Array.isArray(b.notes) ? b.notes : a.notes;
+    var gone = (a.gone || []).concat((b.gone || []).filter(function (id) { return (a.gone || []).indexOf(id) < 0; }));
+    if (gone.length) out.gone = gone;
+    var ids = new Set((a.added || []).map(function (x) { return x.id; }));
+    var added = (a.added || []).concat((b.added || []).filter(function (x) { return !ids.has(x.id); }));
+    if (added.length) out.added = added;
+    return out;
+  }
+  // This device's changes brought up to date with the data file: a whole copy of a session the
+  // file has (from an older version of the page, or a session added here and since put in the
+  // file) becomes an edit; a change the file has caught up with goes (notes the same as the file's,
+  // a deleted shot the file no longer has, an added shot the file now has); an added shot that only
+  // shares its id with one of the file's gets a new id. local: { sessions, edits, ... }.
+  // → { local (a new object), changed }
+  function reconcileLocal(fileSessions, local) {
+    local = local || {};
+    var byId = {}, changed = false, edits = {};
+    (fileSessions || []).forEach(function (s) { if (s && s.id) byId[s.id] = s; });
+    Object.keys(local.edits || {}).forEach(function (id) { edits[id] = local.edits[id]; });
+    var sessions = (local.sessions || []).filter(function (s) {
+      var f = s && byId[s.id];
+      if (!f) return true;
+      var d = sessionDiff(f, s);
+      if (d) edits[s.id] = combineEdits(edits[s.id], d);
+      changed = true;
+      return false;
+    });
+    Object.keys(edits).forEach(function (id) {
+      var f = byId[id], e = edits[id];
+      if (!f) return; // kept for when the file has the session again
+      var fileShots = sessionShots(f), ids = new Set(fileShots.map(function (x) { return x.id; }).filter(Boolean));
+      var out = {};
+      if (Array.isArray(e && e.notes)) {
+        if (JSON.stringify(asList(f.coaching_notes)) !== JSON.stringify(asList(e.notes))) out.notes = e.notes; else changed = true;
+      }
+      var gone = ((e && e.gone) || []).filter(function (g) { return ids.has(g); });
+      if (gone.length) out.gone = gone;
+      if (gone.length !== ((e && e.gone) || []).length) changed = true;
+      var added = [], cur = { id: id, shots: fileShots.slice() };
+      ((e && e.added) || []).forEach(function (x) {
+        if (!x || typeof x !== 'object') { changed = true; return; }
+        if (x.id && ids.has(x.id)) {
+          var twin = fileShots.filter(function (y) { return y.id === x.id; })[0];
+          changed = true;
+          if (sameShot(twin, x)) return; // the file has it now
+          x = Object.assign({}, x, { id: nextShotId({ id: id, shots: cur.shots.concat(added) }) });
+        }
+        if (x.id) ids.add(x.id);
+        added.push(x);
+      });
+      if (added.length) out.added = added;
+      if (emptyEdit(out)) { delete edits[id]; changed = true; } else edits[id] = out;
+    });
+    return { local: Object.assign({}, local, { sessions: sessions, edits: edits }), changed: changed };
+  }
+  // The sessions to show: the file's (minus the ones deleted on this device), each with this
+  // device's changes on top, and the ones added on this device, in date order.
+  // → [{ s, source: 'file' | 'edited' | 'local' }]
+  function mergeLocalSessions(fileSessions, local) {
+    var L = reconcileLocal(fileSessions, local).local, hidden = new Set(L.hidden || []), byId = new Map();
+    (fileSessions || []).forEach(function (s) {
+      if (!s || !s.id || hidden.has(s.id) || byId.has(s.id)) return;
+      var e = L.edits[s.id];
+      byId.set(s.id, emptyEdit(e) ? { s: s, source: 'file' } : { s: applyEdits(s, e), source: 'edited' });
+    });
+    L.sessions.forEach(function (s) { if (s && s.id && !byId.has(s.id)) byId.set(s.id, { s: s, source: 'local' }); });
+    return Array.from(byId.values()).sort(function (a, b) { return compareSessions(a.s, b.s); });
+  }
+
   // Ballpark launch windows (degrees) for a modest swing speed. Slower swings
   // launch a little higher than tour players, so these sit a few degrees above
   // tour averages. They're targets to aim at, not hard rules. The wedges follow the
@@ -1526,6 +1660,7 @@
     solidCount: solidCount, solidPct: solidPct, SOLID_METRIC: SOLID_METRIC, latestShotSession: latestShotSession,
     needsWork: needsWork, NEEDS_WORK: NEEDS_WORK, clubGoals: clubGoals, GOALS: GOALS, LAUNCH_WINDOWS: LAUNCH_WINDOWS,
     mergeGoals: mergeGoals, applyGoals: applyGoals,
+    sameShot: sameShot, nextShotId: nextShotId, applyEdits: applyEdits, sessionDiff: sessionDiff, emptyEdit: emptyEdit, reconcileLocal: reconcileLocal, mergeLocalSessions: mergeLocalSessions,
     bestStrikes: bestStrikes, strikeReference: strikeReference, pinFor: pinFor, pinBasis: pinBasis, bestShots: bestShots, checkShot: checkShot,
     launchWindow: launchWindow, launchFocus: launchFocus, clubLoft: clubLoft, clubSpec: clubSpec, clubKind: clubKind, LAUNCH_PER_LOFT: LAUNCH_PER_LOFT,
     sessionCallout: sessionCallout, resolvePlayer: resolvePlayer, fmtHeight: fmtHeight, youtubeSearchUrl: youtubeSearchUrl,
