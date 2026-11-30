@@ -2299,7 +2299,7 @@
       </div>`).join('');
     const open = ui.openTip ? f.id === ui.openTip : !!openFirst && i === 0;
     return `<details class="card focus" data-focus="${esc(f.id)}"${open ? ' open' : ''}>
-      <summary><span class="fnum" aria-hidden="true">${i + 1}</span><span>${esc(fillText(f.title))}</span></summary>
+      <summary><span class="fnum" aria-hidden="true">${i + 1}</span><h3 class="focus-h">${esc(fillText(f.title))}</h3></summary>
       <div class="focus-body">
         <p class="why"><strong>Why it matters:</strong> ${esc(fillText(f.why))}</p>
         ${call ? `<div class="callout"><p class="ctitle">${esc(call.title)}</p><p>${esc(call.text)}</p></div>` : ''}
