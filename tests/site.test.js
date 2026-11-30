@@ -27,3 +27,13 @@ const css = (html.match(/<style>([\s\S]*?)<\/style>/) || ['', ''])[1];
   ok(!tabRules.some((r) => /font-size:\s*1[0-5](\.\d+)?px/.test(r)), 'no tab bar rule sets text under 16px');
   ok(/nav\.tabs\.compact button\[aria-current="page"\]\{flex:0 0 auto/.test(css), 'on a narrow phone the current tab is as wide as its name');
 }
+
+// Zoomed to 150% and 200% (260 and 195 CSS px): the tab icons stay inside their buttons (icons
+// only when even the current tab's name won't fit), and the goals heading keeps its words whole.
+{
+  ok(/nav\.tabs \.ti\{[^}]*max-width:100%/.test(css) && /nav\.tabs\.bare \.tl\{position:absolute/.test(css.replace(/nav\.tabs\.compact button:not\(\[aria-current="page"\]\) \.tl,/g, '')),
+    'tab icons never wider than their buttons, and a bare tab bar hides every name but keeps it for screen readers');
+  ok(/\.gb-head\{[^}]*flex-wrap:wrap/.test(css) && /\.gb-title\{[^}]*min-width:min\(100%,8em\)/.test(css), 'the goals heading wraps its button under it rather than squeezing to a letter a line');
+  const render = (app.match(/function render\(\) \{[\s\S]*?\n {2}\}/) || [''])[0];
+  ok(/\[ui\.tab\]\(\);\s*fitTabs\(\)/.test(render), 'the tab bar is fitted after the tab is drawn (what a tab holds can change the phone’s layout width)');
+}

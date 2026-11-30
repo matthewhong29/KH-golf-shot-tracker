@@ -521,12 +521,12 @@ body.lv-open{overflow:hidden}
 /* ----- Bottom tab bar (phones), tooltip, toast ----- */
 nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;background:rgba(255,255,255,.9);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-top:1px solid rgba(16,24,40,.08);box-shadow:0 -14px 34px -22px rgba(16,24,40,.4);display:grid;grid-template-columns:repeat(6,minmax(0,1fr));padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
 nav.tabs button{position:relative;background:none;border:0;color:var(--muted);font-size:16px;font-weight:650;letter-spacing:-.01em;min-height:70px;padding:4px 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;cursor:pointer;border-radius:14px;min-width:0;white-space:nowrap;transition:color .2s}
-nav.tabs .ti{display:flex;align-items:center;justify-content:center;width:58px;height:32px;border-radius:999px;transition:background-color .2s,color .2s,box-shadow .2s}
+nav.tabs .ti{display:flex;align-items:center;justify-content:center;width:58px;max-width:100%;height:32px;border-radius:999px;transition:background-color .2s,color .2s,box-shadow .2s}
 nav.tabs button svg{width:24px;height:24px}
 @media (hover:hover){nav.tabs button:hover{color:var(--g700)}}
 nav.tabs button[aria-current="page"]{color:var(--ink);font-weight:750}
 nav.tabs button[aria-current="page"] .ti{background:var(--accent-soft);color:var(--g700)}
-nav.tabs.compact button:not([aria-current="page"]) .tl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (max-width:400px){nav.tabs button{letter-spacing:-.02em}}
 @media (max-width:1023px){nav.tabs.compact{display:flex}nav.tabs.compact button{flex:1 1 0}nav.tabs.compact button[aria-current="page"]{flex:0 0 auto;padding:4px 6px}}
 @media (min-width:760px) and (max-width:1023px){nav.tabs{padding-left:calc(50vw - 360px);padding-right:calc(50vw - 360px)}}
@@ -600,8 +600,8 @@ nav.tabs.compact button:not([aria-current="page"]) .tl{position:absolute;width:1
 /* ----- Goals pinned at the top of every tab: personal goals and goals from a coach ----- */
 .goals-bar{position:relative;z-index:2;margin:16px 0 8px}
 .gb{position:relative;overflow:hidden;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:16px 16px 14px;box-shadow:var(--shadow)}
-.gb-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.gb-title{display:flex;align-items:center;gap:11px;min-width:0;overflow-wrap:anywhere;font-family:var(--display);font-size:1.15rem;font-weight:750;color:var(--ink);letter-spacing:-.02em}
+.gb-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.gb-title{display:flex;align-items:center;gap:11px;flex:1 1 auto;min-width:min(100%,8em);overflow-wrap:anywhere;font-family:var(--display);font-size:1.15rem;font-weight:750;color:var(--ink);letter-spacing:-.02em}
 .gb-ico{flex:none;display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:11px;background:var(--accent-soft);color:var(--g700)}
 .gb-list{list-style:none;margin-top:6px}
 .gb-item{display:flex;align-items:flex-start;gap:12px;padding:12px 0 6px;border-top:1px solid var(--line)}
@@ -937,7 +937,7 @@ nav.tabs.compact button:not([aria-current="page"]) .tl{position:absolute;width:1
   nav.tabs button[aria-current="page"]{background:var(--accent-soft);color:var(--g700);font-weight:700;box-shadow:none}
   nav.tabs button[aria-current="page"] .ti{background:var(--g600);color:#fff;box-shadow:none}
   nav.tabs button[aria-current="page"]::before{content:"";position:absolute;top:50%;left:-14px;width:4px;height:26px;margin:-13px 0 0;border-radius:0 4px 4px 0;background:var(--g600)}
-  nav.tabs.compact button:not([aria-current="page"]) .tl{position:static;width:auto;height:auto;overflow:visible;clip:auto}
+  nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{position:static;width:auto;height:auto;overflow:visible;clip:auto}
   nav.tabs button:focus-visible{outline:3px solid var(--g500);outline-offset:-3px}
   main{max-width:none;width:100%;margin:0;padding:34px clamp(28px,4vw,56px) 72px}
   main>*{max-width:880px;margin-left:auto;margin-right:auto}
@@ -1204,6 +1204,6 @@ nav.tabs.compact button:not([aria-current="page"]) .tl{position:absolute;width:1
 <script src="js/book.js?v=c1c94ae1"></script>
 <script src="js/club.js?v=ce5a3c40"></script>
 <script src="js/live.js?v=aa9bcfe3"></script>
-<script src="js/app.js?v=f9c88ec6"></script>
+<script src="js/app.js?v=53f609eb"></script>
 </body>
 </html>

@@ -662,10 +662,10 @@
     renderBanner();
     // The sections are pages (each has its own address, like #rounds): the one shown is aria-current.
     $$('nav.tabs button').forEach((b) => { if (b.dataset.tab === ui.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-    fitTabs();
     $$('section.view').forEach((v) => { v.hidden = v.dataset.view !== ui.tab; });
     pageHead();
     ({ stats: renderStats, progress: renderProgress, tips: renderTips, rounds: renderRounds, game: renderGame, sessions: renderSessions })[ui.tab]();
+    fitTabs(); // after the tab is drawn: what it holds can change the phone's layout width
     lvSync();
   }
   // The page's title on a computer (the tab bar does this job on a phone).
@@ -686,12 +686,16 @@
   }
   // Six tabs: when a tab's name won't fit (a narrow phone, or a wide font), only the tab
   // you're on shows its name; the others keep their icons, and their names for screen readers.
+  // Narrower still (a phone zoomed to 200%), where that would squeeze the others under 30px,
+  // every tab shows just its icon.
   function fitTabs() {
     const nav = $('nav.tabs');
     if (!nav) return;
-    nav.classList.remove('compact');
+    nav.classList.remove('compact', 'bare');
     const tight = $$('.tl', nav).some((t) => t.getBoundingClientRect().width > t.parentElement.getBoundingClientRect().width - 4);
-    nav.classList.toggle('compact', tight);
+    if (!tight) return;
+    nav.classList.add('compact');
+    if ($$('button:not([aria-current="page"])', nav).some((b) => b.getBoundingClientRect().width < 30)) nav.classList.replace('compact', 'bare');
   }
   function renderHeader() {
     const box = $('#players');
