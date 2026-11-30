@@ -2117,7 +2117,11 @@
       return `<li><button class="yard-row${isOld(c) ? ' old' : ''}" data-action="practice-club" data-club="${esc(c)}" aria-pressed="${c === ui.practiceClub}">
         ${clubBadge(c, true)}
         <span class="yr-main"><span class="yr-top"><span class="yr-carry">${bigTxt}</span>${nw ? NW_PILL : ''}</span>
-          ${big != null ? `<span class="yr-bar" aria-hidden="true"><span style="width:${f1(big / longest * 100)}%"></span>${!ch && r && r.carry > big ? `<span class="yr-pure" style="left:${f1(big / longest * 100)}%;width:${f1((r.carry - big) / longest * 100)}%"></span>` : ''}</span>` : ''}
+          ${big != null ? (() => {
+            // the typical carry, then on to the pure strike, with its number at the end
+            const w = big / longest * 100, pure = !ch && r && r.carry > big ? (r.carry - big) / longest * 100 : 0;
+            return `<span class="yr-bar" aria-hidden="true"><span class="yr-track"><span class="yr-typ" style="width:${f1(w)}%"></span>${pure ? `<span class="yr-pure" style="left:${f1(w)}%;width:${f1(pure)}%"></span>` : ''}</span>${pure ? `<span class="yr-pn" style="left:${f1(w + pure)}%">${r.carry}</span>` : ''}</span>`;
+          })() : ''}
           ${sub ? `<span class="yr-sub">${esc(sub)}</span>` : ''}</span>
         ${icon('chevron', 'chev')}</button></li>`;
     }).join('');
@@ -2131,7 +2135,7 @@
     const rangeView = `${latest ? `<button class="setting-row rv-teaser" data-action="practice-view" data-view="swing"><span class="head-ico">${icon('play')}</span><span class="set-text"><span class="set-title">Swing review: ${esc(C.fmtDate(latest.date, { short: true }))}${latest.club ? ' · ' + esc(C.clubName(latest.club, data.clubs)) : ''}</span><span class="set-desc">${esc(reviewTeaser(latest))}</span></span>${icon('chevron', 'chev')}</button>` : ''}
       ${clubs.length ? `
         <div class="card"><div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title">Your yardages</h3></div>
-          <p class="note">How far each club usually carries: the middle of your solid shots, the number to play on the course. The lighter bar is how far a pure strike goes. Tap a club for its numbers.${charted.length ? ` Your yardage chart’s number leads for ${charted.length === clubs.length ? 'every club' : plural(charted.length, 'club')} until a range session from ${esc(C.fmtDate(data.yardageChart.date, { short: true }))} on has it, as in the game; your earlier range numbers are under it.` : ''}</p>
+          <p class="note">How far each club usually carries: the middle of your solid shots, the number to play on the course. The bar’s lighter end runs on to how far a pure strike goes, with its number. Tap a club for its numbers.${charted.length ? ` Your yardage chart’s number leads for ${charted.length === clubs.length ? 'every club' : plural(charted.length, 'club')} until a range session from ${esc(C.fmtDate(data.yardageChart.date, { short: true }))} on has it, as in the game; your earlier range numbers are under it.` : ''}</p>
           <ul class="yard-list">${rows}</ul>
           <p class="hint">A pure strike is one of your best-struck shots: the top quarter by ball speed, launched at a normal height. Each club uses its last ${PRACTICE_POOL} sessions, so these grow as you improve, and one bad day doesn’t move them.${clubs.some(isOld) ? ' Numbers in grey are more than 6 weeks old: hit those clubs again to bring them up to date.' : ''}</p></div>
         ${chartCard()}

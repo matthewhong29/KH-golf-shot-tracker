@@ -657,12 +657,19 @@ nav.tabs.compact button:not([aria-selected="true"]) .tl{position:absolute;width:
 .yr-top{display:flex;align-items:center;justify-content:space-between;gap:6px 10px;flex-wrap:wrap}
 .yr-carry{font-weight:750;font-size:1.6rem;letter-spacing:-.035em;line-height:1.15;font-variant-numeric:tabular-nums}
 .yr-u{font-size:16px;font-weight:650;letter-spacing:0;color:var(--ink-2)}
-.yr-bar{position:relative;display:block;height:8px;border-radius:999px;background:var(--g150);margin:8px 0 6px;overflow:hidden}
-.yr-bar>span{display:block;height:100%;border-radius:999px;background:var(--g500)}
-.yr-bar>.yr-pure{position:absolute;top:0;background:repeating-linear-gradient(135deg,rgba(14,143,89,.42) 0 4px,rgba(14,143,89,.24) 4px 8px);border-radius:0 999px 999px 0}
+/* The typical carry (dark) runs on to the pure strike (solid mid green, 3:1 or more on the card, the
+   selected row and the track, and against the dark bar, with a 2px gap), its number at the end. The
+   right margin leaves room for the number on the longest club. */
+.yr-bar{position:relative;display:block;height:22px;margin:4px 2.75em 2px 0}
+.yr-track{position:absolute;left:0;right:0;top:7px;height:8px;border-radius:999px;background:var(--soft-2);overflow:hidden}
+.yr-track>span{position:absolute;top:0;height:100%}
+.yr-typ{left:0;border-radius:999px;background:var(--g800)}
+.yr-pure{background:var(--g500);border-radius:0 999px 999px 0;margin-left:2px}
+.yr-pn{position:absolute;top:0;padding-left:6px;font-size:16px;line-height:22px;font-weight:700;color:var(--g700);font-variant-numeric:tabular-nums;white-space:nowrap}
 .yr-sub{display:block;font-size:16px;color:var(--ink-2)}
-.yard-row.old .yr-carry,.yard-row.old .yr-u{color:var(--muted)}
-.yard-row.old .yr-bar>span{background:var(--border-strong)}
+.yard-row.old .yr-carry,.yard-row.old .yr-u,.yard-row.old .yr-pn{color:var(--muted)}
+.yard-row.old .yr-typ{background:var(--muted)}
+.yard-row.old .yr-pure{background:var(--border-strong)}
 .yc-row{display:flex;align-items:center;gap:14px;padding:10px 4px;border-top:1px solid var(--line)}
 .yc-row:first-child{border-top:0}
 .yc-row .yr-carry{font-size:1.3rem}
@@ -1233,6 +1240,6 @@ nav.tabs.compact button:not([aria-selected="true"]) .tl{position:absolute;width:
 <script src="js/book.js?v=f41ddde4"></script>
 <script src="js/club.js?v=ce5a3c40"></script>
 <script src="js/live.js?v=aa9bcfe3"></script>
-<script src="js/app.js?v=c4252358"></script>
+<script src="js/app.js?v=e9aa9186"></script>
 </body>
 </html>
