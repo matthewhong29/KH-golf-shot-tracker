@@ -5005,20 +5005,44 @@
     const have = new Set(Object.keys(data.clubs || {}).concat(Object.keys((data.equipment && data.equipment.bag) || {})));
     return C.sortClubs([...have]).reverse();
   }
-  // The club for a yardage: the one whose typical carry (his range shots, or his yardage
-  // chart) is nearest, within 20 yds.
-  function bkSuggest(yds) {
-    if (!C.isNum(yds) || !GM) return null;
-    let pools = {};
-    try { pools = gmPools(); } catch (e) { return null; }
+  // Each club's typical carry: the number Practice's "Your yardages" tells him to play (the
+  // middle of his solid shots over the club's last sessions, or its pure strike when none has a
+  // carry), and for a club with no range shots, his yardage chart's.
+  let bkCarryMemo = null;
+  function bkCarries() {
+    if (bkCarryMemo && bkCarryMemo.data === data) return bkCarryMemo.v;
+    const v = {};
+    try {
+      const pc = practiceClubs();
+      Object.keys(pc).forEach((c) => {
+        const ty = pc[c].typical, ref = C.isNum(ty) ? null : C.strikeReference(pc[c].pooled, c, data.equipment);
+        const carry = C.isNum(ty) ? ty : ref && C.isNum(ref.carry) ? ref.carry : null;
+        if (C.isNum(carry) && carry > 0) v[c] = carry;
+      });
+    } catch (e) { /* no range numbers yet */ }
+    const ch = data.yardageChart;
+    if (ch && ch.clubs) Object.keys(ch.clubs).forEach((c) => { const m = C.chartMid(ch.clubs[c].carry_yds); if (!v[c] && C.isNum(m) && m > 0) v[c] = m; });
+    bkCarryMemo = { data, v };
+    return v;
+  }
+  // How much farther a ball carries on a round's course: about 7% at Edgewood's 6,250 ft, as
+  // the game works it out (AIR_K); his range shots were all hit by the sea.
+  function bkAir(r) {
+    const course = r && r.course && COURSES ? COURSES.get(r.course) : null;
+    return 1 + (GM && C.isNum(GM.AIR_K) ? GM.AIR_K : 0) * ((course && course.altitudeFt) || 0);
+  }
+  // The club for a yardage: the one whose typical carry (with the course's thin air) is nearest,
+  // within 20 yds: { c, carry } with the carry it plays there.
+  function bkSuggest(yds, r) {
+    if (!C.isNum(yds) || yds <= 0) return null;
+    const carries = bkCarries(), air = bkAir(r);
     let best = null;
-    Object.keys(pools).forEach((c) => {
-      const v = pools[c] && pools[c].carry;
-      if (!C.isNum(v) || (c === 'Driver' && yds < 200)) return;
-      const d = Math.abs(v - yds);
-      if (!best || d < best.d) best = { c, d };
+    Object.keys(carries).forEach((c) => {
+      if (c === 'Driver' && yds < 200) return;
+      const v = carries[c] * air, d = Math.abs(v - yds);
+      if (!best || d < best.d) best = { c, d, carry: Math.round(v), base: carries[c] };
     });
-    return best && best.d <= 20 ? best.c : null;
+    return best && best.d <= 20 ? best : null;
   }
   // The approach's yardage: what he set, or the hole's yardage less the drive's.
   function bkAppYds(c) {
@@ -5028,7 +5052,7 @@
     const t = c.tee || {};
     return C.isNum(c.yds) && C.isNum(t.yds) && t.to !== 'short' ? Math.max(0, Math.round((c.yds - t.yds) / 5) * 5) : null;
   }
-  function bkAppClub(c) { const a = c.app || {}; return a.club || bkSuggest(bkAppYds(c)); }
+  function bkAppClub(c, r) { const a = c.app || {}; return a.club || (bkSuggest(bkAppYds(c), r) || {}).c || null; }
   function bkScoreWord(score, par) { return GM && GM.scoreName ? GM.scoreName(score, par) : (score - par > 0 ? '+' : '') + (score - par); }
   function bkToPar(v) { return v === 0 ? 'Even' : (v > 0 ? '+' : '') + v; }
   // “Off the tee and approach shots”: the first as written, the rest in lower case.
@@ -5243,7 +5267,7 @@
         ${course ? '' : `<div class="bk-setpar"><div class="chips bk-pars" role="group" aria-label="Par">${[3, 4, 5].map((p) => bkPick('bk-par', p, 'Par ' + p, c.par === p)).join('')}</div>
           <label class="bk-hyds"><input type="number" inputmode="numeric" min="50" max="700" value="${C.isNum(c.yds) ? c.yds : ''}" placeholder="Yardage" data-change="bk-hyds" aria-label="The hole’s yardage"><span>yds</span></label></div>`}
         ${c.par >= 4 ? bkTeeHtml(r, c) : ''}
-        ${bkAppHtml(c)}
+        ${bkAppHtml(c, r)}
         <section class="bk-sec bk-two">
           <div><h4>Chips and pitches</h4>${bkStep('chips', c.chips || 0, 'Chips and pitches')}</div>
           <div><h4>Bunker shots</h4>${bkStep('sand', c.sand || 0, 'Bunker shots')}</div>
@@ -5291,8 +5315,8 @@
       ${ball}
     </svg>`;
   }
-  function bkAppHtml(c) {
-    const a = c.app || {}, yds = bkAppYds(c), club = bkAppClub(c) || '', clubs = bkClubs();
+  function bkAppHtml(c, r) {
+    const a = c.app || {}, yds = bkAppYds(c), club = bkAppClub(c, r) || '', clubs = bkClubs();
     const fringe = a.to && a.to !== 'green' && !(c.chips || 0) && !(c.sand || 0) && c.putts > 0;
     const res = a.holed ? 'Holed it!' : a.to === 'green' ? 'On the green' : a.to ? `Missed ${a.to.replace('-', ' and ')}${a.sand ? ', in a bunker' : ''}${fringe ? ' · putted from the fringe, so it counts as on' : ''}` : '';
     return `<section class="bk-sec" aria-labelledby="bkAppH">
