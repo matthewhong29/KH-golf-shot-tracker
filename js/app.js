@@ -1549,6 +1549,13 @@
     const d = Math.round(Math.abs(rc.d));
     return { cls: rc.d > 0 ? 'up' : 'down', dir: rc.d > 0 ? 'up' : 'down', text: `${d} ${d === 1 ? 'point' : 'points'} vs ${when}${same}` };
   }
+  // The session's coaching notes, when it has any, and its data caveats behind a small link.
+  function sessionNotesHtml(s) {
+    const notes = C.asList(s.coaching_notes), dn = dataNotes(s), dq = data.dataQuality || [];
+    return `${notes.length ? `<h4 class="sum-h">Coaching notes</h4><ul class="hl">${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>
+        <div class="row-actions"><button class="btn small ghost" data-action="goto-notes" data-id="${esc(s.id)}">Edit notes</button></div>` : ''}
+      ${dn.length || dq.length ? `<details class="more data-notes"><summary>Data notes (${dn.length + dq.length})</summary>${listHtml(dn)}${dataQualityHtml()}</details>` : ''}`;
+  }
   // The session at a glance: big numbers, then what needs work, then the highlights.
   function sessionSummary(sc, hl, work) {
     const isAll = sc.id === 'all', shots = [], mis = new Set(), odd = new Set(), balls = [];
@@ -1586,6 +1593,7 @@
       ${tiles.length ? `<div class="kpis four">${tiles.join('')}</div>` : ''}</div>
       ${workBox(work)}
       ${items.length ? `<h4 class="sum-h">Highlights</h4><ul class="hl">${items.map((h) => `<li>${esc(h.text)}</li>`).join('')}</ul>` : ''}
+      ${isAll || !sc.session ? '' : sessionNotesHtml(sc.session)}
     </div>`;
   }
 
@@ -1927,7 +1935,6 @@
     const hl = C.buildHighlights(sc.sessions, baselineSession());
     const dispClubs = clubs.filter((c) => dispPoints(entries[c]).length);
     const missRows = clubs.map((c) => ({ club: c, e: entries[c], st: C.summarize(entries[c].solid, 'offline_ft') })).filter((r) => r.st.n);
-    const notes = sc.session ? C.asList(sc.session.coaching_notes) : [];
     const hasMis = clubs.some((c) => entries[c].mis.length), hasOut = clubs.some((c) => entries[c].outliers.length);
     const flagsBy = {};
     clubs.forEach((c) => { flagsBy[c] = C.needsWork(entries[c]); });
@@ -1963,8 +1970,6 @@
         ${gapHint(entries, clubs, hasMis, hasOut)}</div>
       ${disp}
       ${missRows.length >= 2 ? `<h2>Average miss by club</h2><div class="card"><div class="chart" id="missChart"></div><p class="hint">Bars: the average offline of solid shots${hasOut ? ' (outliers left out)' : ''}, in yards; to the right means right of the target line. The thin line through each bar spans the middle 80% of its shots, so a club that misses both ways shows it even when its average sits near the line.${missRows.some((r) => dirFlagged.has(r.club)) ? ` Clubs marked “needs work” ${[avgFlagged ? `average ${C.NEEDS_WORK.missYds} yds or more off line` : '', spreadFlagged ? 'finish fewer than half their shots within 10 yds of it' : ''].filter(Boolean).join(', or ')}.` : ''}</p></div>` : ''}
-      ${sc.session ? `<h2>Coaching notes</h2><div class="card">${notes.length ? `<ul class="plain">${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : '<p class="empty">No coaching notes for this session.</p>'}
-        <div class="row-actions"><button class="btn small ghost" data-action="goto-notes" data-id="${esc(sc.session.id)}">${notes.length ? 'Edit notes' : 'Add notes'}</button></div></div>` : ''}
     `;
     const cw = measureCharts({ gap: '#gapChart', disp: '#dispChart', facet: '#facets [data-facet]', miss: '#missChart', rp: '#replay .rp-stage' });
     rpMount(replayItems, entries, cw.rp);
