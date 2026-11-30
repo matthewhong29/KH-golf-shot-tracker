@@ -1937,7 +1937,7 @@
       <ul class="aim-list targets">${aim.map((a) => `<li><span class="aim-ico">${icon(a[0])}</span><span class="aim-k">${esc(a[1])}</span><span class="aim-v">${esc(a[3])}</span>
         <span class="aim-s">${esc(a[2])}${a[4] ? `<span class="aim-n">${esc(cap(a[4]))}</span>` : ''}</span></li>`).join('')}</ul>
       ${look.length ? `<p class="pure-look">Your pure strikes also show ${esc(look.join(', '))}.</p>` : ''}
-      <div class="focus-line" style="margin-top:14px"><span class="fl-label">Focus</span><span class="fl-text">${esc(G.focus.text)}</span></div>
+      <div class="focus-line" style="margin-top:14px"><span class="fl-label">Focus</span><span class="fl-text">${esc(G.focus.text)}</span>${G.focus.why ? `<span class="fl-why">${esc(G.focus.why)}</span>` : ''}</div>
       ${drill ? `<details class="focus-drill"><summary>Drill: ${esc(fillText(drill.name))}</summary>
         ${artHtml(drill.art, drillKey, fillText(drill.name))}
         <ol>${drill.steps.map((s) => `<li>${esc(fillText(s))}</li>`).join('')}</ol>

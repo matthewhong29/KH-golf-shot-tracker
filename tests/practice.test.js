@@ -37,3 +37,31 @@ section('Practice: Check a shot (item 1: "Good shot" within reach)');
     [[null, 'Launch 23° is a little low (aim for 26–30°).'], [false, 'Launch 20° is low (aim for 26–30°), so it was likely a little thin.']],
     'a launch a little under the window is a note; more than 4° under is likely a little thin');
 }
+
+section('Practice: the focus agrees with "Needs work" and says why (item 8)');
+{
+  const n22 = C.clubData([nov22]), n1 = C.clubData([dadFile.sessions.find((s) => s.id === '2026-11-01-toptracer')]);
+  const pw = C.clubGoals(n22.PW, 'PW', dadFile.equipment);
+  eq([C.solidCount(n22.PW), n22.PW.shots.length, C.needsWork(n22.PW).length, pw.focus.kind, pw.focus.why],
+    [14, 16, 0, 'launch', 'Your average launch was 35.9°; the window is 27–31°.'],
+    'Dad’s Nov 22 PW: 14 of 16 solid isn’t flagged, so its focus is its launch, not its contact');
+  eq(C.clubGoals(n1['5w'], '5w', dadFile.equipment).focus.why, '3 of 5 were mis-hits: 2 thin or topped, 1 fat.', 'a contact focus says what the mis-hits were');
+  eq(C.clubGoals(n22['5hy'], '5hy', dadFile.equipment).focus.why, 'Misses about 18 yds right on average.', 'a direction focus gives the miss');
+  eq(C.clubGoals(n22['7i'], '7i', dadFile.equipment).focus.why, '12 of 26 landed in your 104–116 yd zone.', 'a distance focus gives the count in the zone');
+  // every club of every session, for all three players: contact is the focus only when it's flagged
+  const fs = require('fs'), path = require('path');
+  const bad = [];
+  ['dad', 'matthew', 'brother'].forEach((p) => {
+    const d = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', p + '_golf_data.json'), 'utf8'));
+    d.sessions.forEach((s) => {
+      const E = C.clubData([s]);
+      Object.keys(E).forEach((c) => {
+        const G = C.clubGoals(E[c], c, d.equipment);
+        if (!G || G.focus.few) return;
+        const flagged = C.needsWork(E[c]).some((f) => f.kind === 'contact');
+        if ((G.focus.kind === 'contact') !== flagged) bad.push(p + ' ' + s.id + ' ' + c);
+      });
+    });
+  });
+  eq(bad, [], 'the contact focus and the contact "Needs work" flag agree for every club in every session');
+}

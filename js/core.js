@@ -580,8 +580,10 @@
   //   launch:     average launch of solid shots inside LAUNCH_WINDOWS
   //   contact:    9 of 10 swings solid
   // `focus` picks the one thing to work on first: contact, then direction, then
-  // launch, then distance. opts: { typical: his typical carry from more sessions than this
-  // one, to centre the zone on (the Practice tab's, so it stays put from day to day) }.
+  // launch, then distance, with `why`, the numbers behind it. Contact is the focus when the club
+  // is flagged "Needs work" for it (under 80% solid, NEEDS_WORK), the same line as the flag, so a
+  // club with no flag isn't told to fix its contact. opts: { typical: his typical carry from more
+  // sessions than this one, to centre the zone on (the Practice tab's, so it stays put from day to day) }.
   function clubGoals(entry, club, equip, opts) {
     if (!entry || !entry.shots || !entry.shots.length) return null;
     var goals = [], g = {};
@@ -614,16 +616,25 @@
     var lineText = 'Start it on line: pick a spot a few feet ahead on your target line and start the ball over it.';
     var judged = function (x) { return !!x && !x.few; }, some = goals.some(function (x) { return x.few; });
     var lf = judged(g.launch) ? launchFocus(club, g.launch) : null;
+    var flagOf = function (k) { return flags.filter(function (f) { return f.kind === k; })[0] || null; };
+    var lineWhy = function () { var f = flagOf('direction'); return f ? cap1(f.text) + '.' : g.line.n + ' of ' + g.line.of + ' finished within 10 yds of the line.'; };
     var focus;
     if (goals.every(function (x) { return x.few; })) focus = { kind: null, few: true, text: 'Too few shots with this club to judge yet: hit at least ' + GOALS.minShots + '.' };
-    else if (judged(g.contact) && !g.contact.met) focus = { kind: 'contact', text: CONTACT_FOCUS[kind] };
-    else if (judged(g.line) && !g.line.met && (g.line.n / g.line.of < 0.5 || flags.some(function (f) { return f.kind === 'direction'; }))) {
-      focus = { kind: 'direction', text: lineText };
-    } else if (lf) focus = { kind: 'launch', status: g.launch.status, text: lf };
-    else if (judged(g.carry) && !g.carry.met) focus = { kind: 'distance', text: 'Same distance every time: pick one target and land it in your carry zone.' };
-    else if (judged(g.line) && !g.line.met) focus = { kind: 'direction', text: lineText };
+    else if (judged(g.contact) && flagOf('contact')) focus = { kind: 'contact', text: CONTACT_FOCUS[kind], why: contactWhy(entry, club) };
+    else if (judged(g.line) && !g.line.met && (g.line.n / g.line.of < 0.5 || flagOf('direction'))) {
+      focus = { kind: 'direction', text: lineText, why: lineWhy() };
+    } else if (lf) focus = { kind: 'launch', status: g.launch.status, text: lf, why: 'Your average launch was ' + fmtNum(g.launch.avg, 1) + '°; the window is ' + g.launch.lo + '–' + g.launch.hi + '°.' };
+    else if (judged(g.carry) && !g.carry.met) focus = { kind: 'distance', text: 'Same distance every time: pick one target and land it in your carry zone.', why: g.carry.n + ' of ' + g.carry.of + ' landed in your ' + g.carry.lo + '–' + g.carry.hi + ' yd zone.' };
+    else if (judged(g.line) && !g.line.met) focus = { kind: 'direction', text: lineText, why: lineWhy() };
     else focus = { kind: null, text: some ? 'On target so far: a few more shots will tell the rest.' : 'Keep it going: every goal here is on target.' };
     return { focus: focus, goals: goals, ref: ref };
+  }
+  // "2 of 16 were thin or topped": a club's mis-hits by kind (thin: launched under the floor).
+  function contactWhy(entry, club) {
+    var thin = entry.mis.filter(function (s) { return isNum(s.launch_deg) && s.launch_deg < launchFloor(club); }).length, fat = entry.mis.length - thin;
+    var of = ' of ' + entry.shots.length;
+    if (thin && fat) return entry.mis.length + of + ' were mis-hits: ' + thin + ' thin or topped, ' + fat + ' fat.';
+    return (thin || fat) + of + (thin ? ' were thin or topped.' : ' were fat or mis-struck.').replace(' were', (thin || fat) === 1 ? ' was' : ' were');
   }
   // Solid contact means something different off the turf with an iron than with a long club.
   var CONTACT_FOCUS = {
