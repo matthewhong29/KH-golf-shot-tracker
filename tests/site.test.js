@@ -65,3 +65,12 @@ ok(!/behavior: 'smooth'/.test(app) && (app.match(/behavior: REDUCED \? 'auto' : 
   ok(art && !/#[0-9a-f]{3,6}\b/i.test(art) && (art.match(/class="ea-/g) || []).length === 8, 'the empty-state drawing has no colours of its own, only its .ea-* classes');
   ok(!/#e8e5dc|#f5f3ee/i.test(css) && /\.sk\{[^}]*var\(--soft-2\)/.test(css), 'the loading skeleton is grey from the tokens, not the old beige');
 }
+
+// Headings: the h1 reads as words, the page's h2 is there for screen readers on a phone, and the
+// goals' title is an h3, so its "On the list" and "Done" (h4) don't skip a level.
+{
+  const h1 = (html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/) || ['', ''])[1].replace(/<[^>]+>/g, '');
+  eq(h1, 'The H Golf Shot Tracker', 'the h1’s text has a space between its two lines');
+  ok(/\n\.page-head\{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect\(0 0 0 0\)/.test(css) && !/\.page-head\{display:none\}/.test(css), 'on a phone the page title is visually hidden, not display:none');
+  ok(/<h3 class="gb-title">/.test(app) && /<h4 class="gb-sub">On the list<\/h4>/.test(app), 'the goals’ title is an h3 above its h4s');
+}

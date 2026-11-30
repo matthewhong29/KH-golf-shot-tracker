@@ -716,7 +716,7 @@
     if (!el) return;
     const goals = data.goals || [];
     const active = goals.filter((g) => !g.done), done = goals.filter((g) => g.done);
-    const title = `<span class="gb-title"><span class="gb-ico">${icon('target')}</span>${esc(playerName())}’s goals</span>`;
+    const title = `<h3 class="gb-title"><span class="gb-ico">${icon('target')}</span>${esc(playerName())}’s goals</h3>`;
     if (ui.goalsEdit) {
       const row = (g) => `<li class="${g.done ? 'done' : ''}"><div class="gb-body"><span class="gb-text">${esc(g.text)}</span>${goalBadge(g)}</div>
         <button class="btn small ghost" data-action="goal-done" data-id="${esc(g.id)}">${g.done ? 'Undo' : 'Done'}</button>

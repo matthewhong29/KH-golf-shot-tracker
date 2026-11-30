@@ -971,10 +971,11 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 @media (min-width:640px){.sum-hero,.gm-hero{margin:-24px -24px 20px;padding:24px 24px 22px}}
 @media (max-width:359px){.sum-hero,.gm-hero{margin:-16px -14px 16px;padding:16px 14px 16px}}
 .sum-hero .card-title,.gm-hero .card-title{font-family:var(--display);font-size:1.35rem;font-weight:750;letter-spacing:-.02em;color:var(--ink)}
-/* ----- The page's title (computers only: on a phone the tab bar says where you are) ----- */
-.page-head{display:none}
+/* ----- The page's title (shown on computers; on a phone the tab bar says where you are, and
+   the title is kept for screen readers, as the heading the tab's own headings sit under) ----- */
+.page-head{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (min-width:1024px){
-  .page-head{display:block;margin-top:4px;margin-bottom:24px}
+  .page-head{position:static;width:auto;height:auto;overflow:visible;clip:auto;white-space:normal;display:block;margin-top:4px;margin-bottom:24px}
   #view-sessions>.row-between{justify-content:flex-end}
   #view-sessions>.row-between>h2{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   .hero .hero-k{display:none}
@@ -1165,7 +1166,7 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
         <path d="M31.2 14.6V6.2" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
         <path d="M32 5.6l7.4 3-7.4 3z" fill="#fff"/>
       </svg>
-      <h1 class="brand-text"><span class="brand-name">The H Golf</span><span class="brand-sub">Shot Tracker</span></h1>
+      <h1 class="brand-text"><span class="brand-name">The H Golf</span> <span class="brand-sub">Shot Tracker</span></h1>
     </div>
     <div class="players" id="players" role="group" aria-label="Whose shots"></div>
     <p class="who" id="who"></p>
@@ -1209,6 +1210,6 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 <script src="js/book.js?v=c1c94ae1"></script>
 <script src="js/club.js?v=ce5a3c40"></script>
 <script src="js/live.js?v=aa9bcfe3"></script>
-<script src="js/app.js?v=b82a22bc"></script>
+<script src="js/app.js?v=bc074e14"></script>
 </body>
 </html>
