@@ -1497,7 +1497,7 @@
       </div>` : '';
     return `<div class="club-card">
       ${clubHead(club, other)}
-      <p class="cc-shots">${esc(shotsLine)}</p>
+      <p class="cc-shots">${esc(shotsLine)}${scopeAll && lastHitText(club) ? ` ${esc(lastHitText(club))}.` : ''}</p>
       ${tiles}
       ${flags.length ? `<div class="work-box">${NW_PILL}<ul>${flags.map((f) => `<li>${esc(cap(f.text))}.</li>`).join('')}</ul></div>` : ''}
       ${goals}
@@ -1517,10 +1517,17 @@
     const shotText = e.shots.length ? `Averages and ranges${fromSum.length ? ' from the shots' : ''} leave out likely mis-hits${nOut ? ' and outliers (shots far off the usual carry, which still count as solid contact)' : ''}.` : '';
     return [shotText, sumText].filter(Boolean).join(' ');
   }
+  // "last hit Nov 1" (or "Aug 2026" for a rough date), for a club in "All sessions".
+  function lastHitText(club) {
+    const x = statsCtx && statsCtx.lastHit && statsCtx.lastHit[club];
+    if (!x) return '';
+    const m = /^(\d{4})-(\d{2})/.exec(x.date || '');
+    return 'Last hit ' + (dateApprox(x) && m ? `${MONTHS[+m[2] - 1]} ${m[1]}` : C.fmtDate(x.date, { short: true }));
+  }
   function workBox(work) {
     if (!work) return '';
     return `<div class="work-box">${NW_PILL}<div class="work-list">${work.clubs.map((w) =>
-      `<button class="work-row" data-action="focus-club" data-club="${esc(w.club)}"><span class="wr-club">${esc(w.club)}</span><span class="wr-text">${esc(w.flags.map((f) => cap(f.text)).join('. '))}.</span>${icon('chevron', 'chev')}</button>`).join('')}</div>
+      `<button class="work-row" data-action="focus-club" data-club="${esc(w.club)}"><span class="wr-club">${esc(w.club)}</span><span class="wr-text">${esc(w.flags.map((f) => cap(f.text)).join('. '))}.${lastHitText(w.club) ? `<span class="wr-when">${esc(lastHitText(w.club))}</span>` : ''}</span>${icon('chevron', 'chev')}</button>`).join('')}</div>
       <p class="wr-hint">Tap a club to see its goals.</p></div>`;
   }
 
@@ -1963,7 +1970,10 @@
     }).join('');
 
     // What the cards drawn on their own (a club chip, a dispersion chip) need: kept until the next render.
-    statsCtx = { sc, entries, clubs, dispClubs, hasMis, hasOut };
+    // When each club was last hit, for "All sessions" (a club flagged from a session long ago says so).
+    const lastHit = {};
+    sc.sessions.slice().sort(C.compareSessions).forEach((x) => C.sessionShots(x).forEach((y) => { if (y.club) lastHit[y.club] = x; }));
+    statsCtx = { sc, entries, clubs, dispClubs, hasMis, hasOut, lastHit: sc.id === 'all' ? lastHit : null };
     const disp = dispClubs.length ? `<h2>Dispersion</h2><div class="card" id="dispCard">${dispCardHtml()}</div>` : '';
 
     el.innerHTML = `
