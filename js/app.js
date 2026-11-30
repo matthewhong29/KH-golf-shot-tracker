@@ -406,7 +406,24 @@
   // ---------------------------------------------------------------------------
   // Chart helpers (SVG strings drawn at the real pixel width; colours from CSS)
   // ---------------------------------------------------------------------------
-  function chartWidth(el, min) { return Math.max(min || 240, Math.floor(el.getBoundingClientRect().width)); }
+  // Chart widths are read once for each drawing of a tab (measureCharts), after its HTML is in and
+  // before any chart is drawn: reading a width after the previous chart went in would make the
+  // browser lay the page out again for each chart.
+  function chartWidth(w, min) { return Math.max(min || 240, Math.floor(w || 0)); }
+  function measureCharts(sel) {
+    const out = {};
+    Object.keys(sel).forEach((k) => { const el = $(sel[k]); out[k] = el ? el.getBoundingClientRect().width : 0; });
+    return out;
+  }
+  // How wide a chart label is, without asking the page (a canvas measures it): weight and size as
+  // in the chart's CSS.
+  let measureCtx = null;
+  function textW(str, px, weight) {
+    if (!measureCtx) { try { measureCtx = document.createElement('canvas').getContext('2d'); } catch (e) { measureCtx = null; } }
+    if (!measureCtx) return String(str).length * px * 0.58;
+    measureCtx.font = `${weight || 450} ${px}px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+    return measureCtx.measureText(String(str)).width;
+  }
   function niceStep(span, target) {
     const raw = Math.max(span, 1e-9) / Math.max(target, 1);
     const p = Math.pow(10, Math.floor(Math.log10(raw)));
@@ -465,26 +482,16 @@
     ]);
   }
 
-  // True when a row label runs into the value at the other end of its line.
-  function labelsCollide(el) {
-    const s = el.querySelector('svg');
-    if (!s || !s.getBBox) return false;
-    const vals = $$('text.val, text.sub', s).map((v) => v.getBBox());
-    return $$('text.rowlbl', s).some((l) => {
-      const a = l.getBBox();
-      return vals.some((b) => Math.abs(b.y - a.y) < 6 && a.x + a.width + 12 > b.x);
-    });
-  }
   // Carry gapping: a row per club (label above, so the bar gets the full width). When a
   // club name would run into its numbers (long names on small phones), the numbers get
   // their own line.
-  function drawGap(el, entries, clubs, twoLine) {
+  function drawGap(el, entries, clubs, width, twoLine) {
     const rows = clubs.map((c) => {
       const e = entries[c];
       return { club: c, e, st: C.metricStat(e, 'carry_yds'), pts: e.shots.filter((s) => C.isNum(s.carry_yds)) };
     }).filter((r) => r.pts.length || (r.st && C.isNum(r.st.min)));
     if (!rows.length) { el.innerHTML = '<p class="empty">No carry data in this session.</p>'; return; }
-    const W = chartWidth(el), rowH = twoLine ? 116 : 94, top = 2, axisH = 32, padL = 16, padR = 20;
+    const W = chartWidth(width), rowH = twoLine ? 116 : 94, top = 2, axisH = 32, padL = 16, padR = 20;
     const H = top + rows.length * rowH + axisH;
     const vals = [];
     rows.forEach((r) => { r.pts.forEach((s) => vals.push(s.carry_yds)); if (r.st && C.isNum(r.st.min)) vals.push(r.st.min, r.st.max); });
@@ -493,17 +500,20 @@
     const g = [];
     t.ticks.forEach((v) => { g.push(line('grid', x(v), top, x(v), H - axisH)); g.push(text('tick', x(v), H - 10, C.fmtRaw(v), 'middle')); });
     let prev = null;
+    const collide = [];
     rows.forEach((r, i) => {
       const y0 = top + i * rowH, ty = y0 + 22, tv = twoLine ? y0 + 46 : ty, cy = twoLine ? y0 + 84 : y0 + 62;
       g.push(text('rowlbl', padL, ty, r.club));
       if (r.st && C.isNum(r.st.avg)) {
         const gap = prev != null ? `${C.fmtSigned(r.st.avg - prev, 1)} gap` : '', few = r.st.n < 4 ? `${plural(r.st.n, 'solid shot')}` : '';
-        g.push(`<text class="val" x="${f1(W - padR)}" y="${f1(tv)}" text-anchor="end">${esc(C.fmtNum(r.st.avg, 1))} yds${gap || few ? `<tspan class="sub"> · ${esc([gap, few].filter(Boolean).join(' · '))}</tspan>` : ''}</text>`);
+        const main = `${C.fmtNum(r.st.avg, 1)} yds`, more = gap || few ? ` · ${[gap, few].filter(Boolean).join(' · ')}` : '';
+        g.push(`<text class="val" x="${f1(W - padR)}" y="${f1(tv)}" text-anchor="end">${esc(main)}${more ? `<tspan class="sub">${esc(more)}</tspan>` : ''}</text>`);
+        collide.push(padL + textW(r.club, 16, 700) + 12 > W - padR - textW(main, 16, 750) - textW(more, 16));
         prev = r.st.avg;
-      } else if (r.st && r.st.allMis) {
-        g.push(text('sub', W - padR, tv, `all ${r.st.total} were mis-hits`, 'end'));
       } else {
-        g.push(text('sub', W - padR, tv, 'recorded range', 'end'));
+        const t = r.st && r.st.allMis ? `all ${r.st.total} were mis-hits` : 'recorded range';
+        g.push(text('sub', W - padR, tv, t, 'end'));
+        collide.push(padL + textW(r.club, 16, 700) + 12 > W - padR - textW(t, 16));
       }
       if (r.st && C.isNum(r.st.min) && C.isNum(r.st.max)) {
         g.push(rangeMark(x(r.st.min), x(r.st.max), cy, tipAttr([`${C.fmtRange(r.st.min, r.st.max)} yds`,
@@ -516,8 +526,9 @@
         g.push(line('halo', xa, cy - 17, xa, cy + 17), line('avg', xa, cy - 17, xa, cy + 17));
       }
     });
+    // A club name that would run into its numbers (long names on small phones): the numbers get their own line.
+    if (!twoLine && collide.some(Boolean)) { drawGap(el, entries, clubs, width, true); return; }
     el.innerHTML = svg(W, H, 'Carry by club: range and average of solid shots, plus every shot', g.join(''));
-    if (!twoLine && labelsCollide(el)) drawGap(el, entries, clubs, true);
   }
 
   // The gapping chart's key, naming only what it draws: no dots for ranges, no gap with one average.
@@ -574,10 +585,10 @@
     }
     return g.join('');
   }
-  function drawDispersion(el, entry, club) {
+  function drawDispersion(el, entry, club, width) {
     const pts = dispPoints(entry);
     if (!pts.length) { el.innerHTML = '<p class="empty">No shots with both carry and offline.</p>'; return; }
-    const W = chartWidth(el), padL = 46, padR = 22, padT = 12, padB = 34;
+    const W = chartWidth(width), padL = 46, padR = 22, padT = 12, padB = 34;
     let xMax = Math.max(15, Math.ceil((Math.max(...pts.map((p) => Math.abs(p.x))) + 3) / 5) * 5);
     let yLo = Math.floor((Math.min(...pts.map((p) => p.y)) - 5) / 10) * 10;
     let yHi = Math.ceil((Math.max(...pts.map((p) => p.y)) + 5) / 10) * 10;
@@ -590,16 +601,21 @@
     const H = Math.round(padT + plotH + padB);
     el.innerHTML = svg(W, H, `${club} dispersion: carry against yards left or right`, dispBody(pts, { padL, padT, xMax, yLo, yHi, k }));
   }
-  function drawFacets(box, entries, clubs) {
-    const items = clubs.map((c) => ({ c, e: entries[c], pts: dispPoints(entries[c]) })).filter((i) => i.pts.length);
-    box.innerHTML = items.map((i) => {
+  // One panel a club, all on the same scale: the panels' frames go in with the page (facetsHtml),
+  // and drawFacets draws into them at the width measured then.
+  function facetItems(entries, clubs) { return clubs.map((c) => ({ c, e: entries[c], pts: dispPoints(entries[c]) })).filter((i) => i.pts.length); }
+  function facetsHtml(entries, clubs) {
+    return facetItems(entries, clubs).map((i) => {
       const car = C.summarize(i.e.solid, 'carry_yds'), off = C.summarize(i.e.solid, 'offline_ft');
       const left = leftOut(i.e.mis.length, i.e.outliers.length, ', ');
       const nums = car.n ? ` · ${C.fmtNum(car.avg, 1)} yds · ${dirU(off.avg / 3, 'yds', 1)}` : ' · all mis-hits';
       return `<div class="facet"><h4>${esc(i.c)}</h4><div class="fmeta">${plural(i.e.shots.length, 'shot')}${left ? ` (${left})` : ''}${esc(nums)}</div><div class="chart" data-facet="${esc(i.c)}"></div></div>`;
     }).join('');
+  }
+  function drawFacets(box, entries, clubs, width) {
+    const items = facetItems(entries, clubs);
     if (!items.length) return;
-    const fw = chartWidth($('[data-facet]', box), 200), padL = 44, padR = 22, padT = 10, padB = 34;
+    const fw = chartWidth(width, 200), padL = 44, padR = 22, padT = 10, padB = 34;
     const xMax = Math.max(15, Math.ceil((Math.max(...items.map((i) => Math.max(...i.pts.map((p) => Math.abs(p.x))))) + 3) / 5) * 5);
     const k = (fw - padL - padR) / (2 * xMax);
     items.forEach((i) => {
@@ -615,10 +631,10 @@
 
   // Average miss by club: bars grow left or right from the target line; values in a column.
   // Clubs in `flagged` (average miss 10+ yds) sit on a soft "needs work" band.
-  function drawMiss(el, rows, flagged) {
+  function drawMiss(el, rows, flagged, width) {
     flagged = flagged || new Set();
     const anyFlag = rows.some((r) => flagged.has(r.club));
-    const W = chartWidth(el), rowH = anyFlag ? 66 : 54, top = 4, axisH = 32, padL = 62, padR = 88;
+    const W = chartWidth(width), rowH = anyFlag ? 66 : 54, top = 4, axisH = 32, padL = 62, padR = 88;
     const H = top + rows.length * rowH + axisH;
     const vals = rows.map((r) => r.st.avg / 3);
     const D = Math.max(5, ...vals.map(Math.abs)) * 1.08;
@@ -656,14 +672,14 @@
   }
 
   // Progress: a row per session for one club and metric (label above each bar).
-  function drawProgress(el, P, metricKey) {
+  function drawProgress(el, P, metricKey, width) {
     const solidMode = metricKey === C.SOLID_METRIC.key;
     const m = solidMode ? C.SOLID_METRIC : C.METRIC[metricKey];
     const rows = P.rows.map((r) => ({ r, st: solidMode ? null : C.metricStat(r.entry, metricKey), p: solidMode ? C.solidPct(r.entry) : null }))
       .filter((x) => solidMode || x.st);
     if (!rows.length) { el.innerHTML = '<p class="empty">No data for this metric.</p>'; return; }
     // On very narrow charts (small phones, or zoomed-in text) the right-hand note gets its own line.
-    const W = chartWidth(el), narrow = W < 300, rowH = narrow ? 120 : 100, top = 2, axisH = 32, padL = 16, padR = 20;
+    const W = chartWidth(width), narrow = W < 300, rowH = narrow ? 120 : 100, top = 2, axisH = 32, padL = 16, padR = 20;
     const H = top + rows.length * rowH + axisH;
     let t;
     if (solidMode) t = { lo: 0, hi: 100, ticks: [0, 25, 50, 75, 100] };
@@ -1456,7 +1472,7 @@
     if (rp.io) rp.io.disconnect();
     rp = null;
   }
-  function rpMount(items, entries) {
+  function rpMount(items, entries, width) {
     rpStop();
     const card = $('#replay');
     if (!card || !FL) return;
@@ -1464,7 +1480,7 @@
     if (!ctx) { card.hidden = true; return; }
     if (RP_VIEWS.every(([id]) => id !== ui.rp.view)) ui.rp.view = 'tee';
     rp = { card, canvas, ctx, items, entries, list: [], clubs: {}, bgs: new Map(), idx: 0, t: 0, playing: false, autoPaused: false, phase: 'idle', past: [], all: false, raf: 0, last: 0, shotGreen: null };
-    rpSize();
+    rpSize(width);
     rpFilter();
     rpShow(ui.rp.idx, false);
     if ('IntersectionObserver' in window) {
@@ -1476,8 +1492,8 @@
       rp.io.observe(canvas);
     }
   }
-  function rpSize() {
-    const w = Math.max(240, Math.floor(rp.canvas.parentElement.getBoundingClientRect().width));
+  function rpSize(width) {
+    const w = Math.max(240, Math.floor(width || 0));
     const h = Math.round(Math.min(460, Math.max(200, w * 0.62)));
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     rp.canvas.width = Math.round(w * dpr);
@@ -1757,7 +1773,7 @@
             ${kpi({ label: 'Left to right spread', value: C.isNum(spread) ? C.fmtNum(spread / 3, 1) : '—', unit: C.isNum(spread) ? 'yds' : '', sub: C.isNum(spread) ? `${C.fmtRange(off.min, off.max, true)} ft` : '' })}
           </div><div class="chart" id="dispChart"></div>`;
       } else {
-        inner = '<div class="facets" id="facets"></div>';
+        inner = `<div class="facets" id="facets">${facetsHtml(entries, dispClubs)}</div>`;
       }
       const shotsForTable = single ? entries[single].shots : [].concat(...clubs.map((c) => entries[c].shots));
       const misSet = new Set([].concat(...clubs.map((c) => entries[c].mis))), outSet = new Set([].concat(...clubs.map((c) => entries[c].outliers)));
@@ -1789,11 +1805,12 @@
       ${sc.session ? `<h2>Coaching notes</h2><div class="card">${notes.length ? `<ul class="plain">${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : '<p class="empty">No coaching notes for this session.</p>'}
         <div class="row-actions"><button class="btn small ghost" data-action="goto-notes" data-id="${esc(sc.session.id)}">${notes.length ? 'Edit notes' : 'Add notes'}</button></div></div>` : ''}
     `;
-    rpMount(replayItems, entries);
-    drawGap($('#gapChart'), entries, clubs);
-    if ($('#dispChart')) drawDispersion($('#dispChart'), entries[single], single);
-    if ($('#facets')) drawFacets($('#facets'), entries, dispClubs);
-    if ($('#missChart')) drawMiss($('#missChart'), missRows, dirFlagged);
+    const cw = measureCharts({ gap: '#gapChart', disp: '#dispChart', facet: '#facets [data-facet]', miss: '#missChart', rp: '#replay .rp-stage' });
+    rpMount(replayItems, entries, cw.rp);
+    drawGap($('#gapChart'), entries, clubs, cw.gap);
+    if ($('#dispChart')) drawDispersion($('#dispChart'), entries[single], single, cw.disp);
+    if ($('#facets')) drawFacets($('#facets'), entries, dispClubs, cw.facet);
+    if ($('#missChart')) drawMiss($('#missChart'), missRows, dirFlagged, cw.miss);
   }
   function shotTable(shots, misSet, outSet) {
     const rows = C.sortClubs(Array.from(new Set(shots.map((s) => s.club)))).map((c) => shots.filter((s) => s.club === c))
@@ -1889,7 +1906,7 @@
         ? `<div class="card"><p class="note">Only one session with the ${esc(club)} so far. Progress shows up after the next one.</p></div>`
         : `<h2>Since the baseline</h2><div class="card">${progTable(P)}</div>`}
     `;
-    drawProgress($('#progChart'), P, m.key);
+    drawProgress($('#progChart'), P, m.key, measureCharts({ p: '#progChart' }).p);
   }
   function statCell(m, s) {
     if (!s) return '<span class="muted">—</span>';
