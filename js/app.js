@@ -5439,8 +5439,8 @@
       const d = p.score - c.par, cls = d <= -2 ? 'eagle' : d === -1 ? 'birdie' : d === 1 ? 'bogey' : d >= 2 ? 'double' : 'par';
       return `<td><span class="bk-s ${cls}">${p.score}</span></td>`;
     };
-    const fw = (c) => { const p = BK.holeParts(c); if (c.par < 4) return '<td class="bk-na"></td>'; if (p.teePen) return '<td class="bk-miss">P</td>'; return p.teeTo === 'fairway' ? '<td class="bk-hit">✓</td>' : p.teeTo === 'short' ? '<td class="bk-miss">↓</td>' : p.teeTo ? `<td class="bk-miss">${BK_ARROW[p.teeTo]}</td>` : '<td></td>'; };
-    const gr = (c) => { const p = BK.holeParts(c); if (!p.done) return '<td></td>'; if (p.gir) return '<td class="bk-hit">✓</td>'; return `<td class="bk-miss">${p.missedGreen && BK_ARROW[p.appTo] ? BK_ARROW[p.appTo] : '·'}</td>`; };
+    const fw = (c) => { const p = BK.holeParts(c); if (c.par < 4) return '<td class="bk-na"></td>'; if (p.teePen) return '<td class="bk-miss">P</td>'; return p.teeTo === 'fairway' ? '<td class="bk-hit">✓</td>' : p.teeTo === 'short' ? '<td class="bk-miss">T</td>' : p.teeTo ? `<td class="bk-miss">${BK_ARROW[p.teeTo]}</td>` : '<td></td>'; };
+    const gr = (c) => { const p = BK.holeParts(c); if (!p.done) return '<td></td>'; if (p.gir) return '<td class="bk-hit">✓</td>'; return `<td class="bk-miss">${p.missedGreen && BK_ARROW[p.appTo] ? BK_ARROW[p.appTo] : '–'}</td>`; };
     const cols = (xs, f, tot) => xs.map(f).join('') + (tot === undefined ? '' : `<th>${tot}</th>`);
     const label = halves.length > 1 ? ['Out', 'In'] : ['Tot'];
     const rows = [
@@ -5455,7 +5455,8 @@
     return `<div class="table-wrap bk-sc"><table>
       ${rows.map(([l, cells], k) => `<tr${k === 0 ? ' class="bk-sc-h"' : ''}><th scope="row">${l}</th>${cells}${totCol ? (k === 0 ? '<th>Tot</th>' : k === 1 ? `<th>${sum(cards, (c) => c.par)}</th>` : k === 2 ? `<th>${sum(cards, (c) => (BK.holeParts(c).done ? BK.scoreOf(c) : null)) || ''}</th>` : k === 3 ? `<th>${sum(cards, (c) => c.putts) || ''}</th>` : '<th></th>') : ''}</tr>`).join('')}
     </table></div>
-    <p class="hint bk-sc-key"><span class="bk-s birdie">3</span> birdie <span class="bk-s bogey">5</span> bogey · ✓ hit, an arrow the way it missed, · not in regulation, P a penalty.</p>`;
+    <p class="hint bk-sc-key"><span class="bk-s eagle">2</span> eagle or better <span class="bk-s birdie">3</span> birdie <span class="bk-s bogey">5</span> bogey <span class="bk-s double">6</span> double bogey or worse</p>
+    <p class="hint bk-sc-key">Fairway: ✓ hit, ← or → missed that way, T topped, P a penalty. Green: ✓ in regulation, an arrow the way it missed, – not in regulation.</p>`;
   }
   function bkSummaryHtml(r) {
     const S = BK.stats([r]), cur = !r.done;
