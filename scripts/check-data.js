@@ -170,7 +170,9 @@ function checkPlayerFile(file, playerId) {
         if (!Book.okRound(r)) { errors.push(`${w}: needs an id, a date (YYYY-MM-DD) and holes, each with its number and par`); return; }
         if (roundIds.has(r.id)) errors.push(`${w}: duplicate round id`);
         roundIds.add(r.id);
-        Book.check(r).forEach((m) => errors.push(`${w}: ${m}`));
+        const odd = [];
+        Book.check(r, odd).forEach((m) => errors.push(`${w}: ${m}`));
+        odd.forEach((m) => warnings.push(`${w}: ${m}`));
         if (!r.name) warnings.push(`${w}: no course name`);
       });
       realRounds = data.stat_book_rounds.length;

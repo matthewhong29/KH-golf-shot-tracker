@@ -230,8 +230,12 @@
   }
 
   // A round's card checked (for a copy saved anywhere but this page): messages for what's wrong.
-  function check(r) {
-    var errs = [];
+  // Things that don't add up but still have a meaning the page reads (a penalty off the tee with
+  // no stroke for it counts no penalty; a drive on a par 3 doesn't count; an approach marked off
+  // the green with nothing played after it counts as on) go in warns when it's given (the data
+  // check prints them as warnings), otherwise with the rest.
+  function check(r, warns) {
+    var errs = [], warn = Array.isArray(warns) ? warns : errs;
     if (!r || typeof r !== 'object') return ['not a round'];
     if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date || '')) errs.push('date should be YYYY-MM-DD');
     if (!Array.isArray(r.cards) || !r.cards.length) errs.push('no holes');
@@ -245,6 +249,10 @@
       var p = holeParts(c);
       if (p.done && p.full < 1) errs.push(w + 'the score is less than the putts, chips, bunker shots and penalties marked');
       if (c.tee && c.tee.to && !/^(fairway|left|right|short)$/.test(c.tee.to)) errs.push(w + 'the drive went ' + c.tee.to + '?');
+      if (c.tee && c.tee.pen && !/^(water|ob|lost|both)$/.test(c.tee.pen)) errs.push(w + 'the penalty off the tee is ' + c.tee.pen + '?');
+      if (c.par >= 4 && teePens(c) > n0(c.pen)) warn.push(w + 'a penalty off the tee (' + c.tee.pen + ') but no penalty stroke for it, so it counts none');
+      if (c.par < 4 && c.tee) warn.push(w + 'a drive marked on a par 3 (it doesn’t count)');
+      if (p.done && c.app && c.app.to && c.app.to !== 'green' && !c.app.holed && !n0(c.chips) && !n0(c.sand) && p.putts === 0) warn.push(w + 'the approach is marked off the green but nothing was played after it, so it counts as on');
       if (c.app && c.app.to && c.app.to !== 'green' && MISS.indexOf(c.app.to) < 0) errs.push(w + 'the approach went ' + c.app.to + '?');
     });
     return errs;

@@ -67,3 +67,14 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
   eq([p3.par, 'tee' in p3, p3.pen, p3.extra, B.autoScore(p3)], [3, false, 0, 0, 3], 'out of bounds, then par 3: the drive, its penalty and its shot again all go');
   eq(B.teePen(hole({ par: 3, tee: { pen: 'ob' }, pen: 1 })), 0, 'an old par 3 card with a drive’s penalty: the stroke counts, but not off the tee');
 }
+
+// Item 24: check() flags the cards that don't add up (as warnings for the data check), and a bad penalty name.
+{
+  const warns = [], r = rnd([hole({ tee: { to: 'right', pen: 'water' }, pen: 0, putts: 2 }), hole({ par: 3, tee: { to: 'left' }, putts: 2 }),
+    hole({ par: 3, app: { to: 'short' }, putts: 0 }), hole({ tee: { pen: 'sideways' }, pen: 1, putts: 2 })]);
+  const errs = B.check(r, warns);
+  eq([errs.length, warns.length, /no penalty stroke/.test(warns[0]), /par 3/.test(warns[1]), /nothing was played after it/.test(warns[2]), /penalty off the tee is sideways/.test(errs[0])],
+    [1, 3, true, true, true, true], 'a tee penalty with no stroke, a drive on a par 3 and a miss with nothing after it are warnings; a penalty that isn’t one is an error');
+  eq(B.check(r).length, 4, 'without a list for warnings, they come back with the errors');
+  eq(B.check(rnd([B.setTeePen(hole({ tee: { to: 'left' }, putts: 2 }), 'lost'), hole({ par: 3, app: { to: 'long' }, putts: 2 })]), []), [], 'a lost ball marked on the page, and a putt from the fringe, check out');
+}
