@@ -5131,7 +5131,7 @@
       <div class="card-head"><span class="head-ico">${icon('target')}</span><h3 class="card-title">${esc(title)}</h3></div>
       <p class="bk-lead">${lead}</p>
       <ul class="bk-bars" aria-label="Strokes over par by part of the game${n > 1 ? ', per 18 holes' : ''}">${bars}</ul>
-      <p class="hint">Strokes over par${n > 1 ? ', per 18 holes played' : ''}: a missed green counts one to the approach, chips and bunker shots after it count to the short game, putts over two to putting.</p>
+      <p class="hint">Strokes over par${n > 1 ? ', per 18 holes played' : ''}. Off the tee: penalties from the tee, and extra shots after a missed drive. Approach shots: a missed green counts one, with other penalties and extra shots. Around the green: chips and bunker shots beyond the one a missed green needs. Putting: putts over two.</p>
       ${calls.length ? `<ul class="bk-calls">${calls.map((c) => { const f = c.focus ? drills(c.focus) : null; return `<li>${esc(c.text)}${f ? ` <button type="button" class="link-btn" data-action="goto-tip" data-goto="${esc(f.id)}">See the drills</button>` : ''}</li>`; }).join('')}</ul>` : ''}
       ${w && w.clear ? bkWorkHtml(w) : ''}
     </div>`;
@@ -5377,12 +5377,18 @@
       <div class="chips bk-first" role="group" aria-labelledby="bkFirstL">${BK_FIRST.map(([v, l]) => bkPick('bk-first', v, l, c.first === v)).join('')}</div>` : ''}
     </section>`;
   }
+  // The score: + and − add or take away full shots (a punch-out; a par 5 reached in two), only
+  // once the putts are marked, and what's in it is spelled out under it.
   function bkScoreHtml(c) {
-    const sc = BK.scoreOf(c), ex = c.extra || 0;
-    const how = ex > 0 ? ` · ${plural(ex, 'extra shot')}` : ex < 0 ? ` · ${plural(-ex, 'shot')} under the par’s` : ' · added up';
+    const sc = BK.scoreOf(c), ex = c.extra || 0, marked = C.isNum(c.putts);
+    const again = c.tee && c.tee.re && BK.teePen(c) && (c.tee.pen === 'ob' || c.tee.pen === 'lost') ? 1 : 0, two = c.par === 5 && c.sec && c.sec.go ? -1 : 0, own = ex - again - two;
+    const how = [again ? 'the tee shot played again' : '', two ? 'went for the green in two' : '', own > 0 ? plural(own, 'extra full shot') : own < 0 ? `${plural(-own, 'full shot')} fewer` : ''].filter(Boolean).join(', ') || 'added up';
+    const off = marked ? '' : ' disabled';
     return `<section class="bk-sec bk-two">
         <div><h4>Penalty strokes</h4>${bkStep('pen', c.pen || 0, 'Penalty strokes', BK.teePen(c))}${BK.teePen(c) ? `<p class="bk-sub">${BK.teePen(c)} off the tee</p>` : ''}</div>
-        <div><h4>Score</h4>${bkStep('score', sc, 'Score')}<p class="bk-sub">${C.isNum(sc) ? `${esc(bkScoreWord(sc, c.par))}${how}` : 'Mark the putts'}</p></div>
+        <div><h4>Score</h4><div class="bk-step"><button type="button" class="bk-sb" data-action="bk-step" data-f="score" data-d="-1" aria-label="Score: one full shot fewer"${marked && ex > 3 - c.par ? '' : ' disabled'}>−</button>
+          <output aria-label="Score">${C.isNum(sc) ? sc : '–'}</output><button type="button" class="bk-sb" data-action="bk-step" data-f="score" data-d="1" aria-label="Score: one extra full shot"${off || (ex >= 9 ? ' disabled' : '')}>+</button></div>
+          <p class="bk-sub">${marked ? `${esc(bkScoreWord(sc, c.par))} · ${esc(how)}` : 'Mark the putts first'}</p></div>
       </section>
       <section class="bk-sec"><label class="bk-sub" for="bkNote">Notes</label>
         <textarea id="bkNote" rows="2" data-input="bk-note" placeholder="The wind, the pin, what you’d do again">${esc(c.note || '')}</textarea></section>`;
