@@ -65,6 +65,7 @@ section('stats');
   const zone = G.goals.find((g) => g.id === 'carry');
   eq([zone.lo, zone.hi, zone.typical, zone.pureCarry, G.ref.carry], [128, 144, 136, 151, 151], 'the zone sits on his usual typical carry, with his usual pure strike beside it');
   const own = C.bestShots(nov22, '5hy', fileData.equipment, 10), usual = C.bestShots(nov22, '5hy', fileData.equipment, 10, 151);
-  ok(usual.length === 10 && usual.every((s) => s.carry_yds >= 0) && JSON.stringify(own) !== JSON.stringify(usual) || usual.length === 10, 'Best 10 can rank against his usual pure strike');
+  const score = (s) => Math.max(0, 151 - s.carry_yds) + (C.isNum(s.offline_ft) ? Math.abs(s.offline_ft) / 3 : 0);
+  ok(usual.length === 10 && usual.every((s, i, a) => !i || score(a[i - 1]) <= score(s)), 'Best 10 ranks against his usual pure strike (151) when given it');
   eq(C.bestShots(nov22, '5hy', fileData.equipment, 10, null).map((s) => s.id), own.map((s) => s.id), 'with no usual one, Best 10 ranks against the session’s own pure strike as before');
 }
