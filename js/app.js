@@ -1501,8 +1501,19 @@
       ${goals}
       <h4 class="cc-sub">The numbers</h4>
       <dl class="stat-list">${rows.join('')}</dl>
-      <p class="hint">Averages and ranges leave out likely mis-hits${nOut ? ' and outliers (shots far off the usual carry, which still count as solid contact)' : ''}. Curve and offline are in feet; L = left, R = right.</p>
+      <p class="hint">${clubNumbersNote(e, sess, nOut)} Curve and offline are in feet; L = left, R = right.</p>
     </div>`;
+  }
+  // What the club card's numbers are: from its shots (mis-hits left out), or the session's recorded
+  // ranges or averages (which include any mis-hits, unless the session's summary note says otherwise).
+  function clubNumbersNote(e, sess, nOut) {
+    const fromSum = C.METRICS.map((m) => ({ m, st: C.metricStat(e, m.key) })).filter((x) => x.st && x.st.summaryOnly);
+    const avgOnly = fromSum.length && fromSum.every((x) => !C.isNum(x.st.min) && !C.isNum(x.st.max)), what = avgOnly ? 'averages' : 'ranges';
+    const note = sess ? summaryNote(sess) : '';
+    const sumText = !fromSum.length ? '' : (e.shots.length ? `${cap(joinAnd(fromSum.map((x) => x.m.label.toLowerCase())))} ${fromSum.length > 1 ? 'are' : 'is'} the session’s recorded ${what}` : `These are the session’s recorded ${what}`) +
+      (note ? `. ${note}` : `, which include any mis-hits.`);
+    const shotText = e.shots.length ? `Averages and ranges${fromSum.length ? ' from the shots' : ''} leave out likely mis-hits${nOut ? ' and outliers (shots far off the usual carry, which still count as solid contact)' : ''}.` : '';
+    return [shotText, sumText].filter(Boolean).join(' ');
   }
   function workBox(work) {
     if (!work) return '';
