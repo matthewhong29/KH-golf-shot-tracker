@@ -123,3 +123,8 @@ ok(/if \(typeof j\.content !== 'string' \|\| !j\.content \|\| j\.encoding === 'n
   ok(/await ghGetFile\(playerInfo\(\)\.file, token\);[^\n]*\n\s*await ghCanWrite\(token\);[^\n]*\n\s*try \{ localStorage\.setItem\(GH_TOKEN, token\);/.test(connect), 'gh-connect reads the file, then checks it can write, before saving the key');
   ok(/ghRequest\('POST', 'git\/blobs', \{ content: [^}]*encoding: 'utf-8' \}, token\)/.test(app) && /can read the repo but can’t save to it/.test(app) && /id="ghKeyMsg" role="alert"/.test(app), 'the write check is a blob (no commit), and a read-only key gets a clear note in the card');
 }
+
+// Persistent storage (a Safari tab can lose a site's data after 7 days without a visit): asked for
+// when a key is saved, and at start when this phone holds goals, rounds or sessions saved nowhere else.
+ok(/localStorage\.setItem\(GH_TOKEN, token\); \} catch \(e\) \{ throw new Error\('storage'\); \}\s*keepStorage\(\);/.test(app) && /if \(unsavedHere\(\)\) keepStorage\(\);/.test(app) && /st\.persisted\(\)\.then\(\(yes\) => yes \|\| st\.persist\(\)\)/.test(app),
+  'navigator.storage.persist() is asked for when a key is saved and when there are unsaved changes at start');

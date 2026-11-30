@@ -843,6 +843,26 @@
     if (typeof j.content !== 'string' || !j.content || j.encoding === 'none') return { text: await ghRequest('GET', path, null, token, true), sha: j.sha };
     return { text: b64decode(j.content), sha: j.sha };
   }
+  // Ask the browser to keep this site's storage: in a Safari tab, WebKit may clear a site's data
+  // after 7 days without a visit, which would take goals and rounds not yet on GitHub, sessions
+  // added here, and the key. Asked when a key is saved, and at start when this phone holds
+  // changes that aren't saved anywhere else.
+  function keepStorage() {
+    try {
+      const st = navigator.storage;
+      if (st && st.persist && st.persisted) st.persisted().then((yes) => yes || st.persist()).catch(() => {});
+    } catch (e) { /* not offered here */ }
+  }
+  function unsavedHere() {
+    return players.some((p) => {
+      const l = loadJSON(LS + '.' + p.id + '.local'), bk = loadJSON(LS + '.' + p.id + '.book');
+      const g = l && typeof l === 'object' && l.goals && typeof l.goals === 'object' ? l.goals : {};
+      const goals = (Array.isArray(g.added) ? g.added.length : 0) + Object.keys(g.edits || {}).length + (Array.isArray(g.removed) ? g.removed.length : 0);
+      const sessions = l && Array.isArray(l.sessions) ? l.sessions.length : 0;
+      const rounds = bk && Array.isArray(bk.rounds) ? (bk.v !== 2 ? bk.rounds.length : Object.keys(bk.pending || {}).length + (Array.isArray(bk.gone) ? bk.gone.length : 0)) : 0;
+      return goals + sessions + rounds > 0;
+    });
+  }
   // Can this key save to the repo? Any key can read a public repo, so reading proves nothing.
   // Making a blob needs Contents: write, and makes no commit: no branch or file changes (the
   // same small text every time, so it's one unreferenced object that GitHub tidies away).
@@ -5948,6 +5968,7 @@
         await ghGetFile(playerInfo().file, token); // it can read the file,
         await ghCanWrite(token);                   // and save to the repo (without making a commit)
         try { localStorage.setItem(GH_TOKEN, token); } catch (e) { throw new Error('storage'); }
+        keepStorage();
         ghError = '';
         toast('Key saved. Goals and rounds on this phone now save to GitHub.');
         renderSessions(); renderGoals();
@@ -6356,6 +6377,7 @@
   loadPlayerState();
   setURL();
   try { localStorage.setItem(LS + '.lastPlayer', playerId); } catch (e) { /* ignore */ }
+  if (unsavedHere()) keepStorage();
   render();
   fetchBundle();
   setTimeout(gmPrefetch, 1500);
