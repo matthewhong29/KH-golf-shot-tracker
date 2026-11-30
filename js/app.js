@@ -4896,7 +4896,7 @@
     out.baseline_session_id = data.baseline_session_id;
     out.personal_goals = (data.goals || []).map((g) => ({ id: g.id, text: g.text, source: g.source, added: g.added, done: g.done }));
     out.sessions = data.sessions.map(stripUI);
-    return out;
+    return bkExport(out);
   }
   function exportName(ext) { return (playerInfo().file.split('/').pop() || playerId + '_golf_data.json').replace(/\.json$/, '') + ext; }
   function exportCSV() {
@@ -4912,7 +4912,13 @@
     download(exportName('.csv'), lines.join('\n'), 'text/csv');
   }
   function importData(d) {
-    const sessions = Array.isArray(d) ? d : d && d.sessions;
+    const sessions = Array.isArray(d) ? d : d && d.sessions, rk = bkImport(d);
+    if (!Array.isArray(sessions) && rk) {
+      if (!confirm(`Import ${rk.words} into ${playerName()}’s stat book?`)) return false;
+      rk.apply();
+      refresh();
+      return true;
+    }
     if (!Array.isArray(sessions)) throw new Error('No sessions in that file');
     const clean = sessions.filter((s) => s && typeof s === 'object').map((s, i) => {
       const o = clone(s);
@@ -4923,7 +4929,8 @@
     });
     const existing = new Set(data.sessions.map((s) => s.id));
     const nNew = clean.filter((s) => !existing.has(s.id)).length;
-    if (!confirm(`Import ${plural(clean.length, 'session')} into ${playerName()}’s data? ${nNew} new, ${clean.length - nNew} replacing a session with the same id.`)) return false;
+    if (!confirm(`Import ${plural(clean.length, 'session')} into ${playerName()}’s data? ${nNew} new, ${clean.length - nNew} replacing a session with the same id.${rk ? ` And ${rk.words}.` : ''}`)) return false;
+    if (rk) rk.apply();
     clean.forEach((s) => {
       local.sessions = local.sessions.filter((x) => x.id !== s.id);
       local.hidden = local.hidden.filter((id) => id !== s.id);
@@ -5194,6 +5201,41 @@
         ${bands.length ? `<h3 class="card-title">Greens hit, by the approach’s yardage</h3><ul class="bk-band">${bands.map((b) => `<li><span>${esc(b.label)}</span><span>${b.on} of ${b.n}</span><span class="bk-band-p">${BK.pct(b.on, b.n)}%</span></li>`).join('')}</ul>` : ''}
         ${putts.length ? `<h3 class="card-title">First putts holed, by length</h3><ul class="bk-band">${putts.map((b) => `<li><span>${esc(b.label)}</span><span>${b.made} of ${b.n}</span><span class="bk-band-p">${BK.pct(b.made, b.n)}%</span></li>`).join('')}</ul>` : ''}
       </div>` : ''}`;
+  }
+
+  // ----- Copies: the rounds in a saved copy of the data file, and back in from one -----
+  // The data file's rounds with this phone's written in: every finished round here (the file's
+  // copy where it was changed later) and the deletes not sent yet, so a copy has them all.
+  function bkExport(out) {
+    if (!BK) return out;
+    const s = bkState();
+    return BK.applyRounds(out, s.rounds.filter((r) => r.done && bkPlayed(r) > 0), bkOutbox(s).dels) || out;
+  }
+  // The rounds in a file being imported (a saved copy: "stat_book_rounds", or "rounds" in a copy
+  // saved before), merged by id: a round this phone hasn't got is added, finished, and one it has
+  // is replaced when the copy's was changed later. They go up to the data file like any change.
+  // null when the file has none.
+  function bkImport(d) {
+    const list = BK && d && !Array.isArray(d) ? (Array.isArray(d.stat_book_rounds) ? d.stat_book_rounds : Array.isArray(d.rounds) ? d.rounds : null) : null;
+    const ok = (list || []).filter((r) => BK.okRound(r) && r.cards.some((c) => BK.holeParts(c).done));
+    if (!ok.length) return null;
+    const have = new Map(bkState().rounds.map((r) => [r.id, r])), fresh = ok.filter((r) => !have.has(r.id)).length;
+    return {
+      words: `${plural(ok.length, 'round')} (${fresh} new)`,
+      apply() {
+        const st = bkState();
+        ok.forEach((f) => {
+          const mine = st.rounds.find((r) => r.id === f.id);
+          if (mine && (String(f.updated || '') <= String(mine.updated || '') || (st.cur === f.id && !mine.done))) return;
+          const r = Object.assign(BK.cleanRound(f), { done: true, idx: 0 });
+          st.rounds = st.rounds.filter((x) => x.id !== f.id).concat([r]);
+          st.pending[r.id] = 1;
+          st.gone = st.gone.filter((id) => id !== r.id);
+          delete st.goneAt[r.id];
+        });
+        bkStore(st);
+      }
+    };
   }
 
   // ----- Starting a round -----
@@ -5781,7 +5823,8 @@
       syncRounds(true);
     },
     'bk-sync'() { rkError = ''; syncRounds(true); },
-    'bk-export'() { download(`${playerId}-rounds-${todayISO()}.json`, JSON.stringify({ player: playerId, rounds: bkState().rounds }, null, 2), 'application/json'); },
+    // a copy in the data file's format (rounds and all), which Import JSON takes back
+    'bk-export'() { download(exportName('.json'), JSON.stringify(exportObject(), null, 2), 'application/json'); },
     'disp-club'(b) { ui.dispClub = b.dataset.club; renderStats(); },
     'stat-club'(b) { ui.statClub = b.dataset.club; renderStats(); },
     // The replay updates in place, so a shot that's playing keeps playing.
