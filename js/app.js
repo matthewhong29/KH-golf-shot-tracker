@@ -443,34 +443,80 @@
   function f1(v) { return Math.round(v * 10) / 10; }
   function line(cls, x1, y1, x2, y2) { return `<line class="${cls}" x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2)}"/>`; }
   function text(cls, x, y, s, anchor) { return `<text class="${cls}" x="${f1(x)}" y="${f1(y)}"${anchor ? ` text-anchor="${anchor}"` : ''}>${esc(s)}</text>`; }
-  // A chart: a labelled group whose dots and bars are images with their own labels. Only the
-  // first is a tab stop; the arrow keys move along the rest (see the keydown handler).
+  // A chart: a labelled group whose dots and bars are images with their own labels. The whole
+  // chart is the tap target and the one tab stop: a tap picks the nearest dot (chartPick), and the
+  // arrow keys move from one to the next (see the keydown handler).
   function svg(w, h, label, body) {
-    return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="group" aria-label="${esc(label)}">${body.replace('class="pt" tabindex="-1"', 'class="pt" tabindex="0"')}</svg>`;
+    return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="group" tabindex="0" aria-label="${esc(label)}. Tap a dot, or use the arrow keys, for its numbers.">${body}</svg>`;
   }
   // kind: '' (counts in the numbers), 'mis' (likely mis-hit: hollow) or 'out' (outlier: ringed).
+  // Its centre is kept on it, for finding the dot nearest a tap.
   function dotMark(cx, cy, r, tip, kind) {
     const ring = kind === 'out' ? `<circle class="ring" cx="${f1(cx)}" cy="${f1(cy)}" r="${r + 4}"/>` : '';
-    return `<g class="pt" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}">${ring}<circle class="dot${kind ? ' ' + kind : ''}" cx="${f1(cx)}" cy="${f1(cy)}" r="${r}"/><circle class="hit" cx="${f1(cx)}" cy="${f1(cy)}" r="14"/></g>`;
+    return `<g class="pt" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}" data-cx="${f1(cx)}" data-cy="${f1(cy)}" data-r="${r}">${ring}<circle class="dot${kind ? ' ' + kind : ''}" cx="${f1(cx)}" cy="${f1(cy)}" r="${r}"/></g>`;
+  }
+  // A bar's box, for the same: data-x0 … data-y1.
+  function barBox(x0, x1, y0, y1) { return `data-x0="${f1(Math.min(x0, x1))}" data-x1="${f1(Math.max(x0, x1))}" data-y0="${f1(y0)}" data-y1="${f1(y1)}"`; }
+  // The dot (or average cross) nearest a point in a chart, within 28px; else the bar it's on or
+  // within 16px of; else none. So a tap opens the dot under the finger, not whichever of two
+  // close dots was drawn last.
+  function chartPick(svgEl, x, y) {
+    let dot = null, dd = 28, bar = null, bd = 16;
+    $$('g.pt', svgEl).forEach((g) => {
+      const d = g.dataset;
+      if (d.cx != null) { const k = Math.hypot(x - +d.cx, y - +d.cy); if (k < dd) { dd = k; dot = g; } }
+      else if (d.x0 != null) { const k = Math.hypot(Math.max(+d.x0 - x, 0, x - +d.x1), Math.max(+d.y0 - y, 0, y - +d.y1)); if (k < bd) { bd = k; bar = g; } }
+    });
+    return dot || bar;
+  }
+  // A dot's tooltip, or one for every shot on that very spot (two shots can match in carry and offline).
+  function chartTip(g) {
+    if (!g || g.dataset.cx == null) return null;
+    const same = $$('g.pt[data-cx]', g.ownerSVGElement).filter((x) => x !== g && !x.classList.contains('avgpt') && Math.abs(+x.dataset.cx - +g.dataset.cx) < 1 && Math.abs(+x.dataset.cy - +g.dataset.cy) < 1);
+    if (!same.length) return null;
+    return [`${same.length + 1} shots on this spot`].concat(...[g].concat(same).map((x) => (x.getAttribute('data-tip') || '').split('\n').filter(Boolean).slice(0, 2)));
+  }
+  // The picked dot or bar is outlined (the others aren't).
+  function chartSelect(g) {
+    $$('.chart g.pt.sel').forEach((x) => {
+      if (x === g) return;
+      x.classList.remove('sel');
+      const ring = x.querySelector('.selring');
+      if (ring) x.removeChild(ring);
+    });
+    if (!g || g.classList.contains('sel')) return;
+    g.classList.add('sel');
+    if (g.dataset.cx != null) {
+      const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      c.setAttribute('class', 'selring'); c.setAttribute('cx', g.dataset.cx); c.setAttribute('cy', g.dataset.cy); c.setAttribute('r', String((+g.dataset.r || 6) + 5));
+      g.insertBefore(c, g.firstChild);
+    }
+  }
+  // Where a pointer event is in a chart's own units.
+  function chartPoint(svgEl, e) {
+    const r = svgEl.getBoundingClientRect(), vb = svgEl.viewBox && svgEl.viewBox.baseVal;
+    const sx = vb && vb.width && r.width ? vb.width / r.width : 1, sy = vb && vb.height && r.height ? vb.height / r.height : 1;
+    return { x: (e.clientX - r.left) * sx, y: (e.clientY - r.top) * sy };
   }
   // How a shot counts: 'mis', 'out' or ''.
   function shotKind(entry, s) { return entry.mis.indexOf(s) >= 0 ? 'mis' : (entry.outliers || []).indexOf(s) >= 0 ? 'out' : ''; }
   // "2 mis-hits and 1 outlier"; '' when none.
   function leftOut(nMis, nOut, sep) { return [nMis ? plural(nMis, 'mis-hit') : '', nOut ? plural(nOut, 'outlier') : ''].filter(Boolean).join(sep || ' and '); }
   function rangeMark(x0, x1, cy, tip) {
-    return `<g class="pt" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}"><rect class="rng" x="${f1(x0)}" y="${f1(cy - 5)}" width="${f1(Math.max(10, x1 - x0))}" height="10" rx="5"/><rect class="hit" x="${f1(x0 - 6)}" y="${f1(cy - 14)}" width="${f1(x1 - x0 + 12)}" height="28"/></g>`;
+    return `<g class="pt" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}" ${barBox(x0, x0 + Math.max(10, x1 - x0), cy - 5, cy + 5)}><rect class="rng" x="${f1(x0)}" y="${f1(cy - 5)}" width="${f1(Math.max(10, x1 - x0))}" height="10" rx="5"/></g>`;
   }
-  // Spread overlapping dots vertically so every shot stays visible.
+  // Spread overlapping dots up and down (0, −1, +1, −2, +2, … steps of 1.7 radii) so every shot
+  // stays visible and has a spot of its own to tap. out.levels: the most steps used either way.
   function swarm(xs, r) {
     const placed = [], out = [];
-    const offsets = [0, -1, 1, -2, 2];
+    let levels = 0;
     xs.map((x, i) => [x, i]).sort((a, b) => a[0] - b[0]).forEach(([x, i]) => {
-      for (let k = 0; k < offsets.length; k++) {
-        const dy = offsets[k] * r * 1.7;
-        if (!placed.some((p) => Math.abs(p.x - x) < r * 2.1 && p.dy === dy)) { placed.push({ x, dy }); out[i] = dy; return; }
+      for (let k = 0; ; k++) {
+        const lv = k % 2 ? -(k + 1) / 2 : k / 2, dy = lv * r * 1.7;
+        if (!placed.some((p) => Math.abs(p.x - x) < r * 2.1 && p.dy === dy)) { placed.push({ x, dy }); out[i] = dy; levels = Math.max(levels, Math.abs(lv)); return; }
       }
-      out[i] = 0;
     });
+    out.levels = levels;
     return out;
   }
   function shotTip(s, kind) {
@@ -491,18 +537,26 @@
       return { club: c, e, st: C.metricStat(e, 'carry_yds'), pts: e.shots.filter((s) => C.isNum(s.carry_yds)) };
     }).filter((r) => r.pts.length || (r.st && C.isNum(r.st.min)));
     if (!rows.length) { el.innerHTML = '<p class="empty">No carry data in this session.</p>'; return; }
-    const W = chartWidth(width), rowH = twoLine ? 116 : 94, top = 2, axisH = 32, padL = 16, padR = 20;
-    const H = top + rows.length * rowH + axisH;
+    const W = chartWidth(width), top = 2, axisH = 32, padL = 16, padR = 20, step = 6 * 1.7;
     const vals = [];
     rows.forEach((r) => { r.pts.forEach((s) => vals.push(s.carry_yds)); if (r.st && C.isNum(r.st.min)) vals.push(r.st.min, r.st.max); });
     const t = ticksFor(Math.min(...vals), Math.max(...vals), W < 420 ? 4 : 6, 1);
     const x = lin(t.lo, t.hi, padL, W - padR);
+    // Each row is as tall as its dots need: past two steps either way, it grows.
+    let y = top;
+    rows.forEach((r) => {
+      r.dys = swarm(r.pts.map((s) => x(s.carry_yds)), 6);
+      r.extra = Math.max(0, r.dys.levels - 2) * step;
+      r.y0 = y;
+      y += (twoLine ? 116 : 94) + 2 * r.extra;
+    });
+    const H = y + axisH;
     const g = [];
     t.ticks.forEach((v) => { g.push(line('grid', x(v), top, x(v), H - axisH)); g.push(text('tick', x(v), H - 10, C.fmtRaw(v), 'middle')); });
     let prev = null;
     const collide = [];
-    rows.forEach((r, i) => {
-      const y0 = top + i * rowH, ty = y0 + 22, tv = twoLine ? y0 + 46 : ty, cy = twoLine ? y0 + 84 : y0 + 62;
+    rows.forEach((r) => {
+      const y0 = r.y0, ty = y0 + 22, tv = twoLine ? y0 + 46 : ty, cy = (twoLine ? y0 + 84 : y0 + 62) + r.extra;
       g.push(text('rowlbl', padL, ty, r.club));
       if (r.st && C.isNum(r.st.avg)) {
         const gap = prev != null ? `${C.fmtSigned(r.st.avg - prev, 1)} gap` : '', few = r.st.n < 4 ? `${plural(r.st.n, 'solid shot')}` : '';
@@ -519,8 +573,7 @@
         g.push(rangeMark(x(r.st.min), x(r.st.max), cy, tipAttr([`${C.fmtRange(r.st.min, r.st.max)} yds`,
           `${r.club} carry range` + (r.st.summaryOnly ? ' (recorded, includes any mis-hits)' : ` · ${plural(r.st.n, 'solid shot')}`)])));
       }
-      const dys = swarm(r.pts.map((s) => x(s.carry_yds)), 6);
-      r.pts.forEach((s, k) => { const kind = shotKind(r.e, s); g.push(dotMark(x(s.carry_yds), cy + dys[k], 6, shotTip(s, kind), kind)); });
+      r.pts.forEach((s, k) => { const kind = shotKind(r.e, s); g.push(dotMark(x(s.carry_yds), cy + r.dys[k], 6, shotTip(s, kind), kind)); });
       if (r.st && C.isNum(r.st.avg)) {
         const xa = x(r.st.avg);
         g.push(line('halo', xa, cy - 17, xa, cy + 17), line('avg', xa, cy - 17, xa, cy + 17));
@@ -578,10 +631,9 @@
       const mx = solid.reduce((a, p) => a + p.x, 0) / solid.length, my = solid.reduce((a, p) => a + p.y, 0) / solid.length;
       const cx = sx(mx), cy = sy(my), a = 10;
       const tip = tipAttr([`${C.fmtNum(my, 1)} yds carry · ${dirU(mx, 'yds', 1)}`, 'Average of ' + plural(solid.length, 'solid shot')]);
-      g.push(`<g class="pt" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}">` +
+      g.push(`<g class="pt avgpt" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}" data-cx="${f1(cx)}" data-cy="${f1(cy)}" data-r="${a}">` +
         line('halo', cx - a, cy, cx + a, cy) + line('halo', cx, cy - a, cx, cy + a) +
-        line('avg', cx - a, cy, cx + a, cy) + line('avg', cx, cy - a, cx, cy + a) +
-        `<circle class="hit" cx="${f1(cx)}" cy="${f1(cy)}" r="14"/></g>`);
+        line('avg', cx - a, cy, cx + a, cy) + line('avg', cx, cy - a, cx, cy + a) + '</g>');
     }
     return g.join('');
   }
@@ -660,7 +712,7 @@
       const tip = tipAttr([`${dirU(v, 'yds', 1)} (${dirU(r.st.avg, 'ft', 1)})`, `${r.club} average miss · ${plural(r.st.n, 'solid shot')}`,
         `Range ${C.fmtRange(r.st.min, r.st.max, true)} ft`, left ? `Leaves out ${left}` : '']);
       g.push(text('rowlbl', padL - 12, cy + 6, r.club, 'end'));
-      g.push(`<g class="pt" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}">${path ? `<path class="bar" d="${path}"/>` : ''}<rect class="hit" x="${f1(Math.min(cx, x1) - 6)}" y="${f1(cy - 15)}" width="${f1(w + 12)}" height="30"/></g>`);
+      g.push(`<g class="pt" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}" ${barBox(Math.min(cx, x1) - 4, Math.max(cx, x1) + 4, cy - h / 2, cy + h / 2)}>${path ? `<path class="bar" d="${path}"/>` : ''}</g>`);
       if (flagged.has(r.club)) {
         g.push(text('val', W - 10, cy - 2, C.fmtDir(v, 1), 'end'));
         g.push(text('nwtext', W - 10, cy + 19, 'needs work', 'end'));
@@ -6433,8 +6485,8 @@
   // Tooltip: hover with a mouse, tap on touch, focus with the keyboard.
   const tip = $('#tip');
   let tipFor = null;
-  function showTip(target) {
-    const lines = (target.getAttribute('data-tip') || '').split('\n').filter(Boolean);
+  function showTip(target, given) {
+    const lines = given || (target.getAttribute('data-tip') || '').split('\n').filter(Boolean);
     if (!lines.length) return;
     tip.textContent = '';
     lines.forEach((l, i) => { const d = document.createElement('div'); d.className = i ? 'tl' : 'tv'; d.textContent = l; tip.appendChild(d); });
@@ -6450,13 +6502,28 @@
   }
   function hideTip() { tip.hidden = true; tipFor = null; }
   const closestTip = (el) => (el && el.closest ? el.closest('[data-tip]') : null);
-  document.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') { const t = closestTip(e.target); if (t) showTip(t); } });
+  const inChart = (el) => (el && el.closest ? el.closest('.chart svg') : null);
+  document.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse' && !inChart(e.target)) { const t = closestTip(e.target); if (t) showTip(t); } });
   document.addEventListener('pointerout', (e) => {
     if (e.pointerType !== 'mouse') return;
+    const c = inChart(e.target);
+    if (c) { if (!(e.relatedTarget && c.contains(e.relatedTarget))) { chartSelect(null); hideTip(); } return; }
     const t = closestTip(e.target);
     if (t && !(e.relatedTarget && t.contains(e.relatedTarget))) hideTip();
   });
-  document.addEventListener('focusin', (e) => { const t = closestTip(e.target); if (t) showTip(t); });
+  // A mouse over a chart shows the nearest dot's numbers (once a frame).
+  let chartHover = 0;
+  document.addEventListener('pointermove', (e) => {
+    const c = e.pointerType === 'mouse' ? inChart(e.target) : null;
+    if (!c || chartHover) return;
+    chartHover = requestAnimationFrame(() => {
+      chartHover = 0;
+      if (!c.isConnected) return;
+      const pt = chartPoint(c, e), g = chartPick(c, pt.x, pt.y);
+      if (g && g !== tipFor) { chartSelect(g); showTip(g, chartTip(g)); } else if (!g && tipFor && c.contains(tipFor)) { chartSelect(null); hideTip(); }
+    });
+  });
+  document.addEventListener('focusin', (e) => { const t = closestTip(e.target); if (t) { if (inChart(t)) chartSelect(t); showTip(t, inChart(t) ? chartTip(t) : null); } });
   document.addEventListener('focusout', (e) => { if (tipFor && e.target === tipFor) hideTip(); });
   window.addEventListener('scroll', hideTip, { passive: true });
 
@@ -6494,21 +6561,34 @@
     if (r && typeof r.then === 'function') r.then(() => keepFocus(spot), () => keepFocus(spot));
   }
   document.addEventListener('click', (e) => {
+    const c = inChart(e.target);
+    if (c) {
+      // a tap on a chart: the nearest dot or bar, or nothing when it's in an empty part
+      const pt = chartPoint(c, e), g = chartPick(c, pt.x, pt.y);
+      chartSelect(g);
+      if (g) showTip(g, chartTip(g)); else hideTip();
+      return;
+    }
     const t = closestTip(e.target);
     if (t) showTip(t); else if (!e.target.closest('#tip')) hideTip();
     const a = e.target.closest ? e.target.closest('[data-action]') : null;
     if (a && actions[a.dataset.action] && !a.disabled) act(actions[a.dataset.action], a, e);
   });
   document.addEventListener('keydown', (e) => {
-    // On a chart, the arrow keys move from dot to dot (only one of them is a tab stop).
+    // On a chart (the one tab stop), the arrow keys move from dot to dot; Escape goes back to the chart.
     const pt = e.target && e.target.closest ? e.target.closest('g.pt') : null;
-    if (pt && /^(ArrowRight|ArrowDown|ArrowLeft|ArrowUp|Home|End)$/.test(e.key) && pt.ownerSVGElement) {
-      const all = Array.from(pt.ownerSVGElement.querySelectorAll('g.pt')), i = all.indexOf(pt);
-      const j = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : /Right|Down/.test(e.key) ? Math.min(all.length - 1, i + 1) : Math.max(0, i - 1);
+    const chartEl = pt ? pt.ownerSVGElement : e.target && e.target.matches && e.target.matches('.chart svg') ? e.target : null;
+    if (chartEl && /^(ArrowRight|ArrowDown|ArrowLeft|ArrowUp|Home|End)$/.test(e.key)) {
+      const all = Array.from(chartEl.querySelectorAll('g.pt'));
+      if (!all.length) return;
+      const sel = all.find((x) => x.classList.contains('sel')), i = pt ? all.indexOf(pt) : -1;
+      const j = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : i < 0 ? Math.max(0, all.indexOf(sel))
+        : /Right|Down/.test(e.key) ? Math.min(all.length - 1, i + 1) : Math.max(0, i - 1);
       e.preventDefault();
-      if (all[j] && j !== i) { pt.setAttribute('tabindex', '-1'); all[j].setAttribute('tabindex', '0'); all[j].focus(); }
+      if (all[j] && j !== i) all[j].focus();
       return;
     }
+    if (chartEl && pt && e.key === 'Escape') { e.preventDefault(); chartSelect(null); hideTip(); chartEl.focus(); return; }
     if (e.key === 'Escape' && lv && lv.mark) { e.preventDefault(); lvMarkClose(); lvRender(); return; }
     if (e.key === 'Enter' && e.target && e.target.id === 'goalText') { e.preventDefault(); addGoal(); }
     if (e.key === 'Enter' && e.target && /^ck(Carry|Ball|Launch|Off)$/.test(e.target.id)) { e.preventDefault(); runCheck(); }
