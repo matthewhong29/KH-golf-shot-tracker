@@ -90,3 +90,10 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
   const eighteen = rnd([].concat(...[0, 1].map(() => [5, 5, 4, 4, 4, 4, 4, 3, 3])).map((par) => hole({ par, tee: par > 3 ? { to: 'fairway' } : undefined, app: { to: 'green' }, putts: par === 5 ? 4 : 2 })));
   ok(B.callouts(B.stats([eighteen])).some((c) => c.key === 'par-5'), 'four par 5s at +2 against par everywhere else: par 5s are the hardest');
 }
+
+// Item 16: several rounds are averaged per 18 holes played, so a 9-hole round mixes in fairly.
+{
+  const nineOver = (k) => rnd(Array.from({ length: 9 }, (x, i) => hole({ tee: { to: 'fairway' }, app: { to: i < k ? 'short' : 'green' }, chips: i < k ? 1 : 0, putts: 2 })));
+  const S = B.stats([nineOver(2), rnd([].concat(nineOver(4).cards, nineOver(4).cards.map((c) => Object.assign({}, c, { n: c.n + 9 }))))]);
+  eq([S.holes, S.over, B.weakness(S).per18], [27, 10, 10 * 18 / 27], 'a 9-hole round 2 over and an 18-hole round 8 over: 6.7 over per 18 holes from the approach, not 5 “a round”');
+}

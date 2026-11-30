@@ -130,8 +130,8 @@
     return out;
   }
 
-  // The numbers for a set of holes (one round, or many): counts, rates and where the
-  // strokes went, per round on average when there are several.
+  // The numbers for a set of holes (one round, or many): counts, rates and where the strokes
+  // went (the page shows several rounds per 18 holes played, so 9-hole rounds mix in fairly).
   function stats(rounds) {
     rounds = (rounds || []).filter(Boolean);
     var holes = [], S = { rounds: rounds.length };
@@ -198,7 +198,7 @@
     // parts that cost just as much are named together; clear when they cost 2 or more and at
     // least 1 more than the next part (otherwise nothing stands out enough to work on)
     var tied = ks.filter(function (x) { return Math.abs(S.parts[x] - v) < 1e-9; }), next = ks.filter(function (x) { return tied.indexOf(x) < 0; })[0];
-    return { key: k, name: PART_NAMES[k], tied: tied, names: tied.map(function (x) { return PART_NAMES[x]; }), strokes: v, perRound: S.rounds ? v / S.rounds : v,
+    return { key: k, name: PART_NAMES[k], tied: tied, names: tied.map(function (x) { return PART_NAMES[x]; }), strokes: v, per18: S.holes ? v * 18 / S.holes : v,
       share: S.over > 0 ? v / S.over : 1, clear: v >= 2 && (next === undefined || v >= S.parts[next] + 1) };
   }
 

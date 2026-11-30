@@ -5064,8 +5064,11 @@
     return s.rounds.filter((r) => bkPlayed(r) > 0 && (r.done || r.id !== s.cur))
       .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1));
   }
+  // Rounds of 9 holes or more make the averages (a round given up after a hole or two would
+  // pull them down); the latest round stands in when there's no such round yet.
+  const BK_MIN_HOLES = 9;
   function bkMainHtml(s) {
-    const done = bkDone(s), recent = done.slice(0, 5), S = BK.stats(recent);
+    const done = bkDone(s), full = done.filter((r) => bkPlayed(r) >= BK_MIN_HOLES), recent = (full.length ? full : done).slice(0, full.length ? 5 : 1), S = BK.stats(recent);
     const hero = `<div class="card bk-hero">
         <p class="bk-kick">${done.length ? 'Your stat book' : 'Stat book'}</p>
         <h3>${done.length ? 'Playing today?' : 'Keep a stat book on the course'}</h3>
@@ -5077,6 +5080,7 @@
       <h2>Where your strokes go</h2>
       ${bkStrokesHtml(S, recent.length > 1 ? `Your last ${recent.length} rounds` : 'Your round')}
       ${bkKpisHtml(S)}
+      ${full.length && full.length < done.length ? `<p class="hint">Rounds of fewer than ${BK_MIN_HOLES} holes aren’t in these numbers.</p>` : ''}
       <h2>Your rounds</h2>
       <div class="bk-list">${done.map(bkRowHtml).join('')}</div>
       <p class="hint bk-keep" id="bkSync">${bkSyncHtml(s, null)} <button type="button" class="link-btn" data-action="bk-export">Save a copy</button></p>`;
@@ -5086,7 +5090,7 @@
     return `<button type="button" class="session-card bk-row" data-action="bk-open" data-id="${esc(r.id)}">
       <span class="sc-cal" aria-hidden="true"><span class="sc-mon">${p ? p.mon : ''}</span><span class="sc-day">${p ? p.day : ''}</span></span>
       <span class="sc-body"><span class="sc-title">${esc(r.name)}</span>
-        <span class="sc-meta">${esc([r.teeName ? r.teeName + ' tees' : '', played < r.cards.length ? `${played} of ${r.cards.length} holes` : plural(played, 'hole')].filter(Boolean).join(' · '))}</span>
+        <span class="sc-meta">${esc([r.teeName ? r.teeName + ' tees' : '', played < r.cards.length ? `${played} of ${r.cards.length} holes` : plural(played, 'hole'), played < BK_MIN_HOLES ? 'not in the averages' : ''].filter(Boolean).join(' · '))}</span>
         <span class="sc-meta">${S.fairways.of ? `Fairways ${S.fairways.hit}/${S.fairways.of} · ` : ''}Greens ${S.greens.hit}/${S.greens.of} · ${plural(S.putts, 'putt')}</span></span>
       <span class="bk-row-score"><span class="bk-row-v">${S.score}</span><span class="bk-row-p">${bkToPar(S.over)}</span></span>
     </button>`;
@@ -5094,7 +5098,7 @@
   // Where the strokes over par went, the part that cost most, what stands out, and the drills.
   function bkStrokesHtml(S, title) {
     if (!S.holes) return '';
-    const w = BK.weakness(S), n = S.rounds || 1, per = (v) => (n > 1 ? Math.round(10 * v / n) / 10 : v);
+    const w = BK.weakness(S), n = S.rounds || 1, per = (v) => (n > 1 ? Math.round(10 * v * 18 / S.holes) / 10 : v);
     const max = Math.max(1, ...Object.values(S.parts).map((v) => Math.abs(per(v))));
     const bars = [['tee', 'Off the tee'], ['approach', 'Approach shots'], ['short', 'Around the green'], ['putting', 'Putting']].map(([k, label]) => {
       const v = per(S.parts[k]), wd = Math.round(100 * Math.abs(v) / max), cls = v > 0 ? 'lost' : v < 0 ? 'won' : 'even';
@@ -5102,14 +5106,14 @@
         <span class="bk-bar-v">${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)}</span></li>`;
     }).join('');
     const lead = !w || !w.clear ? (S.over <= 0 ? 'No strokes over par: a clean card.' : w ? 'Nothing stands out yet: no part cost clearly more than the others. A few more holes will show the pattern.' : 'Nothing stands out yet. A few more holes will show the pattern.')
-      : w.tied.length > 1 ? `<strong>${esc(bkAnd(w.names))}</strong> cost the most: ${per(w.strokes)} ${per(w.strokes) === 1 ? 'stroke' : 'strokes'} each${n > 1 ? ' a round' : ''}${S.over > 0 ? `, of the ${per(S.over)} over par` : ''}.`
-      : `<strong>${esc(w.name)}</strong> cost the most: ${per(w.strokes)} ${per(w.strokes) === 1 ? 'stroke' : 'strokes'}${n > 1 ? ' a round' : ''}${S.over > 0 ? ` of the ${per(S.over)} over par` : ''}.`;
+      : w.tied.length > 1 ? `<strong>${esc(bkAnd(w.names))}</strong> cost the most: ${per(w.strokes)} ${per(w.strokes) === 1 ? 'stroke' : 'strokes'} each${n > 1 ? ' per 18 holes' : ''}${S.over > 0 ? `, of the ${per(S.over)} over par` : ''}.`
+      : `<strong>${esc(w.name)}</strong> cost the most: ${per(w.strokes)} ${per(w.strokes) === 1 ? 'stroke' : 'strokes'}${n > 1 ? ' per 18 holes' : ''}${S.over > 0 ? ` of the ${per(S.over)} over par` : ''}.`;
     const calls = BK.callouts(S);
     return `<div class="card bk-strokes">
       <div class="card-head"><span class="head-ico">${icon('target')}</span><h3 class="card-title">${esc(title)}</h3></div>
       <p class="bk-lead">${lead}</p>
-      <ul class="bk-bars" aria-label="Strokes over par by part of the game${n > 1 ? ', a round' : ''}">${bars}</ul>
-      <p class="hint">Strokes over par${n > 1 ? ', a round on average' : ''}: a missed green counts one to the approach, chips and bunker shots after it count to the short game, putts over two to putting.</p>
+      <ul class="bk-bars" aria-label="Strokes over par by part of the game${n > 1 ? ', per 18 holes' : ''}">${bars}</ul>
+      <p class="hint">Strokes over par${n > 1 ? ', per 18 holes played' : ''}: a missed green counts one to the approach, chips and bunker shots after it count to the short game, putts over two to putting.</p>
       ${calls.length ? `<ul class="bk-calls">${calls.map((c) => `<li>${esc(c.text)}</li>`).join('')}</ul>` : ''}
       ${w && w.clear ? bkWorkHtml(w) : ''}
     </div>`;
@@ -5125,15 +5129,15 @@
   }
   function bkKpisHtml(S) {
     if (!S.holes) return '';
-    const n = S.rounds || 1, avg = (v, d) => (n > 1 ? (Math.round(Math.pow(10, d || 1) * v / n) / Math.pow(10, d || 1)).toString() : String(v));
+    const n = S.rounds || 1, avg = (v) => (n > 1 ? String(Math.round(10 * v * 18 / S.holes) / 10) : String(v));
     const f = S.fairways, g = S.greens, sc = S.scramble, sd = S.sand;
     const tiles = [
-      kpi({ label: n > 1 ? 'Score, a round' : 'Score', value: avg(S.score), sub: bkToPar(n > 1 ? Math.round(10 * S.over / n) / 10 : S.over) + (n > 1 ? ' on average' : ' to par') }),
+      kpi({ label: n > 1 ? 'Score, per 18 holes' : 'Score', value: avg(S.score), sub: bkToPar(n > 1 ? Math.round(10 * S.over * 18 / S.holes) / 10 : S.over) + (n > 1 ? ' on average' : ' to par') }),
       f.of ? kpi({ label: 'Fairways', value: BK.pct(f.hit, f.of) + '%', sub: `${f.hit} of ${f.of}${f.left + f.right ? ` · missed ${f.left} left, ${f.right} right` : ''}`, meter: BK.pct(f.hit, f.of) }) : '',
       kpi({ label: 'Greens in regulation', value: BK.pct(g.hit, g.of) + '%', sub: `${g.hit} of ${g.of}`, meter: BK.pct(g.hit, g.of) }),
-      kpi({ label: n > 1 ? 'Putts, a round' : 'Putts', value: avg(S.putts), sub: [C.isNum(S.puttsPerGir) ? `${(Math.round(S.puttsPerGir * 10) / 10).toFixed(1)} a green hit` : '', S.threePutts ? plural(S.threePutts, 'three-putt') : ''].filter(Boolean).join(' · ') }),
+      kpi({ label: n > 1 ? 'Putts, per 18 holes' : 'Putts', value: avg(S.putts), sub: [C.isNum(S.puttsPerGir) ? `${(Math.round(S.puttsPerGir * 10) / 10).toFixed(1)} a green hit` : '', S.threePutts ? plural(S.threePutts, 'three-putt') : ''].filter(Boolean).join(' · ') }),
       sc.of ? kpi({ label: 'Saved par after a missed green', value: BK.pct(sc.made, sc.of) + '%', sub: `${sc.made} of ${sc.of}${sd.of ? ` · sand saves ${sd.saved} of ${sd.of}` : ''}` }) : '',
-      kpi({ label: n > 1 ? 'Penalties, a round' : 'Penalty strokes', value: avg(S.pens.all), sub: S.pens.tee ? `${S.pens.tee} off the tee` : S.pens.all ? '' : 'None' })
+      kpi({ label: n > 1 ? 'Penalties, per 18 holes' : 'Penalty strokes', value: avg(S.pens.all), sub: S.pens.tee ? `${S.pens.tee} off the tee` : S.pens.all ? '' : 'None' })
     ].filter(Boolean);
     const bands = S.approaches.filter((b) => b.n), putts = S.firstPutts.filter((b) => b.n);
     return `<div class="kpis">${tiles.join('')}</div>

@@ -1764,7 +1764,7 @@ section('Game: a yardage chart (M2’s), until range sessions replace it');
   ok(B.callouts(S).some((c) => c.key === 'miss-short' && /take one more club/.test(c.text)), 'most missed greens short: “take one more club”');
   eq([B.weakness(B.stats([{ cards: [hole({ tee: { to: 'fairway' }, app: { to: 'green' }, putts: 2 })] }])), B.stats([]).holes], [null, 0], 'a clean card has no weakness; no rounds, no numbers');
   const two = B.stats([round, round]);
-  eq([two.rounds, two.holes, B.weakness(two).perRound], [2, 18, 3], 'over several rounds the weakness is per round');
+  eq([two.rounds, two.holes, B.weakness(two).per18], [2, 18, 6], 'over several rounds the weakness is per 18 holes played');
   eq(B.check(round), [], 'a round marked on the page checks out');
   ok(B.check({ date: 'Nov 29', cards: [{ n: 1, par: 7, putts: -1, score: 2, tee: { to: 'sideways' } }] }).length >= 4, 'a bad card is caught: the date, the par, the putts, the drive');
 }
