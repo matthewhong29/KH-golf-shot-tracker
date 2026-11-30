@@ -5680,14 +5680,14 @@
   let bkCarryMemo = null;
   function bkCarries() {
     if (bkCarryMemo && bkCarryMemo.data === data) return bkCarryMemo.v;
-    const v = {};
+    const v = {}, src = {};
     try {
       const pc = practiceClubs();
-      Object.keys(pc).forEach((c) => { const carry = pc[c].play; if (C.isNum(carry) && carry > 0) v[c] = carry; });
+      Object.keys(pc).forEach((c) => { const carry = pc[c].play; if (C.isNum(carry) && carry > 0) { v[c] = carry; src[c] = pc[c].chart ? 'chart' : 'range'; } });
     } catch (e) { /* no range numbers yet */ }
     const ch = data.yardageChart;
-    if (ch && ch.clubs) Object.keys(ch.clubs).forEach((c) => { const m = C.chartMid(ch.clubs[c].carry_yds); if (!v[c] && C.isNum(m) && m > 0) v[c] = m; });
-    bkCarryMemo = { data, v };
+    if (ch && ch.clubs) Object.keys(ch.clubs).forEach((c) => { const m = C.chartMid(ch.clubs[c].carry_yds); if (!v[c] && C.isNum(m) && m > 0) { v[c] = m; src[c] = 'chart'; } });
+    bkCarryMemo = { data, v, src };
     return v;
   }
   // How much farther a ball carries on a round's course: about 7% at Edgewood's 6,250 ft, as
@@ -5705,7 +5705,7 @@
     Object.keys(carries).forEach((c) => {
       if (c === 'Driver' && yds < 200) return;
       const v = carries[c] * air, d = Math.abs(v - yds);
-      if (!best || d < best.d) best = { c, d, carry: Math.round(v), base: carries[c] };
+      if (!best || d < best.d) best = { c, d, carry: Math.round(v), base: carries[c], chart: !!(bkCarryMemo && bkCarryMemo.src && bkCarryMemo.src[c] === 'chart') };
     });
     return best && best.d <= 20 ? best : null;
   }
@@ -6071,7 +6071,7 @@
         <label class="bk-ydsv"><input type="number" inputmode="numeric" min="0" max="700" value="${C.isNum(yds) ? yds : ''}" placeholder="–" data-input="bk-ayds" data-live="ayds" aria-label="The ${c.par === 3 ? 'tee shot’s' : 'approach’s'} yardage"><span>yds</span></label>
         <button type="button" class="bk-sb" data-action="bk-ayds" data-d="5" aria-label="5 yds more">+</button>
       </div>
-      <p class="bk-hint" data-live="sug">${sug ? `Suggested: ${esc(sug.c)}, your typical carry ${sug.base} yds${air > 1.005 ? ` (about ${sug.carry} here, in the thin air)` : ''}. Tap the club you hit.` : 'Tap the club you hit.'}</p>
+      <p class="bk-hint" data-live="sug">${sug ? `Suggested: ${esc(sug.c)}, ${sug.chart ? 'your yardage chart says' : 'your typical carry'} ${sug.base} yds${air > 1.005 ? ` (about ${sug.carry} here, in the thin air)` : ''}. Tap the club you hit.` : 'Tap the club you hit.'}</p>
       <div class="chips bk-clubs" role="group" aria-label="Club">${clubs.map((k) => bkPick('bk-aclub', k, esc(k), club === k, sug && sug.c === k ? ' data-sug="1"' : '')).join('')}</div>
       ${bkGreenSvg(c)}
       <p class="bk-res" aria-live="polite">${res ? esc(res) + (club && !a.holed ? ` · ${esc(club)}` : '') : 'Tap where it finished: on the green, or off it.'}</p>
