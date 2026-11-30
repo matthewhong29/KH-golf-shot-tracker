@@ -292,6 +292,16 @@
     return { mon: MONTHS[+m[2] - 1], day: +m[3], weekday: WEEKDAYS[new Date(+m[1], +m[2] - 1, +m[3]).getDay()] };
   }
   function longDate(iso) { const d = dateParts(iso); return (d ? d.weekday + ', ' : '') + C.fmtDate(iso); }
+  // A session whose date is only roughly known: its own flag (date_approx), or a date note that says
+  // so ("on or before Aug 16", "approximate"), like M2's August sessions and Dad's Aug 9 baseline.
+  function dateApprox(s) { return !!s && (s.date_approx === true || /on or before|approximate|not stated/i.test(String(s.date_note || ''))); }
+  function ordinal(n) { const t = n % 100, u = n % 10; return n + (t >= 11 && t <= 13 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th'); }
+  // "Sunday, Nov 22, 2026", or for a rough date "Aug 2026 (on or before the 16th)", with no weekday.
+  function sessionDate(s) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec((s && s.date) || '');
+    if (!m || !dateApprox(s)) return longDate(s && s.date);
+    return `${MONTHS[+m[2] - 1]} ${m[1]} (${/on or before/i.test(String(s.date_note || '')) ? 'on or before' : 'around'} the ${ordinal(+m[3])})`;
+  }
   // A tear-off calendar tile for a session date.
   function calTile(iso) {
     const d = dateParts(iso);
@@ -1560,7 +1570,7 @@
       skip.add('count'); skip.add('solid');
     }
     const items = hl.filter((h) => !skip.has(h.id));
-    const sub = isAll ? `${plural(sc.sessions.length, 'session')} with shots` : sc.session ? `${longDate(sc.session.date)} · ${deviceLine(sc.session)}` : '';
+    const sub = isAll ? `${plural(sc.sessions.length, 'session')} with shots` : sc.session ? `${sessionDate(sc.session)} · ${deviceLine(sc.session)}` : '';
     return `<div class="card summary">
       <div class="sum-hero"><div class="card-head"><span class="head-ico">${icon(isAll ? 'stack' : 'calendar')}</span><div><h3 class="card-title">${isAll ? 'All sessions' : 'Session summary'}</h3>${sub ? `<p class="sum-sub">${esc(sub)}</p>` : ''}</div></div>
       ${tiles.length ? `<div class="kpis four">${tiles.join('')}</div>` : ''}</div>
@@ -4887,7 +4897,7 @@
     return `<button class="session-card" data-action="open-session" data-id="${esc(s.id)}">
       ${calTile(s.date)}
       <span class="sc-body">
-        <span class="sc-title">${esc(longDate(s.date))}</span>
+        <span class="sc-title">${esc(sessionDate(s))}</span>
         <span class="sc-meta">${esc(deviceLine(s))} · ${n ? plural(n, 'shot') : 'no individual shots'}${twin ? ' · ' + esc(twin[0]) : ''}</span>
         ${clubs.length ? `<span class="sc-clubs">${clubs.map((c) => `<span class="sc-club">${esc(c)}</span>`).join('')}</span>` : ''}
         ${badges.length ? `<span class="badges">${badges.map((b) => `<span class="badge${b === 'Baseline' ? ' base' : ''}">${esc(b)}</span>`).join('')}</span>` : ''}
@@ -4924,7 +4934,7 @@
     el.innerHTML = `
       <button class="back" data-action="close-session">${icon('chevron')}All sessions</button>
       <div class="detail-head">${calTile(s.date)}<div>
-        <h2>${esc(longDate(s.date))}</h2>
+        <h2>${esc(sessionDate(s))}</h2>
         <p class="meta">${esc(deviceLine(s))}${s.equipment ? ' · ' + esc(s.equipment) : ''} · ${n ? plural(n, 'shot') : 'no individual shots'}</p></div></div>
       <div class="detail-extra">
         ${s.date_note ? `<p class="hint" style="margin-top:0">${esc(s.date_note)}</p>` : ''}
