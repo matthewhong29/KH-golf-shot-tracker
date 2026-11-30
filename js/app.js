@@ -5615,7 +5615,15 @@
         c.first = null;
       });
     },
-    'bk-putts'(b) { bkEdit((c) => { c.putts = +b.dataset.v; if (!c.putts) c.first = null; if (c.app && c.app.holed && c.putts) c.app = Object.assign({}, c.app, { holed: false }); }); },
+    // tapping the putts marked again takes them off (the hole isn't marked then)
+    'bk-putts'(b) {
+      const v = +b.dataset.v;
+      bkEdit((c) => {
+        c.putts = c.putts === v ? null : v;
+        if (!c.putts) c.first = null;
+        if (c.app && c.app.holed && c.putts !== 0) c.app = Object.assign({}, c.app, { holed: false });
+      });
+    },
     'bk-first'(b) { const v = +b.dataset.v; bkEdit((c) => { c.first = c.first === v ? null : v; }); },
     'bk-step'(b) {
       const f = b.dataset.f, d = +b.dataset.d;
