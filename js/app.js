@@ -2234,7 +2234,7 @@
           [{ n: 1, kind: 'fix', text: 'Finish balanced over your front foot, belt buckle to the target, and hold it.' }])
       ],
       good: ['Steady posture at address', 'Hands ahead at impact'],
-      fixes: (playerId === 'brother' ? [{ text: 'Keep your head still through the backswing', drill: 'strike:0' }, { text: 'Hold a balanced finish' }]
+      fixes: (playerId === 'brother' ? [{ text: 'Keep your head still through the backswing' }, { text: 'Hold a balanced finish' }]
         : [{ text: 'Keep your head still through the backswing', drill: 'turn:1' }, { text: 'Hold a balanced finish', drill: 'turn:2' }])
         .map((x) => (x.drill && !drillFor(x.drill) ? { text: x.text } : x))
     };
