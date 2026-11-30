@@ -138,3 +138,9 @@ section('Practice: every drill frame shows its own step (item 18)');
   eq([/class="da-zone"/.test(DA.render(cz, 0, {})), (f3.match(/class="da-ball"/g) || []).length - 1, (f3.match(/da-out/g) || []).length, />7 of 10</.test(f3)],
     [true, 7, 3, true], 'the carry-zone test draws its zone, then 7 balls landing in it and 3 outside, with the count');
 }
+
+section('Practice: no made-up numbers or fixed claims in M3’s drills (item 19)');
+{
+  const TIPS = require('../js/tips.js'), txt = JSON.stringify(TIPS.brother);
+  ok(!/40 to 95/.test(txt) && !/start a little right and draw back/.test(txt), 'the wedge ladder promises no distances and the gate drill doesn’t claim his shape');
+}
