@@ -2000,7 +2000,7 @@
     if (!DA || !art || !Array.isArray(art.frames) || !art.frames.length) return '';
     const auto = !REDUCED && art.auto !== false;
     return `<div class="da-box" data-art="${esc(key)}" data-name="${esc(name)}">
-      <div class="da-stage">${DA.render(art, 0, { label: artLabel(name, art, 0) })}</div>
+      <div class="da-stage" data-action="art-play">${DA.render(art, 0, { label: artLabel(name, art, 0) })}</div>
       <div class="da-strip" role="group" aria-label="${esc(name)}: steps">${art.frames.map((fr, i) => `<button type="button" class="da-step" data-action="art-step" data-i="${i}" aria-pressed="${i === 0}" aria-label="Step ${i + 1}: ${esc(fr.cap)}">${DA.render(art, i, { thumb: true })}<span class="da-num" aria-hidden="true">${i + 1}</span></button>`).join('')}</div>
       <div class="da-foot"><p class="da-cap"><span class="da-capn" aria-hidden="true">1</span><span class="da-capt">${esc(art.frames[0].cap)}</span></p>
         <button type="button" class="da-play" data-action="art-play" aria-label="${auto ? 'Pause' : 'Play'} the animation">${icon(auto ? 'pause' : 'run')}</button></div>
