@@ -2195,7 +2195,11 @@
     el.innerHTML = `
       <div class="filters">
         <span class="label">Club</span>
-        <div class="chips" role="group" aria-label="Club">${clubs.map((c) => `<button class="chip" data-action="prog-club" data-club="${esc(c)}" aria-pressed="${c === club}">${esc(c)}</button>`).join('')}</div>
+        <div class="chips" role="group" aria-label="Club">${clubs.map((c) => {
+          // a club with nothing to compare yet says so on its chip
+          const one = !progCompare(C.progressFor(data.sessions, c, data.baseline_session_id)).pick;
+          return `<button class="chip${one ? ' one' : ''}" data-action="prog-club" data-club="${esc(c)}" aria-pressed="${c === club}">${esc(c)}${one ? '<span class="chip-n">1 session</span>' : ''}</button>`;
+        }).join('')}</div>
         <label for="progMetric" style="margin-top:6px">Metric</label>
         <select id="progMetric" data-change="prog-metric">${metrics.map((x) => `<option value="${x.key}"${x.key === m.key ? ' selected' : ''}>${esc(x.label)}${x.key === C.SOLID_METRIC.key ? ' %' : ''}</option>`).join('')}</select>
         ${cmpSeg}
@@ -2256,7 +2260,8 @@
     const head = (r, label) => `${label}<span class="u">${esc([C.fmtDate(r.session.date, { short: true }), C.shortDevice(r.session.device), sessTag(r.session)].filter(Boolean).join(' · '))}</span>`;
     return `<div class="table-wrap"><table class="matrix cmp"><thead><tr><th scope="col">Metric</th><th scope="col">${head(b, word || 'Baseline')}</th><th scope="col">${head(l, 'Latest')}</th></tr></thead><tbody>${solidRow}${rows}</tbody></table></div>
       <p class="hint trend-key"><span class="trend better l2">${trendIcon({ dir: 'better', level: 2 })}<span aria-hidden="true">Better</span></span> <span class="trend worse l2">${trendIcon({ dir: 'worse', level: 2 })}<span aria-hidden="true">Worse</span></span>
-        Up arrows mean better since the baseline and down arrows worse: one arrow is a small change, three a big one. An arrow shows only when the change is bigger than the spread of his shots could make by luck, so a few more shots one way don’t count as better or worse. Launch is better when it moves toward the club’s target window; curve and offline when shots finish closer to the line on average. When the baseline kept only ranges, the longest shots are set side by side with no arrow, since a longer list of shots has a longer longest. Peak height, landing and hang time get no arrow, since higher isn’t always better.</p>
+        Up arrows: better; down arrows: worse; more arrows, a bigger change.</p>
+      <details class="more"><summary>How the arrows work</summary><p class="hint">An arrow shows only when the change is bigger than the spread of your shots could make by luck, so a few more shots one way don’t count as better or worse, and with under ${C.PROGRESS_MIN} shots on either side there’s no arrow at all. Launch is better when it moves toward your club’s target window; curve and offline when your shots finish closer to the line on average. Against a session that kept only ranges, your longest shots are set side by side with no arrow, since a longer list of shots has a longer longest. Peak height, landing angle and hang time get no arrow, since higher isn’t always better.</p></details>
       <p class="hint">Each cell shows the average (when individual shots exist), then lowest–highest, from solid shots. Changes are latest minus the earlier session: the average, or against a recorded range (which keeps every swing) the lowest and highest of all swings.</p>`;
   }
 
