@@ -323,9 +323,10 @@
     const spec = C.clubSpec(club, data.equipment), was = sess && typeof sess.equipment === 'string' ? sess.equipment.trim() : '';
     return was && spec && spec.model && was.toLowerCase().indexOf(String(spec.model).toLowerCase()) < 0 ? was : '';
   }
-  function clubHead(c, other) {
-    const spec = other || clubSpecLine(c);
-    return `<div class="cc-head">${clubBadge(c, false, true)}<span class="cc-titles"><span class="cc-name">${esc(C.clubName(c, data.clubs))}</span>${spec ? `<span class="cc-full">${esc(spec)}</span>` : ''}</span></div>`;
+  // tag: 'h3' when the club's name heads its part of the page (Stats: under "Club by club").
+  function clubHead(c, other, tag) {
+    const spec = other || clubSpecLine(c), t = tag || 'span';
+    return `<div class="cc-head">${clubBadge(c, false, true)}<span class="cc-titles"><${t} class="cc-name">${esc(C.clubName(c, data.clubs))}</${t}>${spec ? `<span class="cc-full">${esc(spec)}</span>` : ''}</span></div>`;
   }
   // A stat tile: label, a big number with a small unit, then an optional meter, note and change.
   // The unit stays on the number's line (a no-break space), and a long number is set a size smaller
@@ -761,7 +762,7 @@
       const car = C.summarize(i.e.solid, 'carry_yds'), off = C.summarize(i.e.solid, 'offline_ft');
       const left = leftOut(i.e.mis.length, i.e.outliers.length, ', ');
       const nums = car.n ? ` · ${C.fmtNum(car.avg, 1)} yds · ${dirU(off.avg / 3, 'yds', 1)}` : ' · all mis-hits';
-      return `<div class="facet"><h4>${esc(i.c)}</h4><div class="fmeta">${plural(i.e.shots.length, 'shot')}${left ? ` (${left})` : ''}${esc(nums)}</div><div class="chart" data-facet="${esc(i.c)}"></div></div>`;
+      return `<div class="facet"><h3 class="facet-h">${esc(i.c)}</h3><div class="fmeta">${plural(i.e.shots.length, 'shot')}${left ? ` (${left})` : ''}${esc(nums)}</div><div class="chart" data-facet="${esc(i.c)}"></div></div>`;
     }).join('');
   }
   function drawFacets(box, entries, clubs, width) {
@@ -1517,7 +1518,7 @@
         <p class="hint">${U ? `The distance zone is around your usual typical carry and pure strike (${esc(poolWords(U))}, as on Practice); the rest of the goals come from ${scopeAll ? 'all of your sessions' : 'your shots in this session'}.` : `Goals come from ${scopeAll ? 'all of your sessions' : 'your shots in this session'}.`} They move as you improve. Launch windows are ballpark targets for a modest swing speed.</p>
       </div>` : '';
     return `<div class="club-card">
-      ${clubHead(club, other)}
+      ${clubHead(club, other, 'h3')}
       <p class="cc-shots">${esc(shotsLine)}${scopeAll && lastHitText(club) ? ` ${esc(lastHitText(club))}.` : ''}</p>
       ${tiles}
       ${flags.length ? `<div class="work-box">${NW_PILL}<ul>${flags.map((f) => `<li>${esc(cap(f.text))}.</li>`).join('')}</ul></div>` : ''}
