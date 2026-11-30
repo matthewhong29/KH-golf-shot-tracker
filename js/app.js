@@ -5136,7 +5136,7 @@
       f.of ? kpi({ label: 'Fairways', value: BK.pct(f.hit, f.of) + '%', sub: `${f.hit} of ${f.of}${f.left + f.right ? ` · missed ${f.left} left, ${f.right} right` : ''}`, meter: BK.pct(f.hit, f.of) }) : '',
       kpi({ label: 'Greens in regulation', value: BK.pct(g.hit, g.of) + '%', sub: `${g.hit} of ${g.of}`, meter: BK.pct(g.hit, g.of) }),
       kpi({ label: n > 1 ? 'Putts, per 18 holes' : 'Putts', value: avg(S.putts), sub: [C.isNum(S.puttsPerGir) ? `${(Math.round(S.puttsPerGir * 10) / 10).toFixed(1)} a green hit` : '', S.threePutts ? plural(S.threePutts, 'three-putt') : ''].filter(Boolean).join(' · ') }),
-      sc.of ? kpi({ label: 'Saved par after a missed green', value: BK.pct(sc.made, sc.of) + '%', sub: `${sc.made} of ${sc.of}${sd.of ? ` · sand saves ${sd.saved} of ${sd.of}` : ''}` }) : '',
+      sc.of ? kpi({ label: 'Saved par without a green in regulation', value: BK.pct(sc.made, sc.of) + '%', sub: `${sc.made} of ${sc.of}${sd.of ? ` · sand saves ${sd.saved} of ${sd.of}` : ''}` }) : '',
       kpi({ label: n > 1 ? 'Penalties, per 18 holes' : 'Penalty strokes', value: avg(S.pens.all), sub: S.pens.tee ? `${S.pens.tee} off the tee` : S.pens.all ? '' : 'None' })
     ].filter(Boolean);
     const bands = S.approaches.filter((b) => b.n), putts = S.firstPutts.filter((b) => b.n);

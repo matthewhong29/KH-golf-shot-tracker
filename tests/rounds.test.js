@@ -97,3 +97,11 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
   const S = B.stats([nineOver(2), rnd([].concat(nineOver(4).cards, nineOver(4).cards.map((c) => Object.assign({}, c, { n: c.n + 9 }))))]);
   eq([S.holes, S.over, B.weakness(S).per18], [27, 10, 10 * 18 / 27], 'a 9-hole round 2 over and an 18-hole round 8 over: 6.7 over per 18 holes from the approach, not 5 “a round”');
 }
+
+// Item 18: par saves count every hole without a green in regulation, and say so (“missed green” is kept for approaches that missed).
+{
+  const cards = [hole({ tee: { to: 'left' }, app: { to: 'green' }, putts: 2, extra: 1 }), hole({ tee: { to: 'fairway' }, app: { to: 'short' }, chips: 1, putts: 1 }),
+    hole({ tee: { to: 'fairway' }, app: { to: 'long' }, chips: 1, putts: 1 }), hole({ tee: { to: 'fairway' }, app: { to: 'left' }, chips: 1, putts: 2 })];
+  const S = B.stats([rnd(cards)]), c = B.callouts(S).find((x) => x.key === 'scramble');
+  eq([S.scramble.of, S.misses.n, c && c.text], [4, 3, 'Saved par without a green in regulation 2 of 4 times.'], 'par saves: 4 holes without a green in regulation (one reached in 3 after a punch-out), of which 3 approaches missed the green');
+}

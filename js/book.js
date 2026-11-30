@@ -220,7 +220,7 @@
     var short = S.firstPutts && S.firstPutts[0];
     if (short && short.n >= 3 && short.made <= short.n - 2) out.push({ key: 'short-putts', text: 'Holed ' + short.made + ' of ' + short.n + ' first putts inside 6 ft.' });
     if (S.pens && S.pens.all >= 2) out.push({ key: 'penalties', text: S.pens.all + ' penalty strokes' + (S.pens.tee ? ', ' + S.pens.tee + ' off the tee' : '') + '.' });
-    if (S.scramble && S.scramble.of >= 4) out.push({ key: 'scramble', text: 'Saved par after missing the green ' + S.scramble.made + ' of ' + S.scramble.of + ' times.' });
+    if (S.scramble && S.scramble.of >= 4) out.push({ key: 'scramble', text: 'Saved par without a green in regulation ' + S.scramble.made + ' of ' + S.scramble.of + ' times.' });
     // the hardest par, only from 4 holes or more of each par set side by side (a round's par 5s)
     if (S.byPar) {
       var worst = null;
