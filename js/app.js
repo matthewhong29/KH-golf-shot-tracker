@@ -1821,22 +1821,27 @@
   }
 
   // ----- Practice (the "tips" tab): numbers to aim for at the range, a live shot check, then tips -----
-  // Each club: its most recent session with shots (what to work on now), and its last 3
-  // (PRACTICE_POOL) pooled for its yardages, so they move as he improves but one bad day
-  // doesn't move them. Mis-hits and outliers are judged within each session.
+  // Each club: its most recent session with enough carries to judge (GOALS.minShots, 3), or else its
+  // most recent with shots (what to work on now), and its last 3 (PRACTICE_POOL) with a solid carry
+  // pooled for its yardages, so they move as he improves but one bad day doesn't move them, and a
+  // session with no carry (a ball-speed-only screen) doesn't push out one that has them. Mis-hits
+  // and outliers are judged within each session.
   const PRACTICE_POOL = 3;
   function practiceClubs() {
-    const out = {}, recent = {};
+    const out = {}, newest = {}, recent = {}, recentAny = {};
+    const keep = (o, c, s) => { const r = o[c] || (o[c] = []); if (r.length < PRACTICE_POOL) r.push(s); };
     data.sessions.slice().sort(C.compareSessions).reverse().forEach((s) => {
       if (!C.sessionShots(s).length) return;
       const e = C.clubData([s]);
       Object.keys(e).forEach((c) => {
         if (!e[c].shots.length) return;
-        if (!out[c]) out[c] = { entry: e[c], session: s };
-        const r = recent[c] || (recent[c] = []);
-        if (r.length < PRACTICE_POOL) r.push(s);
+        if (!newest[c]) newest[c] = { entry: e[c], session: s };
+        if (!out[c] && e[c].shots.filter((x) => C.isNum(x.carry_yds)).length >= C.GOALS.minShots) out[c] = { entry: e[c], session: s };
+        if (e[c].solid.some((x) => C.isNum(x.carry_yds))) keep(recent, c, s);
+        keep(recentAny, c, s);
       });
     });
+    Object.keys(newest).forEach((c) => { if (!out[c]) out[c] = newest[c]; if (!recent[c]) recent[c] = recentAny[c]; });
     const stand = chartStandIns();
     Object.keys(out).forEach((c) => {
       const pooled = C.clubData(recent[c])[c], carries = pooled.solid.map((x) => x.carry_yds).filter(C.isNum);
