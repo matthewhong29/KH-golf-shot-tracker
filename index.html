@@ -700,11 +700,14 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 /* ----- Empty and loading states ----- */
 .empty-card{text-align:center;padding:30px 20px 28px;margin-top:24px}
 .empty-art{display:block;width:190px;max-width:70%;height:auto;margin:0 auto 16px}
+.empty-art .ea-sky{fill:var(--g100)}.empty-art .ea-ground{fill:var(--g150)}.empty-art .ea-green{fill:var(--g200)}
+.empty-art .ea-pole{stroke:var(--g700)}.empty-art .ea-flag{fill:var(--accent)}.empty-art .ea-path{fill:none;stroke:var(--g500)}
+.empty-art .ea-hole{fill:var(--g800)}.empty-art .ea-ball{fill:var(--surface);stroke:var(--g700)}
 .empty-card h3{font-family:var(--display);font-size:1.4rem;font-weight:750;margin-bottom:8px}
 .empty-card p{max-width:28em;margin:0 auto}
 .empty-card p+p{margin-top:8px}
 .skel{margin-top:24px}
-.sk{display:block;border-radius:10px;background:linear-gradient(90deg,#e8e5dc 0%,#f5f3ee 45%,#e8e5dc 90%);background-size:300% 100%;animation:sk 1.4s ease-in-out infinite}
+.sk{display:block;border-radius:10px;background:linear-gradient(90deg,var(--soft-2) 0%,var(--soft) 45%,var(--soft-2) 90%);background-size:300% 100%;animation:sk 1.4s ease-in-out infinite}
 @keyframes sk{0%{background-position:100% 0}100%{background-position:0 0}}
 .sk-title{height:24px;width:55%}
 .sk-line{height:16px;margin-top:14px}
@@ -1206,6 +1209,6 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 <script src="js/book.js?v=c1c94ae1"></script>
 <script src="js/club.js?v=ce5a3c40"></script>
 <script src="js/live.js?v=aa9bcfe3"></script>
-<script src="js/app.js?v=30d7b563"></script>
+<script src="js/app.js?v=b82a22bc"></script>
 </body>
 </html>

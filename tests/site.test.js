@@ -58,3 +58,10 @@ ok(/@media \(max-width:1023px\)\{html\{scroll-padding-bottom:calc\(88px \+ env\(
 
 // Smooth scrolling only when the phone isn't set to reduce motion (as the drill animations do).
 ok(!/behavior: 'smooth'/.test(app) && (app.match(/behavior: REDUCED \? 'auto' : 'smooth'/g) || []).length >= 3, 'every smooth scroll checks prefers-reduced-motion');
+
+// No colours left from the old look: the loading skeleton and the empty-state drawing use the tokens.
+{
+  const art = (app.match(/const EMPTY_ART = `([\s\S]*?)`;/) || ['', ''])[1];
+  ok(art && !/#[0-9a-f]{3,6}\b/i.test(art) && (art.match(/class="ea-/g) || []).length === 8, 'the empty-state drawing has no colours of its own, only its .ea-* classes');
+  ok(!/#e8e5dc|#f5f3ee/i.test(css) && /\.sk\{[^}]*var\(--soft-2\)/.test(css), 'the loading skeleton is grey from the tokens, not the old beige');
+}

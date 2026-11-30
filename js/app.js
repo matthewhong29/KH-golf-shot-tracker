@@ -977,15 +977,16 @@
     el.textContent = msg;
     el.hidden = !msg;
   }
+  // Its colours are the design's tokens (the .ea-* rules in index.html).
   const EMPTY_ART = `<svg class="empty-art" viewBox="0 0 200 130" aria-hidden="true">
-    <circle cx="100" cy="64" r="62" fill="#e3f1e8"/>
-    <path d="M14 108c28-15 58-21 88-21s58 6 84 21v6H14z" fill="#c4e2cf"/>
-    <ellipse cx="134" cy="98" rx="32" ry="7.5" fill="#9fd0b2"/>
-    <path d="M136 34v62" stroke="#0f5135" stroke-width="4" stroke-linecap="round"/>
-    <path d="M138.5 34l25 9.5-25 9.5z" fill="#f2c94c"/>
-    <path d="M34 104C44 40 92 24 115 88" fill="none" stroke="#187a4e" stroke-width="4.5" stroke-linecap="round" stroke-dasharray=".01 12"/>
-    <ellipse cx="136" cy="97.5" rx="5.5" ry="2" fill="#0f5135"/>
-    <circle cx="118" cy="94" r="6.5" fill="#fff" stroke="#0f5135" stroke-width="2.5"/>
+    <circle class="ea-sky" cx="100" cy="64" r="62"/>
+    <path class="ea-ground" d="M14 108c28-15 58-21 88-21s58 6 84 21v6H14z"/>
+    <ellipse class="ea-green" cx="134" cy="98" rx="32" ry="7.5"/>
+    <path class="ea-pole" d="M136 34v62" stroke-width="4" stroke-linecap="round"/>
+    <path class="ea-flag" d="M138.5 34l25 9.5-25 9.5z"/>
+    <path class="ea-path" d="M34 104C44 40 92 24 115 88" stroke-width="4.5" stroke-linecap="round" stroke-dasharray=".01 12"/>
+    <ellipse class="ea-hole" cx="136" cy="97.5" rx="5.5" ry="2"/>
+    <circle class="ea-ball" cx="118" cy="94" r="6.5" stroke-width="2.5"/>
   </svg>`;
   function skeleton() {
     return `<div class="skel" role="status"><span class="sr">Loading</span>
