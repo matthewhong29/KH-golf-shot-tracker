@@ -113,7 +113,8 @@
     S.sand = { saved: ss.filter(function (h) { return h.sandSave; }).length, of: ss.length };
     S.threePutts = holes.filter(function (h) { return h.threePutt; }).length;
     S.onePutts = holes.filter(function (h) { return h.onePutt; }).length;
-    var gh = holes.filter(function (h) { return h.gir; });
+    // putts per green hit: a holed tee shot or approach (0 putts) isn't a green putted on
+    var gh = holes.filter(function (h) { return h.gir && h.putts > 0; });
     S.puttsPerGir = gh.length ? gh.reduce(function (t, h) { return t + h.putts; }, 0) / gh.length : null;
     S.pens = { all: sum(function (h) { return h.pen; }), tee: sum(function (h) { return h.teePen; }) };
     S.byPar = {};

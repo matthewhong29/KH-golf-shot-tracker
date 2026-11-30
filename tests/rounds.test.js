@@ -17,3 +17,10 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
   ])]);
   eq([S.approaches.map((b) => b.n), S.firstPutts.map((b) => b.n)], [[1, 2, 0, 0], [1, 2, 0]], 'bands: 99.5 yds is under 100, 149.5 in 100–149; a 5.5 ft putt is inside 6 ft, 15.5 ft in 6–15');
 }
+
+// Item 17: putts per green in regulation leaves out hole-outs (a holed tee shot isn't a green with 0 putts).
+{
+  const S = B.stats([rnd([hole({ par: 3, app: { to: 'green', holed: true }, putts: 0 }), hole({ app: { to: 'green' }, tee: { to: 'fairway' }, putts: 2 })])]);
+  eq([S.greens.hit, S.puttsPerGir], [2, 2], 'a hole-in-one is a green hit but not a green putted on: 2.0 putts a green, not 1.0');
+  eq(B.stats([rnd([hole({ par: 3, app: { to: 'green', holed: true }, putts: 0 })])]).puttsPerGir, null, 'only a hole-out: no putts-per-green number at all (not “0.0 a green hit”)');
+}
