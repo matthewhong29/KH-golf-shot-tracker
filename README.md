@@ -23,9 +23,9 @@ Shots can also be typed or pasted into the page itself (see [Pasting rows](#past
 
 ## What it shows
 
-The player buttons at the top (Dad | M3) switch everything below them.
+The player buttons at the top (Dad | M2 | M3) switch everything below them. The tab is kept in the address (`?player=dad#rounds`) and the page title, so a link or a reload opens on it, and Back closes a session's details.
 
-Under them, **goals** stay pinned on every tab as a constant reminder: personal goals and goals from a coach, each labelled "From coach" or "My goal". Tap ✓ when one is achieved and it moves to a Done list; **Edit** adds, finishes or removes goals. The first three open goals show, with "Show all" for the rest. Goals added on a phone stay on that phone; to share them with every phone, ask Claude to add them to the data file (see `CLAUDE.md`), or export from Data & backup.
+Under them, **goals** stay pinned on every tab as a constant reminder: personal goals and goals from a coach, each labelled "From coach" or "My goal". Tap ✓ when one is achieved and it moves to a Done list; **Edit** adds, finishes or removes goals. The first three open goals show, with "Show all" for the rest. Goals added on a phone save straight to the player's data file when the phone has a GitHub key (see "Saving goals and rounds to GitHub"); without one they stay on that phone.
 
 The six tabs are:
 
@@ -82,7 +82,12 @@ data/matthew_golf_data.json  M2's sessions
 data/brother_golf_data.json  M3's sessions
 tests/core.test.js           node tests; run: node tests/core.test.js
 scripts/check-data.js        data check; run: node scripts/check-data.js
-scripts/stamp.js             stamps each script tag in index.html with a hash of its file; run after changing js/
+scripts/stamp.js             stamps each script tag in index.html with a hash of its file, and writes sw.js's list and version; run after changing js/
+sw.js                        the service worker: keeps the page, its scripts, the data files and the courses played, so the page opens with no signal
+scripts/ui-check.js          checks every player and tab at 320, 390 and 1280 px in a browser: console errors, sideways scroll, text under 16 px, small tap targets, contrast
+scripts/offline-check.js     checks the service worker in a browser: opening with no signal, and a new deploy taking over
+.github/workflows/check.yml  runs the data check and the tests on every push and pull request to main
+tests/*.test.js              each part's tests (stats, practice, rounds, game, site), loaded by tests/core.test.js
 CLAUDE.md                    how Claude adds shots from screen photos
 manifest.webmanifest         home-screen app name, colours and icons
 favicon.svg, apple-touch-icon.png, icons/
@@ -92,7 +97,7 @@ To add another player, add an entry to `data/players.json` (and to `DEFAULT_PLAY
 
 ## Data and local edits
 
-Each player's data file is the shared copy. On load, the app draws from the last downloaded copy, then fetches a fresh one, so it also works offline at the range.
+Each player's data file is the shared copy. On load, the app draws from the last downloaded copy, then fetches a fresh one. A service worker (`sw.js`) keeps the page, its scripts, the data files it has read and the courses played, so the page also opens with no signal at the range or on the course; the banner then says so in plain words ("No signal: M3's shots aren't on this phone yet", or that the site answered with an error or a damaged file, with Try again). The page asks the browser to keep its storage (`navigator.storage.persist()`) when a key is saved and when a phone holds goals, sessions or rounds saved nowhere else.
 
 Anything added or changed in the app is saved in that browser's localStorage, separately for each player (`golfTracker.v3.<player id>.*`):
 
@@ -357,11 +362,15 @@ On a computer (it's built for a Mac with Safari), **From the range** can read ea
 node tests/core.test.js
 node scripts/check-data.js
 node scripts/live-check.js     # the screen reader, end to end in a browser (needs Playwright)
+node scripts/ui-check.js       # every player and tab at 320, 390 and 1280 px: errors, overflow, text size, tap targets, contrast
+node scripts/offline-check.js  # the service worker: offline opening and a new deploy
 ```
+
+GitHub Actions (`.github/workflows/check.yml`) runs the data check and the tests on every push and pull request to main, so a bad commit from a phone or a session shows up as a failed check.
 
 `check-data.js` checks `data/players.json` and every player file it lists: duplicate ids, club names, times in order, and numbers outside plausible ranges (those come up as warnings to compare against the photo). It also warns when a club's averages over a session's shots don't round to the `screen_averages` the screen showed (usually a misread row), when two rows match in every column (a shot entered twice), and when two sessions share a day and a device. Pass a path to check one file: `node scripts/check-data.js data/dad_golf_data.json`.
 
-After changing any file under `js/`, run `node scripts/stamp.js`. It stamps each script tag in `index.html` with a hash of its file (`js/app.js?v=1a2b3c4d`). GitHub Pages lets phones keep files for 10 minutes, so without it a phone could run the new page with old scripts; with it, a changed script has a new address and is fetched fresh. The tests fail while a stamp is out of date.
+After changing any file under `js/`, run `node scripts/stamp.js`. It stamps each script tag in `index.html` with a hash of its file (`js/app.js?v=1a2b3c4d`). GitHub Pages lets phones keep files for 10 minutes, so without it a phone could run the new page with old scripts; with it, a changed script has a new address and is fetched fresh. It also writes the stamped list and a version into `sw.js`, so a new deploy installs a new service worker (the page itself is always fetched fresh first when there's signal). The tests fail while a stamp or the worker's list is out of date.
 
 The page sets a Content Security Policy (in `index.html`): scripts only from the site itself, data only from the site and the GitHub API, images from the site and YouTube thumbnails, and videos from youtube-nocookie.com. WebAssembly is allowed for the screen reader's OCR, whose worker comes from the site too. Since a phone may hold a GitHub key, nothing injected into the page can run. The web font loads after the first paint, so a slow connection never holds the page up.
 
@@ -389,6 +398,8 @@ With a key, every goal change (add, ✓ done, undo, remove) is committed to that
 - **Other phones:** phones with a key read the newest file straight from GitHub. Phones without one see the change once Pages rebuilds, about a minute later.
 - **Two phones at once:** if two phones save at the same moment, the second one re-reads the file and tries again.
 - **No connection or expired key:** if GitHub can't be reached or the key has expired, the change stays on the phone and uploads on the next save or reload. The goals box shows **Try again**.
+- **Checking the key:** before saving a key, the page checks it can write, by asking GitHub to store a small blob (Contents: write, no commit). A read-only key isn't saved, and the card says what to change on GitHub.
+- **Big files:** past 1 MB GitHub stops sending a file's contents inline, so the page then fetches it raw and keeps its sha for the save.
 
 Rounds go up the same way when they're finished, changed or deleted ("Add Dad’s round at TPC Harding Park (2026-11-29) from the tracker", "Update …", "Delete …"); only `stat_book_rounds` changes. Goals and rounds take turns, so the two never write the file at once. A round in progress stays on the phone; rounds kept before the sync existed go up the first time the page opens with a key.
 
