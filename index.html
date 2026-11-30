@@ -527,7 +527,8 @@ nav.tabs button svg{width:24px;height:24px}
 nav.tabs button[aria-current="page"]{color:var(--ink);font-weight:750}
 nav.tabs button[aria-current="page"] .ti{background:var(--accent-soft);color:var(--g700)}
 nav.tabs.compact button:not([aria-current="page"]) .tl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-@media (max-width:400px){nav.tabs button{font-size:15px;letter-spacing:-.02em}}
+@media (max-width:400px){nav.tabs button{letter-spacing:-.02em}}
+@media (max-width:1023px){nav.tabs.compact{display:flex}nav.tabs.compact button{flex:1 1 0}nav.tabs.compact button[aria-current="page"]{flex:0 0 auto;padding:4px 6px}}
 @media (min-width:760px) and (max-width:1023px){nav.tabs{padding-left:calc(50vw - 360px);padding-right:calc(50vw - 360px)}}
 .tip{position:fixed;z-index:60;max-width:260px;background:rgba(16,24,40,.96);color:#fff;border-radius:13px;padding:10px 14px;font-size:16px;line-height:1.4;pointer-events:none;box-shadow:0 14px 34px rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.08)}
 .tip .tv{font-weight:700;font-size:17px}
