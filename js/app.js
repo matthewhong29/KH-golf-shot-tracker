@@ -1096,14 +1096,18 @@
   };
   // The drill that trains each kind of focus, best first, as 'section:drill' keys into js/tips.js:
   // the first one this player has. Long clubs get the long-club drills: sweeping it off a low tee
-  // for contact, and for the start line a fairway game off the tee, else the gate.
+  // for contact, and for the start line a fairway game off the tee, else the gate. The same distance
+  // every time is trained before it's tested: wedges by the wedge ladder's swing lengths, full swings
+  // by a smooth, centred strike (feet-together half swings, else the towel drill), then the carry-zone
+  // test. An iron launching low brushes the ground after the ball (the line drill, else the towel).
   function focusDrills(focus, club) {
     const kind = C.clubKind(club), long = kind !== 'iron', tee = kind === 'driver' || kind === 'wood';
+    const wedge = /^(PW|GW|AW|SW|LW|\d{2}°)$/.test(String(club));
     switch (focus && focus.kind) {
       case 'contact': return long ? ['contact:3', 'strike:0'] : ['contact:0', 'strike:0'];
       case 'direction': return tee ? ['games:2', 'straight:2', 'strike:1'] : ['straight:2', 'strike:1'];
-      case 'launch': return focus.status === 'low' ? (long ? ['contact:3'] : []) : ['hands:0', 'strike:2'];
-      case 'distance': return ['plan:2', 'speed:1'];
+      case 'launch': return focus.status === 'low' ? (long ? ['contact:3'] : ['contact:1', 'strike:0']) : ['hands:0', 'strike:2'];
+      case 'distance': return (wedge ? ['speed:2', 'contact:2', 'strike:0'] : ['contact:2', 'strike:0']).concat(['plan:2', 'speed:1']);
       default: return [];
     }
   }
