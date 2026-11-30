@@ -17,7 +17,6 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
   function isNum(v) { return typeof v === 'number' && isFinite(v); }
-  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function n0(v) { return isNum(v) ? v : 0; }
 
   // Where a drive finished, from a tap on the fairway drawing: x across it (−1 the left
