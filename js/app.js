@@ -472,6 +472,10 @@
     const ring = kind === 'out' ? `<circle class="ring" cx="${f1(cx)}" cy="${f1(cy)}" r="${r + 4}"/>` : '';
     return `<g class="pt" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}" data-cx="${f1(cx)}" data-cy="${f1(cy)}" data-r="${r}">${ring}<circle class="dot${kind ? ' ' + kind : ''}" cx="${f1(cx)}" cy="${f1(cy)}" r="${r}"/></g>`;
   }
+  // A session with only a few shots of the club (Progress): a hollow diamond, not a range.
+  function fewMark(cx, cy, tip) {
+    return `<g class="pt" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}" data-cx="${f1(cx)}" data-cy="${f1(cy)}" data-r="7"><path class="few" d="M${f1(cx)} ${f1(cy - 8)}L${f1(cx + 8)} ${f1(cy)}L${f1(cx)} ${f1(cy + 8)}L${f1(cx - 8)} ${f1(cy)}Z"/></g>`;
+  }
   // A bar's box, for the same: data-x0 … data-y1.
   function barBox(x0, x1, y0, y1) { return `data-x0="${f1(Math.min(x0, x1))}" data-x1="${f1(Math.max(x0, x1))}" data-y0="${f1(y0)}" data-y1="${f1(y1)}"`; }
   // The dot (or average cross) nearest a point in a chart, within 28px; else the bar it's on or
@@ -877,7 +881,9 @@
       if (solidMode) {
         value = row.p == null ? 'unknown' : C.roundHalfEven(row.p, 0) + '%';
         sub = row.p == null ? 'ranges only' : `${C.solidCount(e)} of ${plural(e.shots.length, 'shot')}`;
-        if (row.p != null) {
+        if (row.p != null && row.r.few) {
+          g.push(fewMark(x(row.p), cy, tipAttr([`${C.roundHalfEven(row.p, 0)}% solid contact`, `${C.solidCount(e)} of ${plural(e.shots.length, 'shot')} · ${C.fmtDate(s.date)}`, 'Only a few shots, so it isn’t “Latest”'])));
+        } else if (row.p != null) {
           g.push(rangeMark(x(0), x(row.p), cy, tipAttr([`${C.roundHalfEven(row.p, 0)}% solid contact`, `${C.solidCount(e)} of ${plural(e.shots.length, 'shot')} · ${C.fmtDate(s.date)}`])));
           g.push(dotMark(x(row.p), cy, 6, tipAttr([`${C.roundHalfEven(row.p, 0)}% solid contact`, C.fmtDate(s.date)]), false));
         }
@@ -885,17 +891,24 @@
         value = st.allMis ? '—' : C.isNum(st.avg) ? withUnit(m, st.avg) : C.fmtRange(st.min, st.max, m.dir);
         sub = st.allMis ? `all ${st.total} were mis-hits` : st.summaryOnly ? 'recorded range'
           : e.outliers.length ? `${st.n} of ${plural(e.shots.length, 'shot')}` : e.mis.length ? `${st.n} solid of ${e.shots.length}` : plural(st.n, 'shot');
-        if (C.isNum(st.min) && C.isNum(st.max)) {
-          g.push(rangeMark(x(st.min), x(st.max), cy, tipAttr([`${C.fmtRange(st.min, st.max, m.dir)} ${m.dir ? 'ft' : m.unit}`.trim(),
-            `${m.label} range · ${C.fmtDate(s.date)}` + (st.summaryOnly ? ' (includes any mis-hits)' : '')])));
+        // a session with only a few shots: a diamond at its average, no range (and it isn't "Latest")
+        if (row.r.few && C.isNum(st.avg)) {
+          if (!st.allMis) sub = `only ${plural(e.shots.length, 'shot')}`;
+          g.push(fewMark(x(st.avg), cy, tipAttr([withUnit(m, st.avg) + (st.n > 1 ? ' average' : ''), `${C.fmtDate(s.date)} · only ${plural(st.n, 'solid shot')}`, 'Too few to set beside the others, so it isn’t “Latest”'])));
+        } else {
+          if (C.isNum(st.min) && C.isNum(st.max)) {
+            g.push(rangeMark(x(st.min), x(st.max), cy, tipAttr([`${C.fmtRange(st.min, st.max, m.dir)} ${m.dir ? 'ft' : m.unit}`.trim(),
+              `${m.label} range · ${C.fmtDate(s.date)}` + (st.summaryOnly ? ' (includes any mis-hits)' : '')])));
+          }
+          if (C.isNum(st.avg)) g.push(dotMark(x(st.avg), cy, 6, tipAttr([withUnit(m, st.avg) + ' average', `${C.fmtDate(s.date)} · ${plural(st.n, 'solid shot')}`]), false));
         }
-        if (C.isNum(st.avg)) g.push(dotMark(x(st.avg), cy, 6, tipAttr([withUnit(m, st.avg) + ' average', `${C.fmtDate(s.date)} · ${plural(st.n, 'solid shot')}`]), false));
       }
       if (tiny) { g.push(text('val', 16, y0 + 66, value)); g.push(text('sub', 16, ty3, sub)); }
       else { g.push(text('val', W - 20, ty1, value, 'end')); g.push(text('sub', W - 20, ty3, sub, 'end')); }
     });
     el.innerHTML = svg(W, H, `${m.label} by session`, g.join(''));
-    parkNote(el, rows.some((r) => r.park && (r.park.l || r.park.r)) ? 'Arrow: a recorded range that runs past the scale (it keeps any mis-hits), with where it ends.' : '');
+    parkNote(el, [rows.some((r) => r.park && (r.park.l || r.park.r)) ? 'Arrow: a recorded range that runs past the scale (it keeps any mis-hits), with where it ends.' : '',
+      rows.some((r) => r.r.few) ? `Hollow diamond: a session with under ${C.PROGRESS_MIN} shots of this club, too few to judge by, so “Latest” is the last one with ${C.PROGRESS_MIN} or more.` : ''].filter(Boolean).join(' '));
   }
 
   // ---------------------------------------------------------------------------
@@ -2115,7 +2128,7 @@
   }
   // Baseline and latest side by side, with the change, for the metric on the chart.
   function progKpis(P, m) {
-    if (P.rows.length < 2 || !P.baseline || !P.latest) return '';
+    if (P.rows.length < 2 || !P.baseline || !P.latest || P.baseline === P.latest) return '';
     const b = P.baseline, l = P.latest;
     const lb = (word, r) => `${word} · ${C.fmtDate(r.session.date, { short: true })}`;
     if (m.key === C.SOLID_METRIC.key) {
@@ -2162,8 +2175,8 @@
         ? `<p class="note" style="margin-bottom:14px">The ${esc(C.fmtDate(P.baseline.session.date))} baseline was hit with ${esc(P.baseline.session.equipment)}, so some of the change since then is the clubs, not just the swing.</p>` : ''}
       <div class="card"><h3 class="card-title">${esc(club)}: ${esc(m.label.toLowerCase())}${m.key === C.SOLID_METRIC.key ? ' %' : ''} by session</h3>${progKpis(P, m)}<div class="chart" id="progChart"></div>
         <p class="hint">${m.key === C.SOLID_METRIC.key ? `Share of shots that weren’t likely mis-hits${P.rows.some((r) => r.entry.outliers.length) ? ' (outliers count as solid)' : ''}.` : `Bar: lowest to highest. Dot and number: average. Solid shots only${P.rows.some((r) => r.entry.outliers.length) ? ', leaving out outliers' : ''}.`}${m.dir ? ' Feet; L = left, R = right.' : ''}${rangeOnly.length ? ` ${esc(rangeOnly.join(', '))} recorded ranges only, so ${rangeOnly.length > 1 ? 'their' : 'its'} numbers include any mis-hits and ${rangeOnly.length > 1 ? 'their' : 'its'} solid-contact rate is unknown.` : ''}</p></div>
-      ${P.rows.length < 2
-        ? `<div class="card"><p class="note">Only one session with the ${esc(club)} so far. Progress shows up after the next one.</p></div>`
+      ${P.rows.length < 2 || P.baseline === P.latest
+        ? `<div class="card"><p class="note">${P.rows.length < 2 ? `Only one session with the ${esc(club)} so far.` : `Only one session with ${C.PROGRESS_MIN} or more shots of the ${esc(club)} so far.`} Progress shows up after the next one.</p></div>`
         : `<h2>Since the baseline</h2><div class="card">${progTable(P)}</div>`}
     `;
     drawProgress($('#progChart'), P, m.key, measureCharts({ p: '#progChart' }).p);

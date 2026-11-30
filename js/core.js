@@ -1051,17 +1051,27 @@
 
   // Sessions that have data for a club, oldest first, with the baseline picked
   // from baselineId when that session has the club, else the club's first session.
+  // latest: the last session with 5 or more shots of the club (one best shot isn't a session to
+  // judge by), else the last one; a row with 1 to 4 shots is `few`. first: the first with 5 or more
+  // shots (else the first with any); prev: the one before latest, the same way. They're what
+  // Progress can compare the latest with.
+  var PROGRESS_MIN = 5;
   function progressFor(sessions, club, baselineId) {
     var rows = [];
     (sessions || []).slice().sort(compareSessions).forEach(function (s) {
       var e = clubData([s])[club];
-      if (entryHasData(e)) rows.push({ session: s, entry: e });
+      if (entryHasData(e)) rows.push({ session: s, entry: e, few: e.shots.length > 0 && e.shots.length < PROGRESS_MIN });
     });
     var baseline = null;
     rows.forEach(function (r) { if (r.session.id === baselineId) baseline = r; });
     var fallback = !baseline && rows.length > 0;
     if (!baseline) baseline = rows[0] || null;
-    return { rows: rows, baseline: baseline, latest: rows.length ? rows[rows.length - 1] : null, fallback: fallback };
+    var enough = rows.filter(function (r) { return r.entry.shots.length >= PROGRESS_MIN; }), shot = rows.filter(function (r) { return r.entry.shots.length; });
+    var latest = enough.length ? enough[enough.length - 1] : rows.length ? rows[rows.length - 1] : null;
+    var before = function (list) { var b = list.filter(function (r) { return rows.indexOf(r) < rows.indexOf(latest); }); return b.length ? b[b.length - 1] : null; };
+    var first = enough[0] || shot[0] || null;
+    var prev = before(enough) || before(shot) || before(rows);
+    return { rows: rows, baseline: baseline, latest: latest, fallback: fallback, first: first !== latest ? first : null, prev: prev };
   }
   function compareStats(a, b) {
     if (!a || !b) return null;
@@ -1666,7 +1676,7 @@
     bestStrikes: bestStrikes, strikeReference: strikeReference, pinFor: pinFor, pinBasis: pinBasis, bestShots: bestShots, checkShot: checkShot,
     launchWindow: launchWindow, launchFocus: launchFocus, clubLoft: clubLoft, clubSpec: clubSpec, clubKind: clubKind, LAUNCH_PER_LOFT: LAUNCH_PER_LOFT,
     sessionCallout: sessionCallout, resolvePlayer: resolvePlayer, fmtHeight: fmtHeight, youtubeSearchUrl: youtubeSearchUrl,
-    buildHighlights: buildHighlights, progressFor: progressFor, compareStats: compareStats, trend: trend, TREND: TREND,
+    buildHighlights: buildHighlights, progressFor: progressFor, PROGRESS_MIN: PROGRESS_MIN, compareStats: compareStats, trend: trend, TREND: TREND,
     parsePaste: parsePaste, parsedFromRows: parsedFromRows, buildShots: buildShots, normTime: normTime, quantile: quantile, parseCell: parseCell, defaultColumns: defaultColumns, unitOf: unitOf
   };
 });
