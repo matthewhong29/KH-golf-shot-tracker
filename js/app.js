@@ -58,6 +58,7 @@
     const c = {};
     CHECK_NUMS.forEach((k) => { if (C.isNum(ck && ck[k])) c[k] = ck[k]; });
     if (ck && (ck.dir === 'L' || ck.dir === 'R')) c.dir = ck.dir;
+    if (ck && ck.unit === 'yds') c.unit = 'yds';  // offline in yards (Rapsodo, Toptracer's games); feet otherwise
     if (ck && ck.checked) c.checked = true;
     return c;
   }
@@ -1895,7 +1896,7 @@
     if (ck.carry == null && ck.ball == null && ck.launch == null && ck.off == null) { toast('Type at least one number from the screen'); const f = $('#ckCarry'); if (f) f.focus(); return; }
     if (ck.off && !ck.dir) { toast('Tap Left or Right for the offline number'); return; }
     // The limits the data check uses, so a typo isn't judged as a shot.
-    const bad = [['ckCarry', ck.carry, 1, 400, 'carry'], ['ckBall', ck.ball, 5, 220, 'ball speed'], ['ckLaunch', ck.launch, -20, 90, 'launch'], ['ckOff', ck.off, 0, 700, 'offline']]
+    const bad = [['ckCarry', ck.carry, 1, 400, 'carry'], ['ckBall', ck.ball, 5, 220, 'ball speed'], ['ckLaunch', ck.launch, -20, 90, 'launch'], ['ckOff', ck.off, 0, ck.unit === 'yds' ? 233 : 700, 'offline']]
       .find((x) => x[1] != null && (x[1] < x[2] || x[1] > x[3]));
     if (bad) { toast(`That ${bad[4]} looks wrong. Check the number on the screen.`); const f = $('#' + bad[0]); if (f) f.focus(); return; }
     ck.result = checkNow(ck, c, sel);
@@ -1904,10 +1905,10 @@
     renderTips();
     const r = $('#checkResult'); if (r) r.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
-  // The check for the numbers typed: offline is in feet, with its side.
+  // The check for the numbers typed: offline is in feet or yards, with its side.
   function checkNow(ck, c, sel) {
-    const off = ck.off == null ? null : (ck.dir === 'L' ? -Math.abs(ck.off) : Math.abs(ck.off));
-    return C.checkShot(sel.pooled, c, { carry_yds: ck.carry, ball_speed_mph: ck.ball, launch_deg: ck.launch, offline_ft: off }, data.equipment);
+    const off = ck.off == null ? null : (ck.dir === 'L' ? -1 : 1) * Math.abs(ck.off) * (ck.unit === 'yds' ? 3 : 1);
+    return C.checkShot(sel.pooled, c, { carry_yds: ck.carry, ball_speed_mph: ck.ball, launch_deg: ck.launch, offline_ft: off, offline_unit: ck.unit === 'yds' ? 'yds' : 'ft' }, data.equipment);
   }
   function checkResultHtml(r) {
     const good = r.verdict === 'pure' || r.verdict === 'good';
@@ -1953,11 +1954,17 @@
         <div class="field"><label for="ckCarry">Carry (yds)</label><input id="ckCarry" type="number" inputmode="decimal" data-input="check" value="${val(ck.carry)}"></div>
         <div class="field"><label for="ckBall">Ball speed (mph)</label><input id="ckBall" type="number" inputmode="decimal" data-input="check" value="${val(ck.ball)}"></div>
         <div class="field"><label for="ckLaunch">Launch (°)</label><input id="ckLaunch" type="number" inputmode="decimal" data-input="check" value="${val(ck.launch)}"></div>
-        <div class="field"><label for="ckOff">Offline (ft)</label><input id="ckOff" type="number" inputmode="decimal" data-input="check" value="${val(ck.off)}"></div>
+        <div class="field"><label for="ckOff">Offline (${ck.unit === 'yds' ? 'yds' : 'ft'})</label><input id="ckOff" type="number" inputmode="decimal" data-input="check" value="${val(ck.off)}"></div>
       </div>
-      <div class="seg" role="group" aria-label="Offline direction">
-        <button type="button" data-action="check-dir" data-dir="L" aria-pressed="${ck.dir === 'L'}">◀ Left</button>
-        <button type="button" data-action="check-dir" data-dir="R" aria-pressed="${ck.dir === 'R'}">Right ▶</button>
+      <div class="ck-segs">
+        <div class="seg" role="group" aria-label="Offline direction">
+          <button type="button" data-action="check-dir" data-dir="L" aria-pressed="${ck.dir === 'L'}">◀ Left</button>
+          <button type="button" data-action="check-dir" data-dir="R" aria-pressed="${ck.dir === 'R'}">Right ▶</button>
+        </div>
+        <div class="seg" role="group" aria-label="Offline in feet or yards, as the screen shows it">
+          <button type="button" data-action="check-unit" data-v="ft" aria-pressed="${ck.unit !== 'yds'}">ft</button>
+          <button type="button" data-action="check-unit" data-v="yds" aria-pressed="${ck.unit === 'yds'}">yds</button>
+        </div>
       </div>
       <div class="row-actions"><button class="btn" data-action="check-shot">Check this shot</button>${ck.result ? '<button class="btn ghost" data-action="check-clear">Clear</button>' : ''}</div>
       ${ck.result ? checkResultHtml(ck.result) : ''}`;
@@ -6159,6 +6166,13 @@
       // Update in place so typed numbers stay put.
       ui.check = Object.assign({}, ui.check, { dir: ui.check && ui.check.dir === b.dataset.dir ? null : b.dataset.dir, checked: false });
       $$('[data-action="check-dir"]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.dir === ui.check.dir)));
+      savePractice(true);
+    },
+    'check-unit'(b) {
+      // in place, like Left and Right: Toptracer's range screen shows feet; Rapsodo and Toptracer's games, yards
+      ui.check = Object.assign({}, ui.check, { unit: b.dataset.v === 'yds' ? 'yds' : 'ft', checked: false });
+      $$('[data-action="check-unit"]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === ui.check.unit)));
+      const l = $('label[for="ckOff"]'); if (l) l.textContent = `Offline (${ui.check.unit})`;
       savePractice(true);
     },
     'check-shot'() { runCheck(); },

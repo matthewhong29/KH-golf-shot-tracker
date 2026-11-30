@@ -664,7 +664,7 @@
 
   // Compare one live shot from the range screen with the player's numbers for
   // that club. shot: { carry_yds, ball_speed_mph, launch_deg, offline_ft }, any
-  // of them missing. Returns { verdict: 'pure' | 'good' | 'mishit' | 'keep',
+  // of them missing; offline_unit: 'yds' shows the offline in yards, as he typed it. Returns { verdict: 'pure' | 'good' | 'mishit' | 'keep',
   // title, lines: [{ key, ok: true | false | null, text }] }.
   function checkShot(entry, club, shot, equip) {
     var G = clubGoals(entry, club, equip);
@@ -707,9 +707,11 @@
       else line('launch', null, 'Launch ' + fmtRaw(la) + '° is a little low' + aimFor + '.');
     }
     if (isNum(off)) {
-      var dir = off < 0 ? ' L' : off > 0 ? ' R' : '';
-      if (Math.abs(off) <= GOALS.lineFt) line('line', true, 'On line: ' + fmtRaw(Math.abs(off)) + ' ft' + dir + '.');
-      else line('line', false, fmtRaw(Math.abs(off)) + ' ft' + dir + ' (' + fmtNum(Math.abs(off) / 3, 0) + ' yds): outside the 10-yd target.');
+      // in the unit he typed it in (offline_unit 'yds': a Rapsodo screen, or Toptracer's games)
+      var dir = off < 0 ? ' L' : off > 0 ? ' R' : '', inYds = shot.offline_unit === 'yds';
+      var offTxt = inYds ? fmtRaw(roundHalfEven(Math.abs(off) / 3, 1)) + ' yds' : fmtRaw(Math.abs(off)) + ' ft';
+      if (Math.abs(off) <= GOALS.lineFt) line('line', true, 'On line: ' + offTxt + dir + '.');
+      else line('line', false, offTxt + dir + (inYds ? '' : ' (' + fmtNum(Math.abs(off) / 3, 0) + ' yds)') + ': outside the 10-yd target.');
     }
     var thin = isNum(la) && la < launchFloor(club), fat = !thin && isNum(carry) && ref && carry < 0.6 * ref.carry;
     var lowish = isNum(la) && win && la < win[0] - 4;  // low enough to be a little thin, as for pure strikes

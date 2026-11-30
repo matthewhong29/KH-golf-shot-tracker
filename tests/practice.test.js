@@ -65,3 +65,12 @@ section('Practice: the focus agrees with "Needs work" and says why (item 8)');
   });
   eq(bad, [], 'the contact focus and the contact "Needs work" flag agree for every club in every session');
 }
+
+section('Practice: Check a shot takes offline in yards too (item 11)');
+{
+  const novE = C.clubData([dadFile.sessions.find((s) => s.id === '2026-11-01-toptracer')]);
+  const lineOf = (shot) => C.checkShot(novE.PW, 'PW', shot).lines.find((l) => l.key === 'line');
+  eq([lineOf({ offline_ft: 21, offline_unit: 'yds' }).text, lineOf({ offline_ft: -45, offline_unit: 'yds' }).text, lineOf({ offline_ft: -45 }).text],
+    ['On line: 7 yds R.', '15 yds L: outside the 10-yd target.', '45 ft L (15 yds): outside the 10-yd target.'],
+    'offline typed in yards (7 yds is 21 ft) is judged the same and shown in yards; in feet it shows both');
+}
