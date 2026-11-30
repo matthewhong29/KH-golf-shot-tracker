@@ -4,3 +4,177 @@
 const { eq, ok, section, C } = global.T;
 
 section('practice');
+
+// Dad's last three sessions as Practice pools them (by id, so sessions added later don't move them).
+const PRACTICE_POOL_IDS = ['2026-11-10-toptracer', '2026-11-12-toptracer', '2026-11-22-toptracer'];
+const dadFile = global.T.fileData;
+const dadPool = dadFile.sessions.filter((s) => PRACTICE_POOL_IDS.indexOf(s.id) >= 0);
+const dadE = C.clubData(dadPool);
+const nov22 = dadFile.sessions.find((s) => s.id === '2026-11-22-toptracer');
+const nov22Shot = (n) => nov22.shots.find((s) => s.id === '2026-11-22-toptracer-' + n);
+const checkReal = (s) => C.checkShot(dadE[s.club], s.club, { carry_yds: s.carry_yds, ball_speed_mph: s.ball_speed_mph, launch_deg: s.launch_deg, offline_ft: s.offline_ft }, dadFile.equipment);
+
+section('Practice: Check a shot (item 1: "Good shot" within reach)');
+{
+  const ref7 = C.strikeReference(dadE['7i'], '7i', dadFile.equipment);
+  eq([C.pureSpeed(ref7), C.slowSpeed(dadE['7i'])], [93, 81], 'Dad’s 7 iron: a pure strike is 93+ mph; slower than 81 is slower than 9 in 10 of his solid shots');
+  const s048 = checkReal(nov22Shot('048'));
+  eq([s048.verdict, s048.title, s048.lines.map((l) => l.ok)], ['good', 'Good shot', [null, true, true, true]],
+    'Dad’s Nov 22 7 iron (113 yds, 88 mph, 23°, 21 ft R): in the zone and on line with an ordinary ball speed is a good shot');
+  eq(s048.lines[0].text, 'Ball speed 88 mph: a typical strike for you (a pure strike is 93+).', 'a typical ball speed is neutral, not a fault');
+  const s057 = checkReal(nov22Shot('057'));
+  eq([s057.verdict, s057.lines[2].ok, s057.lines[2].text], ['good', null, 'Launch 25° is high (aim for 19–23°): keep your hands ahead.'],
+    'a launch 2° over the window is something to work on, not a bad shot (110 yds, 86 mph, 3 ft L)');
+  const s055 = checkReal(nov22Shot('055'));
+  eq([s055.verdict, s055.lines[0].ok, s055.lines[0].text], ['keep', false, 'Ball speed 78 mph is slower than 9 in 10 of your solid shots, so it was likely off-centre.'],
+    'a ball speed in mis-hit territory is still flagged (93 yds, 78 mph)');
+  eq([checkReal(nov22Shot('045')).verdict, checkReal(nov22Shot('065')).verdict], ['pure', 'pure'], 'pure strikes are still pure (127 yds at 99 mph; 121 at 97)');
+  const counts = { pure: 0, good: 0, keep: 0, mishit: 0 };
+  nov22.shots.forEach((s) => { const r = checkReal(s); if (r) counts[r.verdict]++; });
+  eq(counts, { pure: 15, good: 24, keep: 48, mishit: 6 }, 'Dad’s 93 Nov 22 shots: 24 good shots (it was 1), the same 15 pure strikes, and the misses are real ones');
+  const novE = C.clubData([dadFile.sessions.find((s) => s.id === '2026-11-01-toptracer')]);
+  eq([23, 20].map((la) => { const l = C.checkShot(novE.PW, 'PW', { launch_deg: la }).lines[0]; return [l.ok, l.text]; }),
+    [[null, 'Launch 23° is a little low (aim for 26–30°).'], [false, 'Launch 20° is low (aim for 26–30°), so it was likely a little thin.']],
+    'a launch a little under the window is a note; more than 4° under is likely a little thin');
+}
+
+section('Practice: the focus agrees with "Needs work" and says why (item 8)');
+{
+  const n22 = C.clubData([nov22]), n1 = C.clubData([dadFile.sessions.find((s) => s.id === '2026-11-01-toptracer')]);
+  const pw = C.clubGoals(n22.PW, 'PW', dadFile.equipment);
+  eq([C.solidCount(n22.PW), n22.PW.shots.length, C.needsWork(n22.PW).length, pw.focus.kind, pw.focus.why],
+    [14, 16, 0, 'launch', 'Your average launch was 35.9°; the window is 27–31°.'],
+    'Dad’s Nov 22 PW: 14 of 16 solid isn’t flagged, so its focus is its launch, not its contact');
+  eq(C.clubGoals(n1['5w'], '5w', dadFile.equipment).focus.why, '3 of 5 were mis-hits: 2 thin or topped, 1 fat.', 'a contact focus says what the mis-hits were');
+  eq(C.clubGoals(n22['5hy'], '5hy', dadFile.equipment).focus.why, 'Misses about 18 yds right on average.', 'a direction focus gives the miss');
+  eq(C.clubGoals(n22['7i'], '7i', dadFile.equipment).focus.why, '12 of 26 landed in your 104–116 yd zone.', 'a distance focus gives the count in the zone');
+  // every club of every session, for all three players: contact is the focus only when it's flagged
+  const fs = require('fs'), path = require('path');
+  const bad = [];
+  ['dad', 'matthew', 'brother'].forEach((p) => {
+    const d = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', p + '_golf_data.json'), 'utf8'));
+    d.sessions.forEach((s) => {
+      const E = C.clubData([s]);
+      Object.keys(E).forEach((c) => {
+        const G = C.clubGoals(E[c], c, d.equipment);
+        if (!G || G.focus.few) return;
+        const flagged = C.needsWork(E[c]).some((f) => f.kind === 'contact');
+        if ((G.focus.kind === 'contact') !== flagged) bad.push(p + ' ' + s.id + ' ' + c);
+      });
+    });
+  });
+  eq(bad, [], 'the contact focus and the contact "Needs work" flag agree for every club in every session');
+}
+
+section('Practice: Check a shot takes offline in yards too (item 11)');
+{
+  const novE = C.clubData([dadFile.sessions.find((s) => s.id === '2026-11-01-toptracer')]);
+  const lineOf = (shot) => C.checkShot(novE.PW, 'PW', shot).lines.find((l) => l.key === 'line');
+  eq([lineOf({ offline_ft: 21, offline_unit: 'yds' }).text, lineOf({ offline_ft: -45, offline_unit: 'yds' }).text, lineOf({ offline_ft: -45 }).text],
+    ['On line: 7 yds R.', '15 yds L: outside the 10-yd target.', '45 ft L (15 yds): outside the 10-yd target.'],
+    'offline typed in yards (7 yds is 21 ft) is judged the same and shown in yards; in feet it shows both');
+}
+
+section('Practice: ball speed in whole mph (item 13)');
+{
+  const m2 = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'data', 'matthew_golf_data.json'), 'utf8'));
+  const e = C.clubData([m2.sessions.find((s) => s.id === '2026-08-e-toptracer-7i')])['7i'], ref = C.strikeReference(e, '7i', m2.equipment);
+  eq([ref.metrics.ball_speed_mph.min, C.pureSpeed(ref), C.pureSpeed(null)], [110.2, 110, null], 'M2’s Aug 16 7 iron: a 110.2 mph pure strike needs 110+, in whole mph');
+  eq(C.checkShot(e, '7i', { ball_speed_mph: 110 }, m2.equipment).lines[0].text, 'Ball speed 110 mph: pure-strike speed (110+).', 'the check uses the same whole number it shows');
+}
+
+section('Practice: a review arrow’s label sits clear of the arrow (item 14)');
+{
+  const SR = require('../js/review.js');
+  const pinOf = (m) => SR.markup({ w: 360, h: 640, marks: [Object.assign({ kind: 'fix', n: 1, label: 'Turn your chest' }, m)] }).pins[0];
+  eq([pinOf({ type: 'arrow', from: [100, 300], to: [200, 300] }).at, pinOf({ type: 'arrow', from: [200, 300], to: [100, 300] }).at,
+    pinOf({ type: 'arrow', from: [100, 300], to: [180, 250] }).at, pinOf({ type: 'arrow', from: [180, 300], to: [180, 400] }).at,
+    pinOf({ type: 'arrow', from: [300, 300], to: [300, 400] }).at, pinOf({ type: 'arrow', from: [100, 40], to: [200, 40] }).at],
+    ['above-start', 'above-end', 'below-start', 'right', 'left', 'below-start'],
+    'off the arrow: above a level one, running its way; below one that climbs; beside an upright one; turned round at the edges');
+  const p = pinOf({ type: 'arrow', from: [100, 300], to: [200, 300] });
+  eq([p.x, p.y], [100 / 360 * 100, 300 / 640 * 100], 'the pin is still placed at the arrow’s start');
+  eq(pinOf({ type: 'circle', at: [100, 100], r: 10 }).at, null, 'a circle’s pin is placed as before');
+}
+
+section('Practice: the feet-together drill shows the ball and the club (item 16)');
+{
+  const DA = require('../js/drillart.js'), TIPS = require('../js/tips.js');
+  const art = TIPS.dad.focus.find((f) => f.id === 'contact').drills.find((d) => /Feet-together/.test(d.name)).art;
+  const ok16 = art.frames.map((f, i) => {
+    const svg = DA.render(art, i, {}), ball = svg.indexOf('class="da-ball"'), cy = +(/class="da-ball" cx="[\d.]+" cy="([\d.]+)"/.exec(svg) || [])[1];
+    return ball > svg.lastIndexOf('class="da-leg"') && ball > svg.lastIndexOf('class="da-head') && cy - 4.5 > 178.5;
+  });
+  eq(ok16, [true, true, true], 'every frame: the ball is drawn after the legs and the clubhead, on the ground in front of the shoes');
+  const towel = TIPS.dad.focus.find((f) => f.id === 'contact').drills[0].art, t0 = DA.render(towel, 0, {});
+  ok(t0.indexOf('class="da-ball"') < t0.indexOf('class="da-leg"'), 'a normal stance still draws the ball where it was');
+}
+
+section('Practice: range-scene flag labels never run together (item 17)');
+{
+  const DA = require('../js/drillart.js'), TIPS = require('../js/tips.js'), clash = [];
+  ['dad', 'brother'].forEach((p) => TIPS[p].focus.forEach((f) => f.drills.forEach((d) => {
+    if (!d.art || d.art.scene !== 'range') return;
+    d.art.frames.forEach((fr, i) => {
+      const L = [...DA.render(d.art, i, {}).matchAll(/<text class="da-t" x="([\d.]+)" y="188" text-anchor="middle">([^<]+)</g)]
+        .map((m) => ({ x: +m[1], half: m[2].length * 5.4, t: m[2] })).sort((a, b) => a.x - b.x);
+      L.forEach((l, k) => { if (l.x - l.half < 0 || l.x + l.half > 240 || (k && L[k - 1].x + L[k - 1].half + 4 > l.x - l.half)) clash.push(`${p} ${d.name} frame ${i + 1}: ${l.t}`); });
+    });
+  })));
+  eq(clash, [], 'every range scene’s labels sit apart and inside the picture (M3’s Wedge and 7 iron included)');
+}
+
+section('Practice: every drill frame shows its own step (item 18)');
+{
+  const DA = require('../js/drillart.js'), TIPS = require('../js/tips.js'), same = [];
+  ['dad', 'brother'].forEach((p) => TIPS[p].focus.forEach((f) => f.drills.forEach((d) => {
+    if (!d.art) return;
+    const r = d.art.frames.map((x, i) => DA.render(d.art, i, {}));
+    r.forEach((a, i) => r.forEach((b, j) => { if (j > i && a === b) same.push(`${p} ${d.name}: frames ${i + 1} and ${j + 1}`); }));
+  })));
+  eq(same, [], 'no drill draws two frames the same (Alignment sticks, both Carry-zone tests)');
+  const cz = TIPS.dad.focus.find((f) => f.id === 'plan').drills.find((d) => d.name === 'Carry-zone test').art;
+  const f3 = DA.render(cz, 2, {});
+  eq([/class="da-zone"/.test(DA.render(cz, 0, {})), (f3.match(/class="da-ball"/g) || []).length - 1, (f3.match(/da-out/g) || []).length, />7 of 10</.test(f3)],
+    [true, 7, 3, true], 'the carry-zone test draws its zone, then 7 balls landing in it and 3 outside, with the count');
+}
+
+section('Practice: no made-up numbers or fixed claims in M3’s drills (item 19)');
+{
+  const TIPS = require('../js/tips.js'), txt = JSON.stringify(TIPS.brother);
+  ok(!/40 to 95/.test(txt) && !/start a little right and draw back/.test(txt), 'the wedge ladder promises no distances and the gate drill doesn’t claim his shape');
+}
+
+section('Practice: “typical carry” everywhere (item 21)');
+{
+  const TIPS = require('../js/tips.js'), speed = TIPS.brother.focus.find((f) => f.id === 'speed');
+  const kyc = speed.drills.find((d) => d.name === 'Know your carry');
+  ok(/typical carry/.test(speed.why) && kyc.steps.some((s) => /Your yardages/.test(s) && /typical carry/.test(s)) && !/Stats tab/.test(kyc.steps.join(' ') + speed.why),
+    'M3’s Know your carry points at the typical carry in Your yardages, as Dad’s does');
+}
+
+section('Practice: drill text stays at 16 px or more in a small picture (item 24)');
+{
+  const DA = require('../js/drillart.js'), TIPS = require('../js/tips.js'), u = 240 / 117, small = [], out = [];
+  const BASE = { 'da-t': 18, 'da-bt': 17, 'da-n': 17, 'da-lt': 24, 'da-lt on': 24, 'da-big': 40 };
+  ['dad', 'brother'].forEach((p) => TIPS[p].focus.forEach((f) => f.drills.forEach((d) => d.art && d.art.frames.forEach((fr, i) => {
+    const svg = DA.render(d.art, i, { u });
+    for (const m of svg.matchAll(/<text class="([^"]+)"[^>]*?(?: style="font-size:([\d.]+)px")?>/g)) {
+      const px = (m[2] ? +m[2] : BASE[m[1]]) / u;
+      if (px < 15.99) small.push(`${p} ${d.name} ${i + 1}: ${m[1]} ${px.toFixed(1)}px`);
+    }
+    for (const m of svg.matchAll(/<rect class="da-badge" x="([\d.-]+)" y="[\d.-]+" width="([\d.]+)"/g)) if (+m[1] < 0 || +m[1] + +m[2] > 240) out.push(`${p} ${d.name} ${i + 1}: badge`);
+  }))));
+  eq([small, out], [[], []], 'in a picture 117 px wide (a phone at 200% zoom) every label, badge, number and letter shows at 16 px or more, badges inside the picture');
+  const kyc = TIPS.brother.focus.find((f) => f.id === 'speed').drills.find((d) => d.name === 'Know your carry').art;
+  const L = [...DA.render(kyc, 2, { u }).matchAll(/<text class="da-t" x="([\d.]+)" y="([\d.]+)"/g)].map((m) => [+m[1], +m[2]]);
+  eq([L.length, L.filter((l) => l[1] === 188).length, L.filter((l) => l[1] === 120).length], [3, 2, 1], 'M3’s three range labels that can’t share a row at that size: two under the flags, one above');
+  const t = TIPS.dad.focus[0].drills[2].art;
+  eq(DA.render(t, 0, { u: 0.8, label: 'x' }), DA.render(t, 0, { label: 'x' }), 'a picture big enough draws exactly as before');
+}
+
+section('Practice: Drills headings step down one level at a time (item 25)');
+{
+  const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'app.js'), 'utf8');
+  ok(/<summary><span class="fnum" aria-hidden="true">\$\{i \+ 1\}<\/span><h3 class="focus-h">/.test(app), 'each focus area’s title is an H3 (under the H2 Tips & drills), so its drills’ H4s don’t skip a level');
+}

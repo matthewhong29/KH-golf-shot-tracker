@@ -15,7 +15,6 @@
   function r1(v) { return Math.round(v * 10) / 10; }
   function pt(p) { return r1(p[0]) + ' ' + r1(p[1]); }
   function isPt(p) { return Array.isArray(p) && p.length === 2 && isFinite(p[0]) && isFinite(p[1]); }
-  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
   // Each shape is drawn twice: a dark halo underneath, then the colour, so it shows on any background.
   function twice(shape, kind, dash, fill) {
@@ -32,14 +31,26 @@
     var a1 = angleOf(m.vertex, m.a), a2 = angleOf(m.vertex, m.b), d = Math.abs(a1 - a2) * 180 / Math.PI;
     return Math.round(d > 180 ? 360 - d : d);
   }
-  // Where a mark's number pin goes when the mark doesn't say.
-  function anchor(m) {
-    if (isPt(m.pin)) return m.pin;
-    if (m.type === 'circle' || m.type === 'dot') return [m.at[0] + (m.r || 0) * 0.72, m.at[1] - (m.r || 0) * 0.72];
-    if (m.type === 'angle') return m.vertex;
-    if (m.type === 'path') return m.points[0];
-    if (m.type === 'box') return [Math.min(m.from[0], m.to[0]), Math.min(m.from[1], m.to[1])];
-    return m.from;
+  // Where a mark's number pin goes when the mark doesn't say ({ pt }), and for a line or an arrow which
+  // way the pin sits from its start (at, for the page), so neither the number nor the label covers the
+  // mark: above or below a mostly level one (away from the way it climbs or falls), running the way it
+  // points; beside a mostly upright one (away from the way it leans); turned round near the frame's edge.
+  function anchor(m, w, h) {
+    if (isPt(m.pin)) return { pt: m.pin };
+    if (m.type === 'circle' || m.type === 'dot') return { pt: [m.at[0] + (m.r || 0) * 0.72, m.at[1] - (m.r || 0) * 0.72] };
+    if (m.type === 'angle') return { pt: m.vertex };
+    if (m.type === 'path') return { pt: m.points[0] };
+    if (m.type === 'box') return { pt: [Math.min(m.from[0], m.to[0]), Math.min(m.from[1], m.to[1])] };
+    var f = m.from, dx = m.to[0] - f[0], dy = m.to[1] - f[1], at;
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      var v = dy < 0 ? 'below' : 'above';
+      if (v === 'above' && f[1] < 0.12 * h) v = 'below'; else if (v === 'below' && f[1] > 0.88 * h) v = 'above';
+      at = v + (dx >= 0 ? '-start' : '-end');
+    } else {
+      at = dx > 0 ? 'left' : 'right';
+      if (at === 'right' && f[0] > 0.7 * w) at = 'left'; else if (at === 'left' && f[0] < 0.3 * w) at = 'right';
+    }
+    return { pt: f, at: at };
   }
   function shape(m, u) {
     var out = '';
@@ -62,7 +73,7 @@
     return out;
   }
   // The markup for one frame: an SVG of the shapes, plus number pins and labels for the page to place
-  // (in percent of the frame, so they stay a readable size on any screen).
+  // (in percent of the frame, so they stay a readable size on any screen; at: which way from the point).
   function markup(frame) {
     var w = frame.w, h = frame.h, u = w / 360, marks = frame.marks || [], pins = [];
     var body = marks.map(function (m) {
@@ -70,8 +81,8 @@
       var s = shape(m, u);
       if (!s) return '';
       if (m.n != null || m.label) {
-        var a = anchor(m);
-        pins.push({ n: m.n, kind: kind, label: m.label || (m.type === 'angle' && m.showDeg !== false ? degrees(m) + '°' : ''), x: a[0] / w * 100, y: a[1] / h * 100 });
+        var a = anchor(m, w, h);
+        pins.push({ n: m.n, kind: kind, label: m.label || (m.type === 'angle' && m.showDeg !== false ? degrees(m) + '°' : ''), x: a.pt[0] / w * 100, y: a.pt[1] / h * 100, at: a.at || null });
       } else if (m.type === 'angle' && m.showDeg !== false) {
         pins.push({ n: null, kind: kind, label: degrees(m) + '°', x: m.vertex[0] / w * 100, y: m.vertex[1] / h * 100 });
       }

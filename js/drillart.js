@@ -33,12 +33,18 @@
   }
   function curve(cls, a, c, b) { return '<path class="' + cls + '" d="M' + pt(a) + 'Q' + pt(c) + ' ' + pt(b) + '"/>'; }
   // Labels are drawn only on the big stage; the small frames in the strip have no text.
+  // Text never shows under 16 CSS px: o.u is the picture's view-box units per CSS px (the page
+  // measures it), and a size that would show smaller is drawn bigger (fs), a badge growing with it.
+  var U = 0;
+  function fs(base) { return Math.max(base, 16 * U); }
+  function fsAttr(base) { return fs(base) > base ? ' style="font-size:' + r1(fs(base)) + 'px"' : ''; }
   function label(o, s, x, y, anchor) {
-    return o.thumb ? '' : '<text class="da-t" x="' + r1(x) + '" y="' + r1(y) + '"' + (anchor ? ' text-anchor="' + anchor + '"' : '') + '>' + esc(s) + '</text>';
+    return o.thumb ? '' : '<text class="da-t" x="' + r1(x) + '" y="' + r1(y) + '"' + (anchor ? ' text-anchor="' + anchor + '"' : '') + fsAttr(18) + '>' + esc(s) + '</text>';
   }
   function badge(o, s, x, y, w) {
     w = w || 52;
-    return rect('da-badge', x, y, w, 28, 14) + (o.thumb ? '' : '<text class="da-bt" x="' + r1(x + w / 2) + '" y="' + r1(y + 19.5) + '" text-anchor="middle">' + esc(s) + '</text>');
+    var k = fs(17) / 17, bw = w * k, bx = Math.max(2, Math.min(x, W - 2 - bw));  // grown, it stays inside the picture
+    return rect('da-badge', bx, y, bw, 28 * k, 14 * k) + (o.thumb ? '' : '<text class="da-bt" x="' + r1(bx + bw / 2) + '" y="' + r1(y + 19.5 * k) + '" text-anchor="middle"' + fsAttr(17) + '>' + esc(s) + '</text>');
   }
   function arrowHead(cls, tip, from, size) {
     var dx = tip[0] - from[0], dy = tip[1] - from[1], d = Math.sqrt(dx * dx + dy * dy) || 1, ux = dx / d, uy = dy / d, s = size || 7;
@@ -115,12 +121,15 @@
       H: [Sc[0] + p.hx, Sc[1] + p.hy]
     };
   }
-  // Where the ball sits and where the clubhead meets it.
+  // Where the ball sits and where the clubhead meets it. With the feet together the ball sits right in
+  // front of them, so it's drawn nearer the camera (lower, on the ground in front of the shoes), where the
+  // legs and shoes don't hide it or the clubhead behind it.
+  var NEAR = { together: 12 };
   function ballPoint(art) {
     var c = CLUBS[art.club] || CLUBS.iron, b = art.ball || {};
-    var lift = b.tee ? 6 : 0;
+    var lift = b.tee ? 6 : 0, near = NEAR[art.stance] || 0;
     var x = CX + c.ball + (b.x || 0);
-    return { ball: [x, GY - 4.5 - lift], contact: [x, GY - 1.5 - lift], tee: !!b.tee };
+    return { ball: [x, GY - 4.5 - lift + near], contact: [x, GY - 1.5 - lift + near], tee: !!b.tee };
   }
   // The angle that points the club from the hands at the ball.
   function aimAngle(Hp, contact) { var dx = contact[0] - Hp[0], dy = contact[1] - Hp[1]; return Math.atan2(-dx, dy) * 180 / Math.PI; }
@@ -277,6 +286,11 @@
       else if (k === 'tooLong') { var e2 = at(B.H, dir(p.cl), clubLength(art)); out.push(dot('da-ring', [e2[0] + 4, e2[1] - 2], 11), label(o, 'toe up', e2[0] + 22, e2[1] - 18)); }
       else if (k === 'choke') { out.push(arrow('da-mark', [B.H[0] + 26, B.H[1] - 20], [B.H[0] + 8, B.H[1] - 6]), label(o, v || '1 in down', B.H[0] + 28, B.H[1] - 24)); }
       else if (k === 'hold') { out.push(badge(o, v || 'hold', 176, 10, 60)); }
+      else if (k === 'parallel') {
+        // shoulders, hips and feet each on a line parallel to the sticks
+        [B.Sc[1], B.P[1], GY - 2].forEach(function (y) { out.push('<path class="da-guide" d="M' + pt([40, y]) + 'L' + pt([200, y]) + '"/>'); });
+        out.push(label(o, v || 'parallel', 236, B.P[1] - 10, 'end'));
+      }
     });
     return out.join('');
   }
@@ -286,11 +300,14 @@
     var props = (art.props || []).concat(frame.props || []);
     var fig = drawFigure(p, art);
     var out = [ground(), propsUnder(props, art, bp)];
+    var ball = [];
     if (art.club !== 'none' && art.club !== 'cross' && !p.arms && art.ballShown !== false && frame.ball !== false) {
-      if (bp.tee) out.push(tee([bp.ball[0], GY - 7]));
-      out.push(dot('da-ball', bp.ball, 4.5));
+      if (bp.tee) ball.push(tee([bp.ball[0], GY - 7]));
+      ball.push(dot('da-ball', bp.ball, 4.5));
     }
-    out.push(fig.svg, marks(frame.marks, o, fig.B, p, art, bp));
+    // a ball nearer the camera (feet together) is in front of the golfer and the clubhead
+    if (NEAR[art.stance]) out.push(fig.svg, ball.join(''), marks(frame.marks, o, fig.B, p, art, bp));
+    else out.push(ball.join(''), fig.svg, marks(frame.marks, o, fig.B, p, art, bp));
     return out.join('');
   }
 
@@ -407,7 +424,7 @@
       var balls = [[96, 132], [158, 74], [134, 112]];
       balls.forEach(function (b, j) {
         out.push(dot('da-ball', b, 5.5));
-        if (!o.thumb) out.push('<text class="da-n" x="' + r1(b[0]) + '" y="' + r1(b[1] + 22) + '" text-anchor="middle">' + (j + 1) + '</text>');
+        if (!o.thumb) out.push('<text class="da-n" x="' + r1(b[0]) + '" y="' + r1(b[1] + 22) + '" text-anchor="middle"' + fsAttr(17) + '>' + (j + 1) + '</text>');
       });
       if (step >= 1) balls.forEach(function (b) { out.push('<path class="da-guide" d="M' + pt(b) + 'L' + pt(fl) + '"/>'); });
       if (step >= 2) out.push(dot('da-ring', balls[2], 10), badge(o, '+1 point', 152, 10, 82));
@@ -418,22 +435,63 @@
   // ---------------------------------------------------------------------------
   // The range, side-on: how far each club carries
   // ---------------------------------------------------------------------------
+  // Where each flag's label goes ({ x, y }): under its flag, inside the picture, and nudged apart so no
+  // two run together (worked out for every flag at once, so a label doesn't move as the frames add
+  // flags). When they can't all fit in a row (big text in a small picture), every other one goes above
+  // the flags.
+  var LABEL_GAP = 8;
+  function spread(L) {
+    for (var k = 1; k < L.length; k++) L[k].x = Math.max(L[k].x, L[k - 1].x + L[k - 1].half + LABEL_GAP + L[k].half);
+    for (k = L.length - 1; k >= 0; k--) {
+      if (k === L.length - 1) L[k].x = Math.min(L[k].x, W - 2 - L[k].half);
+      else L[k].x = Math.min(L[k].x, L[k + 1].x - L[k + 1].half - LABEL_GAP - L[k].half);
+    }
+  }
+  function labelSpots(flags) {
+    var L = flags.map(function (f, i) { var half = f[0].length * 5.6 * fs(18) / 18; return { i: i, half: half, x: Math.max(half + 2, Math.min(W - 2 - half, 24 + f[1] * 206)), y: 188 }; })
+      .sort(function (a, b) { return a.x - b.x; });
+    var need = L.reduce(function (t, l) { return t + 2 * l.half; }, 0) + LABEL_GAP * (L.length - 1);
+    if (need > W - 4 && L.length > 1) {
+      var up = L.filter(function (l, j) { return j % 2 === 1; });
+      up.forEach(function (l) { l.y = 120; });
+      spread(L.filter(function (l, j) { return j % 2 === 0; }));
+      spread(up);
+    } else spread(L);
+    var at = [];
+    L.forEach(function (l) { at[l.i] = { x: l.x, y: l.y }; });
+    return at;
+  }
+  // A carry zone (art.zone: its near and far ends, as fractions like the flags): the band on the ground
+  // in every frame, with its label; frame.balls: that many shots flying at it; frame.count: where they
+  // landed instead, in the zone or faded outside it, and the count. The landing spots are fixed: 7 of
+  // the 10 land in a zone from 0.54 to 0.7.
+  var ZONE_LANDS = [0.5, 0.575, 0.595, 0.61, 0.625, 0.64, 0.66, 0.68, 0.74, 0.79];
   function rangeScene(art, frame, o) {
     var flags = art.flags || [['PW', 0.36], ['7i', 0.62], ['5hy', 0.9]], step = frame.step == null ? flags.length : frame.step;
     var out = [rect('da-ground', 0, 166, W, H - 166), ln('da-gline', [0, 166], [W, 166])];
-    var tee0 = [14, 164];
+    var tee0 = [14, 164], spots = labelSpots(flags), zone = Array.isArray(art.zone) ? art.zone : null;
+    var zx = zone ? [24 + zone[0] * 206, 24 + zone[1] * 206] : null;
+    if (zx) out.push(rect('da-zone', zx[0], 159, zx[1] - zx[0], 14, 3));
     out.push(dot('da-ball', tee0, 4));
     flags.forEach(function (f, i) {
-      var x = 24 + f[1] * 206, show = i < step;
+      var x = 24 + f[1] * 206, show = zone || i < step;
       out.push(ln('da-pole', [x, 166], [x, 126]), path('da-flag', [[x, 126], [x + 13, 131], [x, 136]], true));
-      if (show) {
-        out.push(curve('da-flight', tee0, [(tee0[0] + x) / 2, 166 - 70 - f[1] * 90], [x - 4, 166]));
-        var half = f[0].length * 5.4;
-        out.push(label(o, f[0], Math.max(half + 2, Math.min(W - 2 - half, x)), 188, 'middle'));
-      }
+      if (show && !zone) out.push(curve('da-flight', tee0, [(tee0[0] + x) / 2, 166 - 70 - f[1] * 90], [x - 4, 166]));
+      if (show) out.push(label(o, f[0], spots[i].x, spots[i].y, 'middle'));
     });
+    if (zx && frame.balls) {
+      var lands = ZONE_LANDS.slice(0, frame.balls).map(function (f) { return 24 + f * 206; });
+      if (frame.count) {
+        lands.forEach(function (x, k) { out.push(dot(x >= zx[0] && x <= zx[1] ? 'da-ball' : 'da-ball da-out', [x, 162.5 - (k % 2) * 4], 3.2)); });
+        out.push(badge(o, frame.count, 150, 10, 84));
+      } else {
+        lands.forEach(function (x) { out.push(curve('da-flight', tee0, [(tee0[0] + x) / 2, 166 - 70 - (x - 24) / 206 * 90], [x, 164])); });
+        out.push(badge(o, plural0(frame.balls, 'ball'), 150, 10, 84));
+      }
+    }
     return out.join('');
   }
+  function plural0(n, w) { return n + ' ' + (n === 1 ? w : w + 's'); }
 
   // ---------------------------------------------------------------------------
   // The tracker: the range screen, a phone photo, then a text to Matthew
@@ -471,7 +529,7 @@
     });
     var cur = blocks[step] || ['', 0];
     if (!o.thumb) {
-      out.push('<text class="da-big" x="120" y="92" text-anchor="middle">' + esc(cur[2] || String(cur[1])) + '</text>');
+      out.push('<text class="da-big" x="120" y="92" text-anchor="middle"' + fsAttr(40) + '>' + esc(cur[2] || String(cur[1])) + '</text>');
       out.push(label(o, cur[0], 120, 126, 'middle'));
     } else {
       out.push(rect('da-seg on', 84, 60, 72, 40, 10));
@@ -492,7 +550,7 @@
     for (var i = 0; i < 5; i++) {
       var on = step >= 3 ? i < 2 : step === 2 ? i < 1 : false;
       out.push(rect(on ? 'da-letter on' : 'da-letter', 22 + i * 40, 18, 34, 40, 8));
-      if (!o.thumb) out.push('<text class="' + (on ? 'da-lt on' : 'da-lt') + '" x="' + (39 + i * 40) + '" y="46" text-anchor="middle">' + letters[i] + '</text>');
+      if (!o.thumb) out.push('<text class="' + (on ? 'da-lt on' : 'da-lt') + '" x="' + (39 + i * 40) + '" y="46" text-anchor="middle"' + fsAttr(24) + '>' + letters[i] + '</text>');
     }
     return out.join('');
   }
@@ -521,6 +579,7 @@
   // One frame of a drill, as an SVG string.
   function render(art, i, o) {
     o = o || {};
+    U = o.thumb ? 0 : +o.u || 0;
     var frame = art.frames[Math.max(0, Math.min(art.frames.length - 1, i))];
     var scene = SCENES[frameScene(art, frame)];
     return wrap(scene ? scene(art, frame, o) : '', o);
@@ -529,6 +588,7 @@
   // A frame part way between two frames (t from 0 to 1). Swing and posture scenes move; others cut.
   function tween(art, from, to, t, o) {
     o = o || {};
+    U = o.thumb ? 0 : +o.u || 0;
     var fa = art.frames[from], fb = art.frames[to], sa = frameScene(art, fa), sb = frameScene(art, fb);
     if (t >= 1 || sa !== sb || sa !== 'swing') return render(art, t < 0.5 ? from : to, o);
     var e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;

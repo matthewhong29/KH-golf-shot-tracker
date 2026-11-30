@@ -25,7 +25,7 @@
           drills: [
             { name: 'Alignment sticks', reps: 'Every shot in one block', search: 'alignment sticks golf setup drill',
               video: { id: 'Q8Y44h_MKx0', title: 'Improve Your Aim with these Alignment Stick Drills', by: 'John Kostis for Titleist' },
-              art: { scene: 'swing', club: 'iron', props: ['sticks', 'target'], frames: [{ pose: 'address', cap: 'One stick at the target, one along your toes' }, { pose: 'address', cap: 'Feet, hips and shoulders parallel to them' }, { pose: 'finish', cap: 'Then swing to a full finish at the target' }] },
+              art: { scene: 'swing', club: 'iron', props: ['sticks', 'target'], frames: [{ pose: 'address', cap: 'One stick at the target, one along your toes' }, { pose: 'address', cap: 'Feet, hips and shoulders parallel to them', marks: ['parallel'] }, { pose: 'finish', cap: 'Then swing to a full finish at the target' }] },
               steps: ['Lay one stick or club pointing at your target, just outside the ball.', 'Lay a second one along your toes, parallel to the first.', 'Set your feet, hips and shoulders parallel to them before every shot.'] },
             { name: 'Toe up to toe up', reps: '10 swings, then 10 balls with the 7 iron and 5 with a long club', search: 'toe up to toe up golf drill',
               art: { scene: 'swing', club: 'iron', frames: [{ pose: 'address', cap: 'Half swings with a 7 iron' }, { pose: 'halfBack', cap: 'Halfway back, the toe points at the sky', marks: ['toeUp'] }, { pose: 'halfThru', cap: 'Halfway through, the toe points up again', marks: ['toeUp'] }] },
@@ -139,7 +139,7 @@
               art: { scene: 'tracker', shots: '10 shots', frames: [{ step: 0, cap: 'Finish with 10 test shots on Toptracer' }, { step: 1, cap: 'Open the All shots screen' }, { step: 2, cap: 'Photograph every row, scrolling if you need to' }, { step: 3, cap: 'Text the photos to Matthew' }] },
               steps: ['Make your last 10 balls a test: a different club and target each ball, with your full routine.', 'Toptracer records every ball, so open the “All shots” screen and photograph the whole list, scrolling if you need to.', 'Text the photos to Matthew, and tell him which balls were drills or half swings, so they’re kept out of your full-swing numbers.'] },
             { name: 'Carry-zone test', reps: '10 balls with one club', search: 'golf distance control drill same distance',
-              art: { scene: 'range', flags: [['Zone', 0.62]], frames: [{ step: 0, cap: 'Note the club’s zone under Aim for' }, { step: 1, cap: 'Hit 10 at one target, full routine' }, { step: 1, cap: 'Count how many land in the zone' }] },
+              art: { scene: 'range', flags: [['Zone', 0.62]], zone: [0.54, 0.7], frames: [{ step: 0, cap: 'Note the club’s zone under Aim for' }, { step: 1, balls: 10, cap: 'Hit 10 at one target, full routine' }, { step: 1, balls: 10, count: '7 of 10', cap: 'Count how many land in the zone' }] },
               steps: ['Note the club’s distance zone under Aim for on the Practice tab.', 'Hit 10 balls at one target with your full routine.', 'Count how many carry into the zone. 7 of 10 meets the goal.'] }
           ]
         }
@@ -177,7 +177,7 @@
               steps: ['Lay a towel flat about 4–6 inches behind the ball.', 'Make half swings with a 9 iron or PW.', 'Miss the towel and hit the ball first. Touching the towel means the bottom of your swing is too far back.', 'When you miss the towel 5 times in a row, try full swings.'] },
             { name: 'Gate drill for start line', reps: '10 balls with a 7 iron', search: 'golf start line gate drill',
               art: { scene: 'swing', club: 'iron', props: ['gate'], frames: [{ pose: 'address', cap: 'Two tees 3 feet ahead, on your target line', marks: ['startLine'] }, { pose: 'top', cap: 'Your normal swing' }, { pose: 'finish', cap: 'Start the ball through the gate', marks: ['startLine'] }] },
-              steps: ['Push two tees into the ground about 3 feet in front of the ball, on your target line, a few inches wider than a ball.', 'Your irons start a little right and draw back, which is a great shape. Slide the gate an inch or two right so your draw starts through it.', 'If one starts right and hooks well past the target, keep your chest turning to a full finish instead of flipping your hands over.', 'Hitting off a mat? Set two balls or tees down as the gate, or pick a spot 3 feet ahead and start the ball over it.'] },
+              steps: ['Push two tees into the ground about 3 feet in front of the ball, on your target line, a few inches wider than a ball.', 'If your irons curve the same way most of the time (the Stats tab shows it), slide the gate an inch or two to the side they start on, so your usual curve starts through it.', 'If one starts right and hooks well past the target, keep your chest turning to a full finish instead of flipping your hands over.', 'Hitting off a mat? Set two balls or tees down as the gate, or pick a spot 3 feet ahead and start the ball over it.'] },
             { name: 'Punch shots', reps: '10 balls with a 7 iron', search: 'golf punch shot drill hands ahead',
               video: { id: 'JxW8QXkVr_g', title: 'What You Need to Know About the Punch Shot in Golf', by: 'Joe Hallett for Titleist' },
               art: { scene: 'swing', club: 'iron', ball: { x: -6 }, frames: [{ pose: 'address', cap: 'Ball back of center, hands a little ahead', marks: ['handsAhead'] }, { pose: 'punchBack', cap: 'Short backswing, about hip high' }, { pose: 'punchThru', cap: 'Short, low finish; the ball flies low', marks: ['flightLow'] }] },
@@ -206,7 +206,7 @@
         {
           id: 'speed',
           title: 'Speed and distance, the fun way',
-          why: 'Swinging faster is a skill you can train, and knowing how far each club goes helps you pick the right one. After a range session, the carry chart on the Stats tab shows your numbers.',
+          why: 'Swinging faster is a skill you can train, and knowing how far each club goes helps you pick the right one. After a range session, Your yardages on the Practice tab shows each club’s typical carry.',
           callout: 'carry',
           drills: [
             { name: 'Whoosh drill', reps: '3 sets of 5 swings', search: 'golf whoosh drill swing speed',
@@ -215,11 +215,11 @@
               steps: ['Check no one is near you.', 'Flip a club upside down and hold it just below the head.', 'Make full swings and make the loudest “whoosh” in front of you, past where the ball would be.', 'Then 5 swings from the other side (swing left-handed).', 'Then hit 5 balls with your normal swing.'] },
             { name: 'Know your carry', reps: '5 shots per club', search: 'how far should each golf club go juniors',
               video: { id: 'a-BJyJz67uA', title: 'How to Find Your Stock Yardages with Joanna Coe', by: 'Joanna Coe for Titleist' },
-              art: { scene: 'range', flags: [['Wedge', 0.3], ['7 iron', 0.56], ['Driver', 0.9]], frames: [{ step: 1, cap: 'Hit 5 shots with each club on Toptracer' }, { step: 2, cap: 'See how far each club carries' }, { step: 3, cap: 'On the course, pick the club that matches' }] },
-              steps: ['At the range, hit 5 shots with each club on Toptracer.', 'Take a photo of the screen and text it to Matthew.', 'Check the Stats tab: the carry chart shows how far each club goes.', 'On the course, pick the club whose carry matches the distance.'] },
+              art: { scene: 'range', flags: [['Wedge', 0.24], ['7 iron', 0.55], ['Driver', 0.9]], frames: [{ step: 1, cap: 'Hit 5 shots with each club on Toptracer' }, { step: 2, cap: 'See how far each club carries' }, { step: 3, cap: 'On the course, pick the club that matches' }] },
+              steps: ['At the range, hit 5 shots with each club on Toptracer.', 'Take a photo of the screen and text it to Matthew.', 'Check Your yardages on the Practice tab: the big number is each club’s typical carry, the middle of your solid shots.', 'On the course, pick the club whose typical carry matches the distance.'] },
             { name: 'Wedge ladder', reps: '5 balls at each of 3 swing lengths, PW and SW', search: 'wedge distance control drill clock system',
-              art: { scene: 'swing', club: 'wedge', frames: [{ pose: 'halfBack', cap: 'Hands to your hip: your shortest wedge' }, { pose: 'top', cap: 'Then to your shoulder, then a full swing' }, { pose: 'finish', cap: 'Six numbers from about 40 to 95 yds' }] },
-              steps: ['With your PW, hit 5 with your hands back to hip height, 5 to shoulder height, then 5 full.', 'Do the same with your SW.', 'Tell Matthew which ones were the short swings, so they don’t count as mis-hits.', 'Now you’ve got a club and a swing for every distance from about 40 to 95 yds.'] }
+              art: { scene: 'swing', club: 'wedge', frames: [{ pose: 'halfBack', cap: 'Hands to your hip: your shortest wedge' }, { pose: 'top', cap: 'Then to your shoulder, then a full swing' }, { pose: 'finish', cap: 'Six swings, six distances: note each one' }] },
+              steps: ['With your PW, hit 5 with your hands back to hip height, 5 to shoulder height, then 5 full.', 'Do the same with your SW.', 'Tell Matthew which ones were the short swings, so they don’t count as mis-hits.', 'Now you’ve got six numbers: a club and a swing for six different distances, up to a full pitching wedge.'] }
           ]
         },
         {
@@ -252,7 +252,7 @@
               art: { scene: 'tracker', shots: '5 shots', frames: [{ step: 0, cap: 'Finish with 5 shots on Toptracer' }, { step: 2, cap: 'Take a photo of the screen' }, { step: 3, cap: 'Text it to Matthew' }] },
               steps: ['At the range, finish with 5 shots on Toptracer.', 'Take a photo of the screen and text it to Matthew, and tell him which ones were warm-ups or short swings.', 'Watch your numbers show up on the Stats and Progress tabs.'] },
             { name: 'Carry-zone test', reps: '10 balls with one club', search: 'golf distance control drill same distance',
-              art: { scene: 'range', flags: [['Zone', 0.62]], frames: [{ step: 0, cap: 'Check your zone under Aim for' }, { step: 1, cap: 'Hit 10 balls at one target' }, { step: 1, cap: 'Count how many land in your zone' }] },
+              art: { scene: 'range', flags: [['Zone', 0.62]], zone: [0.54, 0.7], frames: [{ step: 0, cap: 'Check your zone under Aim for' }, { step: 1, balls: 10, cap: 'Hit 10 balls at one target' }, { step: 1, balls: 10, count: '7 of 10', cap: 'Count how many land in your zone' }] },
               steps: ['Check your club’s distance zone under Aim for on the Practice tab.', 'Hit 10 balls at one target.', 'Count how many land in your zone. 7 of 10 and you’ve nailed it!'] }
           ]
         }

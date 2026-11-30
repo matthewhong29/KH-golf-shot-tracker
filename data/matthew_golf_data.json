@@ -106,7 +106,7 @@
   "yardage_chart": {
     "date": "2026-11-25",
     "date_note": "The day Matthew sent it; the chat it came from was earlier.",
-    "source": "From a chat with Claude about Matthew’s clubs, which he says is very close to what he really hits. It isn’t a range session: no mis-hits, and no misses left or right.",
+    "source": "From a chat with Claude about your clubs, which you say is very close to what you really hit. It isn’t a range session: no mis-hits, and no misses left or right.",
     "clubs": {
       "Driver": {
         "club_speed_mph": [

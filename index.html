@@ -460,6 +460,7 @@ body.lv-open{overflow:hidden}
 .focus>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:14px;padding:16px 18px;min-height:72px;font-size:1.15rem;font-weight:700;line-height:1.3;transition:background-color .15s}
 @media (hover:hover){.focus>summary:hover{background:var(--surface-2)}}
 .focus>summary::-webkit-details-marker{display:none}
+.focus>summary .focus-h{font:inherit;letter-spacing:inherit;color:inherit;margin:0}
 .focus>summary::after{content:"";margin-left:auto;flex:none;width:11px;height:11px;border-right:2.5px solid var(--g600);border-bottom:2.5px solid var(--g600);transform:rotate(45deg) translate(-3px,-3px);transition:transform .2s}
 .focus[open]>summary::after{transform:rotate(-135deg) translate(-3px,-3px)}
 .focus[open]>summary{border-bottom:1px solid var(--line)}
@@ -575,6 +576,7 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 .focus-line{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin:12px 0 6px;padding:12px 14px;border-radius:15px;background:var(--surface);border:1px solid var(--g150);font-size:17px}
 .fl-label{font-weight:700;color:#fff;background:var(--g700);border-radius:999px;padding:1px 12px;font-size:16px}
 .fl-text{font-weight:700}
+.fl-why{font-size:16px;color:var(--ink-2)}
 .goal-list{list-style:none;margin-top:6px}
 .goal{display:block;background:var(--surface);border:1px solid var(--line);border-radius:15px;padding:12px 14px;margin-top:8px;box-shadow:var(--shadow-sm)}
 .goal .g-main{min-width:0;overflow-wrap:normal}
@@ -652,10 +654,27 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 .yr-top{display:flex;align-items:center;justify-content:space-between;gap:6px 10px;flex-wrap:wrap}
 .yr-carry{font-weight:750;font-size:1.6rem;letter-spacing:-.035em;line-height:1.15;font-variant-numeric:tabular-nums}
 .yr-u{font-size:16px;font-weight:650;letter-spacing:0;color:var(--ink-2)}
-.yr-bar{position:relative;display:block;height:8px;border-radius:999px;background:var(--g150);margin:8px 0 6px;overflow:hidden}
-.yr-bar>span{display:block;height:100%;border-radius:999px;background:var(--g500)}
-.yr-bar>.yr-pure{position:absolute;top:0;background:repeating-linear-gradient(135deg,rgba(14,143,89,.42) 0 4px,rgba(14,143,89,.24) 4px 8px);border-radius:0 999px 999px 0}
+/* The typical carry (dark) runs on to the pure strike (solid mid green, 3:1 or more on the card, the
+   selected row and the track, and against the dark bar, with a 2px gap), its number at the end. The
+   right margin leaves room for the number on the longest club. */
+.yr-bar{position:relative;display:block;height:22px;margin:4px 2.75em 2px 0}
+.yr-track{position:absolute;left:0;right:0;top:7px;height:8px;border-radius:999px;background:var(--soft-2);overflow:hidden}
+.yr-track>span{position:absolute;top:0;height:100%}
+.yr-typ{left:0;border-radius:999px;background:var(--g800)}
+.yr-pure{background:var(--g500);border-radius:0 999px 999px 0;margin-left:2px}
+.yr-pn{position:absolute;top:0;padding-left:6px;font-size:16px;line-height:22px;font-weight:700;color:var(--g700);font-variant-numeric:tabular-nums;white-space:nowrap}
 .yr-sub{display:block;font-size:16px;color:var(--ink-2)}
+.yard-row.old .yr-carry,.yard-row.old .yr-u,.yard-row.old .yr-pn{color:var(--muted)}
+.yard-row.old .yr-typ{background:var(--muted)}
+.yard-row.old .yr-pure{background:var(--border-strong)}
+/* Very narrow (a phone zoomed to 200%): the club badge and the chevron share the top line and the
+   numbers get the row's full width under them; the Needs work pill may wrap rather than spill out. */
+@media (max-width:299px){
+  .yard-row,.yc-row{flex-wrap:wrap;row-gap:8px}
+  .yard-row .yr-main,.yc-row .yr-main{order:3;flex-basis:100%}
+  .yard-row .chev{margin-left:auto}
+  .yard-row .nw-pill{max-width:100%;white-space:normal}
+}
 .yc-row{display:flex;align-items:center;gap:14px;padding:10px 4px;border-top:1px solid var(--line)}
 .yc-row:first-child{border-top:0}
 .yc-row .yr-carry{font-size:1.3rem}
@@ -677,6 +696,7 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 .targets .aim-n{display:block;color:var(--ink-2)}
 .pure-look{font-size:16px;color:var(--ink-2);margin-top:10px;padding:10px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:13px}
 .check-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+.ck-segs{display:flex;flex-wrap:wrap;gap:10px 12px}
 .check-result{display:flex;gap:12px;align-items:flex-start;margin-top:16px;border-radius:18px;padding:14px;border:1px solid var(--line-2);background:var(--surface-2)}
 .check-result.pure,.check-result.good{border-color:#a9d6ba;background:linear-gradient(180deg,var(--g50),#f7fbf8)}
 .check-result.mishit,.check-result.keep{border-color:var(--nw-line);background:var(--nw-bg)}
@@ -734,7 +754,7 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 
 /* ----- Drill animations and coach videos ----- */
 .da-box{margin:12px 0 14px;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:var(--surface);box-shadow:var(--shadow-sm)}
-.da-stage{display:flex;justify-content:center;background-color:#f8fbf9;background-image:radial-gradient(90% 80% at 50% 0%,#ffffff,#f0f6f2)}
+.da-stage{display:flex;justify-content:center;cursor:pointer;background-color:#f8fbf9;background-image:radial-gradient(90% 80% at 50% 0%,#ffffff,#f0f6f2)}
 .da-stage .da{max-width:420px}
 .da-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;padding:8px;border-top:1px solid var(--line);background:var(--surface-2)}
 .da-step{display:flex;flex-direction:column;align-items:center;min-width:0;min-height:44px;padding:2px 2px 0;border:1.5px solid var(--line-2);border-radius:11px;background:var(--surface);cursor:pointer;overflow:hidden;transition:border-color .15s,box-shadow .15s}
@@ -777,6 +797,8 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 .da .da-grip{stroke:#2b3a33;stroke-width:4.6;stroke-linecap:round}
 .da .da-head{fill:#3d4a43;stroke:#3d4a43}
 .da .da-ball{fill:#fff;stroke:#55625a;stroke-width:1.6}
+.da .da-zone{fill:var(--mark-wash);stroke:var(--g500);stroke-width:1.5}
+.da .da-out{opacity:.45}
 .da .da-tee{fill:#d9a441;stroke:#b07f22;stroke-width:.8}
 .da .da-towel{fill:#3b6fb0}
 .da .da-towel2{stroke:#fff;stroke-width:1.6}
@@ -859,6 +881,10 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 .rv-m.ref .rv-ink{stroke:#ffffff}.rv-m.ref .rv-ink.rv-fill{fill:#ffffff}
 .rv-pin{position:absolute;display:flex;align-items:center;gap:6px;transform:translate(-50%,-50%);pointer-events:none}
 .rv-pin.lab{transform:translate(6px,-50%)}
+/* a line's or an arrow's pin, set off its start so it doesn't cover the mark (SwingReview.markup's at) */
+.rv-pin.at-above-start{transform:translate(-14px,calc(-100% - 8px))}.rv-pin.at-above-end{transform:translate(calc(-100% + 14px),calc(-100% - 8px))}
+.rv-pin.at-below-start{transform:translate(-14px,8px)}.rv-pin.at-below-end{transform:translate(calc(-100% + 14px),8px)}
+.rv-pin.at-left{transform:translate(calc(-100% - 8px),-50%)}.rv-pin.at-right{transform:translate(8px,-50%)}
 .rv-pin b{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:#0f1d16;color:#fff;font-size:16px;font-weight:800;box-shadow:0 0 0 3px var(--pin),0 2px 6px rgba(0,0,0,.4)}
 .rv-pin span{font-size:16px;font-weight:700;color:#fff;background:rgba(16,24,40,.88);border-radius:8px;padding:1px 8px;white-space:nowrap}
 .rv-pin.issue{--pin:#ff7a45}.rv-pin.fix{--pin:#34d17d}.rv-pin.good{--pin:#5fb4ff}.rv-pin.ref{--pin:#ffffff}
@@ -895,6 +921,7 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 .rv-fixn{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:10px;background:var(--g100);color:var(--g700);font-weight:800;font-size:16px}
 .rv-fixt{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:8px;font-size:17px;font-weight:650}
 .rv-fixt .btn .ico{width:18px;height:18px}
+.rv-fixt .btn{max-width:100%}
 .rv-film{padding:0;overflow:hidden}
 .rv-film>summary{list-style:none;display:flex;align-items:center;gap:12px;padding:14px 18px;min-height:66px;cursor:pointer;font-weight:700;font-size:1.1rem;transition:background-color .15s}
 @media (hover:hover){.rv-film>summary:hover{background:var(--surface-2)}}
@@ -1216,16 +1243,16 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="importFile" accept="application/json,.json" hidden>
 
-<script src="js/core.js?v=5e6c1253"></script>
-<script src="js/tips.js?v=49cf868d"></script>
-<script src="js/drillart.js?v=64c6566c"></script>
-<script src="js/review.js?v=0db0c842"></script>
+<script src="js/core.js?v=506dd252"></script>
+<script src="js/tips.js?v=cebc9e18"></script>
+<script src="js/drillart.js?v=3969f498"></script>
+<script src="js/review.js?v=f031a108"></script>
 <script src="js/flight.js?v=72b04d70"></script>
 <script src="js/courses.js?v=ea8933d2"></script>
 <script src="js/game.js?v=5f97a15b"></script>
 <script src="js/book.js?v=f41ddde4"></script>
 <script src="js/club.js?v=ce5a3c40"></script>
 <script src="js/live.js?v=aa9bcfe3"></script>
-<script src="js/app.js?v=7bd62660"></script>
+<script src="js/app.js?v=e1130e93"></script>
 </body>
 </html>

@@ -52,10 +52,37 @@
   function hashTab() { const m = /^#([a-z]+)/.exec(window.location.hash || ''); return m && TAB_IDS.indexOf(m[1]) >= 0 ? m[1] : null; }
   function savedTab() { const h = hashTab(); if (h) return h; try { const t = sessionStorage.getItem(TAB_KEY); return TAB_IDS.indexOf(t) >= 0 ? t : 'stats'; } catch (e) { return 'stats'; } }
   function saveTab(t) { try { sessionStorage.setItem(TAB_KEY, t); } catch (e) { /* private mode: it just opens on Stats */ } }
+  // Practice's club, section and the numbers typed into Check a shot, kept on this phone for each
+  // player, so a reload (Safari reloads a page left in the background, say while the camera takes
+  // the range screen) or a switch to another player and back keeps them. The typed numbers are
+  // kept for a range session's few hours; checked: their result was showing.
+  const PRACTICE_VIEWS = ['range', 'swing', 'drills'], CHECK_NUMS = ['carry', 'ball', 'launch', 'off'], CHECK_KEEP_MS = 4 * 3600 * 1000;
+  function checkState(ck) {
+    const c = {};
+    CHECK_NUMS.forEach((k) => { if (C.isNum(ck && ck[k])) c[k] = ck[k]; });
+    if (ck && (ck.dir === 'L' || ck.dir === 'R')) c.dir = ck.dir;
+    if (ck && ck.unit === 'yds') c.unit = 'yds';  // offline in yards (Rapsodo, Toptracer's games); feet otherwise
+    if (ck && ck.checked) c.checked = true;
+    return c;
+  }
+  function savedPractice() {
+    const p = loadJSON(key('practice')), out = {};
+    if (!p || typeof p !== 'object') return out;
+    if (typeof p.club === 'string' && p.club) out.practiceClub = p.club;
+    if (PRACTICE_VIEWS.indexOf(p.view) >= 0) out.practiceView = p.view;
+    if (p.check && typeof p.check === 'object' && Date.now() - (Number(p.checkAt) || 0) < CHECK_KEEP_MS) out.check = checkState(p.check);
+    return out;
+  }
+  // typed: the check's numbers changed (so they're kept a few hours from now)
+  function savePractice(typed) {
+    const prev = loadJSON(key('practice'));
+    saveJSON(key('practice'), { club: ui.practiceClub || null, view: ui.practiceView, check: checkState(ui.check),
+      checkAt: typed || !prev ? Date.now() : Number(prev.checkAt) || 0 });
+  }
   const ui = freshUI();
 
   function freshUI() {
-    return {
+    return Object.assign({
       tab: savedTab(), scope: null, dispClub: 'All', progClub: null, progMetric: 'carry_yds', statClub: null, openTip: null,
       rp: { club: 'All', idx: 0, speed: 1, view: 'tee', best: false },
       game: { setup: false, card: false, dir: null },
@@ -64,7 +91,7 @@
       sessionsView: 'list', sessionId: null, newSession: false, addMode: null, editNotes: false,
       entry: { club: null, other: false, dir: { curve_ft: null, offline_ft: null } },
       imp: { text: '', parsed: null, columns: null, sig: '', include: {}, flips: {}, defaultClub: '', lateralUnit: 'ft', apexUnit: 'ft' }
-    };
+    }, savedPractice());
   }
   function playerInfo() { return players.find((p) => p.id === playerId) || players[0]; }
   function key(kind) { return LS + '.' + playerId + '.' + kind; }
@@ -1155,14 +1182,18 @@
   };
   // The drill that trains each kind of focus, best first, as 'section:drill' keys into js/tips.js:
   // the first one this player has. Long clubs get the long-club drills: sweeping it off a low tee
-  // for contact, and for the start line a fairway game off the tee, else the gate.
+  // for contact, and for the start line a fairway game off the tee, else the gate. The same distance
+  // every time is trained before it's tested: wedges by the wedge ladder's swing lengths, full swings
+  // by a smooth, centred strike (feet-together half swings, else the towel drill), then the carry-zone
+  // test. An iron launching low brushes the ground after the ball (the line drill, else the towel).
   function focusDrills(focus, club) {
     const kind = C.clubKind(club), long = kind !== 'iron', tee = kind === 'driver' || kind === 'wood';
+    const wedge = /^(PW|GW|AW|SW|LW|\d{2}°)$/.test(String(club));
     switch (focus && focus.kind) {
       case 'contact': return long ? ['contact:3', 'strike:0'] : ['contact:0', 'strike:0'];
       case 'direction': return tee ? ['games:2', 'straight:2', 'strike:1'] : ['straight:2', 'strike:1'];
-      case 'launch': return focus.status === 'low' ? (long ? ['contact:3'] : []) : ['hands:0', 'strike:2'];
-      case 'distance': return ['plan:2', 'speed:1'];
+      case 'launch': return focus.status === 'low' ? (long ? ['contact:3'] : ['contact:1', 'strike:0']) : ['hands:0', 'strike:2'];
+      case 'distance': return (wedge ? ['speed:2', 'contact:2', 'strike:0'] : ['contact:2', 'strike:0']).concat(['plan:2', 'speed:1']);
       default: return [];
     }
   }
@@ -1880,30 +1911,72 @@
   }
 
   // ----- Practice (the "tips" tab): numbers to aim for at the range, a live shot check, then tips -----
-  // Each club: its most recent session with shots (what to work on now), and its last 3
-  // (PRACTICE_POOL) pooled for its yardages, so they move as he improves but one bad day
-  // doesn't move them. Mis-hits and outliers are judged within each session.
+  // Each club: its most recent session with enough carries to judge (GOALS.minShots, 3), or else its
+  // most recent with shots (what to work on now), and its last 3 (PRACTICE_POOL) with a solid carry
+  // pooled for its yardages, so they move as he improves but one bad day doesn't move them, and a
+  // session with no carry (a ball-speed-only screen) doesn't push out one that has them. Mis-hits
+  // and outliers are judged within each session.
   const PRACTICE_POOL = 3;
   function practiceClubs() {
-    const out = {}, recent = {};
+    const out = {}, newest = {}, recent = {}, recentAny = {};
+    const keep = (o, c, s) => { const r = o[c] || (o[c] = []); if (r.length < PRACTICE_POOL) r.push(s); };
     data.sessions.slice().sort(C.compareSessions).reverse().forEach((s) => {
       if (!C.sessionShots(s).length) return;
       const e = C.clubData([s]);
       Object.keys(e).forEach((c) => {
         if (!e[c].shots.length) return;
-        if (!out[c]) out[c] = { entry: e[c], session: s };
-        const r = recent[c] || (recent[c] = []);
-        if (r.length < PRACTICE_POOL) r.push(s);
+        if (!newest[c]) newest[c] = { entry: e[c], session: s };
+        if (!out[c] && e[c].shots.filter((x) => C.isNum(x.carry_yds)).length >= C.GOALS.minShots) out[c] = { entry: e[c], session: s };
+        if (e[c].solid.some((x) => C.isNum(x.carry_yds))) keep(recent, c, s);
+        keep(recentAny, c, s);
       });
     });
+    Object.keys(newest).forEach((c) => { if (!out[c]) out[c] = newest[c]; if (!recent[c]) recent[c] = recentAny[c]; });
+    const stand = chartStandIns();
     Object.keys(out).forEach((c) => {
       const pooled = C.clubData(recent[c])[c], carries = pooled.solid.map((x) => x.carry_yds).filter(C.isNum);
-      Object.assign(out[c], { pooled, sessions: recent[c], typical: carries.length ? C.roundHalfEven(C.median(carries), 0) : null });
+      const typical = carries.length ? C.roundHalfEven(C.median(carries), 0) : null, chart = stand[c] || null;
+      // play: the number to play on the course (the chart's while it stands in for the club);
+      // carries: how many solid shots the typical carry comes from (some screens give no carry)
+      Object.assign(out[c], { pooled, sessions: recent[c], typical, carries: carries.length, chart, play: chart ? C.chartMid(chart.carry_yds) : typical, last: newest[c].session.date || '' });
     });
     return out;
   }
-  // "your last 3 sessions" or "your Nov 12, 2026 session"
-  function poolWords(sel) { return sel.sessions.length > 1 ? `your last ${sel.sessions.length} sessions` : `your ${C.fmtDate(sel.session.date)} session`; }
+  // The clubs a yardage chart (M2's) stands in for, as the Game plays it (GolfGame.playPools): each
+  // club on it until a range session from the chart's date on has the club. { club: its chart numbers }
+  function chartStandIns() {
+    const ch = data.yardageChart, out = {};
+    if (!ch) return out;
+    const since = GM ? GM.clubPools(data.sessions.filter((x) => (x.date || '') >= ch.date), data.equipment) : {};
+    Object.keys(ch.clubs).forEach((c) => { if (!since[c]) out[c] = ch.clubs[c]; });
+    return out;
+  }
+  // Numbers more than about 6 weeks old are shown muted: his swing has likely moved on since.
+  const OLD_DAYS = 42;
+  function daysSince(iso) { const t = Date.parse(iso || ''); return isFinite(t) ? (Date.parse(todayISO()) - t) / 864e5 : 0; }
+  const FEW_CARRIES = 4;  // fewer solid shots with a carry than this, and the typical carry says how many
+  function fewCarries(sel) { return sel.carries < FEW_CARRIES ? ` from ${sel.carries === 1 ? 'just 1 shot' : `only ${sel.carries} shots`} so far` : ''; }
+  // A pure strike from only a few shots (the top quarter of 12 or fewer) says how many, so it doesn't
+  // look as sure as one from 16.
+  const FEW_PURE = 4;
+  function pureFrom(r) { return r && r.n < FEW_PURE ? `\u00a0from\u00a0${plural(r.n, 'shot')}` : ''; }
+  function chartNum(v) { return Array.isArray(v) ? `${C.fmtRaw(v[0])}–${C.fmtRaw(v[1])}` : C.isNum(v) ? C.fmtRaw(v) : ''; }
+  // "May 1" or "May 3–Aug 16": the dates of a club's sessions
+  function dateSpan(sessions) {
+    const ds = sessions.map((x) => x.date).filter(Boolean).sort();
+    if (!ds.length) return '';
+    const a = C.fmtDate(ds[0], { short: true }), b = C.fmtDate(ds[ds.length - 1], { short: true });
+    return a === b ? a : `${a}–${b}`;
+  }
+  // How his latest session with the club went, from its goals' counts ("Your Nov 22 session: 12 of 26
+  // in the zone, 15 of 26 on line, 25 of 26 solid."), and where the numbers to aim for come from.
+  function sessionWords(iso) { return C.fmtDate(iso, { short: String(iso || '').slice(0, 4) === todayISO().slice(0, 4) }); }
+  function howItWent(sel, G) {
+    const cnt = (id, words) => { const g = G.goals.find((x) => x.id === id); return g && g.of ? `${g.n} of ${g.of} ${words}` : ''; };
+    const how = [cnt('carry', 'in the zone'), cnt('line', 'on line'), cnt('contact', 'solid')].filter(Boolean).join(', ');
+    const from = sel.sessions.length > 1 ? `your last ${sel.sessions.length} sessions` : sel.sessions[0] === sel.session ? 'that session' : `your ${sessionWords(sel.sessions[0].date)} session`;
+    return `Your ${sessionWords(sel.session.date)} session${how ? `: ${how}` : ''}. The numbers to aim for come from ${from}.`;
+  }
   function numOrNull(id) { const el = $('#' + id); const v = el ? parseFloat(el.value) : NaN; return isFinite(v) ? v : null; }
   function readCheckInputs() {
     ui.check = Object.assign({}, ui.check, { carry: numOrNull('ckCarry'), ball: numOrNull('ckBall'), launch: numOrNull('ckLaunch'), off: numOrNull('ckOff') });
@@ -1915,13 +1988,19 @@
     if (ck.carry == null && ck.ball == null && ck.launch == null && ck.off == null) { toast('Type at least one number from the screen'); const f = $('#ckCarry'); if (f) f.focus(); return; }
     if (ck.off && !ck.dir) { toast('Tap Left or Right for the offline number'); return; }
     // The limits the data check uses, so a typo isn't judged as a shot.
-    const bad = [['ckCarry', ck.carry, 1, 400, 'carry'], ['ckBall', ck.ball, 5, 220, 'ball speed'], ['ckLaunch', ck.launch, -20, 90, 'launch'], ['ckOff', ck.off, 0, 700, 'offline']]
+    const bad = [['ckCarry', ck.carry, 1, 400, 'carry'], ['ckBall', ck.ball, 5, 220, 'ball speed'], ['ckLaunch', ck.launch, -20, 90, 'launch'], ['ckOff', ck.off, 0, ck.unit === 'yds' ? 233 : 700, 'offline']]
       .find((x) => x[1] != null && (x[1] < x[2] || x[1] > x[3]));
     if (bad) { toast(`That ${bad[4]} looks wrong. Check the number on the screen.`); const f = $('#' + bad[0]); if (f) f.focus(); return; }
-    const off = ck.off == null ? null : (ck.dir === 'L' ? -Math.abs(ck.off) : Math.abs(ck.off));
-    ck.result = C.checkShot(sel.pooled, c, { carry_yds: ck.carry, ball_speed_mph: ck.ball, launch_deg: ck.launch, offline_ft: off }, data.equipment);
+    ck.result = checkNow(ck, c, sel);
+    ck.checked = !!ck.result;
+    savePractice(true);
     renderTips();
     const r = $('#checkResult'); if (r) r.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'center' });
+  }
+  // The check for the numbers typed: offline is in feet or yards, with its side.
+  function checkNow(ck, c, sel) {
+    const off = ck.off == null ? null : (ck.dir === 'L' ? -1 : 1) * Math.abs(ck.off) * (ck.unit === 'yds' ? 3 : 1);
+    return C.checkShot(sel.pooled, c, { carry_yds: ck.carry, ball_speed_mph: ck.ball, launch_deg: ck.launch, offline_ft: off, offline_unit: ck.unit === 'yds' ? 'yds' : 'ft' }, data.equipment);
   }
   function checkResultHtml(r) {
     const good = r.verdict === 'pure' || r.verdict === 'good';
@@ -1934,8 +2013,9 @@
     const win = C.launchWindow(c, data.equipment);
     const flags = C.needsWork(e);
     const aim = [];
-    if (zone) aim.push(['flag', 'Distance', 'The same distance every time', `${zone.lo}–${zone.hi} yds`, `your typical ${zone.typical} yds${r ? ` · pure strike about ${r.carry}` : ''}`]);
-    if (m.ball_speed_mph) aim.push(['bolt', 'Ball speed', 'Shows a centred strike', `${Math.floor(m.ball_speed_mph.min)}+ mph`, `your pure strikes: ${C.fmtRange(m.ball_speed_mph.min, m.ball_speed_mph.max)} mph`]);
+    if (zone) aim.push(['flag', 'Distance', 'The same distance every time', `${zone.lo}–${zone.hi} yds`, `your typical ${zone.typical} yds${C.isNum(sel.typical) ? fewCarries(sel) : ''}${r ? ` · pure strike about ${r.carry}${pureFrom(r)}` : ''}`]);
+    // ball speed in whole mph everywhere, the pure-strike speed rounded down as checkShot uses it
+    if (m.ball_speed_mph) aim.push(['bolt', 'Ball speed', 'Shows a centred strike', `${C.pureSpeed(r)}+ mph`, `your pure strikes: ${C.fmtRange(C.pureSpeed(r), Math.max(C.pureSpeed(r), Math.round(m.ball_speed_mph.max)))} mph`]);
     if (win) aim.push(['launch', 'Launch', 'How steeply it starts', `${win[0]}–${win[1]}°`, m.launch_deg ? `your pure strikes: about ${C.fmtNum(m.launch_deg.avg, 0)}°` : '']);
     aim.push(['line', 'On line', 'Left or right of target', 'within 10 yds', '30 ft or less on the screen']);
     const look = [];
@@ -1944,16 +2024,18 @@
     if (m.total_yds) look.push(`total about ${C.fmtNum(m.total_yds.avg, 0)} yds`);
     const drillKey = focusDrillKey(G.focus, c), drill = drillKey ? drillFor(drillKey) : null;
     const ck = ui.check || {};
+    if (ck.checked && !ck.result) ck.result = checkNow(ck, c, sel);  // a reload shows the check again
     const val = (v) => (v == null ? '' : esc(String(v)));
     return `
       ${clubHead(c)}
-      <p class="cc-shots">How it went in your ${esc(C.fmtDate(sel.session.date))} session; the numbers to aim for come from ${esc(poolWords(sel))}${r ? ` (${plural(r.n, 'best-struck shot')} of ${plural(sel.pooled.shots.length, 'shot')})` : ''}.</p>
+      ${sel.chart ? `<p class="note cc-chart">Your yardage chart says ${esc(chartNum(sel.chart.carry_yds))} yds, the number to play until a range session from ${esc(C.fmtDate(data.yardageChart.date, { short: true }))} on has this club. The numbers below are from your range shots before it (${esc(dateSpan(sel.sessions))}).</p>` : ''}
+      <p class="cc-shots">${esc(howItWent(sel, G))}</p>
       ${flags.length ? `<div class="work-box">${NW_PILL}<ul>${flags.map((f) => `<li>${esc(cap(f.text))}.</li>`).join('')}</ul></div>` : ''}
       <h4 class="cc-sub">Aim for</h4>
       <ul class="aim-list targets">${aim.map((a) => `<li><span class="aim-ico">${icon(a[0])}</span><span class="aim-k">${esc(a[1])}</span><span class="aim-v">${esc(a[3])}</span>
         <span class="aim-s">${esc(a[2])}${a[4] ? `<span class="aim-n">${esc(cap(a[4]))}</span>` : ''}</span></li>`).join('')}</ul>
       ${look.length ? `<p class="pure-look">Your pure strikes also show ${esc(look.join(', '))}.</p>` : ''}
-      <div class="focus-line" style="margin-top:14px"><span class="fl-label">Focus</span><span class="fl-text">${esc(G.focus.text)}</span></div>
+      <div class="focus-line" style="margin-top:14px"><span class="fl-label">Focus</span><span class="fl-text">${esc(G.focus.text)}</span>${G.focus.why ? `<span class="fl-why">${esc(G.focus.why)}</span>` : ''}</div>
       ${drill ? `<details class="focus-drill"><summary>Drill: ${esc(fillText(drill.name))}</summary>
         ${artHtml(drill.art, drillKey, fillText(drill.name))}
         <ol>${drill.steps.map((s) => `<li>${esc(fillText(s))}</li>`).join('')}</ol>
@@ -1962,14 +2044,20 @@
       <h4 class="cc-sub">Check a shot</h4>
       <p class="note">Type the numbers from the range screen to see how this ${esc(c)} shot compares.</p>
       <div class="check-grid" style="margin-top:10px">
-        <div class="field"><label for="ckCarry">Carry (yds)</label><input id="ckCarry" type="number" inputmode="decimal" value="${val(ck.carry)}"></div>
-        <div class="field"><label for="ckBall">Ball speed (mph)</label><input id="ckBall" type="number" inputmode="decimal" value="${val(ck.ball)}"></div>
-        <div class="field"><label for="ckLaunch">Launch (°)</label><input id="ckLaunch" type="number" inputmode="decimal" value="${val(ck.launch)}"></div>
-        <div class="field"><label for="ckOff">Offline (ft)</label><input id="ckOff" type="number" inputmode="decimal" value="${val(ck.off)}"></div>
+        <div class="field"><label for="ckCarry">Carry (yds)</label><input id="ckCarry" type="number" inputmode="decimal" data-input="check" value="${val(ck.carry)}"></div>
+        <div class="field"><label for="ckBall">Ball speed (mph)</label><input id="ckBall" type="number" inputmode="decimal" data-input="check" value="${val(ck.ball)}"></div>
+        <div class="field"><label for="ckLaunch">Launch (°)</label><input id="ckLaunch" type="number" inputmode="decimal" data-input="check" value="${val(ck.launch)}"></div>
+        <div class="field"><label for="ckOff">Offline (${ck.unit === 'yds' ? 'yds' : 'ft'})</label><input id="ckOff" type="number" inputmode="decimal" data-input="check" value="${val(ck.off)}"></div>
       </div>
-      <div class="seg" role="group" aria-label="Offline direction">
-        <button type="button" data-action="check-dir" data-dir="L" aria-pressed="${ck.dir === 'L'}">◀ Left</button>
-        <button type="button" data-action="check-dir" data-dir="R" aria-pressed="${ck.dir === 'R'}">Right ▶</button>
+      <div class="ck-segs">
+        <div class="seg" role="group" aria-label="Offline direction">
+          <button type="button" data-action="check-dir" data-dir="L" aria-pressed="${ck.dir === 'L'}">◀ Left</button>
+          <button type="button" data-action="check-dir" data-dir="R" aria-pressed="${ck.dir === 'R'}">Right ▶</button>
+        </div>
+        <div class="seg" role="group" aria-label="Offline in feet or yards, as the screen shows it">
+          <button type="button" data-action="check-unit" data-v="ft" aria-pressed="${ck.unit !== 'yds'}">ft</button>
+          <button type="button" data-action="check-unit" data-v="yds" aria-pressed="${ck.unit === 'yds'}">yds</button>
+        </div>
       </div>
       <div class="row-actions"><button class="btn" data-action="check-shot">Check this shot</button>${ck.result ? '<button class="btn ghost" data-action="check-clear">Clear</button>' : ''}</div>
       ${ck.result ? checkResultHtml(ck.result) : ''}`;
@@ -1997,7 +2085,7 @@
     if (!DA || !art || !Array.isArray(art.frames) || !art.frames.length) return '';
     const auto = !REDUCED && art.auto !== false;
     return `<div class="da-box" data-art="${esc(key)}" data-name="${esc(name)}">
-      <div class="da-stage">${DA.render(art, 0, { label: artLabel(name, art, 0) })}</div>
+      <div class="da-stage" data-action="art-play">${DA.render(art, 0, { label: artLabel(name, art, 0) })}</div>
       <div class="da-strip" role="group" aria-label="${esc(name)}: steps">${art.frames.map((fr, i) => `<button type="button" class="da-step" data-action="art-step" data-i="${i}" aria-pressed="${i === 0}" aria-label="Step ${i + 1}: ${esc(fr.cap)}">${DA.render(art, i, { thumb: true })}<span class="da-num" aria-hidden="true">${i + 1}</span></button>`).join('')}</div>
       <div class="da-foot"><p class="da-cap"><span class="da-capn" aria-hidden="true">1</span><span class="da-capt">${esc(art.frames[0].cap)}</span></p>
         <button type="button" class="da-play" data-action="art-play" aria-label="${auto ? 'Pause' : 'Play'} the animation">${icon(auto ? 'pause' : 'run')}</button></div>
@@ -2016,9 +2104,10 @@
     if (!DA) return;
     artBoxes = $$('.da-box').filter((el) => !el.closest('[hidden]')).map((el) => {
       const d = drillFor(el.dataset.art);
-      return d && d.art ? { el, art: d.art, name: el.dataset.name, i: 0, playing: !REDUCED && d.art.auto !== false, visible: false, next: 0, raf: 0 } : null;
+      return d && d.art ? { el, art: d.art, name: el.dataset.name, i: 0, playing: !REDUCED && d.art.auto !== false, visible: false, next: 0, raf: 0, u: 0 } : null;
     }).filter(Boolean);
     if (!artBoxes.length) return;
+    artFit();
     if ('IntersectionObserver' in window) {
       artIO = new IntersectionObserver((entries) => entries.forEach((en) => {
         const b = artBoxes.find((x) => x.el === en.target);
@@ -2039,9 +2128,23 @@
   }
   function artShow(b, i) {
     b.i = i;
-    b.el.querySelector('.da-stage').innerHTML = DA.render(b.art, i, { label: artLabel(b.name, b.art, i) });
+    b.el.querySelector('.da-stage').innerHTML = DA.render(b.art, i, { label: artLabel(b.name, b.art, i), u: b.u });
     artMark(b);
   }
+  // How big each picture shows (its view-box units per CSS px), so DrillArt keeps its text at 16px or
+  // more when the picture is small (a narrow phone, or zoomed in); redrawn when that changes.
+  function artFit() {
+    artBoxes.forEach((b) => {
+      const svg = b.el.querySelector('.da-stage svg'), w = svg ? svg.getBoundingClientRect().width : 0;
+      const u = w ? Math.round(240 / w * 100) / 100 : 0;
+      if (u === b.u) return;
+      const was = 16 * b.u > 17;
+      b.u = u;
+      if ((was || 16 * u > 17) && !b.raf) artShow(b, b.i);
+    });
+  }
+  let artFitTimer = null;
+  window.addEventListener('resize', () => { clearTimeout(artFitTimer); artFitTimer = setTimeout(artFit, 200); });
   function artTick() {
     const now = performance.now();
     artBoxes.forEach((b) => {
@@ -2054,7 +2157,7 @@
       const stage = b.el.querySelector('.da-stage'), t0 = now;
       const step = (ts) => {
         const t = Math.min(1, (ts - t0) / ART_MOVE);
-        if (t < 1) { stage.innerHTML = DA.tween(b.art, from, to, t, { label: artLabel(b.name, b.art, to) }); b.raf = requestAnimationFrame(step); }
+        if (t < 1) { stage.innerHTML = DA.tween(b.art, from, to, t, { label: artLabel(b.name, b.art, to), u: b.u }); b.raf = requestAnimationFrame(step); }
         else { b.raf = 0; artShow(b, to); b.next = performance.now() + ART_HOLD; }
       };
       b.raf = requestAnimationFrame(step);
@@ -2087,9 +2190,9 @@
     const ch = data.yardageChart;
     if (!ch) return '';
     const since = GM ? GM.clubPools(data.sessions.filter((x) => (x.date || '') >= ch.date), data.equipment) : {};
-    const fmt = (v) => Array.isArray(v) ? `${C.fmtRaw(v[0])}–${C.fmtRaw(v[1])}` : C.isNum(v) ? C.fmtRaw(v) : '';
-    // longest first, as a chart lists them
-    const clubs = C.sortClubs(Object.keys(ch.clubs)).reverse().sort((a, b) => C.chartMid(ch.clubs[b].carry_yds) - C.chartMid(ch.clubs[a].carry_yds));
+    const fmt = chartNum;
+    // short to long by how far each goes, as a yardage chart reads (a hybrid can go past the next iron)
+    const clubs = C.sortClubs(Object.keys(ch.clubs)).sort((a, b) => C.chartMid(ch.clubs[a].carry_yds) - C.chartMid(ch.clubs[b].carry_yds));
     const rows = clubs.map((c) => {
       const x = ch.clubs[c];
       const sub = [x.total_yds ? `${fmt(x.total_yds)}\u00a0total` : '', x.ball_speed_mph ? `ball\u00a0${fmt(x.ball_speed_mph)}\u00a0mph` : '', x.club_speed_mph ? `club\u00a0${fmt(x.club_speed_mph)}\u00a0mph` : ''].filter(Boolean).join(' · ');
@@ -2100,7 +2203,7 @@
     return `<div class="card"><div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title">Your yardage chart</h3></div>
       <p class="note">${esc(ch.source || 'How far each club goes, from a chart rather than a range session.')}</p>
       <ul class="yard-list yc-list">${rows}</ul>
-      <p class="hint">${left ? `The game plays these numbers for ${left === clubs.length ? 'every club' : plural(left, 'club')} until a range session from ${esc(C.fmtDate(ch.date, { short: true }))} on has it, so your range sessions will change it, mis-hits and all.` : 'Your range sessions since this chart have every club now, so the game plays those.'}</p></div>`;
+      <p class="hint">${left ? `Your yardages, the game and the Rounds tab’s club picks use these numbers for ${left === clubs.length ? 'every club' : plural(left, 'club')} until a range session from ${esc(C.fmtDate(ch.date, { short: true }))} on has it. Then your range shots take over, mis-hits and all.` : 'Your range sessions since this chart have every club now, so those are your numbers.'}</p></div>`;
   }
   const HERO_ART = `<svg class="hero-art" viewBox="0 0 160 110" aria-hidden="true"><path d="M6 106C24 32 90 8 126 86" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-dasharray=".01 13"/><path d="M140 20v78" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="M143 20l17 7-17 7z" fill="currentColor"/><circle cx="128" cy="94" r="7" fill="currentColor"/></svg>`;
   function renderTips() {
@@ -2111,16 +2214,29 @@
     if (clubs.length && (!ui.practiceClub || !pc[ui.practiceClub])) ui.practiceClub = clubs[0];
     const refs = {};
     clubs.forEach((c) => { refs[c] = C.strikeReference(pc[c].pooled, c, data.equipment); });
-    const longest = Math.max(1, ...clubs.map((c) => Math.max(refs[c] ? refs[c].carry : 0, pc[c].typical || 0)));
+    const longest = Math.max(1, ...clubs.map((c) => pc[c].chart ? C.chartMid(pc[c].chart.carry_yds) : Math.max(refs[c] ? refs[c].carry : 0, pc[c].typical || 0)));
+    const charted = clubs.filter((c) => pc[c].chart);
+    const latestHit = clubs.reduce((m, c) => (pc[c].last > m ? pc[c].last : m), '');
+    // how old a club's numbers are: its newest session in the pool
+    const numbersDate = (c) => pc[c].sessions.reduce((m, x) => (String(x.date || '') > m ? String(x.date || '') : m), '');
+    const isOld = (c) => !pc[c].chart && daysSince(numbersDate(c)) > OLD_DAYS;
     const rows = clubs.map((c) => {
-      const e = pc[c].entry, r = refs[c], ty = pc[c].typical, nw = C.needsWork(e).length;
-      const sub = [r ? `pure strike\u00a0${r.carry}` : '', r && r.metrics.ball_speed_mph ? `${Math.floor(r.metrics.ball_speed_mph.min)}+\u00a0mph ball\u00a0speed` : '',
-        r && r.solid < 4 ? `only ${plural(r.solid, 'solid shot')} so far` : ''].filter(Boolean).join(' · ');
-      const big = C.isNum(ty) ? ty : r ? r.carry : null;
-      return `<li><button class="yard-row" data-action="practice-club" data-club="${esc(c)}" aria-pressed="${c === ui.practiceClub}">
+      const e = pc[c].entry, r = refs[c], ty = pc[c].typical, nw = C.needsWork(e).length, ch = pc[c].chart;
+      let sub = [r ? `pure strike\u00a0${r.carry}${pureFrom(r)}` : '', r && r.metrics.ball_speed_mph ? `${C.pureSpeed(r)}+\u00a0mph ball\u00a0speed` : '',
+        pc[c].carries < FEW_CARRIES ? `only ${plural(pc[c].carries, 'solid shot')} with a carry so far` : '',
+        pc[c].last && (pc[c].last < latestHit || isOld(c)) ? `last hit ${C.fmtDate(pc[c].last, { short: true })}` : ''].filter(Boolean).join(' · ');
+      // A club the chart stands in for leads with the chart's number; the older range numbers go under it, dated.
+      if (ch) sub = `Range, ${dateSpan(pc[c].sessions)}: ${[C.isNum(ty) ? `typical\u00a0${ty}${fewCarries(pc[c])}` : '', r ? `pure strike\u00a0${r.carry}${pureFrom(r)}` : ''].filter(Boolean).join(' · ')}`;
+      const big = ch ? C.chartMid(ch.carry_yds) : C.isNum(ty) ? ty : r ? r.carry : null;
+      const bigTxt = ch ? `${chartNum(ch.carry_yds)} <span class="yr-u">yds · your chart</span>` : big != null ? `${big} <span class="yr-u">yds</span>` : '—';
+      return `<li><button class="yard-row${isOld(c) ? ' old' : ''}" data-action="practice-club" data-club="${esc(c)}" aria-pressed="${c === ui.practiceClub}">
         ${clubBadge(c, true)}
-        <span class="yr-main"><span class="yr-top"><span class="yr-carry">${big != null ? `${big} <span class="yr-u">yds</span>` : '—'}</span>${nw ? NW_PILL : ''}</span>
-          ${big != null ? `<span class="yr-bar" aria-hidden="true"><span style="width:${f1(big / longest * 100)}%"></span>${r && r.carry > big ? `<span class="yr-pure" style="left:${f1(big / longest * 100)}%;width:${f1((r.carry - big) / longest * 100)}%"></span>` : ''}</span>` : ''}
+        <span class="yr-main"><span class="yr-top"><span class="yr-carry">${bigTxt}</span>${nw ? NW_PILL : ''}</span>
+          ${big != null ? (() => {
+            // the typical carry, then on to the pure strike, with its number at the end
+            const w = big / longest * 100, pure = !ch && r && r.carry > big ? (r.carry - big) / longest * 100 : 0;
+            return `<span class="yr-bar" aria-hidden="true"><span class="yr-track"><span class="yr-typ" style="width:${f1(w)}%"></span>${pure ? `<span class="yr-pure" style="left:${f1(w)}%;width:${f1(pure)}%"></span>` : ''}</span>${pure ? `<span class="yr-pn" style="left:${f1(w + pure)}%">${r.carry}</span>` : ''}</span>`;
+          })() : ''}
           ${sub ? `<span class="yr-sub">${esc(sub)}</span>` : ''}</span>
         ${icon('chevron', 'chev')}</button></li>`;
     }).join('');
@@ -2134,9 +2250,9 @@
     const rangeView = `${latest ? `<button class="setting-row rv-teaser" data-action="practice-view" data-view="swing"><span class="head-ico">${icon('play')}</span><span class="set-text"><span class="set-title">Swing review: ${esc(C.fmtDate(latest.date, { short: true }))}${latest.club ? ' · ' + esc(C.clubName(latest.club, data.clubs)) : ''}</span><span class="set-desc">${esc(reviewTeaser(latest))}</span></span>${icon('chevron', 'chev')}</button>` : ''}
       ${clubs.length ? `
         <div class="card"><div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title">Your yardages</h3></div>
-          <p class="note">How far each club usually carries: the middle of your solid shots, the number to play on the course. The lighter bar is how far a pure strike goes. Tap a club for its numbers.</p>
+          <p class="note">How far each club usually carries: the middle of your solid shots, the number to play on the course. The bar’s lighter end runs on to how far a pure strike goes, with its number. Tap a club for its numbers.${charted.length ? ` Your yardage chart’s number leads for ${charted.length === clubs.length ? 'every club' : plural(charted.length, 'club')} until a range session from ${esc(C.fmtDate(data.yardageChart.date, { short: true }))} on has it, as in the game; your earlier range numbers are under it.` : ''}</p>
           <ul class="yard-list">${rows}</ul>
-          <p class="hint">A pure strike is one of your best-struck shots: the top quarter by ball speed, launched at a normal height. Each club uses its last ${PRACTICE_POOL} sessions, so these grow as you improve, and one bad day doesn’t move them.</p></div>
+          <p class="hint">A pure strike is one of your best-struck shots: the top quarter by ball speed, launched at a normal height. Each club uses its last ${PRACTICE_POOL} sessions, so these grow as you improve, and one bad day doesn’t move them.${clubs.some(isOld) ? ' Numbers in grey are more than 6 weeks old: hit those clubs again to bring them up to date.' : ''}</p></div>
         ${chartCard()}
         <div class="card" id="practiceCard">${practiceCard(ui.practiceClub, pc[ui.practiceClub], t)}</div>
         ${clubsCard(clubs)}`
@@ -2163,7 +2279,7 @@
     const f = r.frames[i], mk = SR ? SR.markup(f) : { svg: '', pins: [] };
     const fw = Number(f.w) || 1, fh = Number(f.h) || 1, ratio = Math.round(fw / fh * 1000) / 1000;
     const media = f.svg || `<img src="${esc(f.src)}" alt="" width="${fw}" height="${fh}" decoding="async">`;
-    const pins = mk.pins.map((p) => `<span class="rv-pin ${p.kind}${p.n == null ? ' lab' : ''}" style="left:${f1(p.x)}%;top:${f1(p.y)}%">${p.n != null ? `<b>${esc(String(p.n))}</b>` : ''}${p.label ? `<span>${esc(p.label)}</span>` : ''}</span>`).join('');
+    const pins = mk.pins.map((p) => `<span class="rv-pin ${p.kind}${p.n == null ? ' lab' : ''}${p.at ? ' at-' + p.at : ''}" style="left:${f1(p.x)}%;top:${f1(p.y)}%">${p.n != null ? `<b>${esc(String(p.n))}</b>` : ''}${p.label ? `<span>${esc(p.label)}</span>` : ''}</span>`).join('');
     const notes = (f.notes || []).map((n) => {
       const kind = SR && SR.KINDS[n.kind] ? n.kind : 'ref';
       return `<li class="${kind}"><span class="rv-num${n.n == null ? ' dot' : ''}" aria-hidden="true">${n.n != null ? esc(String(n.n)) : ''}</span><span><strong>${esc(SR ? SR.KINDS[kind] : '')}${n.n != null ? ' ' + esc(String(n.n)) : ''}:</strong> ${esc(n.text)}</span></li>`;
@@ -2218,7 +2334,7 @@
           [{ n: 1, kind: 'fix', text: 'Finish balanced over your front foot, belt buckle to the target, and hold it.' }])
       ],
       good: ['Steady posture at address', 'Hands ahead at impact'],
-      fixes: (playerId === 'brother' ? [{ text: 'Keep your head still through the backswing', drill: 'strike:0' }, { text: 'Hold a balanced finish' }]
+      fixes: (playerId === 'brother' ? [{ text: 'Keep your head still through the backswing' }, { text: 'Hold a balanced finish' }]
         : [{ text: 'Keep your head still through the backswing', drill: 'turn:1' }, { text: 'Hold a balanced finish', drill: 'turn:2' }])
         .map((x) => (x.drill && !drillFor(x.drill) ? { text: x.text } : x))
     };
@@ -2268,7 +2384,7 @@
       </div>`).join('');
     const open = ui.openTip ? f.id === ui.openTip : !!openFirst && i === 0;
     return `<details class="card focus" data-focus="${esc(f.id)}"${open ? ' open' : ''}>
-      <summary><span class="fnum" aria-hidden="true">${i + 1}</span><span>${esc(fillText(f.title))}</span></summary>
+      <summary><span class="fnum" aria-hidden="true">${i + 1}</span><h3 class="focus-h">${esc(fillText(f.title))}</h3></summary>
       <div class="focus-body">
         <p class="why"><strong>Why it matters:</strong> ${esc(fillText(f.why))}</p>
         ${call ? `<div class="callout"><p class="ctitle">${esc(call.title)}</p><p>${esc(call.text)}</p></div>` : ''}
@@ -5104,20 +5220,16 @@
     const have = new Set(Object.keys(data.clubs || {}).concat(Object.keys((data.equipment && data.equipment.bag) || {})));
     return C.sortClubs([...have]).reverse();
   }
-  // Each club's typical carry: the number Practice's "Your yardages" tells him to play (the
-  // middle of his solid shots over the club's last sessions, or its pure strike when none has a
-  // carry), and for a club with no range shots, his yardage chart's.
+  // Each club's carry: the number Practice's "Your yardages" tells him to play (practiceClubs' play:
+  // the middle of his solid shots over the club's last sessions, or his yardage chart's while it
+  // stands in for the club, as in the game), and for a club with no range shots, the chart's.
   let bkCarryMemo = null;
   function bkCarries() {
     if (bkCarryMemo && bkCarryMemo.data === data) return bkCarryMemo.v;
     const v = {};
     try {
       const pc = practiceClubs();
-      Object.keys(pc).forEach((c) => {
-        const ty = pc[c].typical, ref = C.isNum(ty) ? null : C.strikeReference(pc[c].pooled, c, data.equipment);
-        const carry = C.isNum(ty) ? ty : ref && C.isNum(ref.carry) ? ref.carry : null;
-        if (C.isNum(carry) && carry > 0) v[c] = carry;
-      });
+      Object.keys(pc).forEach((c) => { const carry = pc[c].play; if (C.isNum(carry) && carry > 0) v[c] = carry; });
     } catch (e) { /* no range numbers yet */ }
     const ch = data.yardageChart;
     if (ch && ch.clubs) Object.keys(ch.clubs).forEach((c) => { const m = C.chartMid(ch.clubs[c].carry_yds); if (!v[c] && C.isNum(m) && m > 0) v[c] = m; });
@@ -6156,16 +6268,24 @@
       b.replaceWith(f);
     },
     'practice-club'(b) {
-      ui.practiceClub = b.dataset.club; ui.check = {}; renderTips();
+      ui.practiceClub = b.dataset.club; ui.check = {}; savePractice(true); renderTips();
       const card = $('#practiceCard'); if (card) card.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' });
     },
     'check-dir'(b) {
       // Update in place so typed numbers stay put.
-      ui.check = Object.assign({}, ui.check, { dir: ui.check && ui.check.dir === b.dataset.dir ? null : b.dataset.dir });
+      ui.check = Object.assign({}, ui.check, { dir: ui.check && ui.check.dir === b.dataset.dir ? null : b.dataset.dir, checked: false });
       $$('[data-action="check-dir"]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.dir === ui.check.dir)));
+      savePractice(true);
+    },
+    'check-unit'(b) {
+      // in place, like Left and Right: Toptracer's range screen shows feet; Rapsodo and Toptracer's games, yards
+      ui.check = Object.assign({}, ui.check, { unit: b.dataset.v === 'yds' ? 'yds' : 'ft', checked: false });
+      $$('[data-action="check-unit"]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === ui.check.unit)));
+      const l = $('label[for="ckOff"]'); if (l) l.textContent = `Offline (${ui.check.unit})`;
+      savePractice(true);
     },
     'check-shot'() { runCheck(); },
-    'check-clear'() { ui.check = {}; renderTips(); const f = $('#ckCarry'); if (f) f.focus(); },
+    'check-clear'() { ui.check = {}; savePractice(true); renderTips(); const f = $('#ckCarry'); if (f) f.focus(); },
     'gh-retry'() { ghError = ''; syncGoals(); },
     'reload-data'(b) { b.disabled = true; b.textContent = 'Trying again…'; fetchBundle(); },
     'open-gh'() {
@@ -6205,7 +6325,7 @@
     'goal-done'(b) { setGoalDone(b.dataset.id); },
     'goal-remove'(b) { removeGoal(b.dataset.id); },
     'practice-view'(b) {
-      ui.practiceView = b.dataset.view; ui.openTip = null; hideTip(); renderTips();
+      ui.practiceView = b.dataset.view; ui.openTip = null; hideTip(); savePractice(); renderTips();
       const hero = $('#view-tips .hero');
       if (hero && hero.getBoundingClientRect().top < 0) hero.scrollIntoView({ block: 'start' });
     },
@@ -6224,7 +6344,7 @@
       $$('[data-action="rv-marks"]').forEach((x) => { x.setAttribute('aria-pressed', String(ui.rvMarks)); x.textContent = ui.rvMarks ? 'Hide the lines' : 'Show the lines'; });
     },
     'goto-tip'(b) {
-      ui.tab = 'tips'; ui.practiceView = 'drills'; ui.openTip = b.dataset.goto; hideTip(); render();
+      ui.tab = 'tips'; ui.practiceView = 'drills'; ui.openTip = b.dataset.goto; hideTip(); savePractice(); render();
       const m = /^([\w-]+):(\d+)$/.exec(b.dataset.drill || '');
       const d = (m && document.getElementById(`drill-${m[1]}-${m[2]}`)) || (/^[\w-]+$/.test(b.dataset.goto || '') && $(`details[data-focus="${b.dataset.goto}"]`));
       if (d) d.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0);
@@ -6327,6 +6447,8 @@
   };
   let pasteTimer;
   const inputs = {
+    // the numbers typed into Check a shot are kept as he types (no redraw), so a reload keeps them
+    check() { readCheckInputs(); ui.check.checked = false; savePractice(true); },
     'bk-name'(el) { ui.book.set = Object.assign(ui.book.set || {}, { name: el.value }); },
     'bk-note'(el) { const s2 = bkState(), r = bkCur(s2); if (!r) return; r.cards[r.idx].note = el.value.slice(0, 500); bkMark(s2, r); bkStore(s2); },
     // typed yardages are kept as he types, with no redraw (see bkKeep)

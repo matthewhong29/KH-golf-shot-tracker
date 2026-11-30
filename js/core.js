@@ -513,6 +513,16 @@
     });
     return { club: club, n: b.shots.length, solid: entry.solid.length, by: b.by, carry: roundHalfEven(m.carry_yds.avg, 0), metrics: m };
   }
+  // The ball speed a pure strike needs, in whole mph as the page shows it ("93+"): the slowest
+  // pure strike's, rounded down so every pure strike reaches it. null without ball speeds.
+  function pureSpeed(ref) {
+    var b = ref && ref.metrics && ref.metrics.ball_speed_mph;
+    return b && isNum(b.min) ? Math.floor(b.min) : null;
+  }
+  // Slower than 9 in 10 of his solid shots with a club: where off-centre strikes are.
+  function slowSpeed(entry) {
+    return entry && entry.solid ? quantile(entry.solid.map(function (s) { return s.ball_speed_mph; }), 0.1) : null;
+  }
 
   // The shot replay's pin for a club: where a pure strike finishes (its carry plus
   // roll), in whole yards; without pure strikes, the middle of his shots with it.
@@ -570,8 +580,10 @@
   //   launch:     average launch of solid shots inside LAUNCH_WINDOWS
   //   contact:    9 of 10 swings solid
   // `focus` picks the one thing to work on first: contact, then direction, then
-  // launch, then distance. opts: { typical: his typical carry from more sessions than this
-  // one, to centre the zone on (the Practice tab's, so it stays put from day to day) }.
+  // launch, then distance, with `why`, the numbers behind it. Contact is the focus when the club
+  // is flagged "Needs work" for it (under 80% solid, NEEDS_WORK), the same line as the flag, so a
+  // club with no flag isn't told to fix its contact. opts: { typical: his typical carry from more
+  // sessions than this one, to centre the zone on (the Practice tab's, so it stays put from day to day) }.
   function clubGoals(entry, club, equip, opts) {
     if (!entry || !entry.shots || !entry.shots.length) return null;
     var goals = [], g = {};
@@ -604,16 +616,25 @@
     var lineText = 'Start it on line: pick a spot a few feet ahead on your target line and start the ball over it.';
     var judged = function (x) { return !!x && !x.few; }, some = goals.some(function (x) { return x.few; });
     var lf = judged(g.launch) ? launchFocus(club, g.launch) : null;
+    var flagOf = function (k) { return flags.filter(function (f) { return f.kind === k; })[0] || null; };
+    var lineWhy = function () { var f = flagOf('direction'); return f ? cap1(f.text) + '.' : g.line.n + ' of ' + g.line.of + ' finished within 10 yds of the line.'; };
     var focus;
     if (goals.every(function (x) { return x.few; })) focus = { kind: null, few: true, text: 'Too few shots with this club to judge yet: hit at least ' + GOALS.minShots + '.' };
-    else if (judged(g.contact) && !g.contact.met) focus = { kind: 'contact', text: CONTACT_FOCUS[kind] };
-    else if (judged(g.line) && !g.line.met && (g.line.n / g.line.of < 0.5 || flags.some(function (f) { return f.kind === 'direction'; }))) {
-      focus = { kind: 'direction', text: lineText };
-    } else if (lf) focus = { kind: 'launch', status: g.launch.status, text: lf };
-    else if (judged(g.carry) && !g.carry.met) focus = { kind: 'distance', text: 'Same distance every time: pick one target and land it in your carry zone.' };
-    else if (judged(g.line) && !g.line.met) focus = { kind: 'direction', text: lineText };
+    else if (judged(g.contact) && flagOf('contact')) focus = { kind: 'contact', text: CONTACT_FOCUS[kind], why: contactWhy(entry, club) };
+    else if (judged(g.line) && !g.line.met && (g.line.n / g.line.of < 0.5 || flagOf('direction'))) {
+      focus = { kind: 'direction', text: lineText, why: lineWhy() };
+    } else if (lf) focus = { kind: 'launch', status: g.launch.status, text: lf, why: 'Your average launch was ' + fmtNum(g.launch.avg, 1) + '°; the window is ' + g.launch.lo + '–' + g.launch.hi + '°.' };
+    else if (judged(g.carry) && !g.carry.met) focus = { kind: 'distance', text: 'Same distance every time: pick one target and land it in your carry zone.', why: g.carry.n + ' of ' + g.carry.of + ' landed in your ' + g.carry.lo + '–' + g.carry.hi + ' yd zone.' };
+    else if (judged(g.line) && !g.line.met) focus = { kind: 'direction', text: lineText, why: lineWhy() };
     else focus = { kind: null, text: some ? 'On target so far: a few more shots will tell the rest.' : 'Keep it going: every goal here is on target.' };
     return { focus: focus, goals: goals, ref: ref };
+  }
+  // "2 of 16 were thin or topped": a club's mis-hits by kind (thin: launched under the floor).
+  function contactWhy(entry, club) {
+    var thin = entry.mis.filter(function (s) { return isNum(s.launch_deg) && s.launch_deg < launchFloor(club); }).length, fat = entry.mis.length - thin;
+    var of = ' of ' + entry.shots.length;
+    if (thin && fat) return entry.mis.length + of + ' were mis-hits: ' + thin + ' thin or topped, ' + fat + ' fat.';
+    return (thin || fat) + of + (thin ? ' were thin or topped.' : ' were fat or mis-struck.').replace(' were', (thin || fat) === 1 ? ' was' : ' were');
   }
   // Solid contact means something different off the turf with an iron than with a long club.
   var CONTACT_FOCUS = {
@@ -643,7 +664,7 @@
 
   // Compare one live shot from the range screen with the player's numbers for
   // that club. shot: { carry_yds, ball_speed_mph, launch_deg, offline_ft }, any
-  // of them missing. Returns { verdict: 'pure' | 'good' | 'mishit' | 'keep',
+  // of them missing; offline_unit: 'yds' shows the offline in yards, as he typed it. Returns { verdict: 'pure' | 'good' | 'mishit' | 'keep',
   // title, lines: [{ key, ok: true | false | null, text }] }.
   function checkShot(entry, club, shot, equip) {
     var G = clubGoals(entry, club, equip);
@@ -651,13 +672,18 @@
     shot = shot || {};
     var ref = G.ref, lines = [], bad = 0, good = 0;
     var zone = G.goals.filter(function (g) { return g.id === 'carry'; })[0];
-    var minBs = ref && ref.metrics.ball_speed_mph ? ref.metrics.ball_speed_mph.min : null;
+    var minBs = pureSpeed(ref), slowBs = slowSpeed(entry);
     var bs = shot.ball_speed_mph, carry = shot.carry_yds, la = shot.launch_deg, off = shot.offline_ft;
     function line(key, ok, text) { lines.push({ key: key, ok: ok, text: text }); if (ok === true) good++; if (ok === false) bad++; }
+    // A pure strike's speed is the goal, but most solid shots don't reach it: a speed his solid
+    // shots usually have is a typical strike, neither good nor bad. Only one slower than 9 in 10
+    // of them is likely off-centre.
     if (isNum(bs) && isNum(minBs)) {
-      if (bs >= minBs) line('ball', true, 'Ball speed ' + fmtRaw(bs) + ' mph: pure-strike speed (' + fmtRaw(minBs) + '+).');
-      else if (bs >= 0.95 * minBs) line('ball', null, 'Ball speed ' + fmtRaw(bs) + ' mph: close to a pure strike (' + fmtRaw(minBs) + '+).');
-      else line('ball', false, 'Ball speed ' + fmtRaw(bs) + ' mph is low for a pure strike (' + fmtRaw(minBs) + '+), so it was likely off-centre.');
+      var bsTxt = 'Ball speed ' + fmtRaw(bs) + ' mph';
+      if (bs >= minBs) line('ball', true, bsTxt + ': pure-strike speed (' + minBs + '+).');
+      else if (bs >= 0.95 * minBs) line('ball', null, bsTxt + ': close to a pure strike (' + minBs + '+).');
+      else if (isNum(slowBs) && bs < slowBs) line('ball', false, bsTxt + ' is slower than 9 in 10 of your solid shots, so it was likely off-centre.');
+      else line('ball', null, bsTxt + ': a typical strike for you (a pure strike is ' + minBs + '+).');
     }
     // The zone is his typical carry; reaching his pure-strike carry (less a club's window) is
     // pure-strike distance, even past the zone.
@@ -672,15 +698,20 @@
     if (isNum(la) && win) {
       var aimFor = ' (aim for ' + win[0] + '–' + win[1] + '°)';
       if (la >= win[0] && la <= win[1]) line('launch', true, 'Launch ' + fmtRaw(la) + '°: in the ' + win[0] + '–' + win[1] + '° window.');
-      else if (la > win[1] && (kind === 'iron' || kind === 'hybrid')) line('launch', false, 'Launch ' + fmtRaw(la) + '° is high' + aimFor + ': keep your hands ahead.');
-      else if (la > win[1] && kind === 'driver' && la >= win[1] + 3) line('launch', false, 'Launch ' + fmtRaw(la) + '° is high' + aimFor + ': try teeing it a little lower.');
+      // Outside the window is something to work on, not a bad shot: it's a fault only when it's low
+      // enough to be a little thin (more than 4° under, as for pure strikes; under the floor is a mis-hit).
+      else if (la > win[1] && (kind === 'iron' || kind === 'hybrid')) line('launch', null, 'Launch ' + fmtRaw(la) + '° is high' + aimFor + ': keep your hands ahead.');
+      else if (la > win[1] && kind === 'driver' && la >= win[1] + 3) line('launch', null, 'Launch ' + fmtRaw(la) + '° is high' + aimFor + ': try teeing it a little lower.');
       else if (la > win[1]) line('launch', null, 'Launch ' + fmtRaw(la) + '° is a little high' + aimFor + ', which is fine with a ' + (kind === 'driver' ? 'driver' : 'wood') + '.');
-      else line('launch', false, 'Launch ' + fmtRaw(la) + '° is low' + aimFor + '.');
+      else if (la < win[0] - 4) line('launch', false, 'Launch ' + fmtRaw(la) + '° is low' + aimFor + ', so it was likely a little thin.');
+      else line('launch', null, 'Launch ' + fmtRaw(la) + '° is a little low' + aimFor + '.');
     }
     if (isNum(off)) {
-      var dir = off < 0 ? ' L' : off > 0 ? ' R' : '';
-      if (Math.abs(off) <= GOALS.lineFt) line('line', true, 'On line: ' + fmtRaw(Math.abs(off)) + ' ft' + dir + '.');
-      else line('line', false, fmtRaw(Math.abs(off)) + ' ft' + dir + ' (' + fmtNum(Math.abs(off) / 3, 0) + ' yds): outside the 10-yd target.');
+      // in the unit he typed it in (offline_unit 'yds': a Rapsodo screen, or Toptracer's games)
+      var dir = off < 0 ? ' L' : off > 0 ? ' R' : '', inYds = shot.offline_unit === 'yds';
+      var offTxt = inYds ? fmtRaw(roundHalfEven(Math.abs(off) / 3, 1)) + ' yds' : fmtRaw(Math.abs(off)) + ' ft';
+      if (Math.abs(off) <= GOALS.lineFt) line('line', true, 'On line: ' + offTxt + dir + '.');
+      else line('line', false, offTxt + dir + (inYds ? '' : ' (' + fmtNum(Math.abs(off) / 3, 0) + ' yds)') + ': outside the 10-yd target.');
     }
     var thin = isNum(la) && la < launchFloor(club), fat = !thin && isNum(carry) && ref && carry < 0.6 * ref.carry;
     var lowish = isNum(la) && win && la < win[0] - 4;  // low enough to be a little thin, as for pure strikes
@@ -1054,8 +1085,9 @@
       list = per('offline_ft', function (v) { return fmtDir(v / 3, 1); });
       if (list.length) text = 'Average miss: ' + list.join(' · ') + ' yds.' + note;
     } else if (kind === 'carry') {
-      list = per('carry_yds', function (v) { return fmtNum(v, 1); });
-      if (list.length) text = 'Average carry: ' + list.join(' · ') + ' yds.' + note;
+      // each club's typical carry, the middle of its solid shots in whole yards, as Practice's Your yardages says it
+      list = clubs.map(function (c) { var v = median(data[c].solid.map(function (x) { return x.carry_yds; })); return isNum(v) ? c + ' ' + fmtNum(roundHalfEven(v, 0), 0) : null; }).filter(Boolean);
+      if (list.length) text = 'Typical carry: ' + list.join(' · ') + ' yds.' + note;
     }
     return text ? { sessionId: s.id, title: 'From your last session (' + fmtDate(s.date) + ')', text: text } : null;
   }
@@ -1526,7 +1558,7 @@
     solidCount: solidCount, solidPct: solidPct, SOLID_METRIC: SOLID_METRIC, latestShotSession: latestShotSession,
     needsWork: needsWork, NEEDS_WORK: NEEDS_WORK, clubGoals: clubGoals, GOALS: GOALS, LAUNCH_WINDOWS: LAUNCH_WINDOWS,
     mergeGoals: mergeGoals, applyGoals: applyGoals,
-    bestStrikes: bestStrikes, strikeReference: strikeReference, pinFor: pinFor, pinBasis: pinBasis, bestShots: bestShots, checkShot: checkShot,
+    bestStrikes: bestStrikes, strikeReference: strikeReference, pureSpeed: pureSpeed, slowSpeed: slowSpeed, pinFor: pinFor, pinBasis: pinBasis, bestShots: bestShots, checkShot: checkShot,
     launchWindow: launchWindow, launchFocus: launchFocus, clubLoft: clubLoft, clubSpec: clubSpec, clubKind: clubKind, LAUNCH_PER_LOFT: LAUNCH_PER_LOFT,
     sessionCallout: sessionCallout, resolvePlayer: resolvePlayer, fmtHeight: fmtHeight, youtubeSearchUrl: youtubeSearchUrl,
     buildHighlights: buildHighlights, progressFor: progressFor, compareStats: compareStats, trend: trend, TREND: TREND,
