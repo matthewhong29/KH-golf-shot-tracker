@@ -874,7 +874,7 @@
   // so say how it went; otherwise it's quiet and waits a minute after a failure.
   let rkBusy = false, rkError = '', rkFailedAt = 0;
   function bkOutbox(s) {
-    return { puts: s.rounds.filter((r) => s.pending[r.id] && r.done && bkPlayed(r) > 0), dels: s.gone.slice() };
+    return { puts: s.rounds.filter((r) => s.pending[r.id] && r.done && bkPlayed(r) > 0), dels: s.gone.map((id) => ({ id, at: (s.goneAt || {})[id] || '' })) };
   }
   function bkCommitMsg(who, box, fileObj) {
     const had = Array.isArray(fileObj.stat_book_rounds) ? fileObj.stat_book_rounds : [];
@@ -883,7 +883,7 @@
       return `${had.some((x) => x && x.id === r.id) ? 'Update' : 'Add'} ${who}’s round at ${r.name} (${r.date}) from the tracker`;
     }
     if (!box.puts.length && box.dels.length === 1) {
-      const r = had.find((x) => x && x.id === box.dels[0]);
+      const r = had.find((x) => x && x.id === box.dels[0].id);
       return `Delete ${who}’s round${r ? ` at ${r.name} (${r.date})` : ''} from the tracker`;
     }
     return `Update ${who}’s rounds from the tracker`;
@@ -917,7 +917,9 @@
       if (st && Array.isArray(st.rounds)) {
         st.pending = st.pending || {};
         sent.forEach((x) => { const r = st.rounds.find((q) => q && q.id === x.id); if (!r || (r.updated || '') === x.updated) delete st.pending[x.id]; });
-        st.gone = (st.gone || []).filter((id) => box.dels.indexOf(id) < 0);
+        const sentDels = box.dels.map((d) => d.id);
+        st.gone = (st.gone || []).filter((id) => sentDels.indexOf(id) < 0);
+        if (st.goneAt) sentDels.forEach((id) => { if (st.gone.indexOf(id) < 0) delete st.goneAt[id]; });
         saveJSON(myKey, st);
       }
       saveJSON(myBundleKey, saved);
@@ -4971,9 +4973,10 @@
   // The buttons round the green, laid out as the drawing is (long at the top).
   const BK_SIDES = [['long-left', 'Long left'], ['long', 'Long'], ['long-right', 'Long right'], ['left', 'Left'], ['green', ''], ['right', 'Right'], ['short-left', 'Short left'], ['short', 'Short'], ['short-right', 'Short right']];
   const BK_PEN = { water: 'in the water', ob: 'out of bounds, played again', lost: 'lost, played again', both: 'two penalties' };
-  // This phone's rounds: { v: 2, rounds, cur, last, pending: { id: 1 }, gone: [id] }, with the
-  // rounds saved in the player's data file merged in (BK.mergeRounds). pending are rounds
-  // changed here and not in the file yet; gone, rounds deleted here and still in the file.
+  // This phone's rounds: { v: 2, rounds, cur, last, pending: { id: 1 }, gone: [id], goneAt: { id: time } },
+  // with the rounds saved in the player's data file merged in (BK.mergeRounds). pending are
+  // rounds changed here and not in the file yet; gone, rounds deleted here and still in the
+  // file, with when (goneAt), so a later change on another phone wins over the delete.
   function bkState() {
     let s = loadJSON(key('book'));
     if (!s || typeof s !== 'object' || !Array.isArray(s.rounds)) s = { v: 2, rounds: [], pending: {}, gone: [] };
@@ -4987,7 +4990,8 @@
     }
     if (!s.pending || typeof s.pending !== 'object') s.pending = {};
     if (!Array.isArray(s.gone)) s.gone = [];
-    if (bundle && BK) Object.assign(s, BK.mergeRounds(s, bundle.stat_book_rounds));
+    if (!s.goneAt || typeof s.goneAt !== 'object') s.goneAt = {};
+    if (bundle && BK) Object.assign(s, BK.mergeRounds(s, bundle.stat_book_rounds, bundle.stat_book_deleted));
     return s;
   }
   function bkStore(s) {
@@ -5270,7 +5274,7 @@
     const prev = r.cards[i - 1], next = r.cards[i + 1], day = dateParts(r.date);
     return `<button class="back" data-action="bk-home">${icon('chevron')}Rounds</button>
       ${bkAskHtml(r)}
-      ${r.reopened ? `<div class="bk-banner" role="status"><span>Changing your ${day ? `${day.mon} ${day.day} ` : ''}round</span><button class="btn small primary" data-action="bk-quit">${icon('check')}<span>Done</span></button></div>` : ''}
+      ${r.reopened ? `<div class="bk-banner" role="status"><span>Changing your ${day ? `${day.mon} ${day.day} ` : ''}round</span><button class="btn small primary" data-action="bk-done">${icon('check')}<span>Done</span></button></div>` : ''}
       <div class="bk-rh">
         <div class="bk-rh-txt"><p class="bk-rh-k">${esc(r.name)}${r.teeName ? ` · ${esc(r.teeName)} tees` : ''}</p>
           <p class="bk-rh-t">${doneCards.length ? `${bkToPar(over)} after ${plural(doneCards.length, 'hole')}` : `${plural(r.cards.length, 'hole')} to play`}</p></div>
@@ -5743,6 +5747,7 @@
     'bk-go'(b) { bkGo(+b.dataset.i); },
     'bk-finish'() { bkFinish(false); },
     'bk-quit'() { bkFinish(true); },
+    'bk-done'() { bkFinish(true); },
     'bk-card'() { const r = bkCur(bkState()); if (r) { ui.book.open = r.id; renderRounds(); window.scrollTo(0, 0); } },
     'bk-open'(b) { ui.book.open = b.dataset.id; renderRounds(); window.scrollTo(0, 0); },
     'bk-back'() { ui.book.open = null; renderRounds(); if (bkCur(bkState())) bkScroll(); else window.scrollTo(0, 0); },
@@ -5765,7 +5770,7 @@
       if (!r || !window.confirm(`Delete the round at ${r.name} on ${bkDate(r.date)}?${ghReady() ? ' It’s deleted on every phone.' : ''} This can’t be undone.`)) return;
       const inFile = bundle && Array.isArray(bundle.stat_book_rounds) && bundle.stat_book_rounds.some((x) => x && x.id === r.id);
       s.rounds = s.rounds.filter((x) => x !== r);
-      if (inFile || !s.pending[r.id]) { if (s.gone.indexOf(r.id) < 0) s.gone.push(r.id); }
+      if (inFile || !s.pending[r.id]) { if (s.gone.indexOf(r.id) < 0) s.gone.push(r.id); s.goneAt[r.id] = new Date().toISOString(); }
       delete s.pending[r.id];
       if (s.cur === r.id) s.cur = null;
       bkStore(s);

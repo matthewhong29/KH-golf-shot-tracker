@@ -178,6 +178,13 @@ function checkPlayerFile(file, playerId) {
       realRounds = data.stat_book_rounds.length;
     }
   }
+  // stat_book_deleted: rounds deleted on a phone, [{ id, at }] with the time of the delete (the
+  // page writes it, so a delete and a change on another phone are settled by which came later).
+  if (data.stat_book_deleted != null) {
+    if (!Array.isArray(data.stat_book_deleted) || data.stat_book_deleted.some((d) => !d || typeof d.id !== 'string' || !d.id || typeof d.at !== 'string' || isNaN(Date.parse(d.at)))) {
+      errors.push('"stat_book_deleted" must be a list of { "id": "<round id>", "at": "<the time it was deleted>" } (the page writes it)');
+    }
+  }
   // equipment (optional): { note, bag: { "7i": { "model": "Lynx Black Cat", "loft_deg": 33 }, ... } }
   // The page sets each club's launch target from its loft (loft_deg may be null when unknown).
   if (data.equipment != null) {

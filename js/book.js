@@ -380,14 +380,22 @@
     if (mine && mine.reopened) r.reopened = true;
     return r;
   }
+  // Rounds deleted, as the file keeps them ("stat_book_deleted": [{ id, at }], at the time of the
+  // delete), so a delete and a change on two phones are settled by which came later: { id: at }.
+  function tombs(list) {
+    var t = {};
+    (Array.isArray(list) ? list : []).forEach(function (d) { if (d && typeof d.id === 'string' && typeof d.at === 'string' && !(t[d.id] >= d.at)) t[d.id] = d.at; });
+    return t;
+  }
   // This phone's rounds after reading the file. s = { rounds, cur, pending: { id: 1 }, gone: [id] }:
   // pending are rounds changed here and not saved to the file yet, gone the ones deleted here.
   // The file's copy wins for the rest; a round changed here keeps this phone's copy unless the
   // file's was changed later (on another phone); a round the file no longer has was deleted on
-  // another phone, unless it's waiting to go up or is the one being played. Returns
+  // another phone, unless it's waiting to go up or is the one being played, and wasn't deleted
+  // (fileDeleted, the file's stat_book_deleted) after this phone last changed it. Returns
   // { rounds, pending, gone }.
-  function mergeRounds(s, fileRounds) {
-    var pending = Object.assign({}, s.pending || {}), gone = (s.gone || []).slice(), mine = {}, seen = {}, out = [];
+  function mergeRounds(s, fileRounds, fileDeleted) {
+    var pending = Object.assign({}, s.pending || {}), gone = (s.gone || []).slice(), mine = {}, seen = {}, out = [], tomb = tombs(fileDeleted);
     (s.rounds || []).forEach(function (r) { if (r && r.id) mine[r.id] = r; });
     (Array.isArray(fileRounds) ? fileRounds : []).forEach(function (f) {
       if (!okRound(f) || seen[f.id] || gone.indexOf(f.id) >= 0) return;
@@ -401,37 +409,55 @@
     });
     (s.rounds || []).forEach(function (r) {
       if (!r || !r.id || seen[r.id]) return;
-      if (pending[r.id] || (r.id === s.cur && !r.done)) out.push(r);
+      if (!(pending[r.id] || (r.id === s.cur && !r.done))) return;
+      if (tomb[r.id] && tomb[r.id] >= String(r.updated || '')) { delete pending[r.id]; return; }  // deleted on another phone after this one's change
+      out.push(r);
     });
     return { rounds: out, pending: pending, gone: gone };
   }
   function byDateId(a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0; }
-  // This phone's finished rounds (puts) and deletions (dels) written into a parsed data file:
-  // a new object, its rounds in date order, "stat_book_rounds" placed before "sessions" when
-  // it's new; null when nothing would change. A copy in the file changed later than this
-  // phone's is left as it is.
+  // This phone's finished rounds (puts) and deletions (dels: { id, at }, or an id deleted before
+  // deletes were timed) written into a parsed data file: a new object, its rounds in date order,
+  // "stat_book_rounds" placed before "sessions" when it's new, and each delete kept in
+  // "stat_book_deleted" with its time; null when nothing would change. Whichever came later
+  // wins: a copy in the file changed later than this phone's is left as it is, a round changed
+  // on another phone after this phone deleted it stays, and a round deleted after this phone's
+  // change isn't put back.
   function applyRounds(fileObj, puts, dels) {
     if (!fileObj || typeof fileObj !== 'object') return null;
     var before = Array.isArray(fileObj.stat_book_rounds) ? fileObj.stat_book_rounds : [], byId = {}, order = [];
+    var tombBefore = Array.isArray(fileObj.stat_book_deleted) ? fileObj.stat_book_deleted : [], tomb = tombs(tombBefore);
     before.forEach(function (r) { if (r && typeof r.id === 'string' && !byId[r.id]) { byId[r.id] = r; order.push(r.id); } });
-    (dels || []).forEach(function (id) { delete byId[id]; });
+    (dels || []).forEach(function (d) {
+      var id = typeof d === 'string' ? d : d && d.id, at = d && typeof d === 'object' && typeof d.at === 'string' ? d.at : '';
+      if (!id) return;
+      if (at && byId[id] && String(byId[id].updated || '') > at) return;
+      delete byId[id];
+      if (at && !(tomb[id] >= at)) tomb[id] = at;
+    });
     (puts || []).forEach(function (r) {
       if (!okRound(r)) return;
       var c = cleanRound(r), old = byId[c.id];
       if (old && String(old.updated || '') > String(c.updated || '')) return;
+      if (!old && tomb[c.id] && tomb[c.id] >= String(c.updated || '')) return;
+      delete tomb[c.id];
       if (!old && order.indexOf(c.id) < 0) order.push(c.id);
       byId[c.id] = c;
     });
     var list = order.filter(function (id) { return byId[id]; }).map(function (id) { return byId[id]; }).sort(byDateId);
-    if ('stat_book_rounds' in fileObj && JSON.stringify(list) === JSON.stringify(before)) return null;
-    if (!('stat_book_rounds' in fileObj) && !list.length) return null;
+    var gone = Object.keys(tomb).sort(function (a, b) { return tomb[a] < tomb[b] ? -1 : tomb[a] > tomb[b] ? 1 : a < b ? -1 : 1; }).map(function (id) { return { id: id, at: tomb[id] }; });
+    var sameRounds = 'stat_book_rounds' in fileObj ? JSON.stringify(list) === JSON.stringify(before) : !list.length;
+    var sameGone = 'stat_book_deleted' in fileObj ? JSON.stringify(gone) === JSON.stringify(tombBefore) : !gone.length;
+    if (sameRounds && sameGone) return null;
     var out = {}, placed = false;
+    var put = function () { out.stat_book_rounds = list; if (gone.length || 'stat_book_deleted' in fileObj) out.stat_book_deleted = gone; placed = true; };
     Object.keys(fileObj).forEach(function (k) {
-      if (k === 'stat_book_rounds') { out.stat_book_rounds = list; placed = true; return; }
-      if (k === 'sessions' && !placed) { out.stat_book_rounds = list; placed = true; }
+      if (k === 'stat_book_deleted') return;
+      if (k === 'stat_book_rounds') { put(); return; }
+      if (k === 'sessions' && !placed) put();
       out[k] = fileObj[k];
     });
-    if (!placed) out.stat_book_rounds = list;
+    if (!placed) put();
     return out;
   }
 

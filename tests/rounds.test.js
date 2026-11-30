@@ -193,3 +193,24 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
     return [0.1, 0.5, 0.9].every((t) => { const p = [near[0] + (far[0] - near[0]) * t, near[1] + (far[1] - near[1]) * t]; return sideOf(p[0] + n[0] * e, p[1] + n[1] * e) !== sideOf(p[0] - n[0] * e, p[1] - n[1] * e); });
   }), 'every corner line divides two of greenZone’s sides all along its length');
 }
+
+// Item 30: deletes carry their time, so a delete and a change on two phones are settled by which came later.
+{
+  const mk = (id, updated, o) => Object.assign({ v: 2, id, date: '2026-11-20', name: 'Sharp Park', updated, cards: [{ n: 1, par: 4, putts: 2 }] }, o || {});
+  const T1 = '2026-11-21T10:00:00.000Z', T2 = '2026-11-21T11:00:00.000Z', T3 = '2026-11-21T12:00:00.000Z';
+  const file = { personal_goals: [], stat_book_rounds: [mk('R', T2)], sessions: [] };
+  // phone A deleted R at T1; phone B changed it at T2, later: the change stays
+  eq(B.applyRounds(file, [], [{ id: 'R', at: T1 }]), null, 'a delete older than the file’s change leaves the round');
+  // phone A deleted R at T3, after B's change: it goes, and the file keeps when
+  const f1 = B.applyRounds(file, [], [{ id: 'R', at: T3 }]);
+  eq([f1.stat_book_rounds, f1.stat_book_deleted, Object.keys(f1)], [[], [{ id: 'R', at: T3 }], ['personal_goals', 'stat_book_rounds', 'stat_book_deleted', 'sessions']], 'a later delete removes it and is kept with its time, after the rounds');
+  // phone C had changed R at T2 (not sent yet) and reads the file: R was deleted later, so it doesn't come back
+  const mC = B.mergeRounds({ rounds: [mk('R', T2, { done: true })], pending: { R: 1 }, gone: [] }, f1.stat_book_rounds, f1.stat_book_deleted);
+  eq([mC.rounds.length, mC.pending], [0, {}], 'a change made before the delete doesn’t bring the round back');
+  eq(B.applyRounds(f1, [mk('R', T2)], []), null, 'and isn’t written back either');
+  // a change after the delete wins: kept on the phone, written back, and the delete forgotten
+  const mD = B.mergeRounds({ rounds: [mk('R', '2026-11-22T09:00:00.000Z', { done: true })], pending: { R: 1 }, gone: [] }, f1.stat_book_rounds, f1.stat_book_deleted);
+  const f2 = B.applyRounds(f1, mD.rounds, []);
+  eq([mD.rounds.length, f2.stat_book_rounds.map((r) => r.id), f2.stat_book_deleted], [1, ['R'], []], 'a change after the delete puts it back');
+  eq(B.applyRounds(file, [], ['R']).stat_book_rounds, [], 'a delete from before deletes were timed still deletes');
+}
