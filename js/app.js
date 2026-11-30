@@ -5052,7 +5052,6 @@
     const t = c.tee || {};
     return C.isNum(c.yds) && C.isNum(t.yds) && t.to !== 'short' ? Math.max(0, Math.round((c.yds - t.yds) / 5) * 5) : null;
   }
-  function bkAppClub(c, r) { const a = c.app || {}; return a.club || (bkSuggest(bkAppYds(c), r) || {}).c || null; }
   function bkScoreWord(score, par) { return GM && GM.scoreName ? GM.scoreName(score, par) : (score - par > 0 ? '+' : '') + (score - par); }
   function bkToPar(v) { return v === 0 ? 'Even' : (v > 0 ? '+' : '') + v; }
   // “Off the tee and approach shots”: the first as written, the rest in lower case.
@@ -5283,11 +5282,12 @@
       <div class="row-actions bk-end"><button class="btn small ${r.reopened ? 'primary' : 'ghost'}" data-action="bk-quit">${r.reopened ? `${icon('check')}<span>Done changing holes</span>` : 'End the round here'}</button></div>`;
   }
   function bkTeeHtml(r, c) {
-    const t = c.tee || {}, clubs = bkClubs(), club = t.club || '', pen = BK.teePen(c) ? t.pen : null;
+    const t = c.tee || {}, clubs = bkClubs(), club = t.club || '', pen = BK.teePen(c) ? t.pen : null, sug = club ? null : bkTeeClub(r, c);
     const res = t.to === 'short' ? 'Topped or short' : t.to ? `${t.to === 'fairway' ? 'In the fairway' : t.to === 'left' ? 'Missed left' : 'Missed right'}${C.isNum(t.yds) ? ` · ${t.yds} yds` : ''}` : '';
     return `<section class="bk-sec" aria-labelledby="bkTeeH">
       <h4 id="bkTeeH">Off the tee</h4>
-      <div class="chips bk-clubs" role="group" aria-label="Club off the tee">${clubs.map((k) => bkPick('bk-tclub', k, esc(k), club === k)).join('')}</div>
+      ${sug ? `<p class="bk-hint">Tap the club you hit${C.isNum(sug.n) ? ` (${esc(sug.c)} on hole ${sug.n})` : ` (${esc(sug.c)}?)`}.</p>` : ''}
+      <div class="chips bk-clubs" role="group" aria-label="Club off the tee">${clubs.map((k) => bkPick('bk-tclub', k, esc(k), club === k, sug && sug.c === k ? ' data-sug="1"' : '')).join('')}</div>
       ${bkDriveSvg(c)}
       <p class="bk-res" aria-live="polite">${res || pen ? `${esc(res || 'Off the tee')}${club ? ` · ${esc(club)}` : ''}${pen ? ` · ${BK_PEN[pen] || 'a penalty'}` : ''}` : 'Tap where the drive finished.'}</p>
       <div class="chips bk-zones" role="group" aria-label="Where the drive finished">
@@ -5316,7 +5316,7 @@
     </svg>`;
   }
   function bkAppHtml(c, r) {
-    const a = c.app || {}, yds = bkAppYds(c), club = bkAppClub(c, r) || '', clubs = bkClubs();
+    const a = c.app || {}, yds = bkAppYds(c), club = a.club || '', clubs = bkClubs(), sug = club ? null : bkSuggest(yds, r), air = bkAir(r);
     const fringe = a.to && a.to !== 'green' && !(c.chips || 0) && !(c.sand || 0) && c.putts > 0;
     const res = a.holed ? 'Holed it!' : a.to === 'green' ? 'On the green' : a.to ? `Missed ${a.to.replace('-', ' and ')}${a.sand ? ', in a bunker' : ''}${fringe ? ' · putted from the fringe, so it counts as on' : ''}` : '';
     return `<section class="bk-sec" aria-labelledby="bkAppH">
@@ -5326,7 +5326,8 @@
         <label class="bk-ydsv"><input type="number" inputmode="numeric" min="0" max="700" value="${C.isNum(yds) ? yds : ''}" placeholder="–" data-change="bk-ayds" aria-label="The ${c.par === 3 ? 'tee shot’s' : 'approach’s'} yardage"><span>yds</span></label>
         <button type="button" class="bk-sb" data-action="bk-ayds" data-d="5" aria-label="5 yds more">+</button>
       </div>
-      <div class="chips bk-clubs" role="group" aria-label="Club">${clubs.map((k) => bkPick('bk-aclub', k, esc(k), club === k)).join('')}</div>
+      <p class="bk-hint" data-live="sug">${sug ? `Suggested: ${esc(sug.c)}, your typical carry ${sug.base} yds${air > 1.005 ? ` (about ${sug.carry} here, in the thin air)` : ''}. Tap the club you hit.` : 'Tap the club you hit.'}</p>
+      <div class="chips bk-clubs" role="group" aria-label="Club">${clubs.map((k) => bkPick('bk-aclub', k, esc(k), club === k, sug && sug.c === k ? ' data-sug="1"' : '')).join('')}</div>
       ${bkGreenSvg(c)}
       <p class="bk-res" aria-live="polite">${res ? esc(res) + (club && !a.holed ? ` · ${esc(club)}` : '') : 'Tap where it finished: on the green, or off it.'}</p>
       <div class="chips bk-zones" role="group" aria-label="Where it finished">
@@ -5374,7 +5375,7 @@
   // Each row of clubs scrolled so the one picked shows.
   function bkClubsInView() {
     $$('.bk-clubs').forEach((row) => {
-      const on = row.querySelector('[aria-pressed="true"]');
+      const on = row.querySelector('[aria-pressed="true"]') || row.querySelector('[data-sug]');
       if (on && row.scrollWidth > row.clientWidth) row.scrollLeft = Math.max(0, on.offsetLeft - row.offsetLeft - (row.clientWidth - on.offsetWidth) / 2);
     });
   }
@@ -5459,30 +5460,29 @@
     if (!b.width || !b.height) return null;
     return { x: (e.clientX - b.left) / b.width * W, y: (e.clientY - b.top) / b.height * H };
   }
+  // The club to suggest off the tee (shown, not saved till he taps it): the one he hit off the
+  // last tee before this hole, or the driver.
   function bkTeeClub(r, c) {
-    if ((c.tee || {}).club) return c.tee.club;
-    const last = r.cards.slice(0, r.idx).reverse().find((x) => x.tee && x.tee.club);
-    return last ? last.tee.club : bkClubs().indexOf('Driver') >= 0 ? 'Driver' : null;
+    const last = r.cards.slice(0, r.idx).reverse().find((x) => x.par >= 4 && x.tee && x.tee.club);
+    return last ? { c: last.tee.club, n: last.n } : bkClubs().indexOf('Driver') >= 0 ? { c: 'Driver' } : null;
   }
   function bkSetDrive(c, r, to, x, yds) {
     const t = Object.assign({}, c.tee);
     t.to = to;
     t.x = C.isNum(x) ? x : null;
     if (yds !== undefined) t.yds = yds;
-    t.club = bkTeeClub(r, c);
     c.tee = t;
   }
   // Where the approach finished: on the green (no chips or bunker shot needed) or off it
   // (one chip, unless he's marked them himself), and the yardage and club shown, kept.
   function bkSetGreen(c, to, x, y) {
-    const a = Object.assign({}, c.app), yds = bkAppYds(c), club = bkAppClub(c);
+    const a = Object.assign({}, c.app), yds = bkAppYds(c);
     a.to = to;
     a.x = C.isNum(x) ? x : null;
     a.y = C.isNum(y) ? y : null;
     a.holed = false;
     if (to === 'green') a.sand = false;
     if (!C.isNum(a.yds) && C.isNum(yds)) a.yds = yds;
-    if (!a.club && club) a.club = club;
     c.app = a;
     const mine = c.set || {};
     if (!mine.chips) c.chips = to === 'green' || a.sand ? 0 : 1;
@@ -5540,13 +5540,13 @@
         bkSetDrive(c, r, v, v === 'left' ? -0.62 : v === 'right' ? 0.62 : v === 'fairway' ? 0 : null, v === 'short' ? null : undefined);
       });
     },
-    'bk-tclub'(b) { bkEdit((c) => { c.tee = Object.assign({}, c.tee, { club: b.dataset.v }); }); },
+    'bk-tclub'(b) { bkEdit((c) => { c.tee = Object.assign({}, c.tee, { club: (c.tee || {}).club === b.dataset.v ? null : b.dataset.v }); }); },
     'bk-tpen'(b) { bkEdit((c) => BK.setTeePen(c, b.dataset.v)); },
     'bk-ayds'(b) {
       const d = +b.dataset.d;
       bkEdit((c) => { const y = bkAppYds(c); c.app = Object.assign({}, c.app, { yds: Math.max(0, (C.isNum(y) ? y : c.par === 3 ? 150 : 140) + d) }); });
     },
-    'bk-aclub'(b) { bkEdit((c) => { c.app = Object.assign({}, c.app, { club: b.dataset.v }); }); },
+    'bk-aclub'(b) { bkEdit((c) => { c.app = Object.assign({}, c.app, { club: (c.app || {}).club === b.dataset.v ? null : b.dataset.v }); }); },
     'bk-green'(b, e) {
       const p = bkTap(b, e, BK_GR.w, BK_GR.h);
       if (!p) return;
