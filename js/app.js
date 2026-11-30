@@ -1902,8 +1902,6 @@
     const clubs = C.sortClubs(Object.keys(entries));
     const hl = C.buildHighlights(sc.sessions, baselineSession());
     const dispClubs = clubs.filter((c) => dispPoints(entries[c]).length);
-    if (ui.dispClub !== 'All' && dispClubs.indexOf(ui.dispClub) < 0) ui.dispClub = 'All';
-    const single = dispClubs.length === 1 ? dispClubs[0] : (ui.dispClub !== 'All' ? ui.dispClub : null);
     const missRows = clubs.map((c) => ({ club: c, e: entries[c], st: C.summarize(entries[c].solid, 'offline_ft') })).filter((r) => r.st.n);
     const notes = sc.session ? C.asList(sc.session.coaching_notes) : [];
     const hasMis = clubs.some((c) => entries[c].mis.length), hasOut = clubs.some((c) => entries[c].outliers.length);
@@ -1920,32 +1918,9 @@
       return `<button class="chip${nw ? ' nw' : ''}" data-action="stat-club" data-club="${esc(c)}" aria-pressed="${c === ui.statClub}"${nw ? ` aria-label="${esc(c)}, needs work"` : ''}>${esc(c)}${nw ? '<span class="nw-dot" aria-hidden="true"></span>' : ''}</button>`;
     }).join('');
 
-    let disp = '';
-    if (dispClubs.length) {
-      let inner;
-      if (single) {
-        const e = entries[single];
-        const car = C.summarize(e.solid, 'carry_yds'), off = C.summarize(e.solid, 'offline_ft');
-        const spread = C.isNum(off.min) ? off.max - off.min : null;
-        const miss = dirSplit(off.avg / 3, 'yds', 1);
-        inner = `<div class="kpis four">
-            ${kpi({ label: 'Shots', value: String(e.shots.length), sub: [e.mis.length ? `${C.solidCount(e)} solid · ${plural(e.mis.length, 'mis-hit')}` : '', e.outliers.length ? plural(e.outliers.length, 'outlier') : ''].filter(Boolean).join(' · ') || C.clubName(single, data.clubs) })}
-            ${kpi({ label: 'Average carry', value: car.n ? C.fmtNum(car.avg, 1) : '—', unit: car.n ? 'yds' : '', sub: car.n ? `${C.fmtRange(car.min, car.max)} yds` : 'all mis-hits' })}
-            ${kpi({ label: 'Average miss', value: miss.value, unit: miss.unit, sub: C.isNum(off.avg) ? `${dirU(off.avg, 'ft', 1)} on the screen` : '' })}
-            ${kpi({ label: 'Left to right spread', value: C.isNum(spread) ? C.fmtNum(spread / 3, 1) : '—', unit: C.isNum(spread) ? 'yds' : '', sub: C.isNum(spread) ? `${C.fmtRange(off.min, off.max, true)} ft` : '' })}
-          </div><div class="chart" id="dispChart"></div>`;
-      } else {
-        inner = `<div class="facets" id="facets">${facetsHtml(entries, dispClubs)}</div>`;
-      }
-      const shotsForTable = single ? entries[single].shots : [].concat(...clubs.map((c) => entries[c].shots));
-      const misSet = new Set([].concat(...clubs.map((c) => entries[c].mis))), outSet = new Set([].concat(...clubs.map((c) => entries[c].outliers)));
-      disp = `<h2>Dispersion</h2><div class="card">
-        ${dispClubs.length > 1 ? `<div class="chips" role="group" aria-label="Club">${['All'].concat(dispClubs).map((c) => `<button class="chip" data-action="disp-club" data-club="${esc(c)}" aria-pressed="${c === (single || 'All')}">${c === 'All' ? 'All clubs' : esc(c)}</button>`).join('')}</div>` : ''}
-        ${inner}
-        <p class="hint">${single ? '' : 'Each panel is one club, all drawn to the same scale. '}Up is carry in yards; across is yards left or right of the target line. The cross is the average of solid shots${hasOut ? ', leaving out outliers' : ''}. The pale green band is a 30-yard-wide fairway.${hasMis ? ' Hollow dots are likely mis-hits.' : ''}${hasOut ? ' Ringed dots are outliers: solid, but far off the usual carry.' : ''}</p>
-        <details class="more"><summary>Show as a table</summary>${shotTable(shotsForTable, misSet, outSet)}</details>
-      </div>`;
-    }
+    // What the cards drawn on their own (a club chip, a dispersion chip) need: kept until the next render.
+    statsCtx = { sc, entries, clubs, dispClubs, hasMis, hasOut };
+    const disp = dispClubs.length ? `<h2>Dispersion</h2><div class="card" id="dispCard">${dispCardHtml()}</div>` : '';
 
     el.innerHTML = `
       <div class="filters"><label for="scope">Session</label><select id="scope" data-change="scope">${scopeOptions(sc.id)}</select></div>
@@ -1956,7 +1931,7 @@
       <div class="card">
         <div class="chips" role="group" aria-label="Club">${clubChips}</div>
         ${clubs.some((c) => flagsBy[c].length) ? '<p class="nw-key"><span class="nw-dot" aria-hidden="true"></span> marks a club that needs work</p>' : ''}
-        ${clubCard(entries, ui.statClub, sc.id === 'all', sc.session)}
+        <div id="clubCardBox">${clubCard(entries, ui.statClub, sc.id === 'all', sc.session)}</div>
         <details class="more"><summary>Compare all clubs in one table</summary>${matrixTable(entries, clubs)}</details>
       </div>` : ''}
       <h2>Carry gapping</h2>
@@ -1970,9 +1945,61 @@
     const cw = measureCharts({ gap: '#gapChart', disp: '#dispChart', facet: '#facets [data-facet]', miss: '#missChart', rp: '#replay .rp-stage' });
     rpMount(replayItems, entries, cw.rp);
     drawGap($('#gapChart'), entries, clubs, cw.gap);
-    if ($('#dispChart')) drawDispersion($('#dispChart'), entries[single], single, cw.disp);
-    if ($('#facets')) drawFacets($('#facets'), entries, dispClubs, cw.facet);
+    drawDispCharts(cw);
     if ($('#missChart')) drawMiss($('#missChart'), missRows, dirFlagged, cw.miss);
+  }
+  let statsCtx = null;
+  function dispSingle() {
+    const x = statsCtx, d = x.dispClubs;
+    if (ui.dispClub !== 'All' && d.indexOf(ui.dispClub) < 0) ui.dispClub = 'All';
+    return d.length === 1 ? d[0] : (ui.dispClub !== 'All' ? ui.dispClub : null);
+  }
+  // The dispersion card: a club's chart with its numbers, or a panel for every club.
+  function dispCardHtml() {
+    const { entries, clubs, dispClubs, hasMis, hasOut } = statsCtx, single = dispSingle();
+    let inner;
+    if (single) {
+      const e = entries[single];
+      const car = C.summarize(e.solid, 'carry_yds'), off = C.summarize(e.solid, 'offline_ft');
+      const spread = C.isNum(off.min) ? off.max - off.min : null;
+      const miss = dirSplit(off.avg / 3, 'yds', 1);
+      inner = `<div class="kpis four">
+          ${kpi({ label: 'Shots', value: String(e.shots.length), sub: [e.mis.length ? `${C.solidCount(e)} solid · ${plural(e.mis.length, 'mis-hit')}` : '', e.outliers.length ? plural(e.outliers.length, 'outlier') : ''].filter(Boolean).join(' · ') || C.clubName(single, data.clubs) })}
+          ${kpi({ label: 'Average carry', value: car.n ? C.fmtNum(car.avg, 1) : '—', unit: car.n ? 'yds' : '', sub: car.n ? `${C.fmtRange(car.min, car.max)} yds` : 'all mis-hits' })}
+          ${kpi({ label: 'Average miss', value: miss.value, unit: miss.unit, sub: C.isNum(off.avg) ? `${dirU(off.avg, 'ft', 1)} on the screen` : '' })}
+          ${kpi({ label: 'Left to right spread', value: C.isNum(spread) ? C.fmtNum(spread / 3, 1) : '—', unit: C.isNum(spread) ? 'yds' : '', sub: C.isNum(spread) ? `${C.fmtRange(off.min, off.max, true)} ft` : '' })}
+        </div><div class="chart" id="dispChart"></div>`;
+    } else {
+      inner = `<div class="facets" id="facets">${facetsHtml(entries, dispClubs)}</div>`;
+    }
+    const shotsForTable = single ? entries[single].shots : [].concat(...clubs.map((c) => entries[c].shots));
+    const misSet = new Set([].concat(...clubs.map((c) => entries[c].mis))), outSet = new Set([].concat(...clubs.map((c) => entries[c].outliers)));
+    return `${dispClubs.length > 1 ? `<div class="chips" role="group" aria-label="Club">${['All'].concat(dispClubs).map((c) => `<button class="chip" data-action="disp-club" data-club="${esc(c)}" aria-pressed="${c === (single || 'All')}">${c === 'All' ? 'All clubs' : esc(c)}</button>`).join('')}</div>` : ''}
+      ${inner}
+      <p class="hint">${single ? '' : 'Each panel is one club, all drawn to the same scale. '}Up is carry in yards; across is yards left or right of the target line. The cross is the average of solid shots${hasOut ? ', leaving out outliers' : ''}. The pale green band is a 30-yard-wide fairway.${hasMis ? ' Hollow dots are likely mis-hits.' : ''}${hasOut ? ' Ringed dots are outliers: solid, but far off the usual carry.' : ''}</p>
+      <details class="more"><summary>Show as a table</summary>${shotTable(shotsForTable, misSet, outSet)}</details>`;
+  }
+  function drawDispCharts(cw) {
+    const single = dispSingle();
+    if ($('#dispChart')) drawDispersion($('#dispChart'), statsCtx.entries[single], single, cw.disp);
+    if ($('#facets')) drawFacets($('#facets'), statsCtx.entries, statsCtx.dispClubs, cw.facet);
+  }
+  // A dispersion chip draws only its card again (its table stays open or shut), so the replay keeps
+  // playing and the page stays where it is.
+  function renderDispCard() {
+    const card = $('#dispCard');
+    if (!card || !statsCtx) { renderStats(); return; }
+    const open = !!$('details.more[open]', card);
+    card.innerHTML = dispCardHtml();
+    if (open) { const d = $('details.more', card); if (d) d.open = true; }
+    drawDispCharts(measureCharts({ disp: '#dispChart', facet: '#facets [data-facet]' }));
+  }
+  // A club chip (or a "needs work" row) draws only the club's card; the chips change in place.
+  function renderClubCard() {
+    const box = $('#clubCardBox');
+    if (!box || !statsCtx) { renderStats(); return; }
+    $$('[data-action="stat-club"]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.club === ui.statClub)));
+    box.innerHTML = clubCard(statsCtx.entries, ui.statClub, statsCtx.sc.id === 'all', statsCtx.sc.session);
   }
   // The dispersion chart as a table, in the chart's units (yards), three columns so it fits a
   // phone: the club and time, the carry (with "mis-hit" or "outlier" under it) and the offline.
@@ -6142,8 +6169,8 @@
     'bk-sync'() { rkError = ''; syncRounds(true); },
     // a copy in the data file's format (rounds and all), which Import JSON takes back
     'bk-export'() { download(exportName('.json'), JSON.stringify(exportObject(), null, 2), 'application/json'); },
-    'disp-club'(b) { ui.dispClub = b.dataset.club; renderStats(); },
-    'stat-club'(b) { ui.statClub = b.dataset.club; renderStats(); },
+    'disp-club'(b) { ui.dispClub = b.dataset.club; renderDispCard(); },
+    'stat-club'(b) { ui.statClub = b.dataset.club; renderClubCard(); },
     // The replay updates in place, so a shot that's playing keeps playing.
     'rp-play'() { rpToggle(); },
     'rp-step'(b) {
@@ -6347,7 +6374,7 @@
       gmDraw();
     },
     'focus-club'(b) {
-      ui.statClub = b.dataset.club; renderStats();
+      ui.statClub = b.dataset.club; renderClubCard();
       const sec = $('#clubSection'); if (sec) sec.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' });
     },
     'goals-edit'() { ui.goalsEdit = true; renderGoals(); const t = $('#goalText'); if (t) t.focus(); },
