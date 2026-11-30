@@ -910,7 +910,7 @@
       const l = loadJSON(LS + '.' + p.id + '.local'), bk = loadJSON(LS + '.' + p.id + '.book');
       const g = l && typeof l === 'object' && l.goals && typeof l.goals === 'object' ? l.goals : {};
       const goals = (Array.isArray(g.added) ? g.added.length : 0) + Object.keys(g.edits || {}).length + (Array.isArray(g.removed) ? g.removed.length : 0);
-      const sessions = l && Array.isArray(l.sessions) ? l.sessions.length : 0;
+      const sessions = (l && Array.isArray(l.sessions) ? l.sessions.length : 0) + (l && l.edits && typeof l.edits === 'object' ? Object.keys(l.edits).length : 0);
       const rounds = bk && Array.isArray(bk.rounds) ? (bk.v !== 2 ? bk.rounds.length : Object.keys(bk.pending || {}).length + (Array.isArray(bk.gone) ? bk.gone.length : 0)) : 0;
       return goals + sessions + rounds > 0;
     });
@@ -6340,7 +6340,11 @@
     'export-csv'() { exportCSV(); },
     'import-json'() { $('#importFile').click(); },
     'reset-local'() {
-      if (!confirm(`Discard every change made on this device to ${playerName()}’s data (added, edited and deleted sessions, and settings) and go back to the data file?`)) return;
+      // Says what goes, goal changes not saved to the data file yet among them.
+      const c = localCounts(), what = [c.added ? `${plural(c.added, 'session')} added` : '', c.edited ? `${plural(c.edited, 'session')} edited` : '',
+        c.hidden ? `${plural(c.hidden, 'session')} deleted` : '', c.other ? plural(c.other, 'setting') : '',
+        c.goals ? `${plural(c.goals, 'goal change')} not saved to the data file yet (${c.goals === 1 ? 'it' : 'they'}’ll be lost)` : ''].filter(Boolean);
+      if (!confirm(`Discard every change made on this device to ${playerName()}’s data and go back to the data file? That’s ${what.length > 1 ? what.slice(0, -1).join(', ') + ' and ' + what[what.length - 1] : what[0] || 'nothing'}.`)) return;
       local = emptyLocal(); saveLocal(); ui.sessionId = null; refresh(); toast('Local changes reset');
     }
   };
