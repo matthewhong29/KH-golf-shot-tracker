@@ -1863,6 +1863,10 @@
   }
   const FEW_CARRIES = 4;  // fewer solid shots with a carry than this, and the typical carry says how many
   function fewCarries(sel) { return sel.carries < FEW_CARRIES ? ` from ${sel.carries === 1 ? 'just 1 shot' : `only ${sel.carries} shots`} so far` : ''; }
+  // A pure strike from only a few shots (the top quarter of 12 or fewer) says how many, so it doesn't
+  // look as sure as one from 16.
+  const FEW_PURE = 4;
+  function pureFrom(r) { return r && r.n < FEW_PURE ? `\u00a0from\u00a0${plural(r.n, 'shot')}` : ''; }
   function chartNum(v) { return Array.isArray(v) ? `${C.fmtRaw(v[0])}–${C.fmtRaw(v[1])}` : C.isNum(v) ? C.fmtRaw(v) : ''; }
   // "May 1" or "May 3–Aug 16": the dates of a club's sessions
   function dateSpan(sessions) {
@@ -1909,7 +1913,7 @@
     const win = C.launchWindow(c, data.equipment);
     const flags = C.needsWork(e);
     const aim = [];
-    if (zone) aim.push(['flag', 'Distance', 'The same distance every time', `${zone.lo}–${zone.hi} yds`, `your typical ${zone.typical} yds${C.isNum(sel.typical) ? fewCarries(sel) : ''}${r ? ` · pure strike about ${r.carry}` : ''}`]);
+    if (zone) aim.push(['flag', 'Distance', 'The same distance every time', `${zone.lo}–${zone.hi} yds`, `your typical ${zone.typical} yds${C.isNum(sel.typical) ? fewCarries(sel) : ''}${r ? ` · pure strike about ${r.carry}${pureFrom(r)}` : ''}`]);
     if (m.ball_speed_mph) aim.push(['bolt', 'Ball speed', 'Shows a centred strike', `${Math.floor(m.ball_speed_mph.min)}+ mph`, `your pure strikes: ${C.fmtRange(m.ball_speed_mph.min, m.ball_speed_mph.max)} mph`]);
     if (win) aim.push(['launch', 'Launch', 'How steeply it starts', `${win[0]}–${win[1]}°`, m.launch_deg ? `your pure strikes: about ${C.fmtNum(m.launch_deg.avg, 0)}°` : '']);
     aim.push(['line', 'On line', 'Left or right of target', 'within 10 yds', '30 ft or less on the screen']);
@@ -2092,10 +2096,10 @@
     const charted = clubs.filter((c) => pc[c].chart);
     const rows = clubs.map((c) => {
       const e = pc[c].entry, r = refs[c], ty = pc[c].typical, nw = C.needsWork(e).length, ch = pc[c].chart;
-      let sub = [r ? `pure strike\u00a0${r.carry}` : '', r && r.metrics.ball_speed_mph ? `${Math.floor(r.metrics.ball_speed_mph.min)}+\u00a0mph ball\u00a0speed` : '',
+      let sub = [r ? `pure strike\u00a0${r.carry}${pureFrom(r)}` : '', r && r.metrics.ball_speed_mph ? `${Math.floor(r.metrics.ball_speed_mph.min)}+\u00a0mph ball\u00a0speed` : '',
         pc[c].carries < FEW_CARRIES ? `only ${plural(pc[c].carries, 'solid shot')} with a carry so far` : ''].filter(Boolean).join(' · ');
       // A club the chart stands in for leads with the chart's number; the older range numbers go under it, dated.
-      if (ch) sub = `Range, ${dateSpan(pc[c].sessions)}: ${[C.isNum(ty) ? `typical\u00a0${ty}${fewCarries(pc[c])}` : '', r ? `pure strike\u00a0${r.carry}` : ''].filter(Boolean).join(' · ')}`;
+      if (ch) sub = `Range, ${dateSpan(pc[c].sessions)}: ${[C.isNum(ty) ? `typical\u00a0${ty}${fewCarries(pc[c])}` : '', r ? `pure strike\u00a0${r.carry}${pureFrom(r)}` : ''].filter(Boolean).join(' · ')}`;
       const big = ch ? C.chartMid(ch.carry_yds) : C.isNum(ty) ? ty : r ? r.carry : null;
       const bigTxt = ch ? `${chartNum(ch.carry_yds)} <span class="yr-u">yds · your chart</span>` : big != null ? `${big} <span class="yr-u">yds</span>` : '—';
       return `<li><button class="yard-row" data-action="practice-club" data-club="${esc(c)}" aria-pressed="${c === ui.practiceClub}">
