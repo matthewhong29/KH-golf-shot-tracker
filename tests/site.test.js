@@ -55,3 +55,6 @@ const css = (html.match(/<style>([\s\S]*?)<\/style>/) || ['', ''])[1];
 
 // On a phone a control reached with the keyboard stops above the bottom tab bar.
 ok(/@media \(max-width:1023px\)\{html\{scroll-padding-bottom:calc\(88px \+ env\(safe-area-inset-bottom\)\)\}\}/.test(css), 'phones keep focus clear of the tab bar (scroll-padding-bottom)');
+
+// Smooth scrolling only when the phone isn't set to reduce motion (as the drill animations do).
+ok(!/behavior: 'smooth'/.test(app) && (app.match(/behavior: REDUCED \? 'auto' : 'smooth'/g) || []).length >= 3, 'every smooth scroll checks prefers-reduced-motion');

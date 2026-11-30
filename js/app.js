@@ -1839,7 +1839,7 @@
     const off = ck.off == null ? null : (ck.dir === 'L' ? -Math.abs(ck.off) : Math.abs(ck.off));
     ck.result = C.checkShot(sel.pooled, c, { carry_yds: ck.carry, ball_speed_mph: ck.ball, launch_deg: ck.launch, offline_ft: off }, data.equipment);
     renderTips();
-    const r = $('#checkResult'); if (r) r.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const r = $('#checkResult'); if (r) r.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'center' });
   }
   function checkResultHtml(r) {
     const good = r.verdict === 'pure' || r.verdict === 'good';
@@ -5822,7 +5822,7 @@
     },
     'focus-club'(b) {
       ui.statClub = b.dataset.club; renderStats();
-      const sec = $('#clubSection'); if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const sec = $('#clubSection'); if (sec) sec.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' });
     },
     'goals-edit'() { ui.goalsEdit = true; renderGoals(); const t = $('#goalText'); if (t) t.focus(); },
     'goals-close'() { ui.goalsEdit = false; renderGoals(); },
@@ -5861,7 +5861,7 @@
     },
     'practice-club'(b) {
       ui.practiceClub = b.dataset.club; ui.check = {}; renderTips();
-      const card = $('#practiceCard'); if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const card = $('#practiceCard'); if (card) card.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' });
     },
     'check-dir'(b) {
       // Update in place so typed numbers stay put.
