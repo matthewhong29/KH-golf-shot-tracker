@@ -670,6 +670,14 @@ nav.tabs.compact button:not([aria-selected="true"]) .tl{position:absolute;width:
 .yard-row.old .yr-carry,.yard-row.old .yr-u,.yard-row.old .yr-pn{color:var(--muted)}
 .yard-row.old .yr-typ{background:var(--muted)}
 .yard-row.old .yr-pure{background:var(--border-strong)}
+/* Very narrow (a phone zoomed to 200%): the club badge and the chevron share the top line and the
+   numbers get the row's full width under them; the Needs work pill may wrap rather than spill out. */
+@media (max-width:299px){
+  .yard-row,.yc-row{flex-wrap:wrap;row-gap:8px}
+  .yard-row .yr-main,.yc-row .yr-main{order:3;flex-basis:100%}
+  .yard-row .chev{margin-left:auto}
+  .yard-row .nw-pill{max-width:100%;white-space:normal}
+}
 .yc-row{display:flex;align-items:center;gap:14px;padding:10px 4px;border-top:1px solid var(--line)}
 .yc-row:first-child{border-top:0}
 .yc-row .yr-carry{font-size:1.3rem}
@@ -915,6 +923,7 @@ nav.tabs.compact button:not([aria-selected="true"]) .tl{position:absolute;width:
 .rv-fixn{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:10px;background:var(--g100);color:var(--g700);font-weight:800;font-size:16px}
 .rv-fixt{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:8px;font-size:17px;font-weight:650}
 .rv-fixt .btn .ico{width:18px;height:18px}
+.rv-fixt .btn{max-width:100%}
 .rv-film{padding:0;overflow:hidden}
 .rv-film>summary{list-style:none;display:flex;align-items:center;gap:12px;padding:14px 18px;min-height:66px;cursor:pointer;font-weight:700;font-size:1.1rem;transition:background-color .15s}
 @media (hover:hover){.rv-film>summary:hover{background:var(--surface-2)}}
