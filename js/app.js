@@ -1430,7 +1430,7 @@
     let target, now;
     if (g.id === 'carry') { target = `${g.lo}–\u2060${g.hi} yds`; now = `${g.n} of ${plural(g.of, 'shot')} landed in it (goal: 7 of 10)`; }
     else if (g.id === 'line') { target = 'Within 10 yds of your target'; now = `${g.n} of ${plural(g.of, 'shot')} (goal: 8 of 10)`; }
-    else if (g.id === 'launch') { target = `${g.lo}–\u2060${g.hi}°`; now = `${C.fmtNum(g.avg, 1)}° average${g.status === 'high' ? ', a bit high' : g.status === 'low' ? ', a bit low' : ''}`; }
+    else if (g.id === 'launch') { target = `${g.lo}–\u2060${g.hi}°`; now = `${C.fmtNum(g.avg, 1)}° average${g.status === 'high' ? `, ${C.fmtNum(g.avg - g.hi, 1)}° above the window` : g.status === 'low' ? `, ${C.fmtNum(g.lo - g.avg, 1)}° below the window` : ''}`; }
     else { target = '9 of 10 swings'; now = `${g.n} of ${g.of} solid`; }
     const note = g.id === 'carry' ? `<span class="g-note">The same distance every time: within ${Math.round((g.hi - g.lo) / 2)} yds of your typical ${g.typical}.${C.isNum(g.pureCarry) ? ` A pure strike carries about ${g.pureCarry}.` : ''}</span>` : '';
     // The state sits in the top corner and the words wrap round it, so a narrow phone keeps the width.
