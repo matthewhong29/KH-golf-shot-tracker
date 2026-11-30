@@ -1514,12 +1514,18 @@
   // judged club by club over the clubs hit both times (GolfCore.rateChange), so a day of
   // mostly hybrids isn't set against a day of mostly wedges, and only a change bigger than
   // the luck of a few shots gets an arrow.
+  // It must have 5 or more full swings with a club this one has, as the default session pick wants 5
+  // shots (one 9 iron recalled from memory isn't a session to measure against).
   function prevShotSession(s) {
     if (!s) return null;
-    const list = data.sessions.filter((x) => shotCount(x)).sort(C.compareSessions);
-    const i = list.findIndex((x) => x.id === s.id);
-    if (i < 1) return null;
-    return { session: list[i - 1] };
+    const list = data.sessions.slice().sort(C.compareSessions), i = list.findIndex((x) => x.id === s.id);
+    const count = (x) => { const o = {}; C.fullSwings(C.sessionShots(x)).forEach((y) => { o[y.club] = (o[y.club] || 0) + 1; }); return o; };
+    const mine = count(s);
+    for (let j = i - 1; j >= 0; j--) {
+      const c = count(list[j]);
+      if (Object.keys(c).some((k) => mine[k] && c[k] >= 5)) return { session: list[j] };
+    }
+    return null;
   }
   // Each shot of a session as { club, ok } for a rate: solid contact, or on line (solid shots).
   function rateShots(s, kind) {
@@ -1530,9 +1536,12 @@
   function rateDelta(prev, cur, kind) {
     const rc = C.rateChange(rateShots(prev.session, kind), rateShots(cur, kind)), ps = prev.session;
     // Another session the same day is "your earlier session that day"; a day with several gets its device and clubs.
-    const sameDay = data.sessions.filter((x) => x.date === ps.date).length > 1;
-    const when = ps.date === cur.date ? 'your earlier session that day'
-      : C.fmtDate(ps.date, { short: true }) + (sameDay ? ` (${[C.shortDevice(ps.device), sessTag(ps)].filter(Boolean).join(' ')})` : '');
+    // A date that's only roughly known (M2's August sessions) is named by its month, never "that day".
+    const sameDay = data.sessions.filter((x) => x.date === ps.date).length > 1, rough = dateApprox(ps) || dateApprox(cur);
+    const month = (x) => { const m = /^(\d{4})-(\d{2})/.exec(x.date || ''); return m ? `${MONTHS[+m[2] - 1]} ${m[1]}` : ''; };
+    const when = rough && ps.date === cur.date ? `your ${C.shortDevice(ps.device)} session before this one (${month(ps)})`
+      : ps.date === cur.date ? 'your earlier session that day'
+        : (dateApprox(ps) ? month(ps) : C.fmtDate(ps.date, { short: true })) + (sameDay ? ` (${[C.shortDevice(ps.device), sessTag(ps)].filter(Boolean).join(' ')})` : '');
     if (!rc) return null;
     const same = rc.clubs.length < new Set(C.sessionShots(cur).map((x) => x.club)).size ? ', same clubs' : '';
     if (!rc.sig) return { cls: 'same', text: `About the same as ${when}${same}` };
