@@ -168,7 +168,11 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:16px;back
 @media (min-width:640px){.kpis.four>.kpi:last-child:nth-child(odd){grid-column:auto}}
 .kpi{position:relative;display:flex;flex-direction:column;min-width:0;background:linear-gradient(180deg,var(--surface),var(--surface-2));border:1px solid var(--line);border-radius:18px;padding:13px 15px 14px;box-shadow:0 1px 2px rgba(16,24,40,.04)}
 .kpi-l{font-size:16px;font-weight:600;color:var(--muted);line-height:1.35}
-.kpi-v{font-size:2.1rem;font-weight:750;line-height:1.08;letter-spacing:-.035em;color:var(--ink);margin-top:5px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.kpi-v{font-size:2.1rem;font-weight:750;line-height:1.08;letter-spacing:-.035em;color:var(--ink);margin-top:5px;overflow-wrap:normal;font-variant-numeric:tabular-nums}
+.kpi-v.kv-l{font-size:1.75rem}
+.kpi-v.kv-xl{font-size:1.45rem}
+.kpi-u{white-space:normal}
+@media (max-width:280px){.kpis,.kpis.four{grid-template-columns:minmax(0,1fr)}}
 .kpi-u{font-size:16px;font-weight:650;letter-spacing:0;color:var(--ink-2)}
 .kpi-s{font-size:16px;color:var(--ink-2);margin-top:2px;line-height:1.4}
 .kpi-d{font-size:16px;font-weight:700;margin-top:3px;line-height:1.4}
@@ -733,6 +737,8 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
   .aim-ico{display:none}
   .kpi{padding:10px 12px}
   .kpi-v{font-size:1.75rem}
+  .kpi-v.kv-l{font-size:1.5rem}
+  .kpi-v.kv-xl{font-size:1.3rem}
   .session-card{gap:12px;padding:12px}
   .sc-cal{width:56px}
   .yard-row{gap:12px;padding:12px}
@@ -1233,6 +1239,6 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 <script src="js/book.js?v=f41ddde4"></script>
 <script src="js/club.js?v=ce5a3c40"></script>
 <script src="js/live.js?v=aa9bcfe3"></script>
-<script src="js/app.js?v=c006d8ce"></script>
+<script src="js/app.js?v=8b4c11e8"></script>
 </body>
 </html>

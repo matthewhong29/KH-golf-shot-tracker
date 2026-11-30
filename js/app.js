@@ -328,11 +328,13 @@
     return `<div class="cc-head">${clubBadge(c, false, true)}<span class="cc-titles"><span class="cc-name">${esc(C.clubName(c, data.clubs))}</span>${spec ? `<span class="cc-full">${esc(spec)}</span>` : ''}</span></div>`;
   }
   // A stat tile: label, a big number with a small unit, then an optional meter, note and change.
+  // The unit stays on the number's line (a no-break space), and a long number is set a size smaller
+  // so it fits a phone's tile ("127.2 yds" never splits).
   function kpi(o) {
     const pct = o.meter == null ? null : Math.max(0, Math.min(100, o.meter));
     const d = o.delta;
     return `<div class="kpi${o.flag ? ' work' : ''}"><span class="kpi-l">${esc(o.label)}</span>
-      <span class="kpi-v">${esc(o.value)}${o.unit ? ` <span class="kpi-u">${esc(o.unit)}</span>` : ''}</span>
+      <span class="kpi-v${String(o.value).length >= 7 ? ' kv-xl' : String(o.value).length >= 5 ? ' kv-l' : ''}">${esc(o.value)}${o.unit ? `\u00a0<span class="kpi-u">${esc(o.unit)}</span>` : ''}</span>
       ${pct != null ? `<span class="meter" aria-hidden="true"><span style="width:${f1(pct)}%"></span></span>` : ''}
       ${o.sub ? `<span class="kpi-s">${esc(o.sub)}</span>` : ''}
       ${d ? `<span class="kpi-d ${d.cls}">${d.dir ? `<span aria-hidden="true">${d.dir === 'up' ? '▲' : '▼'} </span><span class="sr">${d.dir === 'up' ? 'Up' : 'Down'} </span>` : ''}${esc(d.text)}</span>` : ''}
