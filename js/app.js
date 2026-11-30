@@ -523,13 +523,54 @@
     out.levels = levels;
     return out;
   }
-  function shotTip(s, kind) {
+  function shotTip(s, kind, parked) {
     return tipAttr([
       `${C.fmtRaw(s.carry_yds)} yds carry` + (C.isNum(s.offline_ft) ? ` · ${dirU(s.offline_ft, 'ft')} (${dirU(s.offline_ft / 3, 'yds', 1)})` : ''),
       [s.club, s.time].filter(Boolean).join(' · '),
       kind === 'mis' ? 'Likely mis-hit (thin, topped or fat), left out of the numbers'
-        : kind === 'out' ? 'Outlier: far off the usual carry, left out of the numbers but still solid contact' : ''
+        : kind === 'out' ? 'Outlier: far off the usual carry, left out of the numbers but still solid contact' : '',
+      parked ? 'Too far off to fit the scale, so it’s drawn at the edge' : ''
     ]);
+  }
+  // An axis that fits the shots that count, so one topped shot doesn't squash a chart: `core` (solid
+  // shots, recorded averages) sets it; a point in `extra` (a mis-hit, an outlier, the end of a
+  // recorded range) just past it stretches it, by up to a quarter of its span; one farther off is
+  // parked at the edge with an arrow and its number. With nothing in core, everything sets it.
+  function fitAxis(core, extra, minSpan) {
+    const c = core.filter(C.isNum), x = extra.filter(C.isNum), base = c.length ? c : x;
+    if (!base.length) return null;
+    let lo = Math.min(...base), hi = Math.max(...base);
+    const reach = Math.max(hi - lo, minSpan || 0) * 0.25;
+    x.forEach((v) => { if (v < lo && lo - v <= reach) lo = v; if (v > hi && v - hi <= reach) hi = v; });
+    return { lo, hi };
+  }
+  // "16" or "16–18": the numbers of the shots parked at one edge.
+  function parkText(vals, fmt) {
+    const v = vals.slice().sort((a, b) => a - b), f = fmt || C.fmtRaw;
+    return v.length === 1 || f(v[0]) === f(v[v.length - 1]) ? f(v[0]) : `${f(v[0])}–${f(v[v.length - 1])}`;
+  }
+  // A small arrow at the edge, pointing to where a parked shot really is (dir: 'l', 'r', 'd', 'u').
+  function parkArrow(x, y, dir) {
+    const d = { l: `M${f1(x)} ${f1(y)}l7 -5v10z`, r: `M${f1(x)} ${f1(y)}l-7 -5v10z`, d: `M${f1(x)} ${f1(y)}l-5 -7h10z`, u: `M${f1(x)} ${f1(y)}l-5 7h10z` }[dir];
+    return `<path class="parkarrow" d="${d}"/>`;
+  }
+  // Rows of a chart along one axis (gapping, progress): the numbers parked off each end of a row go
+  // in the margins beside it, so the chart makes room for the widest.
+  function parkPads(labelsL, labelsR) {
+    const wL = Math.max(0, ...labelsL.map((t) => (t ? textW(t, 16, 650) : 0))), wR = Math.max(0, ...labelsR.map((t) => (t ? textW(t, 16, 650) : 0)));
+    return { l: wL ? wL + 24 : 0, r: wR ? wR + 24 : 0 };
+  }
+  // A line under a chart saying what its arrows mean, when it has any.
+  function parkNote(el, txt) {
+    let n = el.nextElementSibling && el.nextElementSibling.classList.contains('park-note') ? el.nextElementSibling : null;
+    if (!txt) { if (n) n.parentNode.removeChild(n); return; }
+    if (!n) { n = document.createElement('p'); n.className = 'hint park-note'; el.parentNode.insertBefore(n, el.nextSibling); }
+    n.textContent = txt;
+  }
+  function parkLabels(g, label, cy, x0, x1, padL, W, padR) {
+    // the arrow just outside the edge (clear of a dot drawn on it), the number beyond it
+    if (label.l) g.push(parkArrow(padL - 16, cy, 'l'), text('park', padL - 19, cy + 6, label.l, 'end'));
+    if (label.r) g.push(parkArrow(W - padR + 16, cy, 'r'), text('park', W - padR + 19, cy + 6, label.r));
   }
 
   // Carry gapping: a row per club (label above, so the bar gets the full width). When a
@@ -541,11 +582,23 @@
       return { club: c, e, st: C.metricStat(e, 'carry_yds'), pts: e.shots.filter((s) => C.isNum(s.carry_yds)) };
     }).filter((r) => r.pts.length || (r.st && C.isNum(r.st.min)));
     if (!rows.length) { el.innerHTML = '<p class="empty">No carry data in this session.</p>'; return; }
-    const W = chartWidth(width), top = 2, axisH = 32, padL = 16, padR = 20, step = 6 * 1.7;
-    const vals = [];
-    rows.forEach((r) => { r.pts.forEach((s) => vals.push(s.carry_yds)); if (r.st && C.isNum(r.st.min)) vals.push(r.st.min, r.st.max); });
-    const t = ticksFor(Math.min(...vals), Math.max(...vals), tickN(W), 1);
-    const x = lin(t.lo, t.hi, padL, W - padR);
+    const W = chartWidth(width), top = 2, axisH = 32, step = 6 * 1.7;
+    // The axis fits the solid shots (fitAxis); a topped shot far short of them is parked at the edge.
+    const core = [], extra = [];
+    rows.forEach((r) => {
+      r.pts.forEach((s) => (shotKind(r.e, s) ? extra : core).push(s.carry_yds));
+      if (r.st && r.st.summaryOnly) { core.push(r.st.avg); extra.push(r.st.min, r.st.max); }
+    });
+    const dom = fitAxis(core, extra, 10), t = ticksFor(dom.lo, dom.hi, tickN(W), 1);
+    const off = (v) => (v < t.lo - 1e-9 ? -1 : v > t.hi + 1e-9 ? 1 : 0), clampX = (v) => Math.max(t.lo, Math.min(t.hi, v));
+    rows.forEach((r) => {
+      const lo = r.pts.filter((s) => off(s.carry_yds) < 0).map((s) => s.carry_yds), hi = r.pts.filter((s) => off(s.carry_yds) > 0).map((s) => s.carry_yds);
+      if (r.st && r.st.summaryOnly && C.isNum(r.st.min) && off(r.st.min) < 0) lo.push(r.st.min);
+      if (r.st && r.st.summaryOnly && C.isNum(r.st.max) && off(r.st.max) > 0) hi.push(r.st.max);
+      r.park = { l: lo.length ? parkText(lo) : '', r: hi.length ? parkText(hi) : '' };
+    });
+    const pads = parkPads(rows.map((r) => r.park.l), rows.map((r) => r.park.r)), padL = 16 + pads.l, padR = 20 + pads.r;
+    const x0 = lin(t.lo, t.hi, padL, W - padR), x = (v) => x0(clampX(v));
     // Each row is as tall as its dots need: past two steps either way, it grows.
     let y = top;
     rows.forEach((r) => {
@@ -561,25 +614,26 @@
     const collide = [];
     rows.forEach((r) => {
       const y0 = r.y0, ty = y0 + 22, tv = twoLine ? y0 + 46 : ty, cy = (twoLine ? y0 + 84 : y0 + 62) + r.extra;
-      g.push(text('rowlbl', padL, ty, r.club));
+      g.push(text('rowlbl', 16, ty, r.club));
+      parkLabels(g, r.park, cy, 0, 0, padL, W, padR);
       if (r.st && C.isNum(r.st.avg)) {
         const gap = prev != null ? `${C.fmtSigned(r.st.avg - prev, 1)} gap` : '', few = r.st.n < 4 ? `${plural(r.st.n, 'solid shot')}` : '';
         const main = `${C.fmtNum(r.st.avg, 1)} yds`;
         let more = gap || few ? ` · ${[gap, few].filter(Boolean).join(' · ')}` : '';
-        if (twoLine && textW(main, 16, 750) + textW(more, 16) > W - padL - padR) more = ''; // too narrow even on its own line
-        g.push(`<text class="val" x="${f1(W - padR)}" y="${f1(tv)}" text-anchor="end">${esc(main)}${more ? `<tspan class="sub">${esc(more)}</tspan>` : ''}</text>`);
-        collide.push(padL + textW(r.club, 16, 700) + 12 > W - padR - textW(main, 16, 750) - textW(more, 16));
+        if (twoLine && textW(main, 16, 750) + textW(more, 16) > W - 36) more = ''; // too narrow even on its own line
+        g.push(`<text class="val" x="${f1(W - 20)}" y="${f1(tv)}" text-anchor="end">${esc(main)}${more ? `<tspan class="sub">${esc(more)}</tspan>` : ''}</text>`);
+        collide.push(16 + textW(r.club, 16, 700) + 12 > W - 20 - textW(main, 16, 750) - textW(more, 16));
         prev = r.st.avg;
       } else {
         const t = r.st && r.st.allMis ? `all ${r.st.total} were mis-hits` : 'recorded range';
-        g.push(text('sub', W - padR, tv, t, 'end'));
-        collide.push(padL + textW(r.club, 16, 700) + 12 > W - padR - textW(t, 16));
+        g.push(text('sub', W - 20, tv, t, 'end'));
+        collide.push(16 + textW(r.club, 16, 700) + 12 > W - 20 - textW(t, 16));
       }
       if (r.st && C.isNum(r.st.min) && C.isNum(r.st.max)) {
         g.push(rangeMark(x(r.st.min), x(r.st.max), cy, tipAttr([`${C.fmtRange(r.st.min, r.st.max)} yds`,
           `${r.club} carry range` + (r.st.summaryOnly ? ' (recorded, includes any mis-hits)' : ` · ${plural(r.st.n, 'solid shot')}`)])));
       }
-      r.pts.forEach((s, k) => { const kind = shotKind(r.e, s); g.push(dotMark(x(s.carry_yds), cy + r.dys[k], 6, shotTip(s, kind), kind)); });
+      r.pts.forEach((s, k) => { const kind = shotKind(r.e, s); g.push(dotMark(x(s.carry_yds), cy + r.dys[k], 6, shotTip(s, kind, !!off(s.carry_yds)), kind)); });
       if (r.st && C.isNum(r.st.avg)) {
         const xa = x(r.st.avg);
         g.push(line('halo', xa, cy - 17, xa, cy + 17), line('avg', xa, cy - 17, xa, cy + 17));
@@ -588,6 +642,7 @@
     // A club name that would run into its numbers (long names on small phones): the numbers get their own line.
     if (!twoLine && collide.some(Boolean)) { drawGap(el, entries, clubs, width, true); return; }
     el.innerHTML = svg(W, H, 'Carry by club: range and average of solid shots, plus every shot', g.join(''));
+    parkNote(el, rows.some((r) => r.park.l || r.park.r) ? 'Arrows: shots too far off to fit the scale (like a topped shot), drawn at its edge, with their carry beside them.' : '');
   }
 
   // The gapping chart's key, naming only what it draws: no dots for ranges, no gap with one average.
@@ -633,7 +688,19 @@
       g.push(text('tick', o.padL - 7, sy(v) + 5, C.fmtRaw(v), 'end'));
     });
     g.push(line('target', sx(0), o.padT, sx(0), plotB));
-    pts.forEach((p) => g.push(dotMark(sx(p.x), sy(p.y), 6, shotTip(p.s, p.kind), p.kind)));
+    // A shot too far off to fit is drawn just inside the edge, with an arrow and its number.
+    pts.forEach((p) => {
+      const low = p.y < o.yLo - 1e-9, high = p.y > o.yHi + 1e-9, side = Math.abs(p.x) > o.xMax + 1e-9;
+      let cx = sx(Math.max(-o.xMax, Math.min(o.xMax, p.x))), cy = sy(Math.max(o.yLo, Math.min(o.yHi, p.y)));
+      if (low) { cy -= 8; g.push(parkArrow(cx, plotB + 9, 'd')); }
+      if (high) { cy += 8; g.push(parkArrow(cx, o.padT - 1, 'u')); }
+      if (side) { cx -= Math.sign(p.x) * 8; g.push(parkArrow(p.x < 0 ? o.padL - 1 : plotR + 1, cy, p.x < 0 ? 'l' : 'r')); }
+      if (low || high || side) {
+        const lbl = side && !(low || high) ? `${C.fmtRawDir(Math.round(p.x))}` : C.fmtRaw(p.y), right = cx < plotR - 40;
+        g.push(text('park', cx + (right ? 11 : -11), cy + 6, lbl, right ? 'start' : 'end'));
+      }
+      g.push(dotMark(cx, cy, 6, shotTip(p.s, p.kind, low || high || side), p.kind));
+    });
     const solid = pts.filter((p) => !p.kind);
     if (solid.length >= 2) {
       const mx = solid.reduce((a, p) => a + p.x, 0) / solid.length, my = solid.reduce((a, p) => a + p.y, 0) / solid.length;
@@ -645,13 +712,20 @@
     }
     return g.join('');
   }
+  const DISP_PARK = 'Arrows: shots too far off to fit the scale (like a topped shot), drawn at its edge, with their carry (or yards off line) beside them.';
+  // The scales fit the solid shots (fitAxis): carry up the side, and the same yards either way across.
+  function dispAxes(pts) {
+    const solid = pts.filter((p) => !p.kind), other = pts.filter((p) => p.kind);
+    const y = fitAxis(solid.map((p) => p.y), other.map((p) => p.y), 10);
+    const xa = fitAxis([0].concat(solid.map((p) => Math.abs(p.x))), other.map((p) => Math.abs(p.x)), 15);
+    return { y, xMax: Math.max(15, Math.ceil((xa.hi + 3) / 5) * 5) };
+  }
   function drawDispersion(el, entry, club, width) {
     const pts = dispPoints(entry);
     if (!pts.length) { el.innerHTML = '<p class="empty">No shots with both carry and offline.</p>'; return; }
     const W = chartWidth(width), padL = 46, padR = 22, padT = 12, padB = 34;
-    let xMax = Math.max(15, Math.ceil((Math.max(...pts.map((p) => Math.abs(p.x))) + 3) / 5) * 5);
-    let yLo = Math.floor((Math.min(...pts.map((p) => p.y)) - 5) / 10) * 10;
-    let yHi = Math.ceil((Math.max(...pts.map((p) => p.y)) + 5) / 10) * 10;
+    const ax = dispAxes(pts);
+    let xMax = ax.xMax, yLo = Math.floor((ax.y.lo - 5) / 10) * 10, yHi = Math.ceil((ax.y.hi + 5) / 10) * 10;
     const plotW = W - padL - padR;
     let k = plotW / (2 * xMax);
     let plotH = (yHi - yLo) * k;
@@ -660,6 +734,7 @@
     if (plotH < minH) { const extra = (minH / k - (yHi - yLo)) / 2; yLo -= extra; yHi += extra; plotH = minH; }
     const H = Math.round(padT + plotH + padB);
     el.innerHTML = svg(W, H, `${club} dispersion: carry against yards left or right`, dispBody(pts, { padL, padT, xMax, yLo, yHi, k }));
+    parkNote(el, pts.some((p) => p.y < yLo || p.y > yHi || Math.abs(p.x) > xMax) ? DISP_PARK : '');
   }
   // One panel a club, all on the same scale: the panels' frames go in with the page (facetsHtml),
   // and drawFacets draws into them at the width measured then.
@@ -676,17 +751,19 @@
     const items = facetItems(entries, clubs);
     if (!items.length) return;
     const fw = chartWidth(width), padL = 44, padR = 22, padT = 10, padB = 34;
-    const xMax = Math.max(15, Math.ceil((Math.max(...items.map((i) => Math.max(...i.pts.map((p) => Math.abs(p.x))))) + 3) / 5) * 5);
+    const xMax = dispAxes([].concat(...items.map((i) => i.pts))).xMax;
     const k = (fw - padL - padR) / (2 * xMax);
+    let parked = false;
     items.forEach((i) => {
-      const ys = i.pts.map((p) => p.y);
-      const lo = Math.min(...ys), hi = Math.max(...ys);
+      const yd = dispAxes(i.pts).y, lo = yd.lo, hi = yd.hi;
       const plotH = Math.max(170, (hi - lo + 24) * k);
       const span = plotH / k, mid = (lo + hi) / 2;
       const H = Math.round(padT + plotH + padB);
       const o = { padL, padT, xMax, yLo: mid - span / 2, yHi: mid + span / 2, k, small: true };
+      if (i.pts.some((p) => p.y < o.yLo || p.y > o.yHi || Math.abs(p.x) > xMax)) parked = true;
       $$('[data-facet]', box).filter((d) => d.getAttribute('data-facet') === i.c)[0].innerHTML = svg(fw, H, `${i.c} dispersion`, dispBody(i.pts, o));
     });
+    parkNote(box, parked ? DISP_PARK : '');
   }
 
   // Average miss by club: bars grow left or right from the target line; values in a column.
@@ -746,17 +823,26 @@
     if (!rows.length) { el.innerHTML = '<p class="empty">No data for this metric.</p>'; return; }
     // On very narrow charts (small phones, or zoomed-in text) the right-hand note gets its own line;
     // narrower still (a phone zoomed to 200%), the number does too, and everything lines up on the left.
-    const W = chartWidth(width), narrow = W < 300, tiny = W < 240, rowH = tiny ? 146 : narrow ? 120 : 100, top = 2, axisH = 32, padL = 16, padR = 20;
+    const W = chartWidth(width), narrow = W < 300, tiny = W < 240, rowH = tiny ? 146 : narrow ? 120 : 100, top = 2, axisH = 32;
+    let padL = 16, padR = 20;
     const H = top + rows.length * rowH + axisH;
     let t;
     if (solidMode) t = { lo: 0, hi: 100, ticks: [0, 25, 50, 75, 100] };
     else {
-      const vals = [];
-      rows.forEach((x) => [x.st.min, x.st.max, x.st.avg].forEach((v) => { if (C.isNum(v)) vals.push(v); }));
-      if (m.dir) vals.push(0);
-      t = vals.length ? ticksFor(Math.min(...vals), Math.max(...vals), tickN(W), /^(yds|ft|mph)$/.test(m.unit || '') || m.dir ? 1 : 0) : { lo: 0, hi: 1, ticks: [] };
+      // The axis fits the solid shots' numbers; a recorded range (which keeps any mis-hits, like the
+      // Aug PW's 9–95) that runs far past them is parked at the edge with an arrow and its end.
+      const core = [], extra = [];
+      rows.forEach((x) => { if (x.st.summaryOnly) { core.push(x.st.avg); extra.push(x.st.min, x.st.max); } else core.push(x.st.min, x.st.max, x.st.avg); });
+      if (m.dir) core.push(0);
+      const dom = fitAxis(core, extra, 0);
+      t = dom ? ticksFor(dom.lo, dom.hi, tickN(W), /^(yds|ft|mph)$/.test(m.unit || '') || m.dir ? 1 : 0) : { lo: 0, hi: 1, ticks: [] };
     }
-    const x = lin(t.lo, t.hi, padL, W - padR);
+    const off = (v) => (!C.isNum(v) ? 0 : v < t.lo - 1e-9 ? -1 : v > t.hi + 1e-9 ? 1 : 0);
+    const fmtP = m.dir ? C.fmtRawDir : C.fmtRaw;
+    rows.forEach((row) => { const st = row.st; row.park = { l: st && off(st.min) < 0 ? fmtP(st.min) : '', r: st && off(st.max) > 0 ? fmtP(st.max) : '' }; });
+    const pads = parkPads(rows.map((r) => r.park.l), rows.map((r) => r.park.r));
+    padL += pads.l; padR += pads.r;
+    const x0 = lin(t.lo, t.hi, padL, W - padR), x = (v) => x0(Math.max(t.lo, Math.min(t.hi, v)));
     const fmtT = solidMode ? (v) => v + '%' : m.dir ? C.fmtRawDir : C.fmtRaw;
     const g = [];
     t.ticks.forEach((v) => { g.push(line(m.dir && v === 0 ? 'axis' : 'grid', x(v), top, x(v), H - axisH)); g.push(text('tick', x(v), H - 10, fmtT(v), 'middle')); });
@@ -764,9 +850,10 @@
       const s = row.r.session, e = row.r.entry, st = row.st;
       const y0 = top + i * rowH, ty1 = y0 + 22, ty2 = y0 + 44, ty3 = tiny ? y0 + 88 : narrow ? y0 + 66 : ty2, cy = tiny ? y0 + 120 : narrow ? y0 + 94 : y0 + 74;
       const isBase = P.baseline && P.baseline.session.id === s.id;
-      g.push(text('rowlbl', padL, ty1, C.fmtDate(s.date)));
+      g.push(text('rowlbl', 16, ty1, C.fmtDate(s.date)));
       const tag = sessTag(s, P.rows.map((x) => x.session));
-      g.push(text('rowsub', padL, ty2, C.shortDevice(s.device) + (tag ? ' · ' + tag : '') + (isBase ? ' · baseline' : '')));
+      g.push(text('rowsub', 16, ty2, C.shortDevice(s.device) + (tag ? ' · ' + tag : '') + (isBase ? ' · baseline' : '')));
+      parkLabels(g, row.park || {}, cy, 0, 0, padL, W, padR);
       let value, sub;
       if (solidMode) {
         value = row.p == null ? 'unknown' : C.roundHalfEven(row.p, 0) + '%';
@@ -785,10 +872,11 @@
         }
         if (C.isNum(st.avg)) g.push(dotMark(x(st.avg), cy, 6, tipAttr([withUnit(m, st.avg) + ' average', `${C.fmtDate(s.date)} · ${plural(st.n, 'solid shot')}`]), false));
       }
-      if (tiny) { g.push(text('val', padL, y0 + 66, value)); g.push(text('sub', padL, ty3, sub)); }
-      else { g.push(text('val', W - padR, ty1, value, 'end')); g.push(text('sub', W - padR, ty3, sub, 'end')); }
+      if (tiny) { g.push(text('val', 16, y0 + 66, value)); g.push(text('sub', 16, ty3, sub)); }
+      else { g.push(text('val', W - 20, ty1, value, 'end')); g.push(text('sub', W - 20, ty3, sub, 'end')); }
     });
     el.innerHTML = svg(W, H, `${m.label} by session`, g.join(''));
+    parkNote(el, rows.some((r) => r.park && (r.park.l || r.park.r)) ? 'Arrow: a recorded range that runs past the scale (it keeps any mis-hits), with where it ends.' : '');
   }
 
   // ---------------------------------------------------------------------------
