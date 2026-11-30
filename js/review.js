@@ -15,7 +15,6 @@
   function r1(v) { return Math.round(v * 10) / 10; }
   function pt(p) { return r1(p[0]) + ' ' + r1(p[1]); }
   function isPt(p) { return Array.isArray(p) && p.length === 2 && isFinite(p[0]) && isFinite(p[1]); }
-  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
   // Each shape is drawn twice: a dark halo underneath, then the colour, so it shows on any background.
   function twice(shape, kind, dash, fill) {
