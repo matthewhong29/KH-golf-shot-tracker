@@ -15,14 +15,14 @@
    (reads use caches.match with its name, which never creates it): an old worker still answering
    during an update writes only to the shared caches, so it can't bring back one that's dropped. */
 'use strict';
-const VERSION = '45441482';
+const VERSION = '442103eb';
 const SHELL = [
   'index.html',
   'js/core.js?v=af3f561f',
   'js/tips.js?v=49cf868d',
   'js/drillart.js?v=64c6566c',
   'js/review.js?v=0db0c842',
-  'js/flight.js?v=1183c457',
+  'js/flight.js?v=2ad20c35',
   'js/courses.js?v=ea8933d2',
   'js/game.js?v=5f97a15b',
   'js/book.js?v=f41ddde4',

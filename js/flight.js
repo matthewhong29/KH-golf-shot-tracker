@@ -280,6 +280,11 @@
     shadow: '0,0,0', ring: 'rgba(255,255,255,0.95)', roll: 'rgba(255,255,255,0.9)', pill: 'rgba(6,26,17,0.82)', pillEdge: 'rgba(232,195,95,0.6)', pillText: '#ffffff'
   };
   var FONT = '600 15px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  // The Stats replay's labels in the page's white look: a white pill with a hairline and a soft
+  // shadow, dark text at 16px (drawFrame sets it for the replay's views; the game keeps its own).
+  var REPLAY_PILL = { font: '650 16px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', h: 30, fill: 'rgba(255,255,255,0.95)',
+    edge: 'rgba(16,24,40,0.16)', text: '#0d1117', shadow: 'rgba(16,24,40,0.22)' };
+  var pillLook = null;
 
   function ellipsePts(cx, cz, rx, rz, n) {
     var out = [];
@@ -329,20 +334,24 @@
     ctx.arcTo(x, y, x + w, y, r);
     ctx.closePath();
   }
-  // A label in a dark pill; returns its box so labels can avoid each other.
+  // A label in a pill (dark in the game, white in the Stats replay); returns its box so labels can
+  // avoid each other.
   function pill(ctx, cam, x, y, text, avoid) {
-    ctx.font = FONT;
-    var pw = Math.ceil(ctx.measureText(text).width) + 20, ph = 28;
+    var L = pillLook;
+    ctx.font = L ? L.font : FONT;
+    var pw = Math.ceil(ctx.measureText(text).width) + 20, ph = L ? L.h : 28;
     var px = clamp(x - pw / 2, 4, cam.w - pw - 4), py = clamp(y - ph - 10, 4, cam.h - ph - 4);
     var box = { x: px, y: py, w: pw, h: ph };
     if (avoid && avoid.some(function (b) { return b && px < b.x + b.w + 4 && b.x < px + pw + 4 && py < b.y + b.h + 4 && b.y < py + ph + 4; })) return null;
-    roundRectPath(ctx, px, py, pw, ph, 14);
-    ctx.fillStyle = COL.pill;
+    roundRectPath(ctx, px, py, pw, ph, ph / 2);
+    if (L) { ctx.save(); ctx.shadowColor = L.shadow; ctx.shadowBlur = 8; ctx.shadowOffsetY = 1; }
+    ctx.fillStyle = L ? L.fill : COL.pill;
     ctx.fill();
-    ctx.strokeStyle = COL.pillEdge;
+    if (L) ctx.restore();
+    ctx.strokeStyle = L ? L.edge : COL.pillEdge;
     ctx.lineWidth = 1;
     ctx.stroke();
-    ctx.fillStyle = COL.pillText;
+    ctx.fillStyle = L ? L.text : COL.pillText;
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
     ctx.fillText(text, px + pw / 2, py + ph / 2 + 1);
@@ -657,7 +666,7 @@
     return out;
   }
   function drawHud(ctx, cam, lines) {
-    ctx.font = FONT;
+    ctx.font = pillLook ? pillLook.font : FONT;
     return lines.map(function (text, i) {
       var pw = Math.ceil(ctx.measureText(text).width) + 20;
       return pill(ctx, cam, 10 + pw / 2, 48 + i * 34, text);
@@ -677,6 +686,11 @@
   // drawn for this camera, or null), past: [trajectories], cur: trajectory, t: seconds
   // into it, hud: false to leave out the corner readout }
   function drawFrame(ctx, o) {
+    var was = pillLook;
+    pillLook = o.view === 'game' ? null : REPLAY_PILL;
+    try { drawFrameNow(ctx, o); } finally { pillLook = was; }
+  }
+  function drawFrameNow(ctx, o) {
     var cam = o.cam, t = o.t || 0, tr = o.cur;
     if (o.bg) ctx.drawImage(o.bg, 0, 0, cam.w, cam.h);
     else drawCourse(ctx, cam, o.course);
