@@ -1929,7 +1929,8 @@
     const flags = C.needsWork(e);
     const aim = [];
     if (zone) aim.push(['flag', 'Distance', 'The same distance every time', `${zone.lo}–${zone.hi} yds`, `your typical ${zone.typical} yds${C.isNum(sel.typical) ? fewCarries(sel) : ''}${r ? ` · pure strike about ${r.carry}${pureFrom(r)}` : ''}`]);
-    if (m.ball_speed_mph) aim.push(['bolt', 'Ball speed', 'Shows a centred strike', `${Math.floor(m.ball_speed_mph.min)}+ mph`, `your pure strikes: ${C.fmtRange(m.ball_speed_mph.min, m.ball_speed_mph.max)} mph`]);
+    // ball speed in whole mph everywhere, the pure-strike speed rounded down as checkShot uses it
+    if (m.ball_speed_mph) aim.push(['bolt', 'Ball speed', 'Shows a centred strike', `${C.pureSpeed(r)}+ mph`, `your pure strikes: ${C.fmtRange(C.pureSpeed(r), Math.max(C.pureSpeed(r), Math.round(m.ball_speed_mph.max)))} mph`]);
     if (win) aim.push(['launch', 'Launch', 'How steeply it starts', `${win[0]}–${win[1]}°`, m.launch_deg ? `your pure strikes: about ${C.fmtNum(m.launch_deg.avg, 0)}°` : '']);
     aim.push(['line', 'On line', 'Left or right of target', 'within 10 yds', '30 ft or less on the screen']);
     const look = [];
@@ -2121,7 +2122,7 @@
     const isOld = (c) => !pc[c].chart && daysSince(numbersDate(c)) > OLD_DAYS;
     const rows = clubs.map((c) => {
       const e = pc[c].entry, r = refs[c], ty = pc[c].typical, nw = C.needsWork(e).length, ch = pc[c].chart;
-      let sub = [r ? `pure strike\u00a0${r.carry}${pureFrom(r)}` : '', r && r.metrics.ball_speed_mph ? `${Math.floor(r.metrics.ball_speed_mph.min)}+\u00a0mph ball\u00a0speed` : '',
+      let sub = [r ? `pure strike\u00a0${r.carry}${pureFrom(r)}` : '', r && r.metrics.ball_speed_mph ? `${C.pureSpeed(r)}+\u00a0mph ball\u00a0speed` : '',
         pc[c].carries < FEW_CARRIES ? `only ${plural(pc[c].carries, 'solid shot')} with a carry so far` : '',
         pc[c].last && (pc[c].last < latestHit || isOld(c)) ? `last hit ${C.fmtDate(pc[c].last, { short: true })}` : ''].filter(Boolean).join(' · ');
       // A club the chart stands in for leads with the chart's number; the older range numbers go under it, dated.

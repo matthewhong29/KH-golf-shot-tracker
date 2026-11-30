@@ -74,3 +74,11 @@ section('Practice: Check a shot takes offline in yards too (item 11)');
     ['On line: 7 yds R.', '15 yds L: outside the 10-yd target.', '45 ft L (15 yds): outside the 10-yd target.'],
     'offline typed in yards (7 yds is 21 ft) is judged the same and shown in yards; in feet it shows both');
 }
+
+section('Practice: ball speed in whole mph (item 13)');
+{
+  const m2 = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'data', 'matthew_golf_data.json'), 'utf8'));
+  const e = C.clubData([m2.sessions.find((s) => s.id === '2026-08-e-toptracer-7i')])['7i'], ref = C.strikeReference(e, '7i', m2.equipment);
+  eq([ref.metrics.ball_speed_mph.min, C.pureSpeed(ref), C.pureSpeed(null)], [110.2, 110, null], 'M2’s Aug 16 7 iron: a 110.2 mph pure strike needs 110+, in whole mph');
+  eq(C.checkShot(e, '7i', { ball_speed_mph: 110 }, m2.equipment).lines[0].text, 'Ball speed 110 mph: pure-strike speed (110+).', 'the check uses the same whole number it shows');
+}
