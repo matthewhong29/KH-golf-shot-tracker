@@ -109,3 +109,17 @@ section('Practice: the feet-together drill shows the ball and the club (item 16)
   const towel = TIPS.dad.focus.find((f) => f.id === 'contact').drills[0].art, t0 = DA.render(towel, 0, {});
   ok(t0.indexOf('class="da-ball"') < t0.indexOf('class="da-leg"'), 'a normal stance still draws the ball where it was');
 }
+
+section('Practice: range-scene flag labels never run together (item 17)');
+{
+  const DA = require('../js/drillart.js'), TIPS = require('../js/tips.js'), clash = [];
+  ['dad', 'brother'].forEach((p) => TIPS[p].focus.forEach((f) => f.drills.forEach((d) => {
+    if (!d.art || d.art.scene !== 'range') return;
+    d.art.frames.forEach((fr, i) => {
+      const L = [...DA.render(d.art, i, {}).matchAll(/<text class="da-t" x="([\d.]+)" y="188" text-anchor="middle">([^<]+)</g)]
+        .map((m) => ({ x: +m[1], half: m[2].length * 5.4, t: m[2] })).sort((a, b) => a.x - b.x);
+      L.forEach((l, k) => { if (l.x - l.half < 0 || l.x + l.half > 240 || (k && L[k - 1].x + L[k - 1].half + 4 > l.x - l.half)) clash.push(`${p} ${d.name} frame ${i + 1}: ${l.t}`); });
+    });
+  })));
+  eq(clash, [], 'every range scene’s labels sit apart and inside the picture (M3’s Wedge and 7 iron included)');
+}

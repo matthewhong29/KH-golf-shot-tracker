@@ -424,18 +424,32 @@
   // ---------------------------------------------------------------------------
   // The range, side-on: how far each club carries
   // ---------------------------------------------------------------------------
+  // Where each flag's label goes: under its flag, inside the picture, and nudged apart so no two run
+  // together (worked out for every flag at once, so a label doesn't move as the frames add flags).
+  var LABEL_GAP = 8;
+  function labelSpots(flags) {
+    var L = flags.map(function (f, i) { var half = f[0].length * 5.6; return { i: i, half: half, x: Math.max(half + 2, Math.min(W - 2 - half, 24 + f[1] * 206)) }; })
+      .sort(function (a, b) { return a.x - b.x; });
+    for (var k = 1; k < L.length; k++) L[k].x = Math.max(L[k].x, L[k - 1].x + L[k - 1].half + LABEL_GAP + L[k].half);
+    for (k = L.length - 1; k >= 0; k--) {
+      if (k === L.length - 1) L[k].x = Math.min(L[k].x, W - 2 - L[k].half);
+      else L[k].x = Math.min(L[k].x, L[k + 1].x - L[k + 1].half - LABEL_GAP - L[k].half);
+    }
+    var at = [];
+    L.forEach(function (l) { at[l.i] = l.x; });
+    return at;
+  }
   function rangeScene(art, frame, o) {
     var flags = art.flags || [['PW', 0.36], ['7i', 0.62], ['5hy', 0.9]], step = frame.step == null ? flags.length : frame.step;
     var out = [rect('da-ground', 0, 166, W, H - 166), ln('da-gline', [0, 166], [W, 166])];
-    var tee0 = [14, 164];
+    var tee0 = [14, 164], spots = labelSpots(flags);
     out.push(dot('da-ball', tee0, 4));
     flags.forEach(function (f, i) {
       var x = 24 + f[1] * 206, show = i < step;
       out.push(ln('da-pole', [x, 166], [x, 126]), path('da-flag', [[x, 126], [x + 13, 131], [x, 136]], true));
       if (show) {
         out.push(curve('da-flight', tee0, [(tee0[0] + x) / 2, 166 - 70 - f[1] * 90], [x - 4, 166]));
-        var half = f[0].length * 5.4;
-        out.push(label(o, f[0], Math.max(half + 2, Math.min(W - 2 - half, x)), 188, 'middle'));
+        out.push(label(o, f[0], spots[i], 188, 'middle'));
       }
     });
     return out.join('');
