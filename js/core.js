@@ -513,6 +513,16 @@
     });
     return { club: club, n: b.shots.length, solid: entry.solid.length, by: b.by, carry: roundHalfEven(m.carry_yds.avg, 0), metrics: m };
   }
+  // The ball speed a pure strike needs, in whole mph as the page shows it ("93+"): the slowest
+  // pure strike's, rounded down so every pure strike reaches it. null without ball speeds.
+  function pureSpeed(ref) {
+    var b = ref && ref.metrics && ref.metrics.ball_speed_mph;
+    return b && isNum(b.min) ? Math.floor(b.min) : null;
+  }
+  // Slower than 9 in 10 of his solid shots with a club: where off-centre strikes are.
+  function slowSpeed(entry) {
+    return entry && entry.solid ? quantile(entry.solid.map(function (s) { return s.ball_speed_mph; }), 0.1) : null;
+  }
 
   // The shot replay's pin for a club: where a pure strike finishes (its carry plus
   // roll), in whole yards; without pure strikes, the middle of his shots with it.
@@ -651,13 +661,18 @@
     shot = shot || {};
     var ref = G.ref, lines = [], bad = 0, good = 0;
     var zone = G.goals.filter(function (g) { return g.id === 'carry'; })[0];
-    var minBs = ref && ref.metrics.ball_speed_mph ? ref.metrics.ball_speed_mph.min : null;
+    var minBs = pureSpeed(ref), slowBs = slowSpeed(entry);
     var bs = shot.ball_speed_mph, carry = shot.carry_yds, la = shot.launch_deg, off = shot.offline_ft;
     function line(key, ok, text) { lines.push({ key: key, ok: ok, text: text }); if (ok === true) good++; if (ok === false) bad++; }
+    // A pure strike's speed is the goal, but most solid shots don't reach it: a speed his solid
+    // shots usually have is a typical strike, neither good nor bad. Only one slower than 9 in 10
+    // of them is likely off-centre.
     if (isNum(bs) && isNum(minBs)) {
-      if (bs >= minBs) line('ball', true, 'Ball speed ' + fmtRaw(bs) + ' mph: pure-strike speed (' + fmtRaw(minBs) + '+).');
-      else if (bs >= 0.95 * minBs) line('ball', null, 'Ball speed ' + fmtRaw(bs) + ' mph: close to a pure strike (' + fmtRaw(minBs) + '+).');
-      else line('ball', false, 'Ball speed ' + fmtRaw(bs) + ' mph is low for a pure strike (' + fmtRaw(minBs) + '+), so it was likely off-centre.');
+      var bsTxt = 'Ball speed ' + fmtRaw(bs) + ' mph';
+      if (bs >= minBs) line('ball', true, bsTxt + ': pure-strike speed (' + minBs + '+).');
+      else if (bs >= 0.95 * minBs) line('ball', null, bsTxt + ': close to a pure strike (' + minBs + '+).');
+      else if (isNum(slowBs) && bs < slowBs) line('ball', false, bsTxt + ' is slower than 9 in 10 of your solid shots, so it was likely off-centre.');
+      else line('ball', null, bsTxt + ': a typical strike for you (a pure strike is ' + minBs + '+).');
     }
     // The zone is his typical carry; reaching his pure-strike carry (less a club's window) is
     // pure-strike distance, even past the zone.
@@ -672,10 +687,13 @@
     if (isNum(la) && win) {
       var aimFor = ' (aim for ' + win[0] + '–' + win[1] + '°)';
       if (la >= win[0] && la <= win[1]) line('launch', true, 'Launch ' + fmtRaw(la) + '°: in the ' + win[0] + '–' + win[1] + '° window.');
-      else if (la > win[1] && (kind === 'iron' || kind === 'hybrid')) line('launch', false, 'Launch ' + fmtRaw(la) + '° is high' + aimFor + ': keep your hands ahead.');
-      else if (la > win[1] && kind === 'driver' && la >= win[1] + 3) line('launch', false, 'Launch ' + fmtRaw(la) + '° is high' + aimFor + ': try teeing it a little lower.');
+      // Outside the window is something to work on, not a bad shot: it's a fault only when it's low
+      // enough to be a little thin (more than 4° under, as for pure strikes; under the floor is a mis-hit).
+      else if (la > win[1] && (kind === 'iron' || kind === 'hybrid')) line('launch', null, 'Launch ' + fmtRaw(la) + '° is high' + aimFor + ': keep your hands ahead.');
+      else if (la > win[1] && kind === 'driver' && la >= win[1] + 3) line('launch', null, 'Launch ' + fmtRaw(la) + '° is high' + aimFor + ': try teeing it a little lower.');
       else if (la > win[1]) line('launch', null, 'Launch ' + fmtRaw(la) + '° is a little high' + aimFor + ', which is fine with a ' + (kind === 'driver' ? 'driver' : 'wood') + '.');
-      else line('launch', false, 'Launch ' + fmtRaw(la) + '° is low' + aimFor + '.');
+      else if (la < win[0] - 4) line('launch', false, 'Launch ' + fmtRaw(la) + '° is low' + aimFor + ', so it was likely a little thin.');
+      else line('launch', null, 'Launch ' + fmtRaw(la) + '° is a little low' + aimFor + '.');
     }
     if (isNum(off)) {
       var dir = off < 0 ? ' L' : off > 0 ? ' R' : '';
@@ -1526,7 +1544,7 @@
     solidCount: solidCount, solidPct: solidPct, SOLID_METRIC: SOLID_METRIC, latestShotSession: latestShotSession,
     needsWork: needsWork, NEEDS_WORK: NEEDS_WORK, clubGoals: clubGoals, GOALS: GOALS, LAUNCH_WINDOWS: LAUNCH_WINDOWS,
     mergeGoals: mergeGoals, applyGoals: applyGoals,
-    bestStrikes: bestStrikes, strikeReference: strikeReference, pinFor: pinFor, pinBasis: pinBasis, bestShots: bestShots, checkShot: checkShot,
+    bestStrikes: bestStrikes, strikeReference: strikeReference, pureSpeed: pureSpeed, slowSpeed: slowSpeed, pinFor: pinFor, pinBasis: pinBasis, bestShots: bestShots, checkShot: checkShot,
     launchWindow: launchWindow, launchFocus: launchFocus, clubLoft: clubLoft, clubSpec: clubSpec, clubKind: clubKind, LAUNCH_PER_LOFT: LAUNCH_PER_LOFT,
     sessionCallout: sessionCallout, resolvePlayer: resolvePlayer, fmtHeight: fmtHeight, youtubeSearchUrl: youtubeSearchUrl,
     buildHighlights: buildHighlights, progressFor: progressFor, compareStats: compareStats, trend: trend, TREND: TREND,
