@@ -93,3 +93,15 @@ ok(!/behavior: 'smooth'/.test(app) && (app.match(/behavior: REDUCED \? 'auto' : 
   ok(/'open-session'\(b\) \{[^\n]*pushSession\(b\.dataset\.id\)/.test(app) && /'close-session'\(\) \{ if \(pushedSession\(\) === ui\.sessionId\) \{ history\.back\(\); return; \}/.test(app) && /addEventListener\('popstate'/.test(app),
     'opening a session pushes a history entry, its back button and Back close it');
 }
+
+// Loading the data file: no signal, an HTTP error and a damaged file are told apart, in plain words,
+// and a player never loaded on this phone isn't shown "No sessions yet" (nor a developer's note).
+{
+  ok(/throw failed\('http', r\.status\)/.test(app) && /catch \(e\) \{ throw failed\('bad'\); \}/.test(app) && /\}, \(\) => \{ throw failed\('offline'\); \}\);/.test(app),
+    'fetchBundle tags each failure: http (with its status), bad (cut-off or not a data file), offline');
+  ok(/No signal: \$\{who\}’s shots aren’t on this phone yet\./.test(app) && /The site answered \$\{bundleError\.status/.test(app) && /The newest copy didn’t download properly/.test(app) && !/Offline: showing the last downloaded copy/.test(app),
+    'the banner says “No signal”, “The site answered 500” or “didn’t download properly”, never “Offline” for a broken file');
+  ok(/if \(bundleStatus === 'missing' && window\.location\.protocol !== 'file:'\) \{\s*return `<div class="card empty-card">\$\{EMPTY_ART\}<h3>Not on this phone yet<\/h3>/.test(app),
+    'with nothing loaded, the empty state says the shots aren’t on this phone yet instead of “No sessions yet”');
+  ok(/r\.headers\.get\('X-Offline-Copy'\)/.test(app) && /if \(!bundle && d\.offlineCopy/.test(app), 'the service worker’s offline copy counts as no signal and never replaces a newer copy saved on this phone');
+}

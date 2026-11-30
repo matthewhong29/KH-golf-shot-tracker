@@ -42,7 +42,8 @@
   let askedFor = urlPlayer();
   let playerId = C.resolvePlayer(players, urlPlayer(), lastPlayer());
   let bundle = null;            // this player's data file
-  let bundleStatus = 'loading'; // loading | fresh | offline | missing
+  let bundleStatus = 'loading'; // loading | fresh | offline (an older copy) | missing (no copy)
+  let bundleError = null;       // why the newest copy didn't load: { kind: 'offline' | 'http' | 'bad', status }
   let local = null;             // this player's edits on this device
   let data = null;              // merged view
   // The tab is in the address (?player=dad#rounds), so a link or a reload opens on it; without
@@ -972,19 +973,37 @@
     return `<p class="gb-sync warn">Not on other phones yet. ${esc(ghError)} <button class="link-btn" data-action="gh-retry">Try again</button></p>`;
   }
 
+  function loadKind() { return (bundleError && bundleError.kind) || 'offline'; }
+  function whyNot() {
+    const k = loadKind();
+    return k === 'offline' ? 'No signal' : k === 'http' ? `The site answered ${bundleError.status || 'with an error'}` : 'The newest copy didn’t download properly';
+  }
+  function bannerHtml() {
+    if (bundleStatus !== 'offline' && bundleStatus !== 'missing') return '';
+    const who = esc(playerName()), file = esc(playerInfo().file), k = loadKind();
+    const again = ' <button type="button" class="link-btn" data-action="reload-data">Try again</button>';
+    if (bundleStatus === 'offline') {
+      return k === 'offline' ? `No signal: showing ${who}’s shots as this phone saved them last time.`
+        : `${whyNot()}, so this is the copy of ${who}’s shots this phone saved last time.${again}`;
+    }
+    if (data.sessions.length) return `${whyNot()}: only the sessions added on this phone are shown.${again}`;
+    if (window.location.protocol === 'file:') return `Couldn’t load ${file}. If you opened index.html straight from your computer, serve the folder instead (for example python3 -m http.server), or use Sessions → Data &amp; backup → Import JSON.`;
+    return k === 'offline' ? `No signal: ${who}’s shots aren’t on this phone yet.${again}`
+      : k === 'http' ? `Couldn’t load ${who}’s shots: the site answered ${bundleError.status || 'with an error'}.${again}`
+        : `${who}’s shots didn’t download properly.${again}`;
+  }
   function renderBanner() {
     const el = $('#banner');
-    let msg = '';
-    const file = playerInfo().file;
-    if (bundleStatus === 'missing') {
-      msg = data.sessions.length
-        ? `Couldn’t load ${file}, so only sessions saved on this device are shown.`
-        : `Couldn’t load ${file}. If you opened index.html straight from your computer, serve the folder instead (for example python3 -m http.server), or use Sessions → Data & backup → Import JSON.`;
-    } else if (bundleStatus === 'offline') {
-      msg = 'Offline: showing the last downloaded copy of the data.';
-    }
-    el.textContent = msg;
+    const msg = bannerHtml();
+    el.innerHTML = msg ? `<span>${msg}</span>` : ''; // one line of text, its button inline
     el.hidden = !msg;
+  }
+  // The file's state for Data & backup: "Loaded data/dad_golf_data.json", or why not.
+  function fileStatusWords() {
+    if (bundleStatus === 'fresh') return 'Loaded';
+    if (bundleStatus === 'loading') return 'Loading';
+    if (bundleStatus === 'offline') return whyNot() + '. Showing this phone’s last copy of';
+    return loadKind() === 'offline' ? 'No signal, so this phone doesn’t have' : 'Couldn’t load';
   }
   // Its colours are the design's tokens (the .ea-* rules in index.html).
   const EMPTY_ART = `<svg class="empty-art" viewBox="0 0 200 130" aria-hidden="true">
@@ -1009,6 +1028,11 @@
   function sendTo(what) { return isMatthew() ? `send the ${what} to Claude` : `text the ${what} to Matthew`; }
   function emptyState(onSessionsTab) {
     if (bundleStatus === 'loading' && !data.sessions.length) return skeleton();
+    if (bundleStatus === 'missing' && window.location.protocol !== 'file:') {
+      return `<div class="card empty-card">${EMPTY_ART}<h3>Not on this phone yet</h3>
+        <p>${loadKind() === 'offline' ? `${esc(playerName())}’s shots load the first time the page opens with signal.` : `${esc(playerName())}’s shots didn’t load. Try again in a minute.`}</p>
+        <p><button type="button" class="btn small ghost" data-action="reload-data">Try again</button></p></div>`;
+    }
     return `<div class="card empty-card">${EMPTY_ART}<h3>No sessions yet</h3>
       <p>After a range session, ${sendTo('screen photos')}.</p>
       <p class="hint">${onSessionsTab ? 'Or tap “+ New session” to add shots yourself.' : 'You can also add shots yourself on the Sessions tab.'}</p></div>`;
@@ -4851,7 +4875,7 @@
   function renderData(el) {
     const c = localCounts();
     const file = playerInfo().file;
-    const status = { fresh: 'Loaded', offline: 'Offline, using the last downloaded copy of', missing: 'Couldn’t load', loading: 'Loading' }[bundleStatus];
+    const status = fileStatusWords();
     const parts = [];
     if (c.added) parts.push(`${c.added} added`);
     if (c.edited) parts.push(`${c.edited} edited`);
@@ -5881,6 +5905,7 @@
     'check-shot'() { runCheck(); },
     'check-clear'() { ui.check = {}; renderTips(); const f = $('#ckCarry'); if (f) f.focus(); },
     'gh-retry'() { ghError = ''; syncGoals(); },
+    'reload-data'(b) { b.disabled = true; b.textContent = 'Trying again…'; fetchBundle(); },
     'open-gh'() {
       ui.tab = 'sessions'; ui.sessionsView = 'data'; ui.sessionId = null; ui.goalsEdit = false; render();
       const c = $('#ghCard'); if (c) c.scrollIntoView({ block: 'start' });
@@ -6206,7 +6231,7 @@
   });
 
   // Back in signal (after a round out of range): goals and rounds made meanwhile go up.
-  window.addEventListener('online', () => { ghError = ''; rkError = ''; syncGoals(); syncRounds(false); });
+  window.addEventListener('online', () => { ghError = ''; rkError = ''; if (bundleStatus === 'offline' || bundleStatus === 'missing') fetchBundle(); syncGoals(); syncRounds(false); });
 
   // A replay pauses while the page is in the background, and picks up when it's back;
   // a swing on the game's meter starts over.
@@ -6239,24 +6264,35 @@
     const id = playerId, file = playerInfo().file;
     // With a GitHub key, read the newest file straight from the repo, so a goal saved on
     // another phone shows up without waiting for the site to rebuild.
-    const fromPages = () => fetch(file, { cache: 'no-cache' })
-      .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+    const failed = (kind, status) => Object.assign(new Error(kind), { kind, status });
+    const fromPages = () => fetch(file, { cache: 'no-cache' }).then((r) => {
+      if (!r.ok) throw failed('http', r.status);
+      const copy = !!r.headers.get('X-Offline-Copy'); // the service worker's copy: no signal
+      return r.text().then((t) => { let d; try { d = JSON.parse(t); } catch (e) { throw failed('bad'); } return copy ? { offlineCopy: d } : d; });
+    }, () => { throw failed('offline'); });
     const load = ghReady() ? ghGetFile(file).then((f) => JSON.parse(f.text)).catch(fromPages) : fromPages();
     load
       .then((d) => {
         if (id !== playerId) return;
-        if (!d || !Array.isArray(d.sessions)) throw new Error('Unexpected data file');
+        if (d && d.offlineCopy) {
+          if (!bundle && d.offlineCopy && Array.isArray(d.offlineCopy.sessions)) bundle = d.offlineCopy;
+          throw failed('offline');
+        }
+        if (!d || !Array.isArray(d.sessions)) throw failed('bad');
         const changed = JSON.stringify(d) !== JSON.stringify(bundle);
         bundle = d;
         bundleStatus = 'fresh';
+        bundleError = null;
         saveJSON(key('bundle'), d);
         if (gmApplyReset() && ui.tab === 'game') refreshWhenFree();
         if (changed || !data.sessions.length) refreshWhenFree(); else renderBanner();
         syncGoals(); // upload goal changes made earlier on this phone, if it has a key
         syncRounds(false); // and rounds finished or deleted here (it waits its turn after the goals)
       })
-      .catch(() => {
+      .catch((e) => {
         if (id !== playerId) return;
+        bundleError = { kind: e && e.kind ? e.kind : 'bad', status: e && e.status };
+        if (navigator.onLine === false) bundleError = { kind: 'offline' };
         bundleStatus = bundle ? 'offline' : 'missing';
         refreshWhenFree();
       });
