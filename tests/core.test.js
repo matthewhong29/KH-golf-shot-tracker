@@ -1032,10 +1032,13 @@ eq([hitAt(3, 6), hitAt(3, 27), hitAt(0.2, 27)], [true, false, true], 'a pine: 3 
 }
 
 section('Game: his own shots');
-const dadPools = GG.clubPools(fileData.sessions, fileData.equipment);
+// The game's tests use each player's sessions through Nov 25, 2026, so new range sessions
+// don't move their answers (scripts/check-data.js checks the files themselves).
+const gameSessions = (sessions) => sessions.filter((s) => (s.date || '') <= '2026-11-25');
+const dadPools = GG.clubPools(gameSessions(fileData.sessions), fileData.equipment);
 const m3Data = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'brother_golf_data.json'), 'utf8'));
-const m3Pools = GG.clubPools(m3Data.sessions, m3Data.equipment);
-const allDad = C.clubData(fileData.sessions);
+const m3Pools = GG.clubPools(gameSessions(m3Data.sessions), m3Data.equipment);
+const allDad = C.clubData(gameSessions(fileData.sessions));
 eq(Object.keys(dadPools).sort(), Object.keys(allDad).filter((c) => allDad[c].solid.length).sort(), 'a pool for every club with a solid shot');
 eq(GG.rankShots(allDad['7i'], '7i', fileData.equipment).slice(0, 10).map((s) => s.id), C.bestShots(allDad['7i'], '7i', fileData.equipment, 10).map((s) => s.id), 'ranked the same way as Best 10');
 eq(dadPools['5w'].misRate, 3 / 5, '5 wood: 3 of 5 shots were mis-hits');
