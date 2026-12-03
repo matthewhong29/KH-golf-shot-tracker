@@ -102,8 +102,10 @@ function checkPlayerFile(file, playerId) {
       else seen.set(key, shot.id);
     });
     // The screen's own averages, when the session kept them: each club's average over every
-    // shot in the file should round to the screen's. One that doesn't usually means a misread
-    // row. (Curve and offline are left out: the screen may average them without their sides.)
+    // shot in the file should be within a step of the screen's (the screen rounds each shot but
+    // averages its unrounded numbers, so half a step can come from the rows and half from the
+    // average: Dad's Nov 25 5 hybrid). One that isn't usually means a misread row. (Curve and
+    // offline are left out: the screen may average them without their sides.)
     if (s.screen_averages && typeof s.screen_averages === 'object') {
       for (const [club, avgs] of Object.entries(s.screen_averages)) {
         const mine = s.shots.filter((x) => x.club === club);
@@ -112,7 +114,7 @@ function checkPlayerFile(file, playerId) {
           if (typeof want !== 'number' || !(k in RANGES) || k === 'curve_ft' || k === 'offline_ft') continue;
           const vals = mine.map((x) => x[k]).filter((v) => typeof v === 'number');
           if (vals.length < mine.length) continue;
-          const avg = vals.reduce((a2, b2) => a2 + b2, 0) / vals.length, step = Number.isInteger(want) ? 0.5 : 0.05;
+          const avg = vals.reduce((a2, b2) => a2 + b2, 0) / vals.length, step = Number.isInteger(want) ? 1 : 0.1;
           if (Math.abs(avg - want) > step + 1e-9) warnings.push(`${where}: ${club} ${k} averages ${+avg.toFixed(2)} over the file's ${vals.length} shots but ${want} on the screen; check a row against the photo`);
         }
       }
