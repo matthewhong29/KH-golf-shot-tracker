@@ -241,3 +241,22 @@ section('stats');
   const m2 = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'data', 'matthew_golf_data.json'), 'utf8'));
   eq([C.weekStreak(m2.sessions, '2026-12-04').best, C.dateApprox(m2.sessions.find((s) => s.id === '2026-08-d-9i-12-shots'))], [1, true], 'M2’s “on or before Aug 16” sessions don’t count as a week');
 }
+
+// ----- The weather: a session's temperature (temp_f) -----
+{
+  const { eq, ok, section, C } = global.T;
+  section('Stats: the weather on a session (temp_f)');
+  eq([C.tempEffect(52), C.tempEffect(75), C.tempEffect(92), C.tempEffect(null)], [-5, 0, 3, null], 'about 2 yds of carry for every 10°F from 75°F');
+  eq(C.tempText({ temp_f: 52 }), 'It was 52°F: in the cold a ball carries about 5 yds less than on a 75°F day (about 2 yds for every 10°F), so these carries are a little short of a warm day’s.', 'a cold day says what it cost');
+  eq(C.tempText({ temp_f: 92 }), 'It was 92°F: in the heat a ball carries about 3 yds farther than on a 75°F day (about 2 yds for every 10°F).', 'a hot day too');
+  eq([C.tempText({ temp_f: 68 }), C.tempText({ temp_f: 84 }), C.tempText({})], ['', '', ''], 'within 10°F of 75, or no temperature: nothing to say');
+  const cold = { id: 'cold', date: '2026-12-03', temp_f: 48, shots: [{ id: 'x1', club: '7i', carry_yds: 120, launch_deg: 18, offline_ft: 0 }] };
+  eq(C.buildHighlights([cold], null).find((h) => h.id === 'weather').text.slice(0, 18), 'It was 48°F: in th', 'Stats’ highlights give it for one session');
+  ok(!C.buildHighlights([cold, Object.assign({}, cold, { id: 'c2' })], null).some((h) => h.id === 'weather'), 'not when sessions are pooled');
+  eq(C.tempGap({ temp_f: 68 }, { temp_f: 48 }, 'Nov 22', 'Dec 3'), 'Dec 3 (48°F) was 20°F colder than Nov 22 (68°F): that’s about 4 yds of carry, so some of the change is the weather.', 'Progress says when two sessions were far apart in temperature');
+  eq([C.tempGap({ temp_f: 68 }, { temp_f: 58 }, 'a', 'b'), C.tempGap({ temp_f: 68 }, {}, 'a', 'b')], ['', ''], 'under 15°F apart, or one without a temperature: nothing');
+  const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'app.js'), 'utf8');
+  ok(/if \(isFinite\(temp\) && temp >= -20 && temp <= 120\) s\.temp_f = Math\.round\(temp\);/.test(app), 'a session made on the phone keeps its temperature');
+  const check = require('fs').readFileSync(require('path').join(__dirname, '..', 'scripts', 'check-data.js'), 'utf8');
+  ok(/"temp_f" must be the temperature in °F/.test(check), 'the data check takes a temperature in °F');
+}

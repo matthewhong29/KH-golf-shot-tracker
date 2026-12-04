@@ -103,6 +103,9 @@ function checkPlayerFile(file, playerId) {
       }
     });
 
+    // the weather: the temperature at the range, in °F
+    if (s.temp_f != null && !(typeof s.temp_f === 'number' && s.temp_f >= -20 && s.temp_f <= 120)) errors.push(`session ${s.id}: "temp_f" must be the temperature in °F (-20 to 120), or left out`);
+
     // Two rows the same in every field but the id are probably one shot entered twice (rows
     // that only share time, club, carry, total and ball speed can be two real shots).
     const seen = new Map();

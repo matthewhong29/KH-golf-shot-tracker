@@ -324,6 +324,27 @@
     });
     return out;
   }
+  // ----- The weather: a session's temperature (temp_f, in °F) -----
+  // A rule of thumb from TrackMan's tests (Andrew Rice, via GOLF.com): a ball carries about 2 yds
+  // less for every 10°F colder than 75°F, and about that much more in the heat. A day within
+  // 10°F of 75 is too close to matter.
+  var TEMP = { base: 75, perTen: 2, near: 10 };
+  // yds of carry against a 75°F day (−5 at 52°F), or null with no temperature
+  function tempEffect(f) { return isNum(f) ? Math.round(TEMP.perTen * (f - TEMP.base) / 10) : null; }
+  function tempText(s) {
+    var f = s && s.temp_f, d = tempEffect(f);
+    if (d == null || Math.abs(f - TEMP.base) < TEMP.near || !d) return '';
+    return 'It was ' + Math.round(f) + '°F: ' + (d < 0
+      ? 'in the cold a ball carries about ' + plural(-d, 'yd') + ' less than on a 75°F day (about ' + TEMP.perTen + ' yds for every 10°F), so these carries are a little short of a warm day’s.'
+      : 'in the heat a ball carries about ' + plural(d, 'yd') + ' farther than on a 75°F day (about ' + TEMP.perTen + ' yds for every 10°F).');
+  }
+  // Two sessions far apart in temperature (15°F or more): how much carry that's worth. → text or ''
+  function tempGap(a, b, whenA, whenB) {
+    if (!a || !b || !isNum(a.temp_f) || !isNum(b.temp_f)) return '';
+    var gap = Math.round(b.temp_f - a.temp_f), yds = Math.abs(tempEffect(b.temp_f) - tempEffect(a.temp_f));
+    if (Math.abs(gap) < 15 || !yds) return '';
+    return whenB + ' (' + Math.round(b.temp_f) + '°F) was ' + Math.abs(gap) + '°F ' + (gap < 0 ? 'colder' : 'warmer') + ' than ' + whenA + ' (' + Math.round(a.temp_f) + '°F): that’s about ' + plural(yds, 'yd') + ' of carry, so some of the change is the weather.';
+  }
   // ----- The combine: the same targets every time, 3 balls at each, every ball scored 0 to 100 -----
   // A ball's points: 100 on the target, down to 0 at a miss of a quarter of the target's distance
   // (25 yds at 100) or more. The miss is how far it finished from the target, long or short and
@@ -1297,6 +1318,9 @@
       // his longest run of solid full swings within 10 yds of the line
       var run = bestRun(scope);
       if (run && run.n >= RUN_MIN) out.push({ id: 'run', n: run.n, text: runText(run, scope.length > 1) });
+      // a cold or hot day's carries
+      var tt = scope.length === 1 ? tempText(scope[0]) : '';
+      if (tt) out.push({ id: 'weather', text: tt });
       // a session's combine score (one session at a time: each is scored on its own)
       var cs = scope.length === 1 ? combineScore(scope[0]) : null;
       if (cs) out.push({ id: 'combine', score: cs.score, text: combineText(cs) });
@@ -2066,7 +2090,7 @@
     sessionShots: sessionShots, hasSummary: hasSummary, isSummaryOnly: isSummaryOnly, compareSessions: compareSessions, recentSessions: recentSessions, RECENT_SHOTS: RECENT_SHOTS, yardageChart: yardageChart, chartMid: chartMid,
     asList: asList, clubData: clubData, entryHasData: entryHasData, metricStat: metricStat, mishits: mishits,
     sessionMishits: sessionMishits, outliers: outliers, sessionOutliers: sessionOutliers, OUTLIER: OUTLIER,
-    practiceSwings: practiceSwings, fullSwings: fullSwings, SWING_LENGTHS: SWING_LENGTHS, WEDGES: WEDGES, wedgeMatrix: wedgeMatrix, swingFor: swingFor, COMBINE: COMBINE, combinePoints: combinePoints, combineScore: combineScore, combines: combines, combinePlan: combinePlan, combineText: combineText, combineChange: combineChange, bestRun: bestRun, runText: runText, RUN_MIN: RUN_MIN, weekStreak: weekStreak, dateApprox: dateApprox, sessionPractice: sessionPractice, practiceText: practiceText, WARMUP: WARMUP,
+    practiceSwings: practiceSwings, fullSwings: fullSwings, SWING_LENGTHS: SWING_LENGTHS, WEDGES: WEDGES, wedgeMatrix: wedgeMatrix, swingFor: swingFor, COMBINE: COMBINE, combinePoints: combinePoints, combineScore: combineScore, combines: combines, combinePlan: combinePlan, combineText: combineText, combineChange: combineChange, TEMP: TEMP, tempEffect: tempEffect, tempText: tempText, tempGap: tempGap, bestRun: bestRun, runText: runText, RUN_MIN: RUN_MIN, weekStreak: weekStreak, dateApprox: dateApprox, sessionPractice: sessionPractice, practiceText: practiceText, WARMUP: WARMUP,
     solidCount: solidCount, solidPct: solidPct, SOLID_METRIC: SOLID_METRIC, latestShotSession: latestShotSession,
     needsWork: needsWork, NEEDS_WORK: NEEDS_WORK, clubGoals: clubGoals, GOALS: GOALS, LAUNCH_WINDOWS: LAUNCH_WINDOWS,
     mergeGoals: mergeGoals, applyGoals: applyGoals,

@@ -382,7 +382,7 @@
   function nowHHMM() { const d = new Date(); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
   function slug(s) { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'session'; }
   function cap(s) { s = String(s || ''); return s.charAt(0).toUpperCase() + s.slice(1); }
-  function deviceLine(s) { return [s.device || 'Session', s.bay != null ? 'Bay ' + s.bay : s.location].filter(Boolean).join(' · '); }
+  function deviceLine(s) { return [s.device || 'Session', s.bay != null ? 'Bay ' + s.bay : s.location, C.isNum(s.temp_f) ? Math.round(s.temp_f) + '°F' : ''].filter(Boolean).join(' · '); }
   // Sessions that share a date and device are told apart by their clubs, then by number:
   // "Aug 16, 2026 · Toptracer · 7i #2". Among `list` (all the sessions when left out).
   function sessClubs(s) {
@@ -2619,6 +2619,7 @@
         ? `<p class="note" style="margin-bottom:14px">The ${esc(C.fmtDate(pk.row.session.date))} session was hit with ${esc(pk.row.session.equipment)}, so some of the change since then is the clubs, not just the swing.</p>` : ''}
       ${pk && P.latest && C.shortDevice(pk.row.session.device) !== C.shortDevice(P.latest.session.device)
         ? `<p class="note" style="margin-bottom:14px">${esc(C.shortDevice(pk.row.session.device))} (${esc(whenOf(pk.row.session))}) and ${esc(C.shortDevice(P.latest.session.device))} (${esc(whenOf(P.latest.session))}) measure a little differently, so some of the change may be the device, not just your swing.</p>` : ''}
+      ${pk && P.latest && C.tempGap(pk.row.session, P.latest.session, whenOf(pk.row.session), whenOf(P.latest.session)) ? `<p class="note" style="margin-bottom:14px">${esc(C.tempGap(pk.row.session, P.latest.session, whenOf(pk.row.session), whenOf(P.latest.session)))}</p>` : ''}
       <div class="card"><h3 class="card-title">${esc(club)}: ${esc(m.label.toLowerCase())}${m.key === C.SOLID_METRIC.key ? ' %' : ''} by session</h3>${pk ? progKpis(PC, m, pk.word) : ''}<div class="chart" id="progChart"></div>
         <p class="hint">${m.key === C.SOLID_METRIC.key ? `Share of shots that weren’t likely mis-hits${P.rows.some((r) => r.entry.outliers.length) ? ' (outliers count as solid)' : ''}.` : `Bar: lowest to highest. Dot and number: average. Solid shots only${P.rows.some((r) => r.entry.outliers.length) ? ', leaving out outliers' : ''}.`}${m.dir ? ' Feet; L = left, R = right.' : ''}${rangeOnly.length ? ` ${esc(rangeOnly.join(', '))} recorded ranges only, so ${rangeOnly.length > 1 ? 'their' : 'its'} numbers include any mis-hits and ${rangeOnly.length > 1 ? 'their' : 'its'} solid-contact rate is unknown.` : ''}</p></div>
       ${P.rows.length < 2 || !pk
@@ -5704,6 +5705,7 @@
         <option>Toptracer Range</option><option>Rapsodo</option><option>TrackMan</option><option value="other">Other…</option></select></div>
       <div class="field" id="nsOtherWrap" hidden><label for="nsOther">Device name</label><input id="nsOther" type="text"></div>
       <div class="field"><label for="nsLoc">Location or bay</label><input id="nsLoc" type="text" placeholder="e.g. Bay 7"></div>
+      <div class="field" style="max-width:14em"><label for="nsTemp">Temperature (°F)</label><input id="nsTemp" type="number" inputmode="numeric" min="-20" max="120" step="1" placeholder="optional"></div>
       <div class="field"><label for="nsNotes">Coaching notes (one per line)</label><textarea id="nsNotes" rows="3"></textarea></div>
       <div class="row-actions"><button class="btn" data-action="create-session">Create session</button><button class="btn ghost" data-action="cancel-new-session">Cancel</button></div>
     </div>`;
@@ -7570,12 +7572,15 @@
     if (dev === 'other') dev = ($('#nsOther').value || '').trim() || 'Other';
     const loc = $('#nsLoc').value.trim();
     const notes = $('#nsNotes').value.split('\n').map((x) => x.trim()).filter(Boolean);
+    const temp = parseFloat(($('#nsTemp') || {}).value || '');
     const base = date + '-' + slug(C.shortDevice(dev));
     let id = base, n = 2;
     while (getSession(id) || local.hidden.indexOf(id) >= 0 || fileSession(id)) id = base + '-' + n++;
     const s = { id, date, device: dev };
     const bay = /^bay\s*#?\s*(\d+)$/i.exec(loc);
     if (bay) s.bay = +bay[1]; else if (loc) s.location = loc;
+    // the weather: cold air costs carry (C.tempText)
+    if (isFinite(temp) && temp >= -20 && temp <= 120) s.temp_f = Math.round(temp);
     s.shot_level_data = true;
     s.notes = [];
     s.coaching_notes = notes;
