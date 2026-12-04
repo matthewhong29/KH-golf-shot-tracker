@@ -509,8 +509,10 @@
   // clubPools(sessions, equip) → { club: pool } for every club with a solid shot:
   //   ranked: solid shots, best first; pure: his pure-strike carry; mis: mis-hits; misRate: the share of his shots with
   //   the club that were mis-hits; full: how far a good swing goes (the middle total of
-  //   the best third), carry: the same for carry; spread: { off, offSd, lenSd } in yds, for
-  //   the landing zone on the map (outliers are left out, as in the averages).
+  //   the best third), carry: the same for carry; typical, typCarry: how far it usually
+  //   goes (the middle total and carry of all his solid shots), which the game plans with
+  //   (planYds); spread: { off, offSd, lenSd } in yds, for the landing zone on the map
+  //   (outliers are left out, as in the averages).
   function clubPools(sessions, equip) {
     var entries = C.clubData(sessions), out = {};
     Object.keys(entries).forEach(function (club) {
@@ -526,6 +528,7 @@
         mis: e.mis.filter(function (s) { return isNum(s.carry_yds) && s.carry_yds > 0; }),
         misRate: e.shots.length ? e.mis.length / e.shots.length : 0,
         full: C.median(top.map(totalOf)), carry: C.median(top.map(function (s) { return s.carry_yds; })),
+        typical: C.median(tots), typCarry: C.median(ranked.map(function (s) { return s.carry_yds; })),
         landing: C.median(top.map(function (s) { return s.landing_deg; }).filter(isNum)) || landingOf(club),
         spread: { off: offs.length ? offs.reduce(function (t, v) { return t + v; }, 0) / offs.length : 0, offSd: sdOf(offs), lenSd: sdOf(tots) }
       };
@@ -548,7 +551,7 @@
         ball_speed_mph: C.chartMid(c.ball_speed_mph), launch_deg: null, apex_ft: null, landing_deg: null, hang_time_s: null, curve_ft: 0, offline_ft: 0 };
       var full = totalOf(shot);
       out[club] = {
-        club: club, chart: true, ranked: [shot], pure: carry, pureSpeed: shot.ball_speed_mph, curve: 0, mis: [], misRate: 0, full: full, carry: carry,
+        club: club, chart: true, ranked: [shot], pure: carry, pureSpeed: shot.ball_speed_mph, curve: 0, mis: [], misRate: 0, full: full, carry: carry, typical: full, typCarry: carry,
         landing: landingOf(club), spread: { off: 0, offSd: carry * Math.tan(PRIOR.start * RAD), lenSd: 0.04 * full }
       };
     });
@@ -575,8 +578,15 @@
     Object.keys(since).forEach(function (c) { out[c] = since[c]; });
     return out;
   }
+  // How far a club usually goes, which the game plans with: the club it suggests, the power
+  // for a distance, how far it reaches and the number on its chip. It's his typical total (the
+  // middle of all his solid shots with it), not a good swing's (full), so an ordinary swing
+  // gets there and a pure strike flies past, as on the course. planCarry: the same for carry.
+  function planYds(pool) { return isNum(pool.typical) ? pool.typical : pool.full; }
+  function planCarry(pool) { return isNum(pool.typCarry) ? pool.typCarry : pool.carry; }
+  function planReach(type, pool) { return shotReach(type, planCarry(pool), planYds(pool) - planCarry(pool), pool.club); }
   function clubList(pools) {
-    return Object.keys(pools).map(function (c) { return pools[c]; }).sort(function (a, b) { return a.full - b.full || C.clubRank(a.club) - C.clubRank(b.club); });
+    return Object.keys(pools).map(function (c) { return pools[c]; }).sort(function (a, b) { return planYds(a) - planYds(b) || C.clubRank(a.club) - C.clubRank(b.club); });
   }
 
   // ---------------------------------------------------------------------------
@@ -1250,7 +1260,7 @@
   function strokeScale(type, pool) {
     var t = SHOTS[type];
     if (!t || !t.strokeYds || !pool) return 1;
-    return clamp(t.strokeYds / (pool.full * shotReach(type, pool.carry, pool.full - pool.carry, pool.club)), 0.05, 1);
+    return clamp(t.strokeYds / (planYds(pool) * planReach(type, pool)), 0.05, 1);
   }
   // Whether a shot type has a stroke of its own (a chip).
   function ownStroke(type) { return !!(SHOTS[type] && SHOTS[type].strokeYds); }
@@ -2014,7 +2024,7 @@
   // ---------------------------------------------------------------------------
   // Clubs, aim and the score
   // ---------------------------------------------------------------------------
-  // The club for a shot of `d` yds from this lie: the shortest whose good swing gets there,
+  // The club for a shot of `d` yds from this lie: the shortest that usually gets there,
   // or the longest when none does. Clubs he mis-hits more than a third of the time, or has
   // fewer than 3 solid shots with, are suggested only when there's nothing else; the
   // driver only on the tee; and from sand or the trees, no woods.
@@ -2026,7 +2036,7 @@
     if (!list.length) return null;
     var sure = list.filter(function (p) { return p.misRate <= SURE.misRate && p.ranked.length >= SURE.solid; });
     if (!sure.length) sure = list;
-    for (var i = 0; i < sure.length; i++) if (sure[i].full * lieFactor(sure[i].club, lie).dist >= d - 3) return sure[i].club;
+    for (var i = 0; i < sure.length; i++) if (planYds(sure[i]) * lieFactor(sure[i].club, lie).dist >= d - 3) return sure[i].club;
     return sure[sure.length - 1].club;
   }
   // Where to aim with a club that goes `reach` yds: the pin if it's in range and nothing's
@@ -2071,7 +2081,7 @@
     var dPin = far(pin);
     // What a spot costs: the hole it leaves to play (along the line of play, or to the pin
     // once that's further), its lie, how far off straight down the hole it is, a carry over
-    // water or out of bounds with little to spare (his good carry, about 93% of his reach,
+    // water or out of bounds with little to spare (his usual carry, about 93% of his reach,
     // less the carry it needs: 3 yds for every yard under 45), and the trees in the way.
     function costOf(q, l, da, dq) {
       var wet = 0;
@@ -2101,16 +2111,17 @@
     }
     return best || { x: pin.x, z: pin.z, pin: true };
   }
-  // The share of a full swing to send this club `d` yds from this lie, with this shot type.
+  // The share of a full swing to send this club `d` yds from this lie, with this shot type,
+  // when it's struck the way he usually strikes it (planYds).
   function powerFor(pool, d, lie, type) {
-    var k = type && type !== 'normal' ? shotReach(type, pool.carry, pool.full - pool.carry, pool.club) : 1;
-    return clamp(d / (pool.full * lieFactor(pool.club, lie).dist * k), 0.1, 1);
+    var k = type && type !== 'normal' ? planReach(type, pool) : 1;
+    return clamp(d / (planYds(pool) * lieFactor(pool.club, lie).dist * k), 0.1, 1);
   }
   // How far back to take it for d yds: the power, on the shot type's own stroke (a chip's
   // full stroke is its biggest chip), from a twentieth of the stroke to all of it.
   function strokeFor(pool, d, lie, type) {
-    var k = type && type !== 'normal' ? shotReach(type, pool.carry, pool.full - pool.carry, pool.club) : 1;
-    return clamp(d / (pool.full * lieFactor(pool.club, lie).dist * k * strokeScale(type, pool)), ownStroke(type) ? 0.05 : 0.1, 1);
+    var k = type && type !== 'normal' ? planReach(type, pool) : 1;
+    return clamp(d / (planYds(pool) * lieFactor(pool.club, lie).dist * k * strokeScale(type, pool)), ownStroke(type) ? 0.05 : 0.1, 1);
   }
 
   function scoreName(score, par) {
@@ -2142,7 +2153,7 @@
   return {
     buildHole: buildHole, groundOf: groundOf, treesNear: treesNear, elevOf: elevOf, heightAt: heightAt, slopeAt: slopeAt, playsLike: playsLike, landingOf: landingOf,
     groundMeet: groundMeet, landedAt: landedAt, rollOnLanding: rollOnLanding, localOf: localOf, ROLL_MU: ROLL_MU, toHole: toHole, lieAt: lieAt, pinFor: pinFor, LIE_WORDS: LIE_WORDS, FRINGE: FRINGE, inPoly: inPoly, centroidOf: centroidOf, grow: grow, rounded: rounded, PATH_W: PATH_W, AIR_K: AIR_K, thinAir: thinAir, treeHit: treeHit, wetAt: wetAt,
-    rankShots: rankShots, clubPools: clubPools, chartPools: chartPools, playPools: playPools, clubList: clubList, totalOf: totalOf,
+    rankShots: rankShots, clubPools: clubPools, chartPools: chartPools, playPools: playPools, clubList: clubList, planYds: planYds, planCarry: planCarry, planReach: planReach, totalOf: totalOf,
     METER: METER, timingOf: timingOf, meterBackTime: meterBackTime, meterDownSpeed: meterDownSpeed, timingWord: timingWord, pickShot: pickShot, dropPoint: dropPoint, LIE: LIE, adjustShot: adjustShot,
     LAW: LAW, clubLaw: clubLaw, facePathOf: facePathOf, swingProfile: swingProfile, SWIPE: SWIPE, tempoTarget: tempoTarget, powerOfDepth: powerOfDepth,
     readSwing: readSwing, SWING: SWING, strikeOf: strikeOf, swingShot: swingShot, shapeOf: shapeOf, MIS_SHANK: MIS_SHANK,

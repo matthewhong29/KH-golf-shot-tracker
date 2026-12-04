@@ -3249,7 +3249,7 @@
         ${COURSES.list.length > 1 ? `<div class="chips gm-courses" role="group" aria-label="Course">${COURSES.list.map((c) => gmChip('course', c.id, esc(c.name), set.course)).join('')}</div>` : ''}
         <p class="note">${esc(course.place)} · par ${COURSES.par(course)}. ${esc(course.blurb)}</p></div>
         <ul class="gm-how">
-          ${allChart ? '' : `<li>Every shot flies like your real range shots with that club${C.recentSessions(data.sessions).length < data.sessions.filter((s) => shotCount(s)).length ? `, from about your last ${C.RECENT_SHOTS}` : ''}: its distance, its height and your usual shape.${C.recentSessions(data.sessions).length < data.sessions.filter((s) => shotCount(s)).length ? ' A club you haven’t hit lately plays all its shots.' : ''}</li>`}
+          ${allChart ? '' : `<li>Every shot flies like your real range shots with that club${C.recentSessions(data.sessions).length < data.sessions.filter((s) => shotCount(s)).length ? `, from about your last ${C.RECENT_SHOTS}` : ''}: its distance, its height and your usual shape.${C.recentSessions(data.sessions).length < data.sessions.filter((s) => shotCount(s)).length ? ' A club you haven’t hit lately plays all its shots.' : ''} The number on each club is how far it usually goes, so a pure strike flies past it.</li>`}
           ${charted.length ? `<li>${allChart ? 'Every club plays its numbers from your yardage chart' : `Clubs on your yardage chart (${esc(charted.join(', '))}) play its numbers`} until a range session from ${esc(C.fmtDate(data.yardageChart.date, { short: true }))} on has them. Your swing still sends them left or right, and a badly timed one is a mis-hit.</li>` : ''}
           <li><strong>Real swing:</strong> put your thumb on the ball, drag down for the backswing, then swipe up through the ball. A gold ring rises at the pace of a perfect tempo: 3 : 1, back to down.</li>
           <li>Quick from the top shuts the face, so it starts ${lefty ? 'right' : 'left'}; slow leaves it open, so it starts ${lefty ? 'left' : 'right'}. Swipe up and to the ${lefty ? 'left' : 'right'} for a draw, up and to the ${lefty ? 'right' : 'left'} for a fade.</li>
@@ -3403,7 +3403,7 @@
   }
   function gmReach(club) {
     const p = gm.pools[club], f = GM.lieFactor(club, gmLie()).dist;
-    return (p ? p.full : GM_GUESS[club] || 120) * f;
+    return (p ? GM.planYds(p) : GM_GUESS[club] || 120) * f;
   }
   // The real ground: how much higher a spot is than the ball (yds, + uphill), how far it
   // plays with this club (its landing angle), and the slope of the lie facing it.
@@ -3711,13 +3711,14 @@
   }
 
   // ----- Controls under the map -----
-  // Each club with how far a good swing goes here: up a mountain, farther in the thin air.
+  // Each club with how far it usually goes here (GolfGame.planYds, the number the game plans
+  // with): up a mountain, farther in the thin air.
   function gmClubChips() {
     const clubs = gmClubs().slice(), air = gm.H.air || 1;
     if (gmLie() === 'fringe' || gmLie() === 'green') clubs.unshift('Putter');
     return `<div class="chips gm-clubs" role="group" aria-label="Club">${clubs.map((c) => {
       const p = gm.pools[c];
-      return `<button type="button" class="chip" data-action="gm-club" data-club="${esc(c)}" aria-pressed="${c === gm.club}">${esc(c)}${p ? `<span class="cd">${Math.round(p.full * air)}</span>` : ''}</button>`;
+      return `<button type="button" class="chip" data-action="gm-club" data-club="${esc(c)}" aria-pressed="${c === gm.club}">${esc(c)}${p ? `<span class="cd">${Math.round(GM.planYds(p) * air)}</span>` : ''}</button>`;
     }).join('')}</div>${air > 1.005 ? `<p class="hint gm-air">Thin air up here: the ball carries about ${Math.round((air - 1) * 100)}% farther, and these numbers allow for it.</p>` : ''}`;
   }
   // The shot to hit: the ones that make sense from here, and what the one picked does. It
@@ -3822,9 +3823,9 @@
     const air = gm.H.air || 1;
     const climb = Math.abs(rise) >= 1.5 ? `plays ${Math.round(plays * air)}, ${Math.round(Math.abs(rise) * 3)} ft ${rise > 0 ? 'uphill' : 'downhill'}` : '';
     let sub = '';
-    if (gm.round.mode === 'live') sub = pool ? `A good ${C.clubName(gm.club, data.clubs).toLowerCase()} goes about ${Math.round(pool.full * air)}` : 'Tap the map to aim';
+    if (gm.round.mode === 'live') sub = pool ? `Your ${C.clubName(gm.club, data.clubs).toLowerCase()} usually goes about ${Math.round(GM.planYds(pool) * air)}` : 'Tap the map to aim';
     else if (pool) {
-      const type = gmShotType(), sc = GM.strokeScale(type, pool), p = GM.strokeFor(pool, plays, gmLie(), type), full = gmReach(gm.club) * (type === 'normal' ? 1 : GM.shotReach(type, pool.carry, pool.full - pool.carry, gm.club)) * sc;
+      const type = gmShotType(), sc = GM.strokeScale(type, pool), p = GM.strokeFor(pool, plays, gmLie(), type), full = gmReach(gm.club) * (type === 'normal' ? 1 : GM.planReach(type, pool)) * sc;
       const what = GM.ownStroke(type) ? GM.SHOTS[type].name.toLowerCase() + ' stroke' : 'swing';
       // Out of reach only when it's the pin or a spot he picked: the spot the game picks is
       // within a normal full swing, and a shot that goes shorter (a fade, a high one) just

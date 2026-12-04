@@ -1230,7 +1230,7 @@ function botRound(d, pools, seed) {
         continue;
       }
       const club = GG.suggestClub(pools, dd, ball.lie), pool = pools[club];
-      const aim = GG.aimFor(H, ball, pin, pool.full * GG.lieFactor(club, ball.lie).dist);
+      const aim = GG.aimFor(H, ball, pin, GG.planYds(pool) * GG.lieFactor(club, ball.lie).dist);
       const pw = Math.max(0.05, Math.min(1, GG.powerFor(pool, GG.dist(ball, aim), ball.lie) + gauss() * 0.035));
       const res = GG.playShot(H, ball, aim, GG.adjustShot(GG.pickShot(pool, gauss() * 0.5, r).shot, pw, ball.lie), { pin, equip: d.equipment, rnd: r });
       strokes += 1 + res.penalty;
@@ -1366,7 +1366,7 @@ function swingRound(d, pools, seed) {
         continue;
       }
       const club = GG.suggestClub(pools, dd, ball.lie), pool = pools[club];
-      const target = GG.aimFor(H, ball, pin, pool.full * GG.lieFactor(club, ball.lie).dist), power = GG.powerFor(pool, GG.dist(ball, target), ball.lie);
+      const target = GG.aimFor(H, ball, pin, GG.planYds(pool) * GG.lieFactor(club, ball.lie).dist), power = GG.powerFor(pool, GG.dist(ball, target), ball.lie);
       const side = GG.shapeAllowance(pool, power, ball.lie).side, aim = Math.abs(side) >= 3 ? FL.offsetPoint(target.x, target.z, GG.headingTo(ball, target), 0, -side) : target;
       const res = GG.playShot(H, ball, aim, GG.swingShot(pool, swipe(power, false), { lie: ball.lie, rnd: r }).shot, { pin, equip: d.equipment, rnd: r });
       strokes += 1 + res.penalty;
