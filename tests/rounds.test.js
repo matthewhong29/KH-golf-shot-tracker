@@ -214,3 +214,112 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
   eq([mD.rounds.length, f2.stat_book_rounds.map((r) => r.id), f2.stat_book_deleted], [1, ['R'], []], 'a change after the delete puts it back');
   eq(B.applyRounds(file, [], ['R']).stat_book_rounds, [], 'a delete from before deletes were timed still deletes');
 }
+
+// ----- The handicap index (unofficial): the World Handicap System's sums on his rounds -----
+{
+  section('Rounds: the handicap index (unofficial, the World Handicap System’s way)');
+  // an 18-hole round of par 4s, `over` strokes over par, never more than a double bogey on a hole
+  const spread = (over, n) => Array.from({ length: n }, (x, i) => 4 + Math.min(2, Math.floor(over / n) + (i < over % n ? 1 : 0)));
+  const day = (d) => new Date(Date.UTC(2025, 0, 1) + d * 864e5).toISOString().slice(0, 10);
+  let k = 0;
+  const round = (scores, o) => Object.assign({ v: 2, id: 'h-' + String(++k).padStart(3, '0'), date: day(k), name: 'Test', rating: 72, slope: 113, done: true,
+    cards: scores.map((sc, i) => ({ n: i + 1, par: 4, putts: 2, score: sc })) }, o || {});
+  // the sums
+  eq([B.courseHandicap(18.4, 123, 70.6, 72), B.courseHandicap(18.4, 123, 35.3, 36, 9), B.courseHandicap(null, 123, 70.6, 72)], [19, 9, null],
+    'a course handicap: index × slope ÷ 113 + (rating − par), to a whole stroke; for 9 holes at half the index');
+  eq([B.differential(90, 70.6, 123), B.differential(95, 72, 113)], [17.8, 23], 'a differential: (113 ÷ slope) × (adjusted score − rating), to a tenth');
+  const eighteen = Array.from({ length: 18 }, (x, i) => ({ n: i + 1, par: 4, hcp: i + 1 }));
+  eq([B.strokesOn(eighteen, 20).slice(0, 3), B.strokesOn(eighteen, 20).slice(-1)[0], B.strokesOn(eighteen, 5).filter((x) => x === 1).length], [[2, 2, 1], 1, 5],
+    'a course handicap of 20: a stroke on every hole and two on the 2 hardest; of 5, a stroke on the 5 hardest');
+  const front = [13, 3, 9, 1, 15, 5, 11, 7, 17].map((h, i) => ({ n: i + 1, par: 4, hcp: h }));
+  eq(B.strokesOn(front, 4), [0, 1, 0, 1, 0, 1, 0, 1, 0], 'a nine ranks its own holes: 4 strokes go on its 1, 3, 5 and 7');
+  eq(B.strokesOn([{ n: 1, par: 4, hcp: 1 }, { n: 2, par: 4 }, { n: 3, par: 4, hcp: 9 }], 1), [1, 1, 0], 'a hole with no handicap on the card gets the most it could, so it’s never capped lower than the card would');
+  const big = [{ n: 1, par: 4, putts: 2, score: 11 }, { n: 2, par: 5, putts: 2, score: 9 }, { n: 3, par: 3, putts: 1, score: 4 }];
+  eq(B.adjustedScore(big, null), { gross: 24, adjusted: 22, capped: [{ n: 1, score: 11, max: 9 }] }, 'before an index a hole counts at most par + 5');
+  eq(B.adjustedScore(big.map((c, i) => Object.assign({ hcp: i + 1 }, c)), 2).capped, [{ n: 1, score: 11, max: 7 }, { n: 2, score: 9, max: 8 }], 'after, a net double bogey: par + 2 and the hole’s strokes');
+
+  // the index: none before 54 holes, then the table
+  const a = round(spread(20, 18)), b2 = round(spread(24, 18)), c3 = round(spread(22, 18));
+  let H = B.handicap([a]);
+  eq([H.index, H.holes, H.need, H.scores[0].diff], [null, 18, 36, 20], 'one round: a differential, no index yet, 36 holes to go');
+  H = B.handicap([a, b2, c3]);
+  eq([H.index, H.n, H.of, H.adj, H.used.map((x) => x.diff)], [18, 1, 3, -2, [20]], '3 scores: the lowest less 2.0');
+  const d4 = round(spread(18, 18)), e5 = round(spread(26, 18)), f6 = round(spread(21, 18));
+  eq([B.handicap([a, b2, c3, d4]).index, B.handicap([a, b2, c3, d4, e5]).index, B.handicap([a, b2, c3, d4, e5, f6]).index], [17, 18, 18],
+    '4 scores: the lowest less 1.0; 5: the lowest; 6: the lowest two’s average (18, 20) less 1.0');
+  eq(B.handicap([f6, d4, c3, e5, b2, a]).index, 18, 'the rounds’ order in the list doesn’t matter: they go by date');
+  // four good old rounds, then 20 a year later: the old ones drop out of the latest 20
+  const old = Array.from({ length: 4 }, (x, i) => round(spread(10, 18), { date: day(i) }));
+  const recent = Array.from({ length: 20 }, (x, i) => round(spread(12, 18), { date: day(400 + i) }));
+  H = B.handicap(old.concat(recent));
+  eq([H.of, H.n, H.used.map((x) => x.diff), H.index], [20, 8, [12, 12, 12, 12, 12, 12, 12, 12], 12], 'from 20 scores: the best 8 of the latest 20 (older ones drop out)');
+  ok(Object.keys(B.HCP_TABLE).length === 18 && B.HCP_TABLE[20][0] === 8 && B.HCP_TABLE[9][0] === 3 && B.HCP_TABLE[6][1] === -1, 'the table runs from 3 scores to 20');
+
+  // the caps: par + 5 before the index, net double bogey after, by the card's handicap row
+  const wild = round([10].concat(spread(14, 17)));
+  H = B.handicap([wild]);
+  eq([H.scores[0].gross, H.scores[0].adjusted, H.scores[0].capped], [92, 91, [{ id: wild.id, n: 1, score: 10, max: 9 }]], 'before an index, a 10 on a par 4 counts as 9');
+  const withIdx = [a, b2, c3].map((r) => Object.assign({}, r, { cards: r.cards.map((c) => Object.assign({ hcp: c.n }, c)) }));
+  const after = round([]);
+  after.cards = [9, 9].concat(spread(14, 16)).map((sc, i) => ({ n: i + 1, par: 4, putts: 2, score: sc, hcp: i + 1 }));
+  H = B.handicap(withIdx.concat(after));
+  const last = H.scores[3];
+  eq([last.before, last.parts[0].ch, last.capped.map((q) => [q.n, q.max])], [18, 18, [[1, 7], [2, 7]]],
+    'with an index of 18.0 (a course handicap of 18 here: a stroke a hole), a 9 on a par 4 counts as 7');
+
+  // 9-hole scores pair up
+  const nine = (over, o) => round(spread(over, 9), Object.assign({ rating: 72, slope: 113 }, o));
+  const n1 = nine(9), n2 = nine(11, { slope: 120 }), n3 = nine(10);
+  H = B.handicap([n1]);
+  eq([H.scores.length, H.waiting && H.waiting.id, H.holes, H.need], [0, n1.id, 9, 45], 'a 9-hole score waits for its pair');
+  H = B.handicap([n1, n2, n3]);
+  const pair = H.scores[0];
+  eq([pair.ids, pair.adjusted, pair.rating, pair.slope, pair.diff, H.waiting.id], [[n1.id, n2.id], 92, 72, 117, 19.3, n3.id],
+    'two nines make an 18-hole score: the scores and ratings (half the 18 holes’ each) added, the slopes averaged');
+  const stopped = round(spread(9, 18));
+  stopped.cards = stopped.cards.map((c) => (c.n >= 13 ? { n: c.n, par: 4 } : c));
+  eq([B.hcpWhy(stopped), B.hcpHoles(stopped).nine, B.handicap([stopped]).waiting.id], [null, 'front', stopped.id], 'a round stopped after 12 holes gives its front nine as a 9-hole score');
+  const short = round(spread(4, 6));
+  eq([B.hcpWhy(short), B.hcpWhy(Object.assign({}, a, { rating: null })), B.hcpWhy(Object.assign({}, a, { slope: 160 })), B.hcpWhy(a)], ['holes', 'rating', 'rating', null],
+    'why a round doesn’t count: too few holes, or no rating and slope (or one out of range)');
+  eq(B.handicap([Object.assign({}, a, { rating: null }), b2]).scores.map((x) => x.ids[0]), [b2.id], 'a round without its rating and slope isn’t in it');
+
+  // an exceptional score: 7 or more below the index before it takes 1 off the latest 20
+  const ex = round(spread(8, 18));
+  H = B.handicap([a, b2, c3, ex]);
+  eq([H.scores[3].before, H.scores[3].diff, H.scores[3].exceptional, H.scores.map((x) => x.esr), H.index], [18, 8, 2, [2, 2, 2, 2], 5],
+    '8 against an index of 18.0 is 10 below: 2 off every differential; then the lowest (8 − 2) less 1.0');
+  const ex7 = round(spread(11, 18));
+  eq(B.handicap([a, b2, c3, ex7]).scores[3].exceptional, 1, '7 below the index: 1 off');
+
+  // the caps on a rising index, from 20 scores: half as fast past 3 above the year's lowest, never past 5
+  const steady = Array.from({ length: 20 }, (x, i) => round(spread(10, 18), { date: day(14 * i), id: 's-' + String(i).padStart(2, '0') }));
+  const bad = Array.from({ length: 15 }, (x, i) => round(spread(30, 18), { date: day(400 + 7 * i), id: 't-' + String(i).padStart(2, '0') }));
+  H = B.handicap(steady.concat(bad.slice(0, 13)));
+  eq([H.index, H.scores[H.scores.length - 1].cap], [12.5, undefined], '2.5 above his lowest (10.0): no cap');
+  H = B.handicap(steady.concat(bad.slice(0, 14)));
+  eq([H.index, H.scores[H.scores.length - 1].cap], [14, 'soft'], '15.0 is 5.0 above: the 2.0 past 3 counts half, 14.0');
+  H = B.handicap(steady.concat(bad));
+  eq([H.index, H.scores[H.scores.length - 1].cap], [15, 'hard'], '17.5 would be 5.3 above even after the soft cap: never past 5.0, so 15.0');
+
+  // a round keeps its rating, slope and the card's handicap row, and the file keeps them
+  const nr = B.newRound({ date: '2026-12-04', name: 'X', rating: 70.6, slope: 123, holes: [{ n: 1, par: 4, hcp: 13 }, { n: 2, par: 4, hcp: 25 }] });
+  eq([nr.rating, nr.slope, nr.cards[0].hcp, 'hcp' in nr.cards[1]], [70.6, 123, 13, false], 'a new round keeps the rating, the slope and each hole’s handicap (1 to 18)');
+  eq(['rating' in B.newRound({ date: '2026-12-04', rating: 70.6, holes: [] }), 'slope' in B.newRound({ date: '2026-12-04', rating: 70.6, slope: 300, holes: [] })], [false, false], 'a rating without a slope (or a slope out of range): neither');
+  const cl = B.cleanRound(Object.assign({}, nr, { updated: '2026-12-04T10:00:00Z' }));
+  eq([cl.rating, cl.slope, cl.cards[0].hcp], [70.6, 123, 13], 'the data file keeps them');
+  const w = [];
+  eq(B.check(Object.assign({}, nr, { rating: 20, slope: 123.5, cards: [{ n: 1, par: 4, hcp: 19 }] }), w).length, 3, 'the check takes a rating of 40 to 85, a whole-number slope of 55 to 155 and a handicap of 1 to 18');
+  B.check(Object.assign({}, nr, { slope: null }), w);
+  ok(w.some((m) => /without a slope/.test(m)), 'and warns about a rating without a slope');
+
+  // the courses' cards: the handicap row, 1 to 18, odd on the front nine and even on the back
+  const GC = require('../js/courses.js');
+  GC.list.forEach((c) => {
+    const row = c.holes.map((h) => h.hcp);
+    eq([row.slice().sort((x, y) => x - y).join(), row.slice(0, 9).every((x) => x % 2), row.slice(9).every((x) => !(x % 2))], [Array.from({ length: 18 }, (x, i) => i + 1).join(), true, true],
+      c.name + ': the card’s handicap row, every number from 1 to 18 once, odd on the front and even on the back');
+  });
+  const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'app.js'), 'utf8');
+  ok(/hcp: h\.hcp \}\)\);/.test(app) && /rating: rate\.rating, slope: rate\.slope/.test(app), 'a round on a listed course starts with its handicap row, and with the rating and slope from the setup');
+}

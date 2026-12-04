@@ -1,7 +1,7 @@
 // GolfCourses: real courses for the Game tab; the node tests load it too.
 //
-// Each course: its scorecard (par and each set of tees' yardage for every hole, with a
-// short note from course guides), and two files of its own in js/courses/, loaded when a
+// Each course: its scorecard (par, each set of tees' yardage and the handicap row for every
+// hole, with a short note from course guides), and two files of its own in js/courses/, loaded when a
 // round on it starts (load), so the page doesn't fetch every course on every visit: its map
 // (COURSE.js: the ground as mapped in OpenStreetMap, © OpenStreetMap contributors, ODbL)
 // and the height of its ground (COURSE-elev.js: from the USGS 3D Elevation Program). In
@@ -23,30 +23,32 @@
       { id: 'white', name: 'White', yds: 6405 }
     ],
     holes: [
-      { n: 1, par: 4, yds: { blue: 395, white: 375 }, note: 'A straight opener with no fairway bunkers. Cypress trees line the right.' },
-      { n: 2, par: 4, yds: { blue: 430, white: 400 }, note: 'Fairway bunkers down the left side; cypress trees on the right.' },
-      { n: 3, par: 3, yds: { blue: 165, white: 155 }, note: 'A short par 3 framed by cypress, with bunkers short left and right of the green.' },
-      { n: 4, par: 5, yds: { blue: 580, white: 540 }, note: 'A long par 5 that bends to the left, with no bunkers in the fairway.' },
-      { n: 5, par: 4, yds: { blue: 395, white: 365 }, note: 'Bends a little left. The green is long and narrow and falls away on the right.' },
-      { n: 6, par: 4, yds: { blue: 440, white: 390 }, note: 'Tee off down a chute of trees; the hole bends right to left.' },
-      { n: 7, par: 4, yds: { blue: 335, white: 325 }, note: 'A short par 4 that bends right, with a bunker on the left as you near the green.' },
-      { n: 8, par: 3, yds: { blue: 200, white: 190 }, note: 'A long par 3 with a deep bunker short right of the green.' },
-      { n: 9, par: 5, yds: { blue: 495, white: 475 }, note: 'A par 5 with a cluster of fairway bunkers down the right, and bunkers by the green.' },
-      { n: 10, par: 5, yds: { blue: 550, white: 530 }, note: 'Fairway bunkers down the right, and three bunkers around the green.' },
-      { n: 11, par: 3, yds: { blue: 185, white: 155 }, note: 'A par 3 with out of bounds just past the green.' },
-      { n: 12, par: 5, yds: { blue: 480, white: 450 }, note: 'Bends right to left, with out of bounds all down the left. Bunkers and cypress guard the green.' },
-      { n: 13, par: 4, yds: { blue: 405, white: 375 }, note: 'A fairway bunker on the right of the landing area, and out of bounds beyond the trees down the left.' },
-      { n: 14, par: 4, yds: { blue: 440, white: 410 }, note: 'Straight: down to the landing area, then uphill to the green, with Lake Merced off to the left.' },
-      { n: 15, par: 4, yds: { blue: 405, white: 375 }, note: 'A dogleg left past a bunker to aim at on the right, with the lake to the left.' },
-      { n: 16, par: 4, yds: { blue: 330, white: 310 }, note: 'A short par 4 that bends right along Lake Merced, with bunkers short left of the green.' },
-      { n: 17, par: 3, yds: { blue: 175, white: 165 }, note: 'A par 3 along the lake, which runs down the left, with bunkers on both sides of the green.' },
-      { n: 18, par: 4, yds: { blue: 440, white: 420 }, note: 'A long, gentle dogleg left around Lake Merced. The drive carries the water, bunkers wait on the right, and the green sits above the fairway.' }
+      { n: 1, par: 4, hcp: 13, yds: { blue: 395, white: 375 }, note: 'A straight opener with no fairway bunkers. Cypress trees line the right.' },
+      { n: 2, par: 4, hcp: 3, yds: { blue: 430, white: 400 }, note: 'Fairway bunkers down the left side; cypress trees on the right.' },
+      { n: 3, par: 3, hcp: 9, yds: { blue: 165, white: 155 }, note: 'A short par 3 framed by cypress, with bunkers short left and right of the green.' },
+      { n: 4, par: 5, hcp: 1, yds: { blue: 580, white: 540 }, note: 'A long par 5 that bends to the left, with no bunkers in the fairway.' },
+      { n: 5, par: 4, hcp: 15, yds: { blue: 395, white: 365 }, note: 'Bends a little left. The green is long and narrow and falls away on the right.' },
+      { n: 6, par: 4, hcp: 5, yds: { blue: 440, white: 390 }, note: 'Tee off down a chute of trees; the hole bends right to left.' },
+      { n: 7, par: 4, hcp: 11, yds: { blue: 335, white: 325 }, note: 'A short par 4 that bends right, with a bunker on the left as you near the green.' },
+      { n: 8, par: 3, hcp: 7, yds: { blue: 200, white: 190 }, note: 'A long par 3 with a deep bunker short right of the green.' },
+      { n: 9, par: 5, hcp: 17, yds: { blue: 495, white: 475 }, note: 'A par 5 with a cluster of fairway bunkers down the right, and bunkers by the green.' },
+      { n: 10, par: 5, hcp: 4, yds: { blue: 550, white: 530 }, note: 'Fairway bunkers down the right, and three bunkers around the green.' },
+      { n: 11, par: 3, hcp: 12, yds: { blue: 185, white: 155 }, note: 'A par 3 with out of bounds just past the green.' },
+      { n: 12, par: 5, hcp: 16, yds: { blue: 480, white: 450 }, note: 'Bends right to left, with out of bounds all down the left. Bunkers and cypress guard the green.' },
+      { n: 13, par: 4, hcp: 14, yds: { blue: 405, white: 375 }, note: 'A fairway bunker on the right of the landing area, and out of bounds beyond the trees down the left.' },
+      { n: 14, par: 4, hcp: 6, yds: { blue: 440, white: 410 }, note: 'Straight: down to the landing area, then uphill to the green, with Lake Merced off to the left.' },
+      { n: 15, par: 4, hcp: 10, yds: { blue: 405, white: 375 }, note: 'A dogleg left past a bunker to aim at on the right, with the lake to the left.' },
+      { n: 16, par: 4, hcp: 8, yds: { blue: 330, white: 310 }, note: 'A short par 4 that bends right along Lake Merced, with bunkers short left of the green.' },
+      { n: 17, par: 3, hcp: 18, yds: { blue: 175, white: 165 }, note: 'A par 3 along the lake, which runs down the left, with bunkers on both sides of the green.' },
+      { n: 18, par: 4, hcp: 2, yds: { blue: 440, white: 420 }, note: 'A long, gentle dogleg left around Lake Merced. The drive carries the water, bunkers wait on the right, and the green sits above the fairway.' }
     ],
-    // Blue yardages from Offcourse's scorecard, White from GolfPass's; the notes from the
+    // Blue yardages from Offcourse's scorecard, White from GolfPass's; the handicap row (hcp,
+    // the men's) from GolfPass's and Greenskeeper.org's cards, which agree; the notes from the
     // course guides and hole-by-hole write-ups; the map from OpenStreetMap.
     sources: [
       { title: 'Scorecard, Blue tees (Offcourse)', url: 'https://offcourse.co/courses/scorecard/tpc-harding-park/' },
       { title: 'Scorecard, White tees (GolfPass)', url: 'https://www.golfpass.com/travel-advisor/courses/231-tpc-harding-park-harding-course' },
+      { title: 'Scorecard, the handicap row (Greenskeeper.org)', url: 'https://greenskeeper.org/northern_california/san_francisco_and_north_bay_area/Harding_Park_Golf_Course/scorecard.cfm' },
       { title: '2020 PGA Championship course guide (PGA.com)', url: 'https://www.pga.com/story/2020-pga-championship-tpc-harding-park-course-guide' },
       { title: 'Hole-by-hole guide (Irish Examiner)', url: 'https://www.irishexaminer.com/sport/golf/arid-40027592.html' },
       { title: 'A hole-by-hole look (CBS San Francisco)', url: 'https://www.cbsnews.com/sanfrancisco/news/pga-championship-a-hole-by-hole-look-at-tpc-harding-park/' },
@@ -68,26 +70,27 @@
       { id: 'white', name: 'White', yds: 6339 }
     ],
     holes: [
-      { n: 1, par: 4, yds: { blue: 402, white: 370 }, note: 'A gentle opener that bends right: drive over Edgewood Creek, with a pond down the left and a bunker right of the green.' },
-      { n: 2, par: 4, yds: { blue: 393, white: 362 }, note: 'Straightaway, with water down the left all the way to the green.' },
-      { n: 3, par: 5, yds: { blue: 575, white: 532 }, note: 'A long dogleg right, with the big pond down the left the whole way, fairway bunkers where the drives and lay-ups land, and two short of the green.' },
-      { n: 4, par: 5, yds: { blue: 520, white: 488 }, note: 'A straight par 5 with out of bounds down the left and Edgewood Creek on the right as you near the green.' },
-      { n: 5, par: 3, yds: { blue: 188, white: 152 }, note: 'A par 3 over Edgewood Creek, with bunkers short left and right of the green.' },
-      { n: 6, par: 4, yds: { blue: 398, white: 368 }, note: 'Bends right, then the approach carries a pond to a green ringed by bunkers. Water and an uphill approach make it a common bogey.' },
-      { n: 7, par: 3, yds: { blue: 161, white: 149 }, note: 'A short par 3 to a green guarded by bunkers on the left and short right.' },
-      { n: 8, par: 4, yds: { blue: 430, white: 382 }, note: 'A long par 4 that bends gently right through the pines, with a bunker short right of the green.' },
-      { n: 9, par: 4, yds: { blue: 417, white: 380 }, note: 'Doglegs right, with out of bounds down the left, fairway bunkers on the right, and bunkers short right and left of the green.' },
-      { n: 10, par: 4, yds: { blue: 413, white: 383 }, note: 'Drive over Edgewood Creek, then water down the left all the way to the green.' },
-      { n: 11, par: 4, yds: { blue: 372, white: 328 }, note: 'The drive carries a pond; the green is tucked into the trees, with a bunker short right.' },
-      { n: 12, par: 3, yds: { blue: 187, white: 167 }, note: 'A par 3 over Edgewood Creek, with bunkers short of the green and over it.' },
-      { n: 13, par: 4, yds: { blue: 425, white: 387 }, note: 'Doglegs right along Edgewood Creek, with two fairway bunkers on the right, and bunkers short and long left of the green.' },
-      { n: 14, par: 4, yds: { blue: 406, white: 388 }, note: 'Doglegs right with the big pond down the left the whole way, a fairway bunker on the right and one short right of the green.' },
-      { n: 15, par: 4, yds: { blue: 394, white: 341 }, note: 'Bends gently right through the pines to a green with bunkers short and long right.' },
-      { n: 16, par: 5, yds: { blue: 547, white: 533 }, note: 'Heads straight for Lake Tahoe, with bunkers both sides of the fairway and sand round the green.' },
-      { n: 17, par: 3, yds: { blue: 175, white: 140 }, note: 'A par 3 along the lake, with the beach all down the right and bunkers round the green.' },
-      { n: 18, par: 5, yds: { blue: 501, white: 489 }, note: 'Home along Lake Tahoe, which lies right of the green, while a pond intrudes from the left: going for it in two means a carry over water.' }
+      { n: 1, par: 4, hcp: 11, yds: { blue: 402, white: 370 }, note: 'A gentle opener that bends right: drive over Edgewood Creek, with a pond down the left and a bunker right of the green.' },
+      { n: 2, par: 4, hcp: 15, yds: { blue: 393, white: 362 }, note: 'Straightaway, with water down the left all the way to the green.' },
+      { n: 3, par: 5, hcp: 1, yds: { blue: 575, white: 532 }, note: 'A long dogleg right, with the big pond down the left the whole way, fairway bunkers where the drives and lay-ups land, and two short of the green.' },
+      { n: 4, par: 5, hcp: 9, yds: { blue: 520, white: 488 }, note: 'A straight par 5 with out of bounds down the left and Edgewood Creek on the right as you near the green.' },
+      { n: 5, par: 3, hcp: 13, yds: { blue: 188, white: 152 }, note: 'A par 3 over Edgewood Creek, with bunkers short left and right of the green.' },
+      { n: 6, par: 4, hcp: 3, yds: { blue: 398, white: 368 }, note: 'Bends right, then the approach carries a pond to a green ringed by bunkers. Water and an uphill approach make it a common bogey.' },
+      { n: 7, par: 3, hcp: 17, yds: { blue: 161, white: 149 }, note: 'A short par 3 to a green guarded by bunkers on the left and short right.' },
+      { n: 8, par: 4, hcp: 5, yds: { blue: 430, white: 382 }, note: 'A long par 4 that bends gently right through the pines, with a bunker short right of the green.' },
+      { n: 9, par: 4, hcp: 7, yds: { blue: 417, white: 380 }, note: 'Doglegs right, with out of bounds down the left, fairway bunkers on the right, and bunkers short right and left of the green.' },
+      { n: 10, par: 4, hcp: 6, yds: { blue: 413, white: 383 }, note: 'Drive over Edgewood Creek, then water down the left all the way to the green.' },
+      { n: 11, par: 4, hcp: 10, yds: { blue: 372, white: 328 }, note: 'The drive carries a pond; the green is tucked into the trees, with a bunker short right.' },
+      { n: 12, par: 3, hcp: 12, yds: { blue: 187, white: 167 }, note: 'A par 3 over Edgewood Creek, with bunkers short of the green and over it.' },
+      { n: 13, par: 4, hcp: 4, yds: { blue: 425, white: 387 }, note: 'Doglegs right along Edgewood Creek, with two fairway bunkers on the right, and bunkers short and long left of the green.' },
+      { n: 14, par: 4, hcp: 2, yds: { blue: 406, white: 388 }, note: 'Doglegs right with the big pond down the left the whole way, a fairway bunker on the right and one short right of the green.' },
+      { n: 15, par: 4, hcp: 16, yds: { blue: 394, white: 341 }, note: 'Bends gently right through the pines to a green with bunkers short and long right.' },
+      { n: 16, par: 5, hcp: 8, yds: { blue: 547, white: 533 }, note: 'Heads straight for Lake Tahoe, with bunkers both sides of the fairway and sand round the green.' },
+      { n: 17, par: 3, hcp: 18, yds: { blue: 175, white: 140 }, note: 'A par 3 along the lake, with the beach all down the right and bunkers round the green.' },
+      { n: 18, par: 5, hcp: 14, yds: { blue: 501, white: 489 }, note: 'Home along Lake Tahoe, which lies right of the green, while a pond intrudes from the left: going for it in two means a carry over water.' }
     ],
-    // Pars and yardages from GolfPass's scorecard (the same card as Greenskeeper.org's), each
+    // Pars, yardages and the handicap row (hcp, the men's) from GolfPass's scorecard (the same
+    // card as Greenskeeper.org's), each
     // hole checked against the map: where OSM has the tee box, it's within a few yds of the
     // card. OSM has the 17th as a par 4; the card, and every guide, a par 3.
     sources: [

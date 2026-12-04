@@ -6388,6 +6388,8 @@
       ${bkStrokesHtml(S, recent.length > 1 ? `Your last ${recent.length} rounds` : 'Your round')}
       ${bkKpisHtml(S)}
       ${full.length && full.length < done.length ? `<p class="hint">Rounds of fewer than ${BK_MIN_HOLES} holes aren’t in these numbers.</p>` : ''}
+      <h2>Handicap index</h2>
+      ${bkHcpHtml(done)}
       <h2>Your rounds</h2>
       <div class="bk-list">${done.map((r) => bkRowHtml(r, full.length > 0)).join('')}</div>
       <p class="hint bk-keep" id="bkSync">${bkSyncHtml(s, null)} <button type="button" class="link-btn" data-action="bk-export">Save a copy</button></p>`;
@@ -6491,6 +6493,131 @@
     };
   }
 
+  // ----- The handicap: the tees' rating and slope, and an index from his rounds (BK.handicap) -----
+  function bkIdx(v) { return v < 0 ? '+' + (-v).toFixed(1) : v.toFixed(1); }
+  function bkMonDay(iso) { const p = dateParts(iso); return p ? `${p.mon} ${p.day}` : iso; }
+  // The rating and slope to start a round with: his last round on the same course and tees (a
+  // course typed in: the same name), else the scorecard's in js/courses.js when it has them.
+  function bkRateFrom(s, courseId, tee, name) {
+    const nm = String(name || '').trim().toLowerCase();
+    const same = s.rounds.filter((r) => BK.okRating(r.rating) && BK.okSlope(r.slope) && (courseId ? r.course === courseId && r.tee === tee : !r.course && !!nm && String(r.name || '').trim().toLowerCase() === nm))
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1))[0];
+    if (same) return { rating: same.rating, slope: same.slope };
+    const c = courseId && COURSES ? COURSES.get(courseId) : null, t = c ? c.tees.find((x) => x.id === tee) : null;
+    return t && BK.okRating(t.rating) && BK.okSlope(t.slope) ? { rating: t.rating, slope: t.slope } : { rating: null, slope: null };
+  }
+  // A rating and slope as typed: { rating, slope } (both null when both are blank), or null when
+  // they don't make sense (one without the other, or out of range).
+  function bkRateRead(rv, sv) {
+    const a = String(rv == null ? '' : rv).trim(), b = String(sv == null ? '' : sv).trim();
+    if (!a && !b) return { rating: null, slope: null };
+    const rating = Math.round(parseFloat(a) * 10) / 10, slope = parseInt(b, 10);
+    return /^\d+(\.\d+)?$/.test(a) && /^\d+$/.test(b) && BK.okRating(rating) && BK.okSlope(slope) ? { rating, slope } : null;
+  }
+  // The strokes a course handicap gives, in words: “a stroke on the 12 hardest holes”.
+  function bkStrokesText(ch, n) {
+    if (ch <= 0) return ch === 0 ? 'no strokes' : `you give ${plural(-ch, 'stroke')} back`;
+    const all = Math.floor(ch / n), rest = ch - all * n, w = (k) => (k === 1 ? 'a stroke' : k === 2 ? 'two strokes' : k === 3 ? 'three strokes' : k + ' strokes');
+    const hardest = rest === 1 ? 'the hardest hole' : `the ${rest} hardest holes`;
+    if (!all) return `${w(1)} on ${hardest}`;
+    const k = all + 1, num = k === 2 ? 'two' : k === 3 ? 'three' : String(k);
+    return `${w(all)} on every hole${rest ? ` and ${num} on ${hardest}` : ''}`;
+  }
+  // The setup's rating and slope: what he's typed, else his last round's on these tees.
+  function bkRateVals(s, set, course, tee) {
+    if (set.rated) return { rating: String(set.rating || ''), slope: String(set.slope || '') };
+    const pre = bkRateFrom(s, course ? course.id : null, tee, set.name);
+    return { rating: pre.rating == null ? '' : String(pre.rating), slope: pre.slope == null ? '' : String(pre.slope) };
+  }
+  // Under the rating and slope: where to find them, or, with an index, his course handicap there.
+  function bkChText(s, set, course, rv, sv) {
+    const v = bkRateRead(rv, sv), H = BK.handicap(bkDone(s));
+    const base = 'Optional. The 18 holes’ numbers for your tees, on the scorecard (or at ncrdb.usga.org). They can go in after the round too.';
+    if (!v || v.rating === null || H.index === null) return base;
+    const nine = set.holes === 'front' || set.holes === 'back', want = (n) => (set.holes === 'front' ? n <= 9 : set.holes === 'back' ? n >= 10 : true);
+    const before = course ? null : bkTyped(s).find((x) => x.name.trim().toLowerCase() === String(set.name || '').trim().toLowerCase());
+    const pars = course ? course.holes.filter((h) => want(h.n)).map((h) => h.par) : before ? before.cards.filter((c) => want(c.n)).map((c) => c.par) : [];
+    if (pars.length !== (nine ? 9 : 18)) return base;
+    const ch = BK.courseHandicap(H.index, v.slope, nine ? v.rating / 2 : v.rating, pars.reduce((a, b) => a + b, 0), nine ? 9 : 18);
+    return `With your index of ${bkIdx(H.index)}, your course handicap from these tees is ${ch}${nine ? ' for 9 holes' : ''}: ${bkStrokesText(ch, nine ? 9 : 18)}.`;
+  }
+  function bkRateFieldsHtml(s, set, course, tee) {
+    const v = bkRateVals(s, set, course, tee);
+    return `<div class="field bk-rate"><span class="label" id="bkRateL">For your handicap</span>
+        <div class="grid2" role="group" aria-labelledby="bkRateL">
+          <div class="field"><label for="bkRating">Course rating</label><input id="bkRating" type="number" inputmode="decimal" step="0.1" min="40" max="85" data-input="bk-rate" value="${esc(v.rating)}" placeholder="e.g. 71.5" aria-describedby="bkRateH"></div>
+          <div class="field"><label for="bkSlope">Slope</label><input id="bkSlope" type="number" inputmode="numeric" step="1" min="55" max="155" data-input="bk-rate" value="${esc(v.slope)}" placeholder="e.g. 125" aria-describedby="bkRateH"></div>
+        </div>
+        <p class="hint" id="bkRateH">${esc(bkChText(s, set, course, v.rating, v.slope))}</p></div>`;
+  }
+  // The rating and slope on a round's card, as two fields and Save.
+  function bkRateFormHtml(r, cancel) {
+    return `<div class="bk-rate-f">
+        <div class="grid2">
+          <div class="field"><label for="bkRateR">Course rating</label><input id="bkRateR" type="number" inputmode="decimal" step="0.1" min="40" max="85" value="${BK.okRating(r.rating) ? r.rating : ''}" placeholder="e.g. 71.5"></div>
+          <div class="field"><label for="bkRateS">Slope</label><input id="bkRateS" type="number" inputmode="numeric" step="1" min="55" max="155" value="${BK.okSlope(r.slope) ? r.slope : ''}" placeholder="e.g. 125"></div>
+        </div>
+        <div class="row-actions"><button class="btn small primary" data-action="bk-rate-save" data-id="${esc(r.id)}">${icon('check')}<span>Save</span></button>${cancel ? '<button class="btn small ghost" data-action="bk-rate-cancel">Cancel</button>' : ''}</div>
+      </div>`;
+  }
+  // A round's part in the handicap, on its card: its differential (or why it doesn't count yet),
+  // the holes the caps cut, the pair of a 9-hole score, and the rating and slope (or a form).
+  function bkHcpRoundHtml(r) {
+    const why = BK.hcpWhy(r);
+    if (why === 'holes') return r.cards.length >= 9 ? '<p class="hint bk-hcp-r">A round counts toward your handicap once all 18 holes, or a whole nine, are marked.</p>' : '';
+    const s = bkState(), title = '<h4 class="bk-hcp-t">For your handicap</h4>';
+    if (why === 'rating') {
+      return `<section class="bk-hcp-r" aria-label="For your handicap">${title}
+        <p>Add the course rating and slope for your tees (the 18 holes’ numbers, on the scorecard) and this round counts toward your handicap index.</p>
+        ${bkRateFormHtml(r, false)}</section>`;
+    }
+    const H = BK.handicap(bkDone(s)), sc = H.scores.find((x) => x.ids.indexOf(r.id) >= 0), part = sc ? sc.parts.find((p) => p.id === r.id) : null;
+    const rateLine = ui.book.rate === r.id ? bkRateFormHtml(r, true)
+      : `<p class="bk-hcp-rate">Course rating ${r.rating} · slope ${r.slope} <button type="button" class="link-btn" data-action="bk-rate-edit" data-id="${esc(r.id)}">Change</button></p>`;
+    let body;
+    if (!r.done && r.id === s.cur) body = '<p>It counts toward your handicap index when the round is finished.</p>';
+    else if (!sc) body = `<p>A 9-hole score: it pairs with your next 9-hole round to make an 18-hole score for your handicap index.</p>`;
+    else {
+      const other = sc.parts.find((p) => p.id !== r.id), otherR = other ? bkRound(s, other.id) : null;
+      const caps = sc.capped.filter((q) => q.id === r.id), rule = sc.before === null ? 'par + 5, the most a hole counts until you have an index' : 'a net double bogey, the most a hole counts (par + 2, and your strokes there)';
+      const capText = caps.length ? `${caps.length === 1 ? `Hole ${caps[0].n} counts as ${caps[0].max}` : `Holes ${bkAnd(caps.map((q) => String(q.n)))} count as ${bkAnd(caps.map((q) => String(q.max)))}`} for the handicap: ${rule}.` : '';
+      body = `<p class="bk-hcp-line"><span>Score differential</span><strong>${sc.diff.toFixed(1)}</strong></p>
+        <p class="hint">(113 ÷ slope ${sc.slope}) × (${other ? 'the two nines’ adjusted score' : 'adjusted score'} ${sc.adjusted} − course rating ${Math.round(sc.rating * 10) / 10})${sc.esr ? `, less ${sc.esr} for ${sc.exceptional ? 'this exceptional score' : 'an exceptional score since'}` : ''}. ${capText}</p>
+        ${other ? `<p class="hint">A 9-hole score, paired with your ${esc(bkMonDay(other.date))} ${other.nine === 'back' ? 'back' : 'front'} nine${otherR && otherR.name !== r.name ? ` at ${esc(otherR.name)}` : ''} to make an 18-hole score.</p>` : ''}
+        ${part && C.isNum(part.ch) ? `<p class="hint">Your course handicap was ${part.ch} (index ${bkIdx(sc.before)}), so that’s a net ${part.gross - part.ch}.</p>` : ''}`;
+    }
+    return `<section class="bk-hcp-r" aria-label="For your handicap">${title}${body}${rateLine}</section>`;
+  }
+  // The index on the tab's page, from his finished rounds: the number (or how many holes to go),
+  // the rounds still without a rating, and his scores, newest first, the ones it's from marked.
+  function bkHcpHtml(done) {
+    const H = BK.handicap(done), noRate = done.filter((r) => BK.hcpWhy(r) === 'rating').length, last = H.scores[H.scores.length - 1], used = new Set(H.used);
+    let top;
+    if (H.index !== null) {
+      const d = last.before === null ? null : Math.round((H.index - last.before) * 10) / 10;
+      top = `<div class="bk-hcp-top"><span class="bk-hcp-v">${bkIdx(H.index)}</span>
+        <span class="bk-hcp-s">${H.n === 1 ? 'Your best score' : `The average of your best ${H.n} scores`} ${H.of < BK.HCP.last ? `of ${H.of}` : `of your last ${H.of}`}${H.adj ? `, less ${(-H.adj).toFixed(1)}` : ''}.${d === null ? '' : ` ${d < 0 ? `Down ${(-d).toFixed(1)}` : d > 0 ? `Up ${d.toFixed(1)}` : 'The same'} after your ${esc(bkMonDay(last.date))} round.`}</span></div>`;
+    } else {
+      top = `<p class="bk-lead">${H.holes ? `${H.need} more holes and you’ll have one: an index takes 54 (three rounds of 18, or nines in pairs).` : 'An index takes 54 holes (three rounds of 18, or nines in pairs), each with the course rating and slope for your tees, from the scorecard.'}</p>`;
+    }
+    const rows = H.scores.slice(-BK.HCP.last).reverse().map((x) => {
+      const rs = x.parts.map((p) => done.find((r) => r.id === p.id)).filter(Boolean), names = [...new Set(rs.map((r) => r.name))];
+      const what = x.parts.length > 1 ? `${names.join(' and ')}, 9 + 9 holes` : names[0] || 'A round';
+      return `<li><button type="button" class="bk-hcp-row${used.has(x) ? ' used' : ''}" data-action="bk-open" data-id="${esc(x.parts[x.parts.length - 1].id)}">
+          <span class="bk-hcp-d">${(x.diff - x.esr).toFixed(1)}</span>
+          <span class="bk-hcp-w"><span class="bk-hcp-n">${esc(what)}</span><span class="bk-hcp-m">${esc(bkMonDay(x.date))} · shot ${x.gross}${x.adjusted < x.gross ? `, ${x.adjusted} for the handicap` : ''}${x.esr ? ` · less ${x.esr} for an exceptional score` : ''}</span></span>
+          ${used.has(x) ? `<span class="bk-hcp-u">${icon('check')}<span>Counts</span></span>` : ''}</button></li>`;
+    }).join('');
+    return `<div class="card bk-hcp">
+        <p class="bk-tag">Unofficial</p>
+        ${top}
+        ${H.waiting ? `<p class="hint">Your ${esc(bkMonDay(H.waiting.date))} 9-hole score is waiting for another nine to pair with.</p>` : ''}
+        ${noRate ? `<p class="note">${noRate === 1 ? 'One of your rounds has' : `${noRate} of your rounds have`} no course rating and slope yet, so ${noRate === 1 ? 'it doesn’t' : 'they don’t'} count: open ${noRate === 1 ? 'it' : 'one'} below to add them (they’re on the scorecard).</p>` : ''}
+        ${rows ? `<h4 class="bk-hcp-h">Your scores <span>(differentials, newest first)</span></h4><ul class="bk-hcp-list">${rows}</ul>` : ''}
+        <p class="hint">Worked out the World Handicap System’s way: each score’s differential is (113 ÷ slope) × (adjusted score − course rating), each hole counted at most a net double bogey (par + 5 until there’s an index). The index is the average of the lowest differentials of the last 20 scores (from 3 scores, fewer of them). Unofficial: only the rounds here count, and the day’s playing conditions aren’t in it.</p>
+      </div>`;
+  }
+
   // ----- Starting a round -----
   // The setup's choices: the last round's course, tees and holes, then any picked just now.
   function bkSet(s) {
@@ -6519,8 +6646,9 @@
           <p class="hint">Pars and yardages from the course’s scorecard.</p></div>`
         : `${bkTyped(s).length ? `<div class="field"><span class="label" id="bkMineL">Courses you’ve played</span><div class="chips" role="group" aria-labelledby="bkMineL">${bkTyped(s).slice(0, 6).map((r) => `<button type="button" class="chip" data-action="bk-set" data-k="name" data-v="${esc(r.name)}" aria-pressed="${r.name.trim().toLowerCase() === String(set.name || '').trim().toLowerCase()}">${esc(r.name)}</button>`).join('')}</div></div>` : ''}
           <div class="field"><label for="bkName">Course name</label><input id="bkName" type="text" autocomplete="off" data-input="bk-name" value="${esc(set.name || '')}" placeholder="Where you’re playing"></div>
-          <p class="hint">${bkTyped(s).length ? 'A course you’ve played before keeps its pars and yardages from your last round there. A new one starts' : 'Every hole starts'} as a par 4: set each one’s par, and its yardage if you like, on its page.</p>`}
+          <p class="hint">${bkTyped(s).length ? 'A course you’ve played before keeps its pars and yardages from your last round there. A new one starts' : 'Every hole starts'} as a par 4: set each one’s par, and its yardage and handicap (Hcp) if you like, on its page.</p>`}
         <div class="field"><span class="label" id="bkHolesL">Holes</span><div class="chips" role="group" aria-labelledby="bkHolesL">${[['all', 'All 18'], ['front', 'Front 9'], ['back', 'Back 9']].map(([v, l]) => bkChip('holes', v, l, set.holes)).join('')}</div></div>
+        ${bkRateFieldsHtml(s, set, course, tee)}
         <div class="field"><label for="bkDate">Date</label><input id="bkDate" type="date" data-change="bk-date" value="${esc(set.date)}" max="${todayISO()}"></div>
         <div class="row-actions"><button class="btn block primary" data-action="bk-start">${icon('flag')}<span>Start at hole ${set.holes === 'back' ? 10 : 1}</span></button></div>
       </div>`;
@@ -6533,7 +6661,7 @@
       tee = course.tees.some((t) => t.id === set.tee) ? set.tee : course.tees[0].id;
       teeName = course.tees.find((t) => t.id === tee).name;
       name = course.name;
-      holes = course.holes.filter((h) => want(h.n)).map((h) => ({ n: h.n, par: h.par, yds: h.yds[tee] || null }));
+      holes = course.holes.filter((h) => want(h.n)).map((h) => ({ n: h.n, par: h.par, yds: h.yds[tee] || null, hcp: h.hcp }));
     } else {
       name = String(set.name || '').trim();
       if (!name) { toast('Type the course’s name'); const i = $('#bkName'); if (i) i.focus(); return; }
@@ -6541,13 +6669,16 @@
       if (before) name = before.name;
       holes = Array.from({ length: 18 }, (x, i) => i + 1).filter(want).map((n) => {
         const c = before && before.cards.find((q) => q.n === n);
-        return { n, par: c && C.isNum(c.par) ? c.par : 4, yds: c && C.isNum(c.yds) ? c.yds : null };
+        return { n, par: c && C.isNum(c.par) ? c.par : 4, yds: c && C.isNum(c.yds) ? c.yds : null, hcp: c && BK.okHcp(c.hcp) ? c.hcp : null };
       });
     }
+    // the rating and slope as the setup shows them (his last round's on these tees, or typed in)
+    const rate = bkRateRead(($('#bkRating') || {}).value, ($('#bkSlope') || {}).value);
+    if (!rate) { toast('Check the course rating (40 to 85) and the slope (55 to 155), or leave both blank'); const i = $('#bkRating'); if (i) i.focus(); return; }
     const cur = bkCur(s);
     if (cur) cur.done = true;
     const date = /^\d{4}-\d{2}-\d{2}$/.test(set.date || '') ? set.date : todayISO();
-    const r = BK.newRound({ course: course ? course.id : null, name, tee, teeName, date, holes, seq: s.rounds.filter((x) => x.date === date).length + 1 });
+    const r = BK.newRound({ course: course ? course.id : null, name, tee, teeName, date, holes, rating: rate.rating, slope: rate.slope, seq: s.rounds.filter((x) => x.date === date).length + 1 });
     while (s.rounds.some((x) => x.id === r.id)) r.id += 'b';
     bkMark(s, r);
     s.rounds.push(r);
@@ -6583,13 +6714,14 @@
         <header class="bk-ph">
           <div class="bk-ph-n"><span class="bk-hk">Hole</span><span class="bk-hn">${c.n}</span></div>
           <div class="bk-ph-m" data-live="ph">
-            <p class="bk-par">Par ${c.par}</p>${C.isNum(c.yds) ? `<p class="bk-yd">${c.yds} yds${r.teeName ? ` · ${esc(r.teeName)}` : ''}</p>` : ''}
+            <p class="bk-par">Par ${c.par}</p>${C.isNum(c.yds) || BK.okHcp(c.hcp) ? `<p class="bk-yd">${[C.isNum(c.yds) ? `${c.yds} yds${r.teeName ? ` · ${esc(r.teeName)}` : ''}` : '', BK.okHcp(c.hcp) ? `Hcp ${c.hcp}` : ''].filter(Boolean).join(' · ')}</p>` : ''}
           </div>
           ${course ? '<canvas class="bk-thumb" aria-hidden="true"></canvas>' : ''}
         </header>
         ${def && def.note ? `<p class="bk-hnote">${esc(def.note)}</p>` : ''}
         ${course ? '' : `<div class="bk-setpar"><div class="chips bk-pars" role="group" aria-label="Par">${[3, 4, 5].map((p) => bkPick('bk-par', p, 'Par ' + p, c.par === p)).join('')}</div>
-          <label class="bk-hyds"><input type="number" inputmode="numeric" min="50" max="700" value="${C.isNum(c.yds) ? c.yds : ''}" placeholder="Yardage" data-input="bk-hyds" aria-label="The hole’s yardage"><span>yds</span></label></div>`}
+          <label class="bk-hyds"><input type="number" inputmode="numeric" min="50" max="700" value="${C.isNum(c.yds) ? c.yds : ''}" placeholder="Yardage" data-input="bk-hyds" aria-label="The hole’s yardage"><span>yds</span></label>
+          <label class="bk-hyds bk-hhcp"><span>Hcp</span><input type="number" inputmode="numeric" min="1" max="18" value="${BK.okHcp(c.hcp) ? c.hcp : ''}" placeholder="–" data-input="bk-hhcp" aria-label="The hole’s handicap on the scorecard (1 is the hardest)"></label></div>`}
         ${c.par >= 4 ? bkTeeHtml(r, c) : ''}
         ${c.par === 5 ? bkSecHtml(c) : ''}
         ${bkAppHtml(c, r)}
@@ -6795,6 +6927,7 @@
         <h3 class="bk-sum-t">${esc(r.name)}${r.teeName ? `<span> · ${esc(r.teeName)} tees</span>` : ''}</h3>
         ${S.holes ? `<div class="bk-sum-top"><span class="bk-sum-score">${S.score}</span><span class="bk-sum-par">${bkToPar(S.over)}<span>${S.holes < r.cards.length ? `${S.holes} of ${r.cards.length} holes` : plural(S.holes, 'hole')}</span></span></div>` : '<p class="note">No holes marked yet.</p>'}
         ${bkCardHtml(r)}
+        ${bkHcpRoundHtml(r)}
         <div class="row-actions">
           ${cur ? '' : `<button class="btn small ghost" data-action="bk-edit" data-id="${esc(r.id)}">Change a hole</button>`}
           <button class="btn small danger" data-action="bk-delete" data-id="${esc(r.id)}">Delete the round</button>
@@ -6925,7 +7058,13 @@
     'bk-resume'() { ui.book.home = false; ui.book.open = null; renderRounds(); bkScroll(); },
     'bk-new'() { ui.book.setup = true; ui.book.set = { date: todayISO() }; ui.book.open = null; renderRounds(); window.scrollTo(0, 0); },
     'bk-cancel'() { ui.book.setup = false; ui.book.set = null; renderRounds(); window.scrollTo(0, 0); },
-    'bk-set'(b) { ui.book.set = Object.assign(ui.book.set || {}, { [b.dataset.k]: b.dataset.v }); renderRounds(); },
+    'bk-set'(b) {
+      const set = Object.assign(ui.book.set || {}, { [b.dataset.k]: b.dataset.v });
+      // another course or tees: their own rating and slope (his last round's there)
+      if (b.dataset.k !== 'holes') { delete set.rating; delete set.slope; delete set.rated; }
+      ui.book.set = set;
+      renderRounds();
+    },
     'bk-start'() { bkStart(); },
     'bk-drive'(b, e) {
       const p = bkTap(b, e, BK_FW.w, BK_FW.h);
@@ -7079,6 +7218,21 @@
       syncRounds(true);
     },
     'bk-sync'() { rkError = ''; syncRounds(true); },
+    // a round's rating and slope, added or changed on its card (it goes up to the data file)
+    'bk-rate-save'(b) {
+      const s = bkState(), r = bkRound(s, b.dataset.id);
+      if (!r) return;
+      const v = bkRateRead(($('#bkRateR') || {}).value, ($('#bkRateS') || {}).value);
+      if (!v) { toast('Check the course rating (40 to 85) and the slope (55 to 155)'); const i = $('#bkRateR'); if (i) i.focus(); return; }
+      if (v.rating === null) { delete r.rating; delete r.slope; } else { r.rating = v.rating; r.slope = v.slope; }
+      bkMark(s, r);
+      bkStore(s);
+      ui.book.rate = null;
+      renderRounds();
+      toast(v.rating === null ? 'Rating and slope taken off' : 'Saved');
+    },
+    'bk-rate-edit'(b) { ui.book.rate = b.dataset.id; renderRounds(); const i = $('#bkRateR'); if (i) i.focus(); },
+    'bk-rate-cancel'() { ui.book.rate = null; renderRounds(); },
     // a copy in the data file's format (rounds and all), which Import JSON takes back
     'bk-export'() { download(exportName('.json'), JSON.stringify(exportObject(), null, 2), 'application/json'); },
     'disp-club'(b) { ui.dispClub = b.dataset.club; renderDispCard(); },
@@ -7559,6 +7713,13 @@
     // typed yardages are kept as he types, with no redraw (see bkKeep)
     'bk-ayds'(el) { const v = parseInt(el.value, 10); bkKeep((c) => { c.app = Object.assign({}, c.app, { yds: C.isNum(v) && v >= 0 && v <= 700 ? v : null }); }); },
     'bk-hyds'(el) { const v = parseInt(el.value, 10); bkKeep((c) => { c.yds = C.isNum(v) && v >= 50 && v <= 700 ? v : null; }); },
+    'bk-hhcp'(el) { const v = parseInt(el.value, 10); bkKeep((c) => { if (BK.okHcp(v)) c.hcp = v; else delete c.hcp; }); },
+    // the setup's rating and slope: kept as typed, and the course handicap under them brought up to date
+    'bk-rate'() {
+      const set = ui.book.set = Object.assign(ui.book.set || {}, { rating: ($('#bkRating') || {}).value || '', slope: ($('#bkSlope') || {}).value || '', rated: true });
+      const s2 = bkState(), st = bkSet(s2), course = st.course && COURSES ? COURSES.list.find((c) => c.id === st.course) : null, h = $('#bkRateH');
+      if (h) h.textContent = bkChText(s2, st, course, set.rating, set.slope);
+    },
     'paste-text'(el) {
       ui.imp.text = el.value;
       ui.imp.include = {}; ui.imp.flips = {};

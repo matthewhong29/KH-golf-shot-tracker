@@ -1,8 +1,8 @@
 // GolfBook: the stat book for real rounds on the course, the way golfers keep one: for each
 // hole, where the drive went, the approach's yardage and whether it found the green (or which
 // side it missed), the chips, bunker shots, putts and penalties. From those it works out the
-// usual numbers (fairways, greens in regulation, putts, scrambling, sand saves) and where the
-// strokes over par went. No DOM; the node tests load it.
+// usual numbers (fairways, greens in regulation, putts, scrambling, sand saves), where the
+// strokes over par went, and an unofficial handicap index. No DOM; the node tests load it.
 //
 // Where the strokes went: each hole's strokes over par split four ways, adding up exactly to
 // the score, using nothing but the player's own card (no benchmarks):
@@ -50,12 +50,16 @@
   // and a random part, so two phones starting a round the same day don't make the same id
   // (ids made before, like r-20261129-1, still work).
   function idSalt() { return (Math.random().toString(36) + '0000').slice(2, 6); }
+  // o.rating and o.slope: the tees' course rating and slope for 18 holes, from the scorecard, for
+  // the handicap (both or neither); each hole's hcp: its line on the card's handicap row.
   function newRound(o) {
     var d = o.date || '';
-    return {
+    var r = {
       v: 2, id: 'r-' + d.replace(/-/g, '') + '-' + (o.seq || 1) + '-' + (o.salt || idSalt()), date: d, course: o.course || null, name: o.name || 'A course', tee: o.tee || null, teeName: o.teeName || '',
-      cards: (o.holes || []).map(function (h) { return { n: h.n, par: h.par, yds: isNum(h.yds) ? h.yds : null }; }), idx: 0, done: false
+      cards: (o.holes || []).map(function (h) { var c = { n: h.n, par: h.par, yds: isNum(h.yds) ? h.yds : null }; if (okHcp(h.hcp)) c.hcp = h.hcp; return c; }), idx: 0, done: false
     };
+    if (okRating(o.rating) && okSlope(o.slope)) { r.rating = o.rating; r.slope = o.slope; }
+    return r;
   }
   // The score the card adds up to: the full shots a par asks for (one on a par 3, two on a
   // par 4, three on a par 5) and any extra he's added (a punch-out, a lost ball played
@@ -309,6 +313,132 @@
     return out;
   }
 
+  // ----- A handicap index (unofficial), worked out the way the World Handicap System does -----
+  // The Rules of Handicapping (USGA and R&A), on his own rounds that have the tees' course rating
+  // and slope (typed in from the scorecard):
+  //   a score's differential is (113 ÷ slope) × (adjusted score − course rating), to a tenth,
+  //   each hole counting at most a net double bogey: par + 2 + the strokes his course handicap
+  //   gives him there (by the card's handicap row), or par + 5 before he has an index;
+  //   the index is the average of the lowest differentials of his latest 20 scores (from 3
+  //   scores, 54 holes, fewer of them, with an adjustment: HCP_TABLE), to a tenth, at most 54;
+  //   a score 7 or more below the index before it takes 1 off his latest 20 differentials (10
+  //   or more, 2); and from 20 scores the index climbs only half as fast past 3 above his lowest
+  //   of the 365 days before, and never past 5 above it.
+  // A 9-hole score (a round of 9 holes, or a whole nine of a round he stopped) is paired with his
+  // next one into an 18-hole score: the scores and ratings added, the slopes averaged (the way
+  // WHS paired nines until 2024). A round's rating is the 18 holes' (the card's), so a nine's is
+  // half. Unofficial: from his rounds here only, without the day's playing conditions (PCC).
+  var HCP = { base: 113, last: 20, max: 54, holes: 54 };
+  // scores in the record → [how many of the lowest differentials, the adjustment]
+  var HCP_TABLE = { 3: [1, -2], 4: [1, -1], 5: [1, 0], 6: [2, -1], 7: [2, 0], 8: [2, 0], 9: [3, 0], 10: [3, 0], 11: [3, 0], 12: [4, 0], 13: [4, 0], 14: [4, 0],
+    15: [5, 0], 16: [5, 0], 17: [6, 0], 18: [6, 0], 19: [7, 0], 20: [8, 0] };
+  function tenth(v) { return Math.round(v * 10 + 1e-9) / 10; }
+  function tenths(v) { return Math.round(v * 10); }  // a gap in tenths, for comparing without float dust
+  function okRating(v) { return isNum(v) && v >= 40 && v <= 85; }
+  function okSlope(v) { return isNum(v) && v >= 55 && v <= 155 && Math.round(v) === v; }
+  function okHcp(v) { return isNum(v) && v >= 1 && v <= 18 && Math.round(v) === v; }
+  // A course handicap: the strokes an index gives on the holes played (18, or 9 at half the
+  // index), from their rating and par: index × slope ÷ 113 + (rating − par), to a whole stroke.
+  function courseHandicap(index, slope, rating, par, holes) {
+    if (!isNum(index) || !isNum(slope) || !isNum(rating) || !isNum(par)) return null;
+    return Math.round(index * (holes === 9 ? 0.5 : 1) * slope / HCP.base + (rating - par));
+  }
+  // The strokes a course handicap gives on each of the holes played, by the card's handicap row
+  // (hcp: 1 the hardest), ranked among those holes (a front nine's 1, 3, … 17 are its 1st to
+  // 9th): the handicap ÷ the holes on each, and one more on the hardest for the rest. A hole
+  // without its hcp gets the most it could (rounded up), so its cap is never under the card's.
+  function strokesOn(cards, ch) {
+    var n = cards.length, base = Math.floor(ch / n), rest = ch - base * n;
+    var known = cards.filter(function (c) { return okHcp(c.hcp); }).sort(function (a, b) { return a.hcp - b.hcp; });
+    return cards.map(function (c) { var k = known.indexOf(c); return base + ((k < 0 ? rest > 0 : k < rest) ? 1 : 0); });
+  }
+  // The holes' adjusted score: each at most a net double bogey (par + 2 + its strokes), or par + 5
+  // with no course handicap (before he has an index). → { gross, adjusted, capped: [{ n, score, max }] }
+  function adjustedScore(cards, ch) {
+    var st = isNum(ch) ? strokesOn(cards, ch) : null, out = { gross: 0, adjusted: 0, capped: [] };
+    cards.forEach(function (c, i) {
+      var sc = scoreOf(c), max = c.par + (st ? 2 + st[i] : 5);
+      out.gross += sc;
+      if (sc > max) out.capped.push({ n: c.n, score: sc, max: max });
+      out.adjusted += Math.min(sc, max);
+    });
+    return out;
+  }
+  function differential(adjusted, rating, slope) { return tenth(HCP.base / slope * (adjusted - rating)); }
+  // What a round gives the index: every one of 18 holes marked, an 18-hole score; else a whole
+  // nine (holes 1–9 or 10–18: a round of 9, or one he stopped), a 9-hole score; null without
+  // either, or without the tees' rating and slope.
+  function hcpHoles(r) {
+    if (!r || !Array.isArray(r.cards)) return null;
+    var done = function (xs) { return xs.length > 0 && xs.every(function (c) { return holeParts(c).done; }); };
+    var nine = function (lo) { var xs = r.cards.filter(function (c) { return c.n >= lo && c.n < lo + 9; }); return xs.length === 9 && done(xs) ? xs : null; };
+    if (r.cards.length === 18 && done(r.cards)) return { holes: 18, cards: r.cards };
+    var f = nine(1), xs = f || nine(10);
+    return xs ? { holes: 9, nine: f ? 'front' : 'back', cards: xs } : null;
+  }
+  function hcpPart(r) {
+    var h = hcpHoles(r);
+    if (!h || !okRating(r.rating) || !okSlope(r.slope)) return null;
+    return { round: r, holes: h.holes, nine: h.nine || null, cards: h.cards, rating: h.holes === 9 ? r.rating / 2 : r.rating, slope: r.slope, par: h.cards.reduce(function (t, c) { return t + c.par; }, 0) };
+  }
+  // Why a round doesn't count: 'holes' (neither 18 holes nor a whole nine marked), 'rating' (no
+  // rating and slope), or null when it counts.
+  function hcpWhy(r) { return !hcpHoles(r) ? 'holes' : !okRating(r.rating) || !okSlope(r.slope) ? 'rating' : null; }
+  function dayNum(d) { return Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 864e5; }
+  // The index from a scoring record (oldest first): its latest 20 scores' lowest differentials
+  // (less any exceptional-score reductions). → { v, used: [score], n, of, adj } or null
+  function hcpIndex(scores) {
+    var last = scores.slice(-HCP.last), t = HCP_TABLE[last.length];
+    if (!t) return null;
+    var low = last.slice().sort(function (a, b) { return (a.diff - a.esr) - (b.diff - b.esr); }).slice(0, t[0]);
+    var avg = low.reduce(function (sum, x) { return sum + x.diff - x.esr; }, 0) / t[0];
+    return { v: Math.min(HCP.max, tenth(avg + t[1])), used: low, n: t[0], of: last.length, adj: t[1] };
+  }
+  // Every score, oldest first, each with the index before it (which sets its caps), its
+  // differential and the index after it; and the index now with the scores it's from.
+  // → { index, scores: [{ date, ids, parts, gross, adjusted, rating, slope, diff, esr, before, after, capped }],
+  //     used, n, of, adj, waiting: a 9-hole part with no pair yet, holes: the holes that count, need: holes to go }
+  function handicap(rounds) {
+    var parts = (rounds || []).map(hcpPart).filter(Boolean).sort(function (a, b) { return byDateId(a.round, b.round); });
+    var scores = [], wait = null, index = null, hist = [];
+    parts.forEach(function (p) {
+      var ps = p.holes === 18 ? [p] : wait ? [wait, p] : null;
+      if (!ps) { wait = p; return; }
+      if (p.holes === 9) wait = null;
+      var before = index, sc = { date: p.round.date, ids: ps.map(function (x) { return x.round.id; }), before: before, gross: 0, adjusted: 0, rating: 0, capped: [], esr: 0, exceptional: 0 };
+      sc.parts = ps.map(function (x) {
+        var ch = courseHandicap(before, x.slope, x.rating, x.par, x.holes), a = adjustedScore(x.cards, ch);
+        sc.gross += a.gross; sc.adjusted += a.adjusted; sc.rating += x.rating;
+        a.capped.forEach(function (q) { sc.capped.push(Object.assign({ id: x.round.id }, q)); });
+        return { id: x.round.id, date: x.round.date, holes: x.holes, nine: x.nine, ch: ch, gross: a.gross, adjusted: a.adjusted, par: x.par };
+      });
+      sc.slope = ps.length > 1 ? Math.round((ps[0].slope + ps[1].slope) / 2) : p.slope;
+      sc.diff = differential(sc.adjusted, sc.rating, sc.slope);
+      scores.push(sc);
+      // an exceptional score: 7 or more below the index before it
+      if (before !== null) {
+        var drop = tenths(before - sc.diff), e = drop >= 100 ? 2 : drop >= 70 ? 1 : 0;
+        if (e) { sc.exceptional = e; scores.slice(-HCP.last).forEach(function (x) { x.esr += e; }); }
+      }
+      var h = hcpIndex(scores), v = h ? h.v : null, d = dayNum(sc.date);
+      // the caps, from 20 scores: against his lowest index of the 365 days before this score
+      if (v !== null && scores.length >= HCP.last) {
+        var lows = hist.filter(function (x) { return x.day >= d - 365 && x.day < d; }).map(function (x) { return x.v; });
+        if (lows.length) {
+          var lo = Math.min.apply(null, lows);
+          if (tenths(v - lo) > 30) { v = tenth(lo + 3 + (v - lo - 3) / 2); sc.cap = 'soft'; }
+          if (tenths(v - lo) > 50) { v = tenth(lo + 5); sc.cap = 'hard'; }
+        }
+      }
+      sc.after = v;
+      if (v !== null) hist.push({ day: d, v: v });
+      index = v;
+    });
+    var h = hcpIndex(scores), holes = scores.length * 18 + (wait ? 9 : 0);
+    return { index: index, scores: scores, used: h ? h.used : [], n: h ? h.n : 0, of: h ? h.of : scores.length, adj: h ? h.adj : 0,
+      waiting: wait ? { id: wait.round.id, nine: wait.nine, date: wait.round.date } : null, holes: holes, need: index === null ? Math.max(0, HCP.holes - holes) : 0 };
+  }
+
   // A round's card checked (for a copy saved anywhere but this page): messages for what's wrong.
   // Things that don't add up but still have a meaning the page reads (a penalty off the tee with
   // no stroke for it counts no penalty; a drive on a par 3 doesn't count; an approach marked off
@@ -319,6 +449,9 @@
     if (!r || typeof r !== 'object') return ['not a round'];
     if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date || '')) errs.push('date should be YYYY-MM-DD');
     if (!Array.isArray(r.cards) || !r.cards.length) errs.push('no holes');
+    if (r.rating != null && !okRating(r.rating)) errs.push('rating should be the tees’ course rating for 18 holes (40 to 85)');
+    if (r.slope != null && !okSlope(r.slope)) errs.push('slope should be a whole number from 55 to 155');
+    if ((r.rating == null) !== (r.slope == null)) warn.push('a course rating without a slope, or a slope without a rating: it doesn’t count toward the handicap');
     (r.cards || []).forEach(function (c) {
       var w = 'hole ' + c.n + ': ';
       if (!(c.par >= 3 && c.par <= 6)) errs.push(w + 'par should be 3 to 6');
@@ -326,6 +459,7 @@
       ['chips', 'sand', 'pen'].forEach(function (k) { if (c[k] != null && !(Number.isInteger(c[k]) && c[k] >= 0 && c[k] <= 9)) errs.push(w + k + ' should be 0 to 9'); });
       if (c.score != null && !(Number.isInteger(c.score) && c.score >= 1 && c.score <= 20)) errs.push(w + 'score should be 1 to 20');
       if (c.extra != null && !(Number.isInteger(c.extra) && c.extra >= 3 - c.par && c.extra <= 9)) errs.push(w + 'extra full shots should be ' + (3 - c.par) + ' to 9');
+      if (c.hcp != null && !okHcp(c.hcp)) errs.push(w + 'hcp (the card’s handicap row) should be 1 to 18');
       var p = holeParts(c);
       if (p.done && p.full < 1) errs.push(w + 'the score is less than the putts, chips, bunker shots and penalties marked');
       if (c.tee && c.tee.to && !/^(fairway|left|right|short)$/.test(c.tee.to)) errs.push(w + 'the drive went ' + c.tee.to + '?');
@@ -345,7 +479,7 @@
   // A round as it's saved there: the round and its cards, without the page's own state (the
   // hole he's on, whether it's open) and without empty values (null, false, '', {}). Numbers
   // stay, 0 included: 0 putts is a hole-out.
-  var ROUND_KEYS = ['v', 'id', 'date', 'course', 'name', 'tee', 'teeName', 'updated', 'cards'];
+  var ROUND_KEYS = ['v', 'id', 'date', 'course', 'name', 'tee', 'teeName', 'rating', 'slope', 'updated', 'cards'];
   function compact(o) {
     var out = {};
     Object.keys(o).forEach(function (k) {
@@ -463,5 +597,7 @@
 
   return { FAIRWAY: FAIRWAY, MISS: MISS, SIDE_AT: SIDE_AT, PART_NAMES: PART_NAMES, driveZone: driveZone, greenZone: greenZone, missParts: missParts, newRound: newRound,
     autoScore: autoScore, scoreOf: scoreOf, appYds: appYds, teePen: teePen, setTeePen: setTeePen, setSec: setSec, setPar: setPar, holeParts: holeParts, stats: stats, weakness: weakness, callouts: callouts, check: check, pct: pct,
-    cleanRound: cleanRound, okRound: okRound, mergeRounds: mergeRounds, applyRounds: applyRounds };
+    cleanRound: cleanRound, okRound: okRound, mergeRounds: mergeRounds, applyRounds: applyRounds,
+    HCP: HCP, HCP_TABLE: HCP_TABLE, okRating: okRating, okSlope: okSlope, okHcp: okHcp, courseHandicap: courseHandicap, strokesOn: strokesOn, adjustedScore: adjustedScore,
+    differential: differential, hcpHoles: hcpHoles, hcpWhy: hcpWhy, handicap: handicap };
 });
