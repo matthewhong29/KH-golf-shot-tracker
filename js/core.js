@@ -399,6 +399,13 @@
     out.inside = pts.filter(function (p) { var a = (p.x - cx) / out.rx, b = (p.y - cy) / out.ry; return a * a + b * b <= 1 + 1e-9; }).length;
     return out;
   }
+  // Then vs now: how a club's landing area moved between two sets of shots (landingArea's, then
+  // and now), in yds: carry (+ longer), side (+ right), wide and deep (the oval's width across
+  // and its length front to back, + bigger). Null unless both have an oval.
+  function landingChange(now, then) {
+    if (!now || !then || !now.rx || !then.rx) return null;
+    return { carry: now.cy - then.cy, side: now.cx - then.cx, wide: 2 * (now.rx - then.rx), deep: 2 * (now.ry - then.ry) };
+  }
 
   // "Needs work" flags for one club, from its solid shots. Three simple rules a
   // beginner can act on:
@@ -1845,7 +1852,7 @@
     bestStrikes: bestStrikes, strikeReference: strikeReference, pureSpeed: pureSpeed, slowSpeed: slowSpeed, pinFor: pinFor, pinBasis: pinBasis, bestShots: bestShots, checkShot: checkShot,
     launchWindow: launchWindow, launchFocus: launchFocus, clubLoft: clubLoft, clubSpec: clubSpec, clubKind: clubKind, LAUNCH_PER_LOFT: LAUNCH_PER_LOFT,
     sessionCallout: sessionCallout, resolvePlayer: resolvePlayer, fmtHeight: fmtHeight, youtubeSearchUrl: youtubeSearchUrl,
-    buildHighlights: buildHighlights, progressFor: progressFor, PROGRESS_MIN: PROGRESS_MIN, compareStats: compareStats, trend: trend, TREND: TREND, trendOver: trendOver, TREND_SPAN: TREND_SPAN, dayOf: dayOf, landingArea: landingArea, LANDING_K: LANDING_K, LANDING_MIN: LANDING_MIN,
+    buildHighlights: buildHighlights, progressFor: progressFor, PROGRESS_MIN: PROGRESS_MIN, compareStats: compareStats, trend: trend, TREND: TREND, trendOver: trendOver, TREND_SPAN: TREND_SPAN, dayOf: dayOf, landingArea: landingArea, landingChange: landingChange, LANDING_K: LANDING_K, LANDING_MIN: LANDING_MIN,
     parsePaste: parsePaste, parsedFromRows: parsedFromRows, buildShots: buildShots, normTime: normTime, quantile: quantile, parseCell: parseCell, defaultColumns: defaultColumns, unitOf: unitOf
   };
 });

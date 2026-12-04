@@ -83,7 +83,7 @@
 
   function freshUI() {
     return Object.assign({
-      tab: savedTab(), scope: null, dispClub: 'All', progClub: null, progMetric: 'carry_yds', progCmp: 'auto', gapView: 'map', statClub: null, openTip: null,
+      tab: savedTab(), scope: null, dispClub: 'All', progClub: null, progMetric: 'carry_yds', progCmp: 'auto', gapView: 'map', lzCmp: '', lzClub: 'All', statClub: null, openTip: null,
       rp: { club: 'All', idx: 0, speed: 1, view: 'tee', best: false },
       game: { setup: false, card: false, dir: null },
       book: { setup: false, open: null, set: null, home: false, kept: null },
@@ -718,22 +718,52 @@
   // carry in a column at the right, level with its oval (moved apart when two would touch).
   // A club with under 5 such shots has dots and no oval. An oval is the tap target (chartPick).
   function landingList(entries, clubs) { return clubs.map((c) => ({ club: c, a: C.landingArea(entries[c]) })).filter((x) => x.a); }
+  // Then vs now: the older sessions the landing map can be compared with (those before the first
+  // one shown), newest first, led by everything before it when there are two or more.
+  function lzCmpChoices(sc) {
+    const first = sc.sessions.slice().sort(C.compareSessions)[0];
+    if (!first) return [];
+    const older = data.sessions.filter((s) => shotCount(s) && sc.sessions.indexOf(s) < 0 && C.compareSessions(s, first) < 0).sort(C.compareSessions).reverse();
+    const out = older.map((s) => ({ v: s.id, label: sessName(s), short: C.fmtDate(s.date, { short: true }), sessions: [s] }));
+    const since = C.fmtDate(first.date, { short: true });
+    if (older.length >= 2) out.unshift({ v: 'before', label: `Before ${since} (${plural(older.length, 'session')})`, short: `before ${since}`, sessions: older });
+    return out;
+  }
+  // The comparison picked (ui.lzCmp): its ovals for the clubs on the map now.
+  function lzThenFor(sc, list) {
+    const choices = lzCmpChoices(sc), pick = choices.find((o) => o.v === ui.lzCmp);
+    if (!pick) { ui.lzCmp = ''; return { choices, then: null }; }
+    const e = C.clubData(pick.sessions);
+    return { choices, then: { label: pick.short, list: landingList(e, list.map((x) => x.club).filter((c) => e[c])).filter((x) => x.a.rx) } };
+  }
+  // "7 yds longer, moved 4 yds right, 3 yds narrower, 2 yds tighter front to back"
+  function lzChangeText(ch) {
+    const yd = (v) => `${C.fmtNum(Math.abs(v), 0)} yds`, out = [];
+    out.push(Math.abs(ch.carry) < 1 ? 'about the same carry' : `${yd(ch.carry)} ${ch.carry > 0 ? 'longer' : 'shorter'}`);
+    if (Math.abs(ch.side) >= 2) out.push(`moved ${yd(ch.side)} ${ch.side > 0 ? 'right' : 'left'}`);
+    out.push(Math.abs(ch.wide) < 1 ? 'as wide' : `${yd(ch.wide)} ${ch.wide < 0 ? 'narrower' : 'wider'}`);
+    if (Math.abs(ch.deep) >= 1) out.push(`${yd(ch.deep)} ${ch.deep < 0 ? 'tighter' : 'looser'} front to back`);
+    return out.join(', ');
+  }
   // "12 L to 9 R" across, "104–122 yds" along: where most of a club's shots land.
   function lzSide(a) { return `${C.fmtRawDir(Math.round(a.cx - a.rx))} to ${C.fmtRawDir(Math.round(a.cx + a.rx))}`; }
   function lzCarry(a) { return `${C.fmtNum(a.cy - a.ry, 0)}–${C.fmtNum(a.cy + a.ry, 0)} yds`; }
-  function lzTip(club, a) {
-    if (!a.rx) return tipAttr([`${club}: ${plural(a.n, 'solid shot')}`, `Too few for an oval (${C.LANDING_MIN} or more)`, `Average ${C.fmtNum(a.cy, 0)} yds carry, ${dirU(a.cx, 'yds', 0)}`]);
-    return tipAttr([`${club}: most land ${lzCarry(a)}, ${lzSide(a)}`, `Average ${C.fmtNum(a.cy, 0)} yds carry, ${dirU(a.cx, 'yds', 0)}`, `${a.inside} of ${plural(a.n, 'solid shot')} inside the oval`]);
+  function lzTip(club, a, t, label) {
+    const then = t ? (a.rx ? `Vs. ${label}: ${lzChangeText(C.landingChange(a, t))}` : `${label[0].toUpperCase() + label.slice(1)}: most landed ${lzCarry(t)}, ${lzSide(t)}`) : null;
+    if (!a.rx) return tipAttr([`${club}: ${plural(a.n, 'solid shot')}`, `Too few for an oval (${C.LANDING_MIN} or more)`, `Average ${C.fmtNum(a.cy, 0)} yds carry, ${dirU(a.cx, 'yds', 0)}`].concat(then ? [then] : []));
+    return tipAttr([`${club}: most land ${lzCarry(a)}, ${lzSide(a)}`, `Average ${C.fmtNum(a.cy, 0)} yds carry, ${dirU(a.cx, 'yds', 0)}`, `${a.inside} of ${plural(a.n, 'solid shot')} inside the oval`].concat(then ? [then] : []));
   }
-  function drawLanding(el, list, width) {
+  function drawLanding(el, list, width, then) {
     if (!list.length) { el.innerHTML = '<p class="empty">No shots with both a carry and a left or right number.</p>'; return; }
-    const W = chartWidth(width), padT = 12, padB = 34;
-    // the extent: every solid shot and every oval
+    const W = chartWidth(width), padT = 12, padB = 34, was = new Map(then ? then.list.map((x) => [x.club, x.a]) : []);
+    // the extent: every solid shot and every oval, then's too
     let ext = 15, lo = Infinity, hi = -Infinity;
+    const grow = (a) => { ext = Math.max(ext, Math.abs(a.cx) + a.rx); lo = Math.min(lo, a.cy - a.ry); hi = Math.max(hi, a.cy + a.ry); };
     list.forEach(({ a }) => {
       a.pts.forEach((p) => { ext = Math.max(ext, Math.abs(p.x)); lo = Math.min(lo, p.y); hi = Math.max(hi, p.y); });
-      if (a.rx) { ext = Math.max(ext, Math.abs(a.cx) + a.rx); lo = Math.min(lo, a.cy - a.ry); hi = Math.max(hi, a.cy + a.ry); }
+      if (a.rx) grow(a);
     });
+    was.forEach(grow);
     let xMax = Math.ceil((ext + 3) / 5) * 5, yLo = Math.floor((lo - 4) / 10) * 10, yHi = Math.ceil((hi + 4) / 10) * 10;
     // the column of names: the club and its average carry, or the club alone when the chart is narrow
     const full = W >= 300, lbl = (x) => (full ? `${x.club} ${C.fmtNum(x.a.cy, 0)}` : x.club);
@@ -771,11 +801,22 @@
     const top = tags.length ? tags[tags.length - 1].y : 0;
     if (top < padT + 12) { const d = padT + 12 - top; tags.forEach((t) => { t.y += d; }); }
     const tagY = new Map(tags.map((t) => [t.x.club, t.y])), colX = W - padR + 14;
+    // then's ovals, dotted, under today's, with an arrow from where each club landed then to now
+    was.forEach((t, club) => {
+      const cx = sx(t.cx), cy = sy(t.cy), now = list.find((x) => x.club === club);
+      if (!now) g.push(`<ellipse class="lz-then" cx="${f1(cx)}" cy="${f1(cy)}" rx="${f1(t.rx * k)}" ry="${f1(t.ry * k)}"/><circle class="lz-then-mid" cx="${f1(cx)}" cy="${f1(cy)}" r="3.5"/>`);
+      if (!now || !now.a.rx) return;
+      const nx = sx(now.a.cx), ny = sy(now.a.cy), d = Math.hypot(nx - cx, ny - cy);
+      if (d < 14) return;
+      const ux = (nx - cx) / d, uy = (ny - cy) / d, ex = nx - ux * 7, ey = ny - uy * 7, hx = ex - ux * 7, hy = ey - uy * 7;
+      g.push(`<path class="lz-move" d="M${f1(cx + ux * 5)} ${f1(cy + uy * 5)}L${f1(hx)} ${f1(hy)}"/><path class="lz-move-head" d="M${f1(ex)} ${f1(ey)}L${f1(hx - uy * 4.5)} ${f1(hy + ux * 4.5)}L${f1(hx + uy * 4.5)} ${f1(hy - ux * 4.5)}Z"/>`);
+    });
     list.forEach((x) => {
       const a = x.a, cx = sx(a.cx), cy = sy(a.cy), rx = a.rx ? a.rx * k : 0, ry = a.ry ? a.ry * k : 0, ly = tagY.get(x.club);
       const right = a.rx ? cx + rx : Math.max(...a.pts.map((p) => sx(p.x))) + 5;
       const hit = a.rx ? `data-ex="${f1(cx)}" data-ey="${f1(cy)}" data-erx="${f1(Math.max(rx, 6))}" data-ery="${f1(Math.max(ry, 6))}"` : `data-cx="${f1(cx)}" data-cy="${f1(cy)}" data-r="6"`;
-      const tip = lzTip(x.club, a), parts = [];
+      const t = was.get(x.club), tip = lzTip(x.club, a, t, then && then.label), parts = [];
+      if (t) parts.push(`<ellipse class="lz-then" cx="${f1(sx(t.cx))}" cy="${f1(sy(t.cy))}" rx="${f1(t.rx * k)}" ry="${f1(t.ry * k)}"/><circle class="lz-then-mid" cx="${f1(sx(t.cx))}" cy="${f1(sy(t.cy))}" r="3.5"/>`);
       if (a.rx) parts.push(`<ellipse class="lz-fill" cx="${f1(cx)}" cy="${f1(cy)}" rx="${f1(rx)}" ry="${f1(ry)}"/>`);
       a.pts.forEach((p) => parts.push(`<circle class="ldot" cx="${f1(sx(p.x))}" cy="${f1(sy(p.y))}" r="${dotR}"/>`));
       if (a.rx) parts.push(`<ellipse class="lz-ring" cx="${f1(cx)}" cy="${f1(cy)}" rx="${f1(rx)}" ry="${f1(ry)}"/>`);
@@ -784,14 +825,14 @@
       parts.push(`<text class="lz-t" x="${f1(colX)}" y="${f1(ly)}"><tspan class="lz-c">${esc(x.club)}</tspan>${full ? `<tspan class="lz-n"> ${esc(C.fmtNum(a.cy, 0))}</tspan>` : ''}</text>`);
       g.push(`<g class="pt lz" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}" ${hit}>${parts.join('')}</g>`);
     });
-    el.innerHTML = svg(W, H, 'Where each club lands, seen from above: carry against yards left or right, with an oval where about 2 of every 3 solid shots land', g.join(''), 'Tap an oval, or use the arrow keys, for its numbers.');
+    el.innerHTML = svg(W, H, `Where each club lands, seen from above: carry against yards left or right, with an oval where about 2 of every 3 solid shots land${was.size ? `, and dotted, where they landed ${then.label}` : ''}`, g.join(''), 'Tap an oval, or use the arrow keys, for its numbers.');
     el.classList.toggle('lz-many', many);
     // the key says what the names' numbers are only when they're drawn
     const key = el.parentNode && el.parentNode.querySelector('.lz-num');
     if (key) key.hidden = !full;
   }
   // What the landing map draws and leaves out, and its numbers as a table.
-  function landingHint(entries, clubs, list) {
+  function landingHint(entries, clubs, list, then) {
     const off = clubs.filter((c) => entries[c].solid.some((s) => C.isNum(s.carry_yds)) && !list.some((x) => x.club === c));
     const noSide = list.reduce((t, x) => t + entries[x.club].solid.filter((s) => C.isNum(s.carry_yds) && !C.isNum(s.offline_ft)).length, 0);
     const few = list.filter((x) => !x.a.rx).map((x) => x.club);
@@ -801,9 +842,12 @@
       off.length ? `${off.join(', ')}: no left or right numbers, so not on it (see Carry by club).` : '',
       noSide ? `${plural(noSide, 'shot')} with no left or right number ${noSide === 1 ? 'isn’t' : 'aren’t'} on it.` : '',
       left ? `Likely mis-hits and outliers (${left}) aren’t drawn, as in the averages.` : ''].filter(Boolean).join(' ');
+    const was = new Map(then ? then.list.map((x) => [x.club, x.a]) : []);
+    const cmpNote = !then ? '' : was.size ? ` Dotted grey: where they landed ${then.label}, with an arrow to where they land now.${list.some((x) => !was.has(x.club)) ? ` ${list.filter((x) => !was.has(x.club)).map((x) => x.club).join(', ')} had no oval ${then.label}.` : ''}` : ` None of these clubs had an oval ${then.label} (${C.LANDING_MIN} or more solid shots), so there’s nothing to compare yet.`;
     const rows = list.filter((x) => x.a.rx).slice().sort((p, q) => q.a.cy - p.a.cy);
-    const table = rows.length ? `<details class="more"><summary>Landing areas as a table</summary><div class="table-wrap"><table class="matrix lz-table"><thead><tr><th scope="col">Club</th><th scope="col">Most land<span class="u">carry</span></th><th scope="col">Most land<span class="u">left or right</span></th><th scope="col">In the oval</th></tr></thead><tbody>${rows.map((x) => `<tr><th scope="row">${esc(x.club)}</th><td>${esc(lzCarry(x.a))}</td><td>${esc(lzSide(x.a))}</td><td>${x.a.inside} of ${x.a.n}</td></tr>`).join('')}</tbody></table></div></details>` : '';
-    return `<p class="hint">Seen from above, in yards: carry up the page, left and right across, to the same scale. Dots: solid shots. Oval: where about 2 of every 3 land (${C.LANDING_K} standard deviations each way, the same as the game’s oval), with a cross at the average.<span class="lz-num"> The number beside each club is its average carry.</span> Shaded: a 30-yard fairway. Tap an oval for its numbers.${notes ? ' ' + esc(notes) : ''}</p>${table}`;
+    const chg = (x) => { const c = C.landingChange(x.a, was.get(x.club)); return c ? lzChangeText(c) : '–'; };
+    const table = rows.length ? `<details class="more"><summary>Landing areas as a table</summary><div class="table-wrap"><table class="matrix lz-table"><thead><tr><th scope="col">Club</th><th scope="col">Most land<span class="u">carry</span></th><th scope="col">Most land<span class="u">left or right</span></th><th scope="col">In the oval</th>${was.size ? `<th scope="col">Vs. ${esc(then.label)}</th>` : ''}</tr></thead><tbody>${rows.map((x) => `<tr><th scope="row">${esc(x.club)}</th><td>${esc(lzCarry(x.a))}</td><td>${esc(lzSide(x.a))}</td><td>${x.a.inside} of ${x.a.n}</td>${was.size ? `<td class="lz-chg">${esc(chg(x))}</td>` : ''}</tr>`).join('')}</tbody></table></div></details>` : '';
+    return `<p class="hint">Seen from above, in yards: carry up the page, left and right across, to the same scale. Dots: solid shots. Oval: where about 2 of every 3 land (${C.LANDING_K} standard deviations each way, the same as the game’s oval), with a cross at the average.<span class="lz-num"> The number beside each club is its average carry.</span> Shaded: a 30-yard fairway. Tap an oval for its numbers.${notes ? ' ' + esc(notes) : ''}${esc(cmpNote)}</p>${table}`;
   }
 
   // Dispersion. Offline is converted from feet to yards so both axes share one scale.
@@ -2151,6 +2195,7 @@
     const lastHit = {};
     sc.sessions.slice().sort(C.compareSessions).forEach((x) => C.sessionShots(x).forEach((y) => { if (y.club) lastHit[y.club] = x; }));
     statsCtx = { sc, entries, clubs, dispClubs, hasMis, hasOut, lastHit: sc.id === 'all' ? lastHit : null, usual: practiceClubs(), lzList: landingList(entries, clubs) };
+    statsCtx.lzCmp = lzThenFor(sc, statsCtx.lzList);
     const disp = dispClubs.length ? `<h2>Dispersion</h2><div class="card" id="dispCard">${dispCardHtml()}</div>` : '';
 
     el.innerHTML = `
@@ -2181,15 +2226,22 @@
   // club. The map is first, unless no shot has a left or right number.
   function gapView() { return statsCtx.lzList.length && ui.gapView !== 'rows' ? 'map' : 'rows'; }
   function gapCardHtml() {
-    const { entries, clubs, hasMis, hasOut, lzList } = statsCtx, view = gapView();
+    const { entries, clubs, hasMis, hasOut, lzList, lzCmp } = statsCtx, view = gapView();
     const seg = lzList.length ? `<div class="seg gap-view" role="group" aria-label="Carry gapping view">${[['map', 'Landing areas'], ['rows', 'Carry by club']]
       .map(([v, l]) => `<button type="button" data-action="gap-view" data-view="${v}" aria-pressed="${v === view}">${l}</button>`).join('')}</div>` : '';
-    return `${seg}<div class="chart" id="gapChart"></div>${view === 'map' ? landingHint(entries, clubs, lzList) : gapHint(entries, clubs, hasMis, hasOut)}`;
+    // then vs now: an older session's ovals, dotted, under these
+    const cmp = view === 'map' && lzCmp && lzCmp.choices.length ? `<div class="filters lz-cmp"><label for="lzCmp">Compare with</label><select id="lzCmp" data-change="lz-cmp"><option value="">Nothing</option>${lzCmp.choices.map((o) => `<option value="${esc(o.v)}"${o.v === ui.lzCmp ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></div>` : '';
+    if (ui.lzClub !== 'All' && !lzList.some((x) => x.club === ui.lzClub)) ui.lzClub = 'All';
+    const pick = view === 'map' && lzList.length > 1 ? `<div class="chips lz-clubs" role="group" aria-label="Club on the map">${['All'].concat(lzList.map((x) => x.club)).map((c) => `<button type="button" class="chip" data-action="lz-club" data-club="${esc(c)}" aria-pressed="${c === ui.lzClub}">${c === 'All' ? 'All clubs' : esc(c)}</button>`).join('')}</div>` : '';
+    return `${seg}${cmp}${pick}<div class="chart" id="gapChart"></div>${view === 'map' ? landingHint(entries, clubs, lzList, lzCmp && lzCmp.then) : gapHint(entries, clubs, hasMis, hasOut)}`;
   }
   function drawGapChart(width) {
     const el = $('#gapChart');
     if (!el) return;
-    if (gapView() === 'map') drawLanding(el, statsCtx.lzList, width);
+    if (gapView() === 'map') {
+      const one = (l) => (ui.lzClub === 'All' ? l : l.filter((x) => x.club === ui.lzClub)), then = statsCtx.lzCmp && statsCtx.lzCmp.then;
+      drawLanding(el, one(statsCtx.lzList), width, then && Object.assign({}, then, { list: one(then.list) }));
+    }
     else drawGap(el, statsCtx.entries, statsCtx.clubs, width);
   }
   function dispSingle() {
@@ -7134,6 +7186,13 @@
     'prog-trend'(b) { ui.progClub = b.dataset.club; renderProgress(); const c = $('#progTrendCard'); if (c) c.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'nearest' }); },
     'prog-cmp'(b) { ui.progCmp = b.dataset.cmp; renderProgress(); },
     // the carry gapping card alone is drawn again, so the rest of Stats stays as it is
+    'lz-club'(b) {
+      ui.lzClub = b.dataset.club;
+      const box = $('#gapCard');
+      if (!box || !statsCtx) return;
+      box.innerHTML = gapCardHtml();
+      drawGapChart(measureCharts({ g: '#gapChart' }).g);
+    },
     'gap-view'(b) {
       ui.gapView = b.dataset.view;
       const box = $('#gapCard');
@@ -7217,6 +7276,16 @@
   const changes = {
     'bk-date'(el) { ui.book.set = Object.assign(ui.book.set || {}, { date: el.value }); },
     scope(el) { ui.scope = el.value; renderStats(); },
+    'lz-cmp'(el) {
+      ui.lzCmp = el.value;
+      const box = $('#gapCard');
+      if (!box || !statsCtx) return;
+      statsCtx.lzCmp = lzThenFor(statsCtx.sc, statsCtx.lzList);
+      box.innerHTML = gapCardHtml();
+      drawGapChart(measureCharts({ g: '#gapChart' }).g);
+      const sel = $('#lzCmp');
+      if (sel) sel.focus({ preventScroll: true });
+    },
     'gm-easy'(el) { const st = gmState(); st.last = Object.assign(gmSettings(st, gmPools()), { easy: el.checked }); gmStore(st); },
     'gm-hand'(el) { const st = gmState(); st.last = Object.assign(gmSettings(st, gmPools()), { hand: el.checked ? 'L' : 'R' }); gmStore(st); renderGame(); },
     'prog-metric'(el) { ui.progMetric = el.value; renderProgress(); },

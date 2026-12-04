@@ -150,6 +150,13 @@ section('stats');
     'nine shots in a grid: the oval is centred on their average, 1.5 standard deviations each way, and holds the middle five');
   const few = C.landingArea({ solid: grid.slice(0, 4), mis: [], outliers: [] });
   eq([few.n, few.rx, few.ry, few.inside, Math.round(few.cy)], [4, null, null, null, 103], 'under 5 shots: dots and an average, no oval');
+  // Then vs now (C.landingChange): the same grid 8 yds longer, 2 yds further right and squeezed to
+  // half its spread across.
+  const later = C.landingArea({ solid: grid.map((x) => shot(x.carry_yds + 8, x.offline_ft / 2 + 6)), mis: [], outliers: [] });
+  const ch = C.landingChange(later, a);
+  eq([+ch.carry.toFixed(6), +ch.side.toFixed(6), +ch.wide.toFixed(6), +ch.deep.toFixed(6)], [8, 2, +(-a.rx).toFixed(6), 0],
+    'then vs now: 8 yds longer, 2 yds right, half as wide (the width across shrinks by half the old one), as deep');
+  eq([C.landingChange(later, few), C.landingChange(few, a), C.landingChange(null, a)], [null, null, null], 'no change without an oval on both sides');
   eq(C.landingArea({ solid: [shot(110, null), shot(112, null)], mis: [], outliers: [] }), null, 'shots with no left or right number aren’t on the map');
   const tight = C.landingArea({ solid: [110, 110.2, 110.1, 109.9, 110].map((c) => shot(c, 0)), mis: [], outliers: [] });
   eq([tight.rx, tight.ry], [2, 2], 'a very tight group still gets an oval of at least 2 yds each way, as in the game');

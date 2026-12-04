@@ -292,6 +292,15 @@ table{border-collapse:collapse;font-variant-numeric:tabular-nums}
 /* the landing map (carry gapping, seen from above): each club's oval where about 2 of 3 land */
 .chart .lz-fill{fill:var(--g600);fill-opacity:.07}
 .chart .lz-ring{fill:none;stroke:var(--g700);stroke-width:2;stroke-dasharray:6 4}
+.chart .lz-then{fill:none;stroke:var(--muted);stroke-width:2;stroke-dasharray:1 5;stroke-linecap:round}
+.chart .lz-then-mid{fill:var(--surface);stroke:var(--muted);stroke-width:1.75}
+.chart .lz-move{fill:none;stroke:var(--muted);stroke-width:1.75}
+.chart .lz-move-head{fill:var(--muted)}
+.filters.lz-cmp{margin:14px 0 6px}
+.chips.lz-clubs{margin:6px 0 2px}
+.chart .lz.sel .lz-then{stroke:var(--ink-2);stroke-width:2.5}
+.chart .lz.sel .lz-then-mid{stroke:var(--ink-2)}
+.lz-table .lz-chg{white-space:normal;min-width:12em;text-align:left}
 .chart .ldot{fill:var(--mark);fill-opacity:.6}
 .chart.lz-many .ldot{fill-opacity:.42}
 .chart.lz-many .lz-ring{stroke-width:2.5}
@@ -1312,7 +1321,7 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="importFile" accept="application/json,.json" hidden>
 
-<script src="js/core.js?v=25b67f09"></script>
+<script src="js/core.js?v=a50b7a46"></script>
 <script src="js/tips.js?v=cebc9e18"></script>
 <script src="js/drillart.js?v=3969f498"></script>
 <script src="js/review.js?v=f031a108"></script>
@@ -1322,6 +1331,6 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 <script src="js/book.js?v=f41ddde4"></script>
 <script src="js/club.js?v=ce5a3c40"></script>
 <script src="js/live.js?v=aa9bcfe3"></script>
-<script src="js/app.js?v=d00047e3"></script>
+<script src="js/app.js?v=a14210d5"></script>
 </body>
 </html>
