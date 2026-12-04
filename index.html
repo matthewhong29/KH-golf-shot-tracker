@@ -289,6 +289,24 @@ table{border-collapse:collapse;font-variant-numeric:tabular-nums}
 .chart .park{fill:var(--ink-2);font-size:16px;font-weight:650}
 .chart .parkarrow{fill:var(--ink-2)}
 .chart .few{fill:var(--surface);stroke:var(--mark);stroke-width:2.5;stroke-linejoin:round}
+/* the landing map (carry gapping, seen from above): each club's oval where about 2 of 3 land */
+.chart .lz-fill{fill:var(--g600);fill-opacity:.07}
+.chart .lz-ring{fill:none;stroke:var(--g700);stroke-width:2;stroke-dasharray:6 4}
+.chart .ldot{fill:var(--mark);fill-opacity:.6}
+.chart.lz-many .ldot{fill-opacity:.42}
+.chart.lz-many .lz-ring{stroke-width:2.5}
+.chart .lz-mid{stroke:var(--ink);stroke-width:2;stroke-linecap:round}
+.chart .lz-lead{fill:none;stroke:var(--axis);stroke-width:1}
+.chart .lz-t{font-size:16px}
+.chart .lz-c{fill:var(--ink);font-weight:700}
+.chart .lz-n{fill:var(--muted);font-weight:450}
+.chart .lz{outline:none}
+.chart .lz.sel .lz-ring{stroke:var(--ink);stroke-width:2.5;stroke-dasharray:none}
+.chart .lz.sel .ldot{fill-opacity:.95}
+.chart .lz.sel .lz-fill{fill-opacity:.13}
+.chart svg:has(.lz.sel) .lz:not(.sel){opacity:.3}
+.seg.gap-view{display:flex;width:100%;margin-bottom:4px}
+.seg.gap-view button{flex:1 1 0;padding:8px 10px}
 .facets{display:grid;grid-template-columns:1fr;gap:18px;margin-top:14px}
 @media (min-width:600px){.facets{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .facet{min-width:0;border-top:1px solid var(--line);padding-top:12px}
@@ -1294,7 +1312,7 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="importFile" accept="application/json,.json" hidden>
 
-<script src="js/core.js?v=c2c412f0"></script>
+<script src="js/core.js?v=d50588c1"></script>
 <script src="js/tips.js?v=cebc9e18"></script>
 <script src="js/drillart.js?v=3969f498"></script>
 <script src="js/review.js?v=f031a108"></script>
@@ -1304,6 +1322,6 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 <script src="js/book.js?v=f41ddde4"></script>
 <script src="js/club.js?v=ce5a3c40"></script>
 <script src="js/live.js?v=aa9bcfe3"></script>
-<script src="js/app.js?v=5f91a804"></script>
+<script src="js/app.js?v=e46d70fb"></script>
 </body>
 </html>

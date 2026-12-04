@@ -83,7 +83,7 @@
 
   function freshUI() {
     return Object.assign({
-      tab: savedTab(), scope: null, dispClub: 'All', progClub: null, progMetric: 'carry_yds', progCmp: 'auto', statClub: null, openTip: null,
+      tab: savedTab(), scope: null, dispClub: 'All', progClub: null, progMetric: 'carry_yds', progCmp: 'auto', gapView: 'map', statClub: null, openTip: null,
       rp: { club: 'All', idx: 0, speed: 1, view: 'tee', best: false },
       game: { setup: false, card: false, dir: null },
       book: { setup: false, open: null, set: null, home: false, kept: null },
@@ -491,8 +491,8 @@
   // A chart: a labelled group whose dots and bars are images with their own labels. The whole
   // chart is the tap target and the one tab stop: a tap picks the nearest dot (chartPick), and the
   // arrow keys move from one to the next (see the keydown handler).
-  function svg(w, h, label, body) {
-    return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="group" tabindex="0" aria-label="${esc(label)}. Tap a dot, or use the arrow keys, for its numbers.">${body}</svg>`;
+  function svg(w, h, label, body, how) {
+    return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="group" tabindex="0" aria-label="${esc(label)}. ${esc(how || 'Tap a dot, or use the arrow keys, for its numbers.')}">${body}</svg>`;
   }
   // kind: '' (counts in the numbers), 'mis' (likely mis-hit: hollow) or 'out' (outlier: ringed).
   // Its centre is kept on it, for finding the dot nearest a tap.
@@ -510,13 +510,18 @@
   // within 16px of; else none. So a tap opens the dot under the finger, not whichever of two
   // close dots was drawn last.
   function chartPick(svgEl, x, y) {
-    let dot = null, dd = 28, bar = null, bd = 16;
+    let dot = null, dd = 28, bar = null, bd = 16, oval = null, od = Infinity;
     $$('g.pt', svgEl).forEach((g) => {
       const d = g.dataset;
       if (d.cx != null) { const k = Math.hypot(x - +d.cx, y - +d.cy); if (k < dd) { dd = k; dot = g; } }
-      else if (d.x0 != null) { const k = Math.hypot(Math.max(+d.x0 - x, 0, x - +d.x1), Math.max(+d.y0 - y, 0, y - +d.y1)); if (k < bd) { bd = k; bar = g; } }
+      else if (d.ex != null) {
+        // an oval (the landing map): the one whose middle the tap is nearest, for its size, within 16px of its edge
+        const dx = x - +d.ex, dy = y - +d.ey, dist = Math.hypot(dx, dy), q = Math.hypot(dx / +d.erx, dy / +d.ery);
+        const edge = q > 0 ? dist / q : 0;
+        if (dist - edge <= 16 && q < od) { od = q; oval = g; }
+      } else if (d.x0 != null) { const k = Math.hypot(Math.max(+d.x0 - x, 0, x - +d.x1), Math.max(+d.y0 - y, 0, y - +d.y1)); if (k < bd) { bd = k; bar = g; } }
     });
-    return dot || bar;
+    return dot || oval || bar;
   }
   // A dot's tooltip, or one for every shot on that very spot (two shots can match in carry and offline).
   function chartTip(g) {
@@ -702,6 +707,101 @@
       : hasMis ? ' (hollow = likely mis-hit, left out of the numbers)'
         : hasOut ? ' (ringed = outlier, solid but far off the usual carry, left out of the numbers)' : '';
     return `<p class="hint">Carry in yards. ${bar}${avgs ? ' Black line and number: average of solid shots.' : ''}${dots ? ` Dots: every shot${key}.` : ''}${avgs > 1 ? ' “Gap” is the change from the next-shorter club.' : ''}</p>`;
+  }
+
+  // ----- Carry gapping, seen from above: where each club's solid shots land (C.landingArea) -----
+  // Carry up the page and left or right across, to the same scale, so a long, narrow group
+  // looks it. Each club: its solid shots as dots, an oval round their average where about 2 of
+  // every 3 land (dashed, as in the game), a cross at the average, and its name and average
+  // carry in a column at the right, level with its oval (moved apart when two would touch).
+  // A club with under 5 such shots has dots and no oval. An oval is the tap target (chartPick).
+  function landingList(entries, clubs) { return clubs.map((c) => ({ club: c, a: C.landingArea(entries[c]) })).filter((x) => x.a); }
+  // "12 L to 9 R" across, "104–122 yds" along: where most of a club's shots land.
+  function lzSide(a) { return `${C.fmtRawDir(Math.round(a.cx - a.rx))} to ${C.fmtRawDir(Math.round(a.cx + a.rx))}`; }
+  function lzCarry(a) { return `${C.fmtNum(a.cy - a.ry, 0)}–${C.fmtNum(a.cy + a.ry, 0)} yds`; }
+  function lzTip(club, a) {
+    if (!a.rx) return tipAttr([`${club}: ${plural(a.n, 'solid shot')}`, `Too few for an oval (${C.LANDING_MIN} or more)`, `Average ${C.fmtNum(a.cy, 0)} yds carry, ${dirU(a.cx, 'yds', 0)}`]);
+    return tipAttr([`${club}: most land ${lzCarry(a)}, ${lzSide(a)}`, `Average ${C.fmtNum(a.cy, 0)} yds carry, ${dirU(a.cx, 'yds', 0)}`, `${a.inside} of ${plural(a.n, 'solid shot')} inside the oval`]);
+  }
+  function drawLanding(el, list, width) {
+    if (!list.length) { el.innerHTML = '<p class="empty">No shots with both a carry and a left or right number.</p>'; return; }
+    const W = chartWidth(width), padT = 12, padB = 34;
+    // the extent: every solid shot and every oval
+    let ext = 15, lo = Infinity, hi = -Infinity;
+    list.forEach(({ a }) => {
+      a.pts.forEach((p) => { ext = Math.max(ext, Math.abs(p.x)); lo = Math.min(lo, p.y); hi = Math.max(hi, p.y); });
+      if (a.rx) { ext = Math.max(ext, Math.abs(a.cx) + a.rx); lo = Math.min(lo, a.cy - a.ry); hi = Math.max(hi, a.cy + a.ry); }
+    });
+    let xMax = Math.ceil((ext + 3) / 5) * 5, yLo = Math.floor((lo - 4) / 10) * 10, yHi = Math.ceil((hi + 4) / 10) * 10;
+    // the column of names: the club and its average carry, or the club alone when the chart is narrow
+    const full = W >= 300, lbl = (x) => (full ? `${x.club} ${C.fmtNum(x.a.cy, 0)}` : x.club);
+    // many shots: smaller, lighter dots, so the ovals stand out
+    const many = list.reduce((t, x) => t + x.a.n, 0) > 150, dotR = many ? 2.75 : 3.5;
+    const colW = Math.ceil(Math.max(...list.map((x) => textW(lbl(x), 16, 700)))) + 22;
+    const ty0 = ticksFor(yLo, yHi, 5), padL = Math.ceil(Math.max(...ty0.ticks.map((v) => textW(C.fmtRaw(v), 16, 450)))) + 14;
+    const padR = colW, plotW = W - padL - padR;
+    let k = plotW / (2 * xMax), plotH = (yHi - yLo) * k;
+    const maxH = Math.max(300, Math.min(620, Math.round(window.innerHeight * 0.7))), minH = 260;
+    if (plotH > maxH) { k = maxH / (yHi - yLo); plotH = maxH; xMax = plotW / (2 * k); }
+    if (plotH < minH) { const more = (minH / k - (yHi - yLo)) / 2; yLo -= more; yHi += more; plotH = minH; }
+    const H = Math.round(padT + plotH + padB), sx = (v) => padL + (v + xMax) * k, sy = (v) => padT + (yHi - v) * k;
+    const plotB = sy(yLo), plotR = sx(xMax), g = [];
+    // a 30-yard fairway, the target line, and the scales
+    g.push(`<rect class="fair" x="${f1(sx(-15))}" y="${f1(padT)}" width="${f1(sx(15) - sx(-15))}" height="${f1(plotB - padT)}"/>`);
+    let xs = niceStep(2 * xMax, 4);
+    while (xs > xMax * 0.95 && xs > 1) xs /= String(xs)[0] === '5' ? 2.5 : 2;
+    while (xs * k < textW(C.fmtRawDir(-xs), 16) + 10 && xs < xMax) xs *= 2;
+    for (let v = -Math.floor(xMax / xs) * xs; v <= xMax + 1e-6; v += xs) {
+      const r = Math.round(v * 1000) / 1000;
+      if (r !== 0) g.push(line('grid', sx(r), padT, sx(r), plotB));
+      g.push(text('tick', sx(r), plotB + 22, C.fmtRawDir(r), 'middle'));
+    }
+    ticksFor(yLo, yHi, plotH < 320 ? 4 : 5).ticks.filter((v) => sy(v) >= padT + 8 && sy(v) <= plotB - 10).forEach((v) => {
+      g.push(line('grid', padL, sy(v), plotR, sy(v)));
+      g.push(text('tick', padL - 7, sy(v) + 5, C.fmtRaw(v), 'end'));
+    });
+    g.push(line('target', sx(0), padT, sx(0), plotB));
+    // the names, level with their ovals, at least 22px apart, and kept inside the chart
+    const tags = list.map((x) => ({ x, y: sy(x.a.cy) })).sort((p, q) => q.y - p.y);
+    tags.forEach((t, i) => { if (i && t.y > tags[i - 1].y - 22) t.y = tags[i - 1].y - 22; });
+    const lowest = Math.min(plotB, H - 8);
+    if (tags.length && tags[0].y > lowest) { const d = tags[0].y - lowest; tags.forEach((t) => { t.y -= d; }); }
+    const top = tags.length ? tags[tags.length - 1].y : 0;
+    if (top < padT + 12) { const d = padT + 12 - top; tags.forEach((t) => { t.y += d; }); }
+    const tagY = new Map(tags.map((t) => [t.x.club, t.y])), colX = W - padR + 14;
+    list.forEach((x) => {
+      const a = x.a, cx = sx(a.cx), cy = sy(a.cy), rx = a.rx ? a.rx * k : 0, ry = a.ry ? a.ry * k : 0, ly = tagY.get(x.club);
+      const right = a.rx ? cx + rx : Math.max(...a.pts.map((p) => sx(p.x))) + 5;
+      const hit = a.rx ? `data-ex="${f1(cx)}" data-ey="${f1(cy)}" data-erx="${f1(Math.max(rx, 6))}" data-ery="${f1(Math.max(ry, 6))}"` : `data-cx="${f1(cx)}" data-cy="${f1(cy)}" data-r="6"`;
+      const tip = lzTip(x.club, a), parts = [];
+      if (a.rx) parts.push(`<ellipse class="lz-fill" cx="${f1(cx)}" cy="${f1(cy)}" rx="${f1(rx)}" ry="${f1(ry)}"/>`);
+      a.pts.forEach((p) => parts.push(`<circle class="ldot" cx="${f1(sx(p.x))}" cy="${f1(sy(p.y))}" r="${dotR}"/>`));
+      if (a.rx) parts.push(`<ellipse class="lz-ring" cx="${f1(cx)}" cy="${f1(cy)}" rx="${f1(rx)}" ry="${f1(ry)}"/>`);
+      parts.push(`<path class="lz-mid" d="M${f1(cx - 5)} ${f1(cy)}h10M${f1(cx)} ${f1(cy - 5)}v10"/>`);
+      parts.push(`<path class="lz-lead" d="M${f1(right + 3)} ${f1(cy)}L${f1(colX - 5)} ${f1(ly - 5)}"/>`);
+      parts.push(`<text class="lz-t" x="${f1(colX)}" y="${f1(ly)}"><tspan class="lz-c">${esc(x.club)}</tspan>${full ? `<tspan class="lz-n"> ${esc(C.fmtNum(a.cy, 0))}</tspan>` : ''}</text>`);
+      g.push(`<g class="pt lz" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}" ${hit}>${parts.join('')}</g>`);
+    });
+    el.innerHTML = svg(W, H, 'Where each club lands, seen from above: carry against yards left or right, with an oval where about 2 of every 3 solid shots land', g.join(''), 'Tap an oval, or use the arrow keys, for its numbers.');
+    el.classList.toggle('lz-many', many);
+    // the key says what the names' numbers are only when they're drawn
+    const key = el.parentNode && el.parentNode.querySelector('.lz-num');
+    if (key) key.hidden = !full;
+  }
+  // What the landing map draws and leaves out, and its numbers as a table.
+  function landingHint(entries, clubs, list) {
+    const off = clubs.filter((c) => entries[c].solid.some((s) => C.isNum(s.carry_yds)) && !list.some((x) => x.club === c));
+    const noSide = list.reduce((t, x) => t + entries[x.club].solid.filter((s) => C.isNum(s.carry_yds) && !C.isNum(s.offline_ft)).length, 0);
+    const few = list.filter((x) => !x.a.rx).map((x) => x.club);
+    const left = clubs.reduce((t, c) => t + entries[c].mis.length + entries[c].outliers.length, 0);
+    const notes = [
+      few.length ? `${few.join(', ')}: under ${C.LANDING_MIN} solid shots, so dots and no oval.` : '',
+      off.length ? `${off.join(', ')}: no left or right numbers, so not on it (see Carry by club).` : '',
+      noSide ? `${plural(noSide, 'shot')} with no left or right number ${noSide === 1 ? 'isn’t' : 'aren’t'} on it.` : '',
+      left ? `Likely mis-hits and outliers (${left}) aren’t drawn, as in the averages.` : ''].filter(Boolean).join(' ');
+    const rows = list.filter((x) => x.a.rx).slice().sort((p, q) => q.a.cy - p.a.cy);
+    const table = rows.length ? `<details class="more"><summary>Landing areas as a table</summary><div class="table-wrap"><table class="matrix lz-table"><thead><tr><th scope="col">Club</th><th scope="col">Most land<span class="u">carry</span></th><th scope="col">Most land<span class="u">left or right</span></th><th scope="col">In the oval</th></tr></thead><tbody>${rows.map((x) => `<tr><th scope="row">${esc(x.club)}</th><td>${esc(lzCarry(x.a))}</td><td>${esc(lzSide(x.a))}</td><td>${x.a.inside} of ${x.a.n}</td></tr>`).join('')}</tbody></table></div></details>` : '';
+    return `<p class="hint">Seen from above, in yards: carry up the page, left and right across, to the same scale. Dots: solid shots. Oval: where about 2 of every 3 land (${C.LANDING_K} standard deviations each way, the same as the game’s oval), with a cross at the average.<span class="lz-num"> The number beside each club is its average carry.</span> Shaded: a 30-yard fairway. Tap an oval for its numbers.${notes ? ' ' + esc(notes) : ''}</p>${table}`;
   }
 
   // Dispersion. Offline is converted from feet to yards so both axes share one scale.
@@ -2031,7 +2131,7 @@
     // When each club was last hit, for "All sessions" (a club flagged from a session long ago says so).
     const lastHit = {};
     sc.sessions.slice().sort(C.compareSessions).forEach((x) => C.sessionShots(x).forEach((y) => { if (y.club) lastHit[y.club] = x; }));
-    statsCtx = { sc, entries, clubs, dispClubs, hasMis, hasOut, lastHit: sc.id === 'all' ? lastHit : null, usual: practiceClubs() };
+    statsCtx = { sc, entries, clubs, dispClubs, hasMis, hasOut, lastHit: sc.id === 'all' ? lastHit : null, usual: practiceClubs(), lzList: landingList(entries, clubs) };
     const disp = dispClubs.length ? `<h2>Dispersion</h2><div class="card" id="dispCard">${dispCardHtml()}</div>` : '';
 
     el.innerHTML = `
@@ -2047,18 +2147,32 @@
         <details class="more"><summary>Compare all clubs in one table</summary>${matrixTable(entries, clubs)}</details>
       </div>` : ''}
       <h2>Carry gapping</h2>
-      <div class="card"><div class="chart" id="gapChart"></div>
-        ${gapHint(entries, clubs, hasMis, hasOut)}</div>
+      <div class="card" id="gapCard">${gapCardHtml()}</div>
       ${disp}
       ${missRows.length >= 2 ? `<h2>Average miss by club</h2><div class="card"><div class="chart" id="missChart"></div><p class="hint">Bars: the average offline of solid shots${hasOut ? ' (outliers left out)' : ''}, in yards; to the right means right of the target line. The thin line through each bar spans the middle 80% of its shots, so a club that misses both ways shows it even when its average sits near the line.${missRows.some((r) => dirFlagged.has(r.club)) ? ` Clubs marked “needs work” ${[avgFlagged ? `average ${C.NEEDS_WORK.missYds} yds or more off line` : '', spreadFlagged ? 'finish fewer than half their shots within 10 yds of it' : ''].filter(Boolean).join(', or ')}.` : ''}</p></div>` : ''}
     `;
     const cw = measureCharts({ gap: '#gapChart', disp: '#dispChart', facet: '#facets [data-facet]', miss: '#missChart', rp: '#replay .rp-stage' });
     rpMount(replayItems, entries, cw.rp);
-    drawGap($('#gapChart'), entries, clubs, cw.gap);
+    drawGapChart(cw.gap);
     drawDispCharts(cw);
     if ($('#missChart')) drawMiss($('#missChart'), missRows, dirFlagged, cw.miss);
   }
   let statsCtx = null;
+  // The carry gapping card: the landing map (where each club lands, seen from above), or a row a
+  // club. The map is first, unless no shot has a left or right number.
+  function gapView() { return statsCtx.lzList.length && ui.gapView !== 'rows' ? 'map' : 'rows'; }
+  function gapCardHtml() {
+    const { entries, clubs, hasMis, hasOut, lzList } = statsCtx, view = gapView();
+    const seg = lzList.length ? `<div class="seg gap-view" role="group" aria-label="Carry gapping view">${[['map', 'Landing areas'], ['rows', 'Carry by club']]
+      .map(([v, l]) => `<button type="button" data-action="gap-view" data-view="${v}" aria-pressed="${v === view}">${l}</button>`).join('')}</div>` : '';
+    return `${seg}<div class="chart" id="gapChart"></div>${view === 'map' ? landingHint(entries, clubs, lzList) : gapHint(entries, clubs, hasMis, hasOut)}`;
+  }
+  function drawGapChart(width) {
+    const el = $('#gapChart');
+    if (!el) return;
+    if (gapView() === 'map') drawLanding(el, statsCtx.lzList, width);
+    else drawGap(el, statsCtx.entries, statsCtx.clubs, width);
+  }
   function dispSingle() {
     const x = statsCtx, d = x.dispClubs;
     if (ui.dispClub !== 'All' && d.indexOf(ui.dispClub) < 0) ui.dispClub = 'All';
@@ -6998,6 +7112,14 @@
     // a club in Every club: its trend chart, just below, comes into view
     'prog-trend'(b) { ui.progClub = b.dataset.club; renderProgress(); const c = $('#progTrendCard'); if (c) c.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'nearest' }); },
     'prog-cmp'(b) { ui.progCmp = b.dataset.cmp; renderProgress(); },
+    // the carry gapping card alone is drawn again, so the rest of Stats stays as it is
+    'gap-view'(b) {
+      ui.gapView = b.dataset.view;
+      const box = $('#gapCard');
+      if (!box || !statsCtx) return;
+      box.innerHTML = gapCardHtml();
+      drawGapChart(measureCharts({ g: '#gapChart' }).g);
+    },
     'goto-notes'(b) { Object.assign(ui, { tab: 'sessions', sessionsView: 'list', sessionId: b.dataset.id, editNotes: true, addMode: null }); render(); window.scrollTo(0, 0); },
     'open-data'() { ui.sessionsView = 'data'; ui.sessionId = null; renderSessions(); window.scrollTo(0, 0); },
     'close-data'() { ui.sessionsView = 'list'; renderSessions(); window.scrollTo(0, 0); },

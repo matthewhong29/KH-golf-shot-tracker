@@ -357,6 +357,31 @@
   function solidPct(entry) { return entry && entry.shots && entry.shots.length ? 100 * solidCount(entry) / entry.shots.length : null; }
   var SOLID_METRIC = { key: 'solid_pct', label: 'Solid contact', unit: '%', dec: 0 };
 
+  // Where a club's solid shots land, seen from above (Stats' carry gapping): those with both a
+  // carry and a left/right number (offline, in yards), and an oval round their average,
+  // LANDING_K (1.5) standard deviations each way, which holds about 2 of every 3 shots for an
+  // ordinary spread: the same oval the game draws on the map. Mis-hits and outliers are left out,
+  // as in the averages. With under LANDING_MIN (5) such shots there's no oval.
+  // → { pts: [{ shot, x, y }], n, cx, cy, rx, ry, inside (how many sit in the oval) }, with rx, ry and
+  //   inside null when there's no oval; or null when the club has no such shot.
+  var LANDING_K = 1.5, LANDING_MIN = 5;
+  function landingArea(entry) {
+    if (!entry || !entry.solid) return null;
+    var pts = entry.solid.filter(function (s) { return isNum(s.carry_yds) && isNum(s.offline_ft); })
+      .map(function (s) { return { shot: s, x: s.offline_ft / 3, y: s.carry_yds }; });
+    if (!pts.length) return null;
+    var n = pts.length;
+    function mean(k) { return pts.reduce(function (t, p) { return t + p[k]; }, 0) / n; }
+    var cx = mean('x'), cy = mean('y'), out = { pts: pts, n: n, cx: cx, cy: cy, rx: null, ry: null, inside: null };
+    if (n < LANDING_MIN) return out;
+    function sd(k, m) { return Math.sqrt(pts.reduce(function (t, p) { return t + (p[k] - m) * (p[k] - m); }, 0) / (n - 1)); }
+    // never under 2 yds either way, as in the game, so a tight group still shows
+    out.rx = Math.max(2, LANDING_K * sd('x', cx));
+    out.ry = Math.max(2, LANDING_K * sd('y', cy));
+    out.inside = pts.filter(function (p) { var a = (p.x - cx) / out.rx, b = (p.y - cy) / out.ry; return a * a + b * b <= 1 + 1e-9; }).length;
+    return out;
+  }
+
   // "Needs work" flags for one club, from its solid shots. Three simple rules a
   // beginner can act on:
   //   contact:   fewer than 80% of the club's shots were solid
@@ -1802,7 +1827,7 @@
     bestStrikes: bestStrikes, strikeReference: strikeReference, pureSpeed: pureSpeed, slowSpeed: slowSpeed, pinFor: pinFor, pinBasis: pinBasis, bestShots: bestShots, checkShot: checkShot,
     launchWindow: launchWindow, launchFocus: launchFocus, clubLoft: clubLoft, clubSpec: clubSpec, clubKind: clubKind, LAUNCH_PER_LOFT: LAUNCH_PER_LOFT,
     sessionCallout: sessionCallout, resolvePlayer: resolvePlayer, fmtHeight: fmtHeight, youtubeSearchUrl: youtubeSearchUrl,
-    buildHighlights: buildHighlights, progressFor: progressFor, PROGRESS_MIN: PROGRESS_MIN, compareStats: compareStats, trend: trend, TREND: TREND, trendOver: trendOver, TREND_SPAN: TREND_SPAN, dayOf: dayOf,
+    buildHighlights: buildHighlights, progressFor: progressFor, PROGRESS_MIN: PROGRESS_MIN, compareStats: compareStats, trend: trend, TREND: TREND, trendOver: trendOver, TREND_SPAN: TREND_SPAN, dayOf: dayOf, landingArea: landingArea, LANDING_K: LANDING_K, LANDING_MIN: LANDING_MIN,
     parsePaste: parsePaste, parsedFromRows: parsedFromRows, buildShots: buildShots, normTime: normTime, quantile: quantile, parseCell: parseCell, defaultColumns: defaultColumns, unitOf: unitOf
   };
 });

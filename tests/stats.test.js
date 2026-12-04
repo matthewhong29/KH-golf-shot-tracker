@@ -136,3 +136,29 @@ section('stats');
   const e = over(eight);
   eq([e.points.length, e.older, e.points[0].session.date, Math.round(e.change)], [C.TREND_SPAN, 2, '2026-10-15', 5], 'eight sessions: the line uses the last 6');
 }
+
+// ----- Carry gapping, seen from above (C.landingArea): each club's oval where about 2 of 3 land -----
+{
+  const { fileData } = global.T;
+  const shot = (carry, offFt, extra) => Object.assign({ club: '7i', carry_yds: carry, total_yds: carry + 6, ball_speed_mph: 100, launch_deg: 18, offline_ft: offFt }, extra || {});
+  // a 3 × 3 grid of shots: 100, 110 and 120 yds; 10 yds left, on the line, 10 yds right
+  const grid = [];
+  [100, 110, 120].forEach((c) => [-30, 0, 30].forEach((o) => grid.push(shot(c, o))));
+  const a = C.landingArea({ solid: grid, mis: [], outliers: [] });
+  const sd = Math.sqrt(600 / 8); // each way: three at −10, three at 0, three at +10
+  eq([a.n, a.cx, a.cy, +a.rx.toFixed(3), +a.ry.toFixed(3), a.inside], [9, 0, 110, +(1.5 * sd).toFixed(3), +(1.5 * sd).toFixed(3), 5],
+    'nine shots in a grid: the oval is centred on their average, 1.5 standard deviations each way, and holds the middle five');
+  const few = C.landingArea({ solid: grid.slice(0, 4), mis: [], outliers: [] });
+  eq([few.n, few.rx, few.ry, few.inside, Math.round(few.cy)], [4, null, null, null, 103], 'under 5 shots: dots and an average, no oval');
+  eq(C.landingArea({ solid: [shot(110, null), shot(112, null)], mis: [], outliers: [] }), null, 'shots with no left or right number aren’t on the map');
+  const tight = C.landingArea({ solid: [110, 110.2, 110.1, 109.9, 110].map((c) => shot(c, 0)), mis: [], outliers: [] });
+  eq([tight.rx, tight.ry], [2, 2], 'a very tight group still gets an oval of at least 2 yds each way, as in the game');
+  // a club's mis-hits and outliers aren't in it (clubData keeps them out of `solid`)
+  const nov29 = C.clubData([fileData.sessions.find((s) => s.id === '2026-11-29-toptracer')]);
+  Object.keys(nov29).forEach((c) => {
+    const e = nov29[c], l = C.landingArea(e);
+    if (!l || !l.rx) return;
+    ok(l.pts.every((p) => e.solid.indexOf(p.shot) >= 0) && l.inside / l.n >= 0.5 && l.inside / l.n <= 0.9,
+      `Dad’s ${c} on Nov 29: solid shots only, and its oval holds ${l.inside} of ${l.n} (about 2 of every 3)`);
+  });
+}
