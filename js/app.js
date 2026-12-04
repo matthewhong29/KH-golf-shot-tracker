@@ -406,6 +406,8 @@
   }
   function shotCount(s) { return C.sessionShots(s).length; }
   function plural(n, w) { return C.plural(n, w); }
+  // "PW, 9i and 7i"
+  function andList(a) { return a.length < 3 ? a.join(' and ') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
   // Direction with its unit, golf style: "27 ft R", "9.0 yds L".
   function dirU(v, unit, dec) {
     if (!C.isNum(v)) return '—';
@@ -756,7 +758,7 @@
       if (r !== 0) g.push(line('grid', sx(r), padT, sx(r), plotB));
       g.push(text('tick', sx(r), plotB + 22, C.fmtRawDir(r), 'middle'));
     }
-    ticksFor(yLo, yHi, plotH < 320 ? 4 : 5).ticks.filter((v) => sy(v) >= padT + 8 && sy(v) <= plotB - 10).forEach((v) => {
+    ticksFor(yLo, yHi, plotH < 360 ? 5 : 7).ticks.filter((v) => sy(v) >= padT + 8 && sy(v) <= plotB - 10).forEach((v) => {
       g.push(line('grid', padL, sy(v), plotR, sy(v)));
       g.push(text('tick', padL - 7, sy(v) + 5, C.fmtRaw(v), 'end'));
     });
@@ -1480,7 +1482,8 @@
     const enough = withShots.filter((s) => shotCount(s) >= 5);
     if (!id) id = enough.length ? enough[enough.length - 1].id : withShots.length ? withShots[withShots.length - 1].id : (data.sessions.length ? data.sessions[data.sessions.length - 1].id : null);
     ui.scope = id;
-    if (id === 'all') return { id, sessions: withShots };
+    // the pooled choice: his latest sessions, about his last 250 shots, so old ones don't hold the numbers back
+    if (id === 'all') { const recent = C.recentSessions(withShots); return { id, sessions: recent, all: withShots, cut: recent.length < withShots.length }; }
     const s = getSession(id);
     return { id, sessions: s ? [s] : [], session: s };
   }
@@ -1489,8 +1492,9 @@
       const n = shotCount(s);
       return `<option value="${esc(s.id)}"${s.id === cur ? ' selected' : ''}>${esc(sessName(s))} (${n ? plural(n, 'shot') : 'ranges only'})</option>`;
     });
-    const total = data.sessions.reduce((a, s) => a + shotCount(s), 0);
-    if (total) opts.push(`<option value="all"${cur === 'all' ? ' selected' : ''}>All sessions (${plural(total, 'shot')})</option>`);
+    const recent = C.recentSessions(data.sessions), total = recent.reduce((a, s) => a + shotCount(s), 0);
+    const cut = recent.length < data.sessions.filter((s) => shotCount(s)).length;
+    if (total) opts.push(`<option value="all"${cur === 'all' ? ' selected' : ''}>${cut ? `Recent sessions (${plural(total, 'shot')}, since ${esc(C.fmtDate(recent[0].date, { short: true }))})` : `All sessions (${plural(total, 'shot')})`}</option>`);
     return opts.join('');
   }
   function cellHtml(m, s) {
@@ -2104,6 +2108,21 @@
     rp.canvas.setAttribute('aria-label', `Replay ${RP_VIEW_WORDS[ui.rp.view]} of ${which}, ${C.clubName(s.club, data.clubs)}: ${C.fmtRaw(s.carry_yds)} yards carry, finished ${Math.round(d) === 1 ? '1 yard' : Math.round(d) + ' yards'} ${sideKnown ? 'from' : tr.rest.z < pin ? 'short of' : 'past'} the pin${sideKnown ? '' : ' (its line wasn’t measured)'}.`);
   }
 
+  // What the pooled choice holds: his latest sessions back to about 250 shots (C.recentSessions), and
+  // the clubs it leaves out because he hasn't hit them since.
+  function recentNote(sc, clubs) {
+    const ranges = data.sessions.some((s) => C.isSummaryOnly(s)) ? ' Sessions with ranges only aren’t in it; pick one in the menu to see its ranges.' : '';
+    if (!sc.cut) return ranges ? `<p class="note" style="margin-bottom:14px">“All sessions” pools every session with individual shots.${ranges}</p>` : '';
+    const n = sc.sessions.reduce((a, s) => a + shotCount(s), 0);
+    // the clubs he hasn't hit lately, and when he last did: "SW and 5w: you last hit them on Nov 10"
+    const last = {};
+    sc.all.slice().sort(C.compareSessions).forEach((x) => C.sessionShots(x).forEach((y) => { if (y.club) last[y.club] = x; }));
+    const gone = C.sortClubs(Object.keys(last)).filter((c) => clubs.indexOf(c) < 0), when = (c) => C.fmtDate(last[c].date, { short: true });
+    const one = gone.every((c) => when(c) === when(gone[0]));
+    const goneTxt = !gone.length ? '' : one ? ` ${andList(gone)} ${gone.length === 1 ? 'isn’t' : 'aren’t'} in them: you last hit ${gone.length === 1 ? 'it' : 'them'} on ${when(gone[0])}.`
+      : ` ${andList(gone)} aren’t in them: you last hit them on ${andList(gone.map((c) => `${when(c)} (${c})`))}.`;
+    return `<p class="note" style="margin-bottom:14px">Recent sessions: your latest ${plural(sc.sessions.length, 'session')}, about your last ${C.RECENT_SHOTS} shots (${n} since ${esc(C.fmtDate(sc.sessions[0].date, { short: true }))}), so older ones don’t hold these numbers back.${esc(goneTxt)} Pick a session in the menu to see an older one; Progress keeps them all.</p>`;
+  }
   function renderStats() {
     const el = $('#view-stats');
     if (!data.sessions.length) { el.innerHTML = emptyState(); return; }
@@ -2136,7 +2155,7 @@
 
     el.innerHTML = `
       <div class="filters"><label for="scope">Session</label><select id="scope" data-change="scope">${scopeOptions(sc.id)}</select></div>
-      ${sc.id === 'all' && data.sessions.some((s) => C.isSummaryOnly(s)) ? '<p class="note" style="margin-bottom:14px">“All sessions” pools sessions with individual shots. Sessions with ranges only are left out; pick one in the menu to see its ranges.</p>' : ''}
+      ${sc.id === 'all' ? recentNote(sc, clubs) : ''}
       ${sessionSummary(sc, hl, work)}
       ${replayCard(replayItems, sc.id)}
       ${clubs.length ? `<h2 id="clubSection">Club by club</h2>
@@ -2442,7 +2461,6 @@
         : T.sig ? `${says}: too small to matter.` : `${says}: within your usual ups and downs.`;
       lead = `<div class="tr-lead">${overBadge(T)}<span class="tr-say">${esc(txt)}</span></div>`;
     }
-    const andList = (a) => (a.length < 3 ? a.join(' and ') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]);
     const off = (why) => T.left.filter((x) => x.why === why).map((x) => whenOf(x.session));
     const ranges = off('ranges'), few = off('few'), isnt = (a) => (a.length === 1 ? 'it isn’t' : 'they aren’t');
     const devices = Array.from(new Set(T.points.map((p) => C.shortDevice(p.session.device))));
@@ -3115,7 +3133,9 @@
   let gm = null;
   // The clubs he plays: his range shots, or (with a yardage chart) the chart's numbers for each
   // club on it until a range session from the chart's date on has that club.
-  function gmPools() { return GM.playPools(data.sessions, data.equipment, data.yardageChart); }
+  // his clubs as the game plays them: each from his recent shots (about his last 250), or all of
+  // them for a club he hasn't hit lately
+  function gmPools() { return GM.playPools(data.sessions, data.equipment, data.yardageChart, (list) => C.recentSessions(list)); }
   function gmClamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function gmState() { const st = loadJSON(key('game')); return st && typeof st === 'object' ? st : {}; }
   function gmStore(st) { if (!saveJSON(key('game'), st)) toast('Couldn’t save the round on this phone'); }
@@ -3229,7 +3249,7 @@
         ${COURSES.list.length > 1 ? `<div class="chips gm-courses" role="group" aria-label="Course">${COURSES.list.map((c) => gmChip('course', c.id, esc(c.name), set.course)).join('')}</div>` : ''}
         <p class="note">${esc(course.place)} · par ${COURSES.par(course)}. ${esc(course.blurb)}</p></div>
         <ul class="gm-how">
-          ${allChart ? '' : '<li>Every shot flies like your real range shots with that club: its distance, its height and your usual shape.</li>'}
+          ${allChart ? '' : `<li>Every shot flies like your real range shots with that club${C.recentSessions(data.sessions).length < data.sessions.filter((s) => shotCount(s)).length ? `, from about your last ${C.RECENT_SHOTS}` : ''}: its distance, its height and your usual shape.${C.recentSessions(data.sessions).length < data.sessions.filter((s) => shotCount(s)).length ? ' A club you haven’t hit lately plays all its shots.' : ''}</li>`}
           ${charted.length ? `<li>${allChart ? 'Every club plays its numbers from your yardage chart' : `Clubs on your yardage chart (${esc(charted.join(', '))}) play its numbers`} until a range session from ${esc(C.fmtDate(data.yardageChart.date, { short: true }))} on has them. Your swing still sends them left or right, and a badly timed one is a mis-hit.</li>` : ''}
           <li><strong>Real swing:</strong> put your thumb on the ball, drag down for the backswing, then swipe up through the ball. A gold ring rises at the pace of a perfect tempo: 3 : 1, back to down.</li>
           <li>Quick from the top shuts the face, so it starts ${lefty ? 'right' : 'left'}; slow leaves it open, so it starts ${lefty ? 'left' : 'right'}. Swipe up and to the ${lefty ? 'left' : 'right'} for a draw, up and to the ${lefty ? 'right' : 'left'} for a fade.</li>

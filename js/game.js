@@ -557,10 +557,20 @@
   // The clubs a player plays: his range shots, club by club. With a yardage chart, each club
   // on it plays the chart until a range session from the chart's date on has that club (the
   // older sessions are what the chart stands in for); clubs not on it play all his sessions.
-  function playPools(sessions, equip, chart) {
-    if (!chart || !chart.clubs) return clubPools(sessions, equip);
-    var out = chartPools(chart), all = clubPools(sessions, equip);
-    var since = clubPools((sessions || []).filter(function (s) { return s && String(s.date || '') >= chart.date; }), equip);
+  // recent (optional): sessions → the latest of them (GolfCore.recentSessions, about his last 250
+  // shots), so his clubs play how he hits them now: a club with a solid shot in them plays only
+  // those; one he hasn't hit lately plays all its shots, as before, rather than leave the bag.
+  function playPools(sessions, equip, chart, recent) {
+    function pools(list) {
+      var all = clubPools(list, equip);
+      if (!recent) return all;
+      var now = clubPools(recent(list), equip);
+      Object.keys(now).forEach(function (c) { all[c] = now[c]; });
+      return all;
+    }
+    if (!chart || !chart.clubs) return pools(sessions);
+    var out = chartPools(chart), all = pools(sessions);
+    var since = pools((sessions || []).filter(function (s) { return s && String(s.date || '') >= chart.date; }));
     Object.keys(all).forEach(function (c) { if (!out[c]) out[c] = all[c]; });
     Object.keys(since).forEach(function (c) { out[c] = since[c]; });
     return out;

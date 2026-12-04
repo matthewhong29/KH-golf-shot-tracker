@@ -260,6 +260,24 @@
     var ia = (a && a.id) || '', ib = (b && b.id) || '';
     return ia < ib ? -1 : ia > ib ? 1 : 0;
   }
+  // The recent shots that drive the pooled numbers (Stats' Recent, the game's clubs): his latest
+  // sessions with shots, newest first, back until they add up to about RECENT_SHOTS (250). The
+  // session that would take it past 250 comes in when that lands nearer 250 than leaving it out.
+  // Whole sessions, so each one's mis-hits, outliers and warm-up are judged as ever; there's always
+  // at least the latest. Sessions with ranges only aren't in it. → sessions, oldest first.
+  var RECENT_SHOTS = 250;
+  function recentSessions(sessions, n) {
+    n = n || RECENT_SHOTS;
+    var list = (sessions || []).filter(function (s) { return s && sessionShots(s).length; }).sort(compareSessions);
+    var out = [], total = 0;
+    for (var i = list.length - 1; i >= 0; i--) {
+      var k = sessionShots(list[i]).length;
+      if (out.length && total + k - n > n - total) break;
+      out.unshift(list[i]); total += k;
+      if (total >= n) break;
+    }
+    return out;
+  }
   function asList(v) {
     if (v == null || v === '') return [];
     return (Array.isArray(v) ? v : [v]).map(String).filter(function (x) { return x.trim(); });
@@ -1816,7 +1834,7 @@
     fmtAvg: fmtAvg, fmtSigned: fmtSigned, fmtDate: fmtDate, shortDevice: shortDevice, plural: plural,
     summarize: summarize, median: median,
     normClub: normClub, clubRank: clubRank, sortClubs: sortClubs, clubName: clubName, launchFloor: launchFloor, misKind: misKind, rateChange: rateChange,
-    sessionShots: sessionShots, hasSummary: hasSummary, isSummaryOnly: isSummaryOnly, compareSessions: compareSessions, yardageChart: yardageChart, chartMid: chartMid,
+    sessionShots: sessionShots, hasSummary: hasSummary, isSummaryOnly: isSummaryOnly, compareSessions: compareSessions, recentSessions: recentSessions, RECENT_SHOTS: RECENT_SHOTS, yardageChart: yardageChart, chartMid: chartMid,
     asList: asList, clubData: clubData, entryHasData: entryHasData, metricStat: metricStat, mishits: mishits,
     sessionMishits: sessionMishits, outliers: outliers, sessionOutliers: sessionOutliers, OUTLIER: OUTLIER,
     practiceSwings: practiceSwings, fullSwings: fullSwings, sessionPractice: sessionPractice, practiceText: practiceText, WARMUP: WARMUP,

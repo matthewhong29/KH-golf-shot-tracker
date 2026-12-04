@@ -162,3 +162,37 @@ section('stats');
       `Dad’s ${c} on Nov 29: solid shots only, and its oval holds ${l.inside} of ${l.n} (about 2 of every 3)`);
   });
 }
+
+// ----- The pooled numbers (Stats' Recent, the game's clubs) come from about his last 250 shots -----
+{
+  const { fileData } = global.T;
+  const GG = require('../js/game.js');
+  const mk = (date, n, club, carry) => ({ id: date + '-toptracer', date, device: 'Toptracer Range',
+    shots: Array.from({ length: n }, (_, i) => ({ id: `${date}-toptracer-${String(i + 1).padStart(3, '0')}`, time: null, club: club || '7i',
+      carry_yds: (carry || 140) + (i % 3), total_yds: (carry || 140) + 6 + (i % 3), offline_ft: 0, launch_deg: 18, ball_speed_mph: 105 })) });
+  const days = (list) => list.map((s) => s.date);
+  eq(days(C.recentSessions([mk('2026-11-01', 100), mk('2026-11-08', 100), mk('2026-11-15', 120)])), ['2026-11-08', '2026-11-15'],
+    '120 + 100 = 220 shots; the next 100 would make 320, farther from 250, so it stops at two sessions');
+  eq(days(C.recentSessions([mk('2026-11-01', 100), mk('2026-11-08', 100), mk('2026-11-15', 60)])), ['2026-11-01', '2026-11-08', '2026-11-15'],
+    '60 + 100 = 160; the next 100 makes 260, nearer 250, so it comes in');
+  eq(days(C.recentSessions([mk('2026-11-15', 100), mk('2026-11-01', 100), mk('2026-11-08', 130)])), ['2026-11-08', '2026-11-15'], 'in any order: the latest, oldest first');
+  eq(days(C.recentSessions([mk('2026-11-01', 50), mk('2026-11-29', 400)])), ['2026-11-29'], 'one session of 400: just that one');
+  const ranges = { id: '2026-11-20-rapsodo', date: '2026-11-20', device: 'Rapsodo', summary: { '7i': { carry_yds: { min: 120, max: 140 } } } };
+  eq(days(C.recentSessions([mk('2026-11-01', 100), ranges, mk('2026-11-29', 100)])), ['2026-11-01', '2026-11-29'], 'a session with ranges only isn’t in it');
+  eq(days(C.recentSessions(fileData.sessions.filter((s) => (s.date || '') <= '2026-11-29'))), ['2026-11-12', '2026-11-22', '2026-11-25', '2026-11-29'],
+    'Dad through Nov 29: Nov 12 to Nov 29, 239 shots (Nov 10 would make 314)');
+
+  // the game: a club hit lately plays those shots; one he hasn't hit lately still plays, from all of them
+  const old = mk('2026-10-01', 300, '7i', 120);
+  old.shots.push(...mk('2026-10-01', 10, 'SW', 70).shots.map((x, i) => Object.assign(x, { id: `2026-10-01-toptracer-${301 + i}`, launch_deg: 30 })));
+  const now = mk('2026-11-29', 250, '7i', 140), sessions = [old, now];
+  const before = GG.playPools(sessions, null, null), after = GG.playPools(sessions, null, null, (list) => C.recentSessions(list));
+  ok(before['7i'].ranked.length === 550 && after['7i'].ranked.length === 250 && after['7i'].ranked.every((x) => x.carry_yds >= 140),
+    'the 7 iron plays only its 250 latest shots (140 yds), not the 300 older ones (120)');
+  eq([!!after.SW, after.SW && after.SW.ranked.length], [true, 10], 'the sand wedge, not hit lately, still plays its shots');
+  // with a yardage chart, a club stays on the chart until a range session from its date on has it
+  const chart = { date: '2026-11-15', clubs: { '7i': { carry_yds: 150, total_yds: 158 }, PW: { carry_yds: 110, total_yds: 116 } } };
+  const ch = GG.playPools(sessions, null, chart, (list) => C.recentSessions(list));
+  eq([ch['7i'].chart || false, ch['7i'].ranked.length, !!ch.PW.chart, !!ch.SW && !ch.SW.chart], [false, 250, true, true],
+    'with a chart: the 7 iron (hit since) plays its recent shots, the PW its chart numbers, the SW (not on it) its shots');
+}
