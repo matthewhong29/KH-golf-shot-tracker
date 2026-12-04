@@ -1181,6 +1181,99 @@
     return { dir: level === 0 ? 'same' : gain > 0 ? 'better' : 'worse', level: level, basis: basis, from: from, to: to, few: !!few, sig: !!sig, counts: [count(a), count(b)] };
   }
 
+  // The trend over time (Progress's trend charts): one number for each of a club's last TREND_SPAN
+  // (6) sessions with 5 or more shots of it, and the straight line that fits them best. A session's
+  // number is the average of its solid shots; for curve and offline, how far off the line they
+  // finish on average; for solid contact, its share. Each session counts by how sure its number is
+  // (from its shots' spread and count), plus how much his sessions vary from day to day beyond
+  // that, worked out from how far they sit off the line once there are 3 or more (DerSimonian and
+  // Laird's estimate), so one good or bad day doesn't make a trend. With two sessions the test is
+  // trend()'s own. The change along the line, first session to last, counts as better or worse
+  // the way trend() does: bigger than 1.65 standard errors, and past its first step; else 'same'
+  // (flat). A flat one whose change would count as clear if it were real (past the second step)
+  // is `unclear`: his shots vary too much to tell yet. A session that kept only ranges, or has
+  // under 5 shots, isn't on it.
+  // rows: progressFor's rows; key: a metric key or 'solid_pct'; opts.window: the launch window.
+  // → { points: [{ session, day, y, se, n }], line: { d0, d1, y0, y1 } | null, change, se,
+  //   dir: 'better' | 'worse' | 'same' | null (no verdict: higher isn't better), level, sig, unclear,
+  //   days, older (qualifying sessions before the last 6), few, ranges (how many sessions were left
+  //   off, and why), left: [{ session, why: 'few' | 'ranges' }] }
+  var TREND_SPAN = 6;
+  function dayOf(date) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(date || '')); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5 : null; }
+  function trendOver(rows, key, opts) {
+    var t = TREND[key], line = t && t.better === 'line', res = Math.pow(10, -((METRIC[key] || {}).dec || 0));
+    var pts = [], left = [];
+    function mean(v) { return v.reduce(function (x, y) { return x + y; }, 0) / v.length; }
+    function sdOf(v) { var m = mean(v); return v.length < 2 ? null : Math.sqrt(v.reduce(function (x, y) { return x + (y - m) * (y - m); }, 0) / (v.length - 1)); }
+    (rows || []).forEach(function (r) {
+      var e = r.entry, day = dayOf(r.session && r.session.date);
+      if (!e || day == null) return;
+      if (key === 'solid_pct') {
+        if (!e.shots.length) { left.push({ session: r.session, why: 'ranges' }); return; }
+        if (e.shots.length < PROGRESS_MIN) { left.push({ session: r.session, why: 'few' }); return; }
+        var k = solidCount(e), n = e.shots.length, q = (k + 1) / (n + 2);
+        pts.push({ session: r.session, day: day, y: 100 * k / n, v: 1e4 * q * (1 - q) / n, n: n });
+        return;
+      }
+      var st = metricStat(e, key);
+      if (!st || st.allMis) return;
+      if (st.summaryOnly) { left.push({ session: r.session, why: 'ranges' }); return; }
+      if (st.n < TREND_FEW) { left.push({ session: r.session, why: 'few' }); return; }
+      var vals = line ? st.values.map(Math.abs) : null, y = line ? mean(vals) : st.avg, sd = line ? sdOf(vals) : st.sd;
+      if (!isNum(y)) return;
+      sd = Math.max(isNum(sd) ? sd : 0, res / 2);
+      pts.push({ session: r.session, day: day, y: y, v: sd * sd / st.n, n: st.n });
+    });
+    var older = Math.max(0, pts.length - TREND_SPAN);
+    pts = pts.slice(older);
+    // only the sessions left off within the chart's dates
+    if (older) left = left.filter(function (x) { return dayOf(x.session.date) >= pts[0].day; });
+    var out = { points: pts.map(function (p) { return { session: p.session, day: p.day, y: p.y, se: Math.sqrt(p.v), n: p.n }; }),
+      line: null, change: null, se: null, dir: null, level: 0, sig: false, unclear: false, days: 0, older: older, left: left,
+      few: left.filter(function (x) { return x.why === 'few'; }).length, ranges: left.filter(function (x) { return x.why === 'ranges'; }).length };
+    if (pts.length < 2) return out;
+    var d0 = pts[0].day, d1 = pts[pts.length - 1].day;
+    if (d1 === d0) return out;
+    pts.forEach(function (p) { p.t = p.day - d0; });
+    function fit(tau2) {
+      var W = 0, Wt = 0, Wy = 0, Stt = 0, Sty = 0;
+      pts.forEach(function (p) { p.w = 1 / (p.v + tau2); W += p.w; Wt += p.w * p.t; Wy += p.w * p.y; });
+      var tb = Wt / W, yb = Wy / W;
+      pts.forEach(function (p) { Stt += p.w * (p.t - tb) * (p.t - tb); Sty += p.w * (p.t - tb) * (p.y - yb); });
+      return { a: yb - Sty / Stt * tb, b: Sty / Stt, Stt: Stt };
+    }
+    // the day-to-day variation beyond his shots' spread: none can be told with two sessions
+    var tau2 = 0;
+    if (pts.length >= 3) {
+      var f0 = fit(0), Q = 0, S = 0, St = 0, Stt = 0, S2 = 0, S2t = 0, S2tt = 0;
+      pts.forEach(function (p) {
+        var w = 1 / p.v, r = p.y - (f0.a + f0.b * p.t);
+        Q += w * r * r; S += w; St += w * p.t; Stt += w * p.t * p.t; S2 += w * w; S2t += w * w * p.t; S2tt += w * w * p.t * p.t;
+      });
+      var c = S - (Stt * S2 - 2 * St * S2t + S * S2tt) / (S * Stt - St * St);
+      if (c > 0) tau2 = Math.max(0, (Q - (pts.length - 2)) / c);
+    }
+    var f = fit(tau2), span = d1 - d0, y0 = f.a, y1 = f.a + f.b * span;
+    out.line = { d0: d0, d1: d1, y0: y0, y1: y1 };
+    out.change = y1 - y0; out.se = Math.sqrt(1 / f.Stt) * span; out.days = span;
+    if (!t) return out;
+    var gain = null, size = 0;
+    if (t.better === 'up') { gain = out.change; size = t.rel ? Math.abs(gain) / Math.max(Math.abs(y0), 1e-9) : Math.abs(gain); }
+    else if (line) { gain = -out.change; size = Math.abs(gain) / Math.max(y0, 3); }
+    else if (t.better === 'target') {
+      var win = opts && opts.window;
+      if (!win) return out;
+      var off = function (v) { return v < win[0] ? win[0] - v : v > win[1] ? v - win[1] : 0; };
+      gain = off(y0) - off(y1); size = Math.abs(gain);
+    }
+    if (gain == null) return out;
+    var sig = out.se > 0 && Math.abs(out.change) >= TREND_SIG * out.se;
+    var level = !sig ? 0 : size < t.steps[0] ? 0 : size < t.steps[1] ? 1 : size < t.steps[2] ? 2 : 3;
+    out.sig = !!sig; out.level = level; out.dir = level === 0 ? 'same' : gain > 0 ? 'better' : 'worse';
+    out.unclear = !sig && size >= t.steps[1];
+    return out;
+  }
+
   // The change in a rate (solid contact, or on line) from one session to the next, judged
   // only on the clubs he hit in both, each weighted by the fewer of its two counts, so a
   // session of mostly hybrids isn't set against one of mostly wedges. a, b: [{ club, ok }]
@@ -1709,7 +1802,7 @@
     bestStrikes: bestStrikes, strikeReference: strikeReference, pureSpeed: pureSpeed, slowSpeed: slowSpeed, pinFor: pinFor, pinBasis: pinBasis, bestShots: bestShots, checkShot: checkShot,
     launchWindow: launchWindow, launchFocus: launchFocus, clubLoft: clubLoft, clubSpec: clubSpec, clubKind: clubKind, LAUNCH_PER_LOFT: LAUNCH_PER_LOFT,
     sessionCallout: sessionCallout, resolvePlayer: resolvePlayer, fmtHeight: fmtHeight, youtubeSearchUrl: youtubeSearchUrl,
-    buildHighlights: buildHighlights, progressFor: progressFor, PROGRESS_MIN: PROGRESS_MIN, compareStats: compareStats, trend: trend, TREND: TREND,
+    buildHighlights: buildHighlights, progressFor: progressFor, PROGRESS_MIN: PROGRESS_MIN, compareStats: compareStats, trend: trend, TREND: TREND, trendOver: trendOver, TREND_SPAN: TREND_SPAN, dayOf: dayOf,
     parsePaste: parsePaste, parsedFromRows: parsedFromRows, buildShots: buildShots, normTime: normTime, quantile: quantile, parseCell: parseCell, defaultColumns: defaultColumns, unitOf: unitOf
   };
 });

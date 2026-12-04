@@ -82,3 +82,57 @@ section('stats');
   const d5 = C.progressFor(fileData.sessions.filter((s) => (s.date || '') <= '2026-11-22'), '5hy', fileData.baseline_session_id);
   eq([d5.latest.session.id, d5.first.session.id, d5.prev && d5.prev.session.id], ['2026-11-22-toptracer', '2026-11-10-toptracer', '2026-11-12-toptracer'], 'Dad’s 5 hybrid: the first session with 5 or more (Nov 1 had 4) and the previous one, to compare with');
 }
+
+// ----- Progress's trend over time (C.trendOver): improving, slipping, flat or unclear -----
+{
+  // a 7 iron's sessions, 8 solid shots each, spread ±3 yds round each session's average
+  const shot = (carry, extra) => Object.assign({ club: '7i', carry_yds: carry, total_yds: carry + 6, ball_speed_mph: 100 + (carry - 140) / 2, launch_deg: 18,
+    apex_ft: 70, landing_deg: 45, hang_time_s: 5.5, curve_ft: 0, offline_ft: 0 }, extra || {});
+  const sess = (date, shots) => ({ id: date + '-toptracer', date, device: 'Toptracer Range', shot_level_data: true,
+    shots: shots.map((s, i) => Object.assign({ id: `${date}-toptracer-${String(i + 1).padStart(3, '0')}`, time: '12:' + String(i).padStart(2, '0') }, s)) });
+  const wig = [0, 2, -2, 1, -1, 3, -3, 0];
+  const weeks = ['2026-11-01', '2026-11-08', '2026-11-15', '2026-11-22', '2026-11-29'];
+  const series = (means, dates) => (dates || weeks).map((d, i) => sess(d, wig.map((w) => shot(means[i] + w))));
+  const over = (sessions, key, opts) => C.trendOver(C.progressFor(sessions, '7i', null).rows, key || 'carry_yds', opts);
+  const v = (T) => [T.dir, T.level, T.unclear];
+
+  const up = over(series([130, 133, 136, 139, 142]));
+  eq([up.points.length, v(up), Math.round(up.change), up.days], [5, ['better', 3, false], 12, 28], 'carry up 3 yds a week for a month: improving a lot, 12 yds along the line');
+  eq(v(over(series([142, 139, 136, 133, 130]))), ['worse', 3, false], 'down 3 yds a week: slipping');
+  eq(v(over(series([136, 137, 135, 136, 136]))), ['same', 0, false], 'within a yard or so each week: flat');
+  // one good day, however tight its shots, isn't a trend: his ups and downs from day to day count
+  eq(v(over(series([135, 136, 134, 150, 135]))), ['same', 0, true], 'one 15-yd better day in the middle: no trend (unclear, not improving)');
+  eq(v(over(series([135, 136, 134, 135, 150]))), ['same', 0, true], 'even when the good day is the latest');
+  // two sessions: the same test as the side-by-side arrows
+  const two = series([130, 136], weeks.slice(0, 2)), st = C.progressFor(two, '7i', null).rows.map((r) => C.metricStat(r.entry, 'carry_yds'));
+  const t2 = C.trend('carry_yds', st[0], st[1]), o2 = over(two);
+  eq([o2.dir, o2.level, Math.round(o2.change)], [t2.dir, t2.level, 6], 'two sessions: the line’s verdict is the arrows’ (Better, +6 yds)');
+  eq([over(series([130], weeks.slice(0, 1))).line, over(series([130, 140], ['2026-11-01', '2026-11-01'])).line], [null, null], 'one session, or two on the same day: no line');
+
+  // offline: closer to the line is better (how far off, either side)
+  const off = weeks.map((d, i) => sess(d, wig.map((w, j) => shot(140 + w, { offline_ft: (j % 2 ? -1 : 1) * (30 - i * 5 + w) }))));
+  const o = over(off, 'offline_ft');
+  eq([v(o), Math.round(o.points[0].y), Math.round(o.points[4].y)], [['better', 3, false], 30, 10], 'offline from 30 ft either side to 10: improving (the distance off, not the side)');
+  // launch: toward the club's window is better; staying inside it is fine; no window, no verdict
+  const la = (start, step) => weeks.map((d, i) => sess(d, wig.map((w) => shot(140 + w, { launch_deg: start + i * step + w / 4 }))));
+  eq(v(over(la(24, -1.2), 'launch_deg', { window: [16, 20] })), ['better', 3, false], 'launch 24° down to 19° with a 16–20° window: improving');
+  eq(v(over(la(17, 0.6), 'launch_deg', { window: [16, 20] })), ['same', 0, false], 'launch 17° to 19°, inside the window throughout: flat');
+  eq(over(la(24, -1.2), 'launch_deg', {}).dir, null, 'launch with no window: no verdict');
+  eq(over(series([130, 133, 136, 139, 142]), 'apex_ft').dir, null, 'apex: higher isn’t always better, so no verdict');
+  // solid contact: the share of shots that weren't likely mis-hits (topped: 4° launch, 60 yds)
+  const so = weeks.map((d, i) => sess(d, Array.from({ length: 10 }, (_, j) => (j < 5 - i ? shot(60 + j, { launch_deg: 4 }) : shot(140 + (j % 3))))));
+  const s = over(so, 'solid_pct');
+  eq([s.points.map((p) => p.y), v(s)], [[50, 60, 70, 80, 90], ['better', 3, false]], 'solid contact 50% to 90% over five sessions of 10: improving a lot');
+
+  // left off: a session with under 5 shots, one that kept only ranges, and all but the last 6
+  const few = series([130, 133, 136, 139, 142]);
+  few.splice(2, 1, sess('2026-11-15', [shot(136), shot(137)]));
+  const f = over(few);
+  eq([f.points.length, f.few, f.left.map((x) => [x.session.date, x.why])], [4, 1, [['2026-11-15', 'few']]], 'a 2-shot session isn’t on the line, and is named');
+  const rng = [{ id: '2026-10-20-rapsodo', date: '2026-10-20', device: 'Rapsodo', summary: { '7i': { carry_yds: { min: 120, max: 140 } } } }].concat(series([130, 133, 136, 139, 142]));
+  const r = over(rng);
+  eq([r.points.length, r.ranges, r.points[0].session.date], [5, 1, '2026-11-01'], 'a session that kept only ranges isn’t on the line');
+  const eight = series([130, 131, 132, 133, 134, 135, 136, 137], ['2026-10-01', '2026-10-08', '2026-10-15', '2026-10-22', '2026-10-29', '2026-11-05', '2026-11-12', '2026-11-19']);
+  const e = over(eight);
+  eq([e.points.length, e.older, e.points[0].session.date, Math.round(e.change)], [C.TREND_SPAN, 2, '2026-10-15', 5], 'eight sessions: the line uses the last 6');
+}
