@@ -151,6 +151,7 @@ eq(hlNov, [
   'Solid contact: 45 of 48 shots (94%).',
   '3 likely mis-hits, all with the 5w (2 thin or topped, launch as low as 2°; 1 fat or mis-struck, carry as short as 26 yds at a normal height).',
   'Average miss: SW 3.2 R · PW 0.6 L · 9i 2.4 R · 7i 4.6 R · 5hy 28.3 R · 5w 16.2 R yds. Mis-hits are left out.',
+  'Best run: 6 solid shots in a row within 10 yds of the line (12:56–13:00).',
   'Needs work: SW (carry varies a lot, 54 to 88 yds), 9i (only 7 of 15 finished within 10 yds of the line, missing both ways), 5hy (misses about 28 yds right on average), 5w (3 of 5 shots were mis-hits).',
   'Since Aug 9, 2026 (baseline, on Rapsodo): PW shortest carry 9 → 69 yds, lowest launch 1.7° → 26°.',
 ], 'Nov 1 highlights');

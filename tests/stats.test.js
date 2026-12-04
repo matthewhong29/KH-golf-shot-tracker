@@ -203,3 +203,41 @@ section('stats');
   eq([ch['7i'].chart || false, ch['7i'].ranked.length, !!ch.PW.chart, !!ch.SW && !ch.SW.chart], [false, 250, true, true],
     'with a chart: the 7 iron (hit since) plays its recent shots, the PW its chart numbers, the SW (not on it) its shots');
 }
+
+// ----- The practice log: the best run of solid, on-line shots, and weeks in a row at the range -----
+{
+  const at = (i) => `14:${String(10 + i).padStart(2, '0')}`;
+  const good = (i, off) => ({ id: 'r-' + i, time: at(i), club: '7i', carry_yds: 150 + (i % 3), total_yds: 158, ball_speed_mph: 112, launch_deg: 17, apex_ft: 80, landing_deg: 44, offline_ft: off == null ? 6 : off });
+  const topped = (i) => ({ id: 'r-' + i, time: at(i), club: '7i', carry_yds: 22, total_yds: 60, ball_speed_mph: 60, launch_deg: 2, apex_ft: 3, landing_deg: 5, offline_ft: 0 });
+  // 3 good, a topped one (breaks), 4 good with a no-direction shot and a half swing among them
+  // (passed over), one 40 yds right (breaks), then 2 good
+  const shots = [good(0), good(1), good(2), topped(3), good(4), good(5), Object.assign(good(6), { offline_ft: null }), Object.assign(good(7), { partial: true, carry_yds: 80 }),
+    good(8), good(9), good(10, 120), good(11), good(12), good(13), good(14), good(15), good(16)];
+  const sess = { id: 'run-1', date: '2026-11-01', shots };
+  const r = C.bestRun([sess]);
+  ok(C.sessionMishits([sess]).has(shots[3]), 'the topped shot is a likely mis-hit');
+  eq([r.n, r.from.id, r.to.id], [6, 'r-11', 'r-16'], 'the best run: 6 in a row after the one 40 yds right');
+  const r2 = C.bestRun([{ id: 'run-2', date: '2026-11-01', shots: shots.slice(0, 10) }]);
+  eq([r2.n, r2.from.id, r2.to.id], [4, 'r-4', 'r-9'], 'a shot with no left or right number and a half swing neither count nor break the run');
+  const two = C.bestRun([{ id: 'a', date: '2026-11-01', shots: [good(0), good(1)] }, { id: 'b', date: '2026-11-02', shots: [good(2), good(3), good(4)] }]);
+  eq([two.n, two.session.id], [3, 'b'], 'a run never crosses from one session into the next');
+  eq(C.bestRun([{ id: 'c', date: '2026-11-01', shots: [topped(0)] }]), null, 'no solid, on-line shot, no run');
+  // weeks run Monday to Sunday: Nov 2, 9 (and 15, a Sunday), 16, then Dec 1
+  const days = ['2026-11-02', '2026-11-09', '2026-11-15', '2026-11-16', '2026-12-01'].map((d, i) => ({ id: 'w' + i, date: d }));
+  eq(C.weekStreak(days, '2026-12-04'), { current: 1, best: 3, bestFrom: '2026-11-02', bestTo: '2026-11-22', thisWeek: true }, 'three weeks in a row in November, and one now');
+  eq(C.weekStreak(days.slice(0, 4), '2026-11-27').thisWeek, false, 'no session yet this week');
+  eq(C.weekStreak(days.concat([{ id: 'r', date: '2026-11-30', date_note: 'Exact date not stated: on or before Nov 30.' }]), '2026-12-04').best, 3,
+    'a session with a rough date doesn’t count toward the weeks');
+  eq(C.weekStreak(days.slice(0, 4), '2026-11-27').current, 3, 'a week without a session yet keeps the run alive');
+  eq(C.weekStreak(days.slice(0, 4), '2026-12-01').current, 0, 'a whole week without one ends it');
+  eq(C.weekStreak([], '2026-12-01'), { current: 0, best: 0, bestFrom: null, bestTo: null, thisWeek: false }, 'no sessions, no streak');
+  const m3 = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'data', 'brother_golf_data.json'), 'utf8'));
+  const nov12 = m3.sessions.find((s) => s.date === '2026-11-12');
+  eq(C.bestRun([nov12]).n, 21, 'M3’s Nov 12: 21 solid, on-line shots in a row');
+  eq(C.buildHighlights([nov12], null).find((h) => h.id === 'run').text, 'Best run: 21 solid shots in a row within 10 yds of the line (15:28–15:39).', 'the session’s highlights give the run, with its times');
+  eq(C.buildHighlights(m3.sessions, null).find((h) => h.id === 'run').text, 'Best run: 21 solid shots in a row within 10 yds of the line (Nov 12, 15:28–15:39).', 'over several sessions it names the day');
+  eq(C.runText({ n: 4, session: sess, from: { time: null }, to: { time: null } }, false), 'Best run: 4 solid shots in a row within 10 yds of the line.', 'no times, no times in the text');
+  ok(!C.buildHighlights([{ id: 'two', date: '2026-11-01', shots: [good(0), good(1)] }], null).some((h) => h.id === 'run'), 'a run of 2 is too short for a highlight');
+  const m2 = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'data', 'matthew_golf_data.json'), 'utf8'));
+  eq([C.weekStreak(m2.sessions, '2026-12-04').best, C.dateApprox(m2.sessions.find((s) => s.id === '2026-08-d-9i-12-shots'))], [1, true], 'M2’s “on or before Aug 16” sessions don’t count as a week');
+}

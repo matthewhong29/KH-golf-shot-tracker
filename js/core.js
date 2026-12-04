@@ -326,6 +326,67 @@
   }
   function cap1(t) { return t ? t.charAt(0).toUpperCase() + t.slice(1) : t; }
 
+  // The best run: the most solid, on-line shots in a row, in time order within a session (not a
+  // likely mis-hit, and finishing within GOALS.lineFt of the line; outliers count, as solid
+  // contact). Warm-up and half swings (practiceSwings), and shots with no left or right number,
+  // are passed over: they neither count nor break the run. A run never crosses sessions.
+  // → { n, session, from, to } (its first and last shot), or null when no shot counts.
+  function bestRun(sessions) {
+    var best = null;
+    (sessions || []).forEach(function (s) {
+      var mis = sessionMishits([s]), run = 0, start = null;
+      fullSwings(sessionShots(s)).map(function (x, i) { return { x: x, i: i, t: clockMin(x.time) }; })
+        .sort(function (a, b) { return (a.t == null || b.t == null ? 0 : a.t - b.t) || a.i - b.i; })
+        .forEach(function (o) {
+          var x = o.x;
+          if (!isNum(x.offline_ft)) return;
+          if (!mis.has(x) && Math.abs(x.offline_ft) <= GOALS.lineFt) {
+            if (!run) start = x;
+            run++;
+            if (!best || run > best.n) best = { n: run, session: s, from: start, to: x };
+          } else run = 0;
+        });
+    });
+    return best;
+  }
+  // Weeks in a row with a range session (Monday to Sunday; a session with a rough date doesn't
+  // count). The current run stays alive through a week that hasn't had one yet, until a whole
+  // week goes by without one.
+  // → { current, best, bestFrom, bestTo (the Monday of its first week and the Sunday of its
+  //   last, YYYY-MM-DD), thisWeek (a session this week already) }; today: 'YYYY-MM-DD'.
+  // A run this long is worth a highlight.
+  var RUN_MIN = 3;
+  // "Best run: 12 solid shots in a row within 10 yds of the line (09:40–09:58)." Over several
+  // sessions it names the day too.
+  function runText(run, many) {
+    var t = run.from.time && run.to.time ? (run.from.time === run.to.time ? run.from.time : run.from.time + '–' + run.to.time) : '';
+    var when = [many ? fmtDate(run.session.date, { short: true }) : '', t].filter(Boolean).join(', ');
+    return 'Best run: ' + run.n + ' solid shots in a row within ' + (GOALS.lineFt / 3) + ' yds of the line' + (when ? ' (' + when + ')' : '') + '.';
+  }
+  // A session whose day isn't known (date_approx, or a note saying "on or before" or "approximate").
+  function dateApprox(s) { return !!s && (s.date_approx === true || /on or before|approximate|not stated/i.test(String(s.date_note || ''))); }
+  function weekStreak(sessions, today) {
+    var weeks = {}, list = [];
+    function weekOf(d) { return Math.floor((d + 3) / 7); }   // 1 Jan 1970 was a Thursday, so weeks start on Monday
+    function iso(d) { var t = new Date(d * 864e5); return t.getUTCFullYear() + '-' + ('0' + (t.getUTCMonth() + 1)).slice(-2) + '-' + ('0' + t.getUTCDate()).slice(-2); }
+    (sessions || []).forEach(function (s) { var d = s && !dateApprox(s) ? dayOf(s.date) : null; if (d != null && !weeks[weekOf(d)]) { weeks[weekOf(d)] = true; list.push(weekOf(d)); } });
+    list.sort(function (a, b) { return a - b; });
+    var out = { current: 0, best: 0, bestFrom: null, bestTo: null }, run = 0;
+    list.forEach(function (w, i) {
+      run = i && w === list[i - 1] + 1 ? run + 1 : 1;
+      if (run > out.best) { out.best = run; out.bestFrom = iso((w - run + 1) * 7 - 3); out.bestTo = iso(w * 7 + 3); }
+    });
+    var now = dayOf(today);
+    out.thisWeek = false;
+    if (now != null) {
+      var w = weekOf(now);
+      out.thisWeek = !!weeks[w];
+      if (!weeks[w]) w--;
+      while (weeks[w]) { out.current++; w--; }
+    }
+    return out;
+  }
+
   // Likely mis-hits, judged within each session, so a shot's status doesn't
   // change with whatever other sessions it's pooled with.
   function sessionMishits(sessions) {
@@ -1083,6 +1144,10 @@
         text += leftOutNote(bad.length, odd.length);
         out.push({ id: 'miss', text: text });
       }
+
+      // his longest run of solid full swings within 10 yds of the line
+      var run = bestRun(scope);
+      if (run && run.n >= RUN_MIN) out.push({ id: 'run', n: run.n, text: runText(run, scope.length > 1) });
 
       var work = shotClubs.map(function (c) { return { club: c, flags: needsWork(data[c]) }; })
         .filter(function (w) { return w.flags.length; });
@@ -1844,7 +1909,7 @@
     sessionShots: sessionShots, hasSummary: hasSummary, isSummaryOnly: isSummaryOnly, compareSessions: compareSessions, recentSessions: recentSessions, RECENT_SHOTS: RECENT_SHOTS, yardageChart: yardageChart, chartMid: chartMid,
     asList: asList, clubData: clubData, entryHasData: entryHasData, metricStat: metricStat, mishits: mishits,
     sessionMishits: sessionMishits, outliers: outliers, sessionOutliers: sessionOutliers, OUTLIER: OUTLIER,
-    practiceSwings: practiceSwings, fullSwings: fullSwings, sessionPractice: sessionPractice, practiceText: practiceText, WARMUP: WARMUP,
+    practiceSwings: practiceSwings, fullSwings: fullSwings, bestRun: bestRun, runText: runText, RUN_MIN: RUN_MIN, weekStreak: weekStreak, dateApprox: dateApprox, sessionPractice: sessionPractice, practiceText: practiceText, WARMUP: WARMUP,
     solidCount: solidCount, solidPct: solidPct, SOLID_METRIC: SOLID_METRIC, latestShotSession: latestShotSession,
     needsWork: needsWork, NEEDS_WORK: NEEDS_WORK, clubGoals: clubGoals, GOALS: GOALS, LAUNCH_WINDOWS: LAUNCH_WINDOWS,
     mergeGoals: mergeGoals, applyGoals: applyGoals,

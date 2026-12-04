@@ -15,10 +15,10 @@
    (reads use caches.match with its name, which never creates it): an old worker still answering
    during an update writes only to the shared caches, so it can't bring back one that's dropped. */
 'use strict';
-const VERSION = '175b5255';
+const VERSION = '51858547';
 const SHELL = [
   'index.html',
-  'js/core.js?v=a50b7a46',
+  'js/core.js?v=76e6a767',
   'js/tips.js?v=cebc9e18',
   'js/drillart.js?v=3969f498',
   'js/review.js?v=f031a108',
@@ -28,7 +28,7 @@ const SHELL = [
   'js/book.js?v=f41ddde4',
   'js/club.js?v=ce5a3c40',
   'js/live.js?v=aa9bcfe3',
-  'js/app.js?v=a14210d5'
+  'js/app.js?v=b439e600'
 ];
 
 // This site's caches only (other sites on the same github.io origin share the cache storage).

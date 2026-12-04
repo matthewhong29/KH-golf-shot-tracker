@@ -322,7 +322,7 @@
   function longDate(iso) { const d = dateParts(iso); return (d ? d.weekday + ', ' : '') + C.fmtDate(iso); }
   // A session whose date is only roughly known: its own flag (date_approx), or a date note that says
   // so ("on or before Aug 16", "approximate"), like M2's August sessions and Dad's Aug 9 baseline.
-  function dateApprox(s) { return !!s && (s.date_approx === true || /on or before|approximate|not stated/i.test(String(s.date_note || ''))); }
+  function dateApprox(s) { return C.dateApprox(s); }
   function ordinal(n) { const t = n % 100, u = n % 10; return n + (t >= 11 && t <= 13 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th'); }
   // "Sunday, Nov 22, 2026", or for a rough date "Aug 2026 (on or before the 16th)", with no weekday.
   function sessionDate(s) {
@@ -2617,6 +2617,7 @@
       ${P.rows.length < 2 || !pk
         ? `<div class="card"><p class="note">${P.rows.length < 2 ? `Only one session with the ${esc(club)} so far.` : `Only one session with ${C.PROGRESS_MIN} or more shots of the ${esc(club)} so far.`} Progress shows up after the next one.</p></div>`
         : `<h2>Since ${esc(C.fmtDate(pk.row.session.date))}</h2><div class="card">${progTable(PC, pk.word)}</div>`}
+      ${progLogHtml()}
     `;
     // measure every chart first, then draw them, so the page is laid out once
     const w = measureCharts({ p: '#progChart', t: '#progTrend' });
@@ -2624,6 +2625,100 @@
     drawTrend($('#progTrend'), T, m, w.t, m.key === 'launch_deg' ? C.launchWindow(club, data.equipment) : null);
     sparks.forEach(({ s, w: sw }) => { const x = allT.find((a) => a.club === s.dataset.club); if (x && sw > 0) s.innerHTML = sparkSvg(x.T, m.key, sw, 44); });
     drawProgress($('#progChart'), P, m.key, w.p);
+  }
+  // ----- Progress: the practice log (range days on a calendar, weeks in a row, the best run) -----
+  const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const LOG_OPEN = 2; // months shown; the rest are under "Earlier months"
+  // Finished rounds from the Rounds tab's stat book, for the calendar.
+  function logRounds() {
+    try { return BK ? bkDone(bkState()).filter((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.date || '')) : []; } catch (e) { return []; }
+  }
+  function progLogHtml() {
+    const today = todayISO(), t0 = C.dayOf(today), sessions = data.sessions.filter((s) => s && C.dayOf(s.date) != null);
+    if (!sessions.length) return '';
+    const exact = sessions.filter((s) => !dateApprox(s)), rounds = logRounds();
+    const balls = (list) => list.reduce((a, s) => a + shotCount(s), 0);
+    const st = C.weekStreak(sessions, today), run = C.bestRun(sessions.filter((s) => shotCount(s)));
+    const last30 = exact.filter((s) => { const d = C.dayOf(s.date); return d <= t0 && d > t0 - 30; });
+    const latest = sessions.slice().sort(C.compareSessions)[sessions.length - 1], first = sessions.slice().sort(C.compareSessions)[0];
+    const short = (iso) => C.fmtDate(iso, { short: true }).replace(' ', '\u00a0'), when = (x) => whenOf(x).replace(' ', '\u00a0');
+    const weeksSub = st.current
+      ? (st.thisWeek ? (st.best > st.current ? `Your best is ${st.best}` : st.current > 1 ? 'Your best yet' : 'Once a week keeps it going') : 'Go by Sunday to keep it going')
+      : (st.best > 1 ? `Your best: ${st.best} (${short(st.bestFrom)} to ${short(st.bestTo)})` : 'Once a week starts one');
+    const tiles = [
+      kpi({ label: 'Last 30 days', value: String(last30.length), unit: last30.length === 1 ? 'session' : 'sessions', sub: last30.length ? `${plural(balls(last30), 'shot')} recorded` : `Last one: ${when(latest)}` }),
+      kpi({ label: 'Weeks in a row', value: String(st.current), unit: st.current === 1 ? 'week' : 'weeks', sub: weeksSub }),
+      run ? kpi({ label: 'Best run', value: String(run.n), unit: 'in a row', sub: `Solid and on line, ${short(run.session.date)}` }) : '',
+      kpi({ label: 'All time', value: String(sessions.length), unit: sessions.length === 1 ? 'session' : 'sessions', sub: `${plural(balls(sessions), 'shot')} since ${when(first)}` })
+    ].filter(Boolean);
+    // what happened each day, and which months to draw: this one, and any with a session or a round
+    const days = {}, rough = {}, months = new Set([today.slice(0, 7)]);
+    const dayOfIso = (iso) => days[iso] || (days[iso] = { sessions: [], rounds: [] });
+    exact.forEach((s) => { dayOfIso(s.date.slice(0, 10)).sessions.push(s); months.add(s.date.slice(0, 7)); });
+    sessions.filter(dateApprox).forEach((s) => { const k = s.date.slice(0, 7); (rough[k] || (rough[k] = [])).push(s); months.add(k); });
+    rounds.forEach((r) => { dayOfIso(r.date).rounds.push(r); months.add(r.date.slice(0, 7)); });
+    const keys = [...months].filter((k) => k <= today.slice(0, 7)).sort().reverse();
+    // newest first, with the empty months between them on one line
+    const blocks = [];
+    keys.forEach((k, i) => {
+      blocks.push({ cal: calMonthHtml(k, days, rough[k], today) });
+      const next = keys[i + 1];
+      if (!next) return;
+      const gap = [];
+      for (let y = +k.slice(0, 4), m = +k.slice(5) - 1; ;) {
+        m--; if (m < 0) { m = 11; y--; }
+        const g = `${y}-${pad2(m + 1)}`;
+        if (g <= next) break;
+        gap.push(g);
+      }
+      if (gap.length) blocks.push({ gap: logGapText(gap.reverse()) });
+    });
+    // the first months open; the rest (and the gap before them) under "Earlier months"
+    let shown = 0, cut = blocks.length;
+    blocks.forEach((b, i) => { if (b.cal && ++shown === LOG_OPEN) cut = i + 1; });
+    const part = (list) => list.map((b) => b.cal || `<p class="cal-gap">${esc(b.gap)}</p>`).join('');
+    const earlier = blocks.slice(cut);
+    return `<h2 id="logSection">Practice log</h2>
+      <div class="card log">
+        <div class="kpis four log-kpis">${tiles.join('')}</div>
+        <div class="log-cals">${part(blocks.slice(0, cut))}</div>
+        ${earlier.length ? `<details class="more"><summary>Earlier months</summary><div class="log-cals">${part(earlier)}</div></details>` : ''}
+        <p class="cal-key"><span class="cal-key-i"><span class="cal-key-dot range" aria-hidden="true"></span>Range session</span>${rounds.length ? '<span class="cal-key-i"><span class="cal-key-dot round" aria-hidden="true"></span>Round on the course</span>' : ''}</p>
+        <p class="hint">Tap a day to open it${rounds.length ? ' (a range session in Stats, a round in Rounds)' : ' in Stats'}. A week runs Monday to Sunday, and any range session keeps the weeks in a row going. The best run counts solid full swings, one after another, that finished within ${C.GOALS.lineFt / 3} yds of the line; a half swing or the warm-up doesn’t break it.</p>
+      </div>`;
+  }
+  // "No range sessions in October." / "… in September or October." / "… from June to August."
+  function logGapText(list) {
+    const name = (k, year) => MONTH_NAMES[+k.slice(5) - 1] + (year ? ' ' + k.slice(0, 4) : '');
+    const a = list[0], z = list[list.length - 1], yrs = a.slice(0, 4) !== z.slice(0, 4);
+    return 'No range sessions ' + (list.length === 1 ? `in ${name(a)}` : list.length === 2 ? `in ${name(a, yrs)} or ${name(z, yrs)}` : `from ${name(a, yrs)} to ${name(z, yrs)}`) + '.';
+  }
+  // One month, Monday first. A range day is a filled green circle and a round a green ring; each
+  // opens it. Sessions with a rough date are counted under the month.
+  function calMonthHtml(k, days, rough, today) {
+    const y = +k.slice(0, 4), m = +k.slice(5) - 1;
+    const lead = (new Date(Date.UTC(y, m, 1)).getUTCDay() + 6) % 7, n = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    const cells = [];
+    for (let i = 0; i < lead; i++) cells.push('<td></td>');
+    let count = 0, played = 0;
+    for (let d = 1; d <= n; d++) {
+      const iso = `${k}-${pad2(d)}`, x = days[iso], p = dateParts(iso), now = iso === today ? ' aria-current="date"' : '';
+      const cls = ['cal-d', x && x.sessions.length ? 'range' : '', x && x.rounds.length ? 'round' : '', now ? 'today' : ''].filter(Boolean).join(' ');
+      if (!x) { cells.push(`<td><span class="${cls}"${now}><span class="cal-dot">${d}</span></span></td>`); continue; }
+      count += x.sessions.length; played += x.rounds.length;
+      const what = [x.sessions.length ? `${plural(x.sessions.length, 'range session')} (${plural(x.sessions.reduce((a, s) => a + shotCount(s), 0), 'shot')})` : '',
+        ...x.rounds.map((r) => `a round at ${r.name}, ${BK.stats([r]).score}`)].filter(Boolean).join(' and ');
+      const act = x.sessions.length ? `data-action="prog-day" data-id="${esc(x.sessions[x.sessions.length - 1].id)}"` : `data-action="prog-round" data-id="${esc(x.rounds[0].id)}"`;
+      cells.push(`<td><button type="button" class="${cls}" ${act} aria-label="${esc(`${p.weekday}, ${p.mon} ${d}: ${what}`)}"${now}><span class="cal-dot" aria-hidden="true">${d}</span></button></td>`);
+    }
+    while (cells.length % 7) cells.push('<td></td>');
+    const rows = [];
+    for (let i = 0; i < cells.length; i += 7) rows.push(`<tr>${cells.slice(i, i + 7).join('')}</tr>`);
+    const head = WEEKDAYS.slice(1).concat(WEEKDAYS[0]).map((w) => `<th scope="col"><span aria-hidden="true">${w[0]}</span><span class="sr">${w}</span></th>`).join('');
+    const extra = rough && rough.length ? `<p class="cal-note">${rough.length === 1 ? 'One more session' : `${rough.length} more sessions`} this month, on ${rough.length === 1 ? 'a day' : 'days'} not recorded.</p>` : '';
+    const total = count + (rough ? rough.length : 0);
+    return `<div class="cal-month"><div class="cal-head"><h3 class="cal-title" id="cal-${k}">${MONTH_NAMES[m]} ${y}</h3><span class="cal-n">${total || played ? [total ? plural(total, 'session') : '', played ? plural(played, 'round') : ''].filter(Boolean).join(' · ') : 'No sessions yet'}</span></div>
+      <table class="cal" aria-labelledby="cal-${k}"><thead><tr>${head}</tr></thead><tbody>${rows.join('')}</tbody></table>${extra}</div>`;
   }
   function statCell(m, s) {
     if (!s) return '<span class="muted">—</span>';
@@ -6823,6 +6918,9 @@
     'bk-done'() { bkFinish(true); },
     'bk-card'() { const r = bkCur(bkState()); if (r) { ui.book.open = r.id; renderRounds(); window.scrollTo(0, 0); } },
     'bk-open'(b) { ui.book.open = b.dataset.id; renderRounds(); window.scrollTo(0, 0); },
+    // the practice log's calendar: a range day opens that session in Stats, a round its card in Rounds
+    'prog-day'(b) { ui.scope = b.dataset.id; ui.tab = 'stats'; ui.openTip = null; hideTip(); render(); window.scrollTo(0, 0); },
+    'prog-round'(b) { Object.assign(ui.book, { open: b.dataset.id, home: false }); ui.tab = 'rounds'; ui.openTip = null; hideTip(); render(); window.scrollTo(0, 0); },
     'bk-back'() { ui.book.open = null; renderRounds(); if (bkCur(bkState())) bkScroll(); else window.scrollTo(0, 0); },
     'bk-edit'(b) {
       const s = bkState(), r = bkRound(s, b.dataset.id);

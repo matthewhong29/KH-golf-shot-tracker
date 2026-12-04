@@ -298,6 +298,36 @@ table{border-collapse:collapse;font-variant-numeric:tabular-nums}
 .chart .lz-move-head{fill:var(--muted)}
 .filters.lz-cmp{margin:14px 0 6px}
 .chips.lz-clubs{margin:6px 0 2px}
+/* Progress: the practice log's calendar (Monday first; a range day is a green circle, a round a green ring) */
+.log-cals{display:grid;gap:22px 32px;margin-top:20px}
+@media (min-width:720px){.log-cals{grid-template-columns:repeat(auto-fill,minmax(290px,1fr))}}
+.cal-month{min-width:0;max-width:420px}
+.cal{width:100%;border-collapse:collapse;table-layout:fixed}
+.cal-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:0 0 8px}
+.cal-title{font-size:1.05rem;font-weight:700;color:var(--ink);margin:0}
+.cal-n{font-size:16px;font-weight:500;color:var(--muted)}
+.cal th{font-size:16px;font-weight:600;color:var(--muted);padding:0 0 4px;text-align:center}
+.cal td{padding:0;text-align:center;height:44px}
+.cal-d{display:flex;align-items:center;justify-content:center;width:100%;height:44px;padding:0;margin:0;border:0;background:none;font:inherit;font-size:16px;color:var(--muted);font-variant-numeric:tabular-nums}
+.cal-dot{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%}
+button.cal-d{cursor:pointer;-webkit-tap-highlight-color:transparent}
+button.cal-d:focus{outline:none}
+button.cal-d:focus-visible .cal-dot{outline:3px solid var(--g400);outline-offset:2px}
+.cal-d.range .cal-dot{background:var(--g600);color:var(--on-accent);font-weight:700}
+.cal-d.round .cal-dot{box-shadow:inset 0 0 0 2.5px var(--g600);color:var(--g700);font-weight:700}
+.cal-d.range.round .cal-dot{color:var(--on-accent);box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--g600)}
+.cal-d.today .cal-dot{font-weight:700;color:var(--ink)}
+.cal-d.today:not(.range):not(.round) .cal-dot{box-shadow:inset 0 0 0 2px var(--border-strong)}
+.cal-d.today.range .cal-dot{color:var(--on-accent)}
+@media (hover:hover){button.cal-d.range:hover .cal-dot{background:var(--g700)}button.cal-d.round:hover .cal-dot{background:var(--g50)}}
+.cal-note{font-size:16px;color:var(--ink-2);margin:6px 0 0}
+.cal-gap{font-size:16px;color:var(--muted);margin:0;padding:10px 0;border-top:1px dashed var(--line-2);border-bottom:1px dashed var(--line-2);max-width:420px}
+@media (min-width:720px){.cal-gap{grid-column:1/-1;max-width:none}}
+.cal-key{display:flex;flex-wrap:wrap;gap:6px 18px;margin:16px 0 0;font-size:16px;color:var(--ink-2)}
+.cal-key-i{display:inline-flex;align-items:center;gap:8px}
+.cal-key-dot{width:18px;height:18px;border-radius:50%;flex:none}
+.cal-key-dot.range{background:var(--g600)}
+.cal-key-dot.round{box-shadow:inset 0 0 0 2.5px var(--g600)}
 .chart .lz.sel .lz-then{stroke:var(--ink-2);stroke-width:2.5}
 .chart .lz.sel .lz-then-mid{stroke:var(--ink-2)}
 .lz-table .lz-chg{white-space:normal;min-width:12em;text-align:left}
@@ -1321,7 +1351,7 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="importFile" accept="application/json,.json" hidden>
 
-<script src="js/core.js?v=a50b7a46"></script>
+<script src="js/core.js?v=76e6a767"></script>
 <script src="js/tips.js?v=cebc9e18"></script>
 <script src="js/drillart.js?v=3969f498"></script>
 <script src="js/review.js?v=f031a108"></script>
@@ -1331,6 +1361,6 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 <script src="js/book.js?v=f41ddde4"></script>
 <script src="js/club.js?v=ce5a3c40"></script>
 <script src="js/live.js?v=aa9bcfe3"></script>
-<script src="js/app.js?v=a14210d5"></script>
+<script src="js/app.js?v=b439e600"></script>
 </body>
 </html>
