@@ -117,6 +117,8 @@ function audit(W) {
         for (tab of TABS) {
           await page.evaluate((t) => document.querySelector(`nav.tabs button[data-tab="${t}"]`).click(), tab);
           await page.waitForTimeout(600);
+          // the Game tab with its hole planner open, so its map, counts and table are checked too
+          if (tab === 'game' && await page.evaluate(() => { const b = document.querySelector('[data-action="gp-open"]'); if (b) b.click(); return !!b; })) await page.waitForTimeout(900);
           await page.evaluate(() => window.scrollTo(0, 0));
           const r = await page.evaluate(audit, w);
           const where = `${pid} ${tab} @${w}`;

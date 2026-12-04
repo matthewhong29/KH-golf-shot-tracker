@@ -590,6 +590,66 @@
   }
 
   // ---------------------------------------------------------------------------
+  // The hole planner: his real shots with a club, laid on a hole from its tee
+  // ---------------------------------------------------------------------------
+  // Where he aims: the spot on the line of play `yds` from the tee (as the crow flies, so it
+  // follows a dogleg; the middle of the green when that's nearer), moved `off` yds right (+)
+  // or left. Only its direction counts: every shot flies its own distance.
+  function planAim(H, yds, off) {
+    var st = H.start, s0 = toHole(H, st.x, st.z).s, q = null;
+    for (var i = 0; i < H.path.length && !q; i++) { var p = H.path[i]; if (p.s >= s0 && (p.s >= H.L || dist(st, p) >= yds)) q = p; }
+    if (!q || q.s >= H.L) q = H.at(H.L);
+    return FL.offsetPoint(q.x, q.z, q.h, 0, off || 0);
+  }
+  // The off that planAim takes for an aim through (x, z): where the line from the tee through
+  // it crosses the line square to the line of play at planAim's spot, in yds right (+) or left.
+  function planOff(H, yds, x, z) {
+    var st = H.start, q = planAim(H, yds, 0), r = planAim(H, yds, 1);
+    var dx = x - st.x, dz = z - st.z, rx = r.x - q.x, rz = r.z - q.z, den = dx * rz - dz * rx;
+    return Math.abs(den) < 1e-9 ? 0 : -(dx * (q.z - st.z) - dz * (q.x - st.x)) / den;
+  }
+  // A ball stays where it lands in these (it doesn't roll out of a pond, a bunker or past the
+  // boundary), and these are trouble off the tee.
+  var PLAN_STAYS = { water: 1, ob: 1, bunker: 1 };
+  var PLAN_TROUBLE = ['bunker', 'trees', 'water', 'ob'];
+  // Every shot the game plays with the club (his solid shots and his mis-hits; none for a club
+  // that plays his yardage chart), from the tee (or `from`) down the line through `aim`: its own
+  // carry and offline, in the course's air, over its ground (a landing below the tee carries
+  // farther, as playsLike reckons it), then its roll out to its total, its side growing in step,
+  // stopped by water, a bunker or the boundary on the way. Shots without a left-right number
+  // can't be placed (noSide). → { shots: [{ x, z, lie, mis, land: { x, z }, shot }], counts: { lie: n }, n, trouble, noSide, heading }
+  function planShots(H, pool, aim, from) {
+    var st = from || H.start, hd = headingTo(st, aim), G = H.ground, h0 = heightAt(G, st.x, st.z), air = H.air || 1;
+    var list = pool && !pool.chart ? (pool.ranked || []).map(function (x) { return [x, false]; }).concat((pool.mis || []).map(function (x) { return [x, true]; })) : [];
+    var out = { shots: [], counts: {}, n: 0, trouble: 0, noSide: 0, heading: hd };
+    list.forEach(function (o) {
+      var s = o[0];
+      if (!isNum(s.carry_yds) || s.carry_yds <= 0) return;
+      if (!isNum(s.offline_ft)) { out.noSide++; return; }
+      var c = s.carry_yds * air, side = s.offline_ft / 3 * air, roll = Math.max(0, totalOf(s) - s.carry_yds) * air;
+      var tanL = Math.tan(clamp(isNum(s.landing_deg) ? s.landing_deg : (pool.landing || landingOf(s.club)), 20, 70) * RAD), d = c;
+      var on = function (along) { return FL.offsetPoint(st.x, st.z, hd, along, side * along / c); };
+      for (var k = 0; k < 2; k++) {
+        var q = on(d), dh = (heightAt(G, q.x, q.z) - h0) / 3;
+        d = c - clamp(dh / tanL, -0.4 * c, 0.4 * c);
+      }
+      var land = on(d), at = land, lie = lieAt(H, land.x, land.z);
+      if (!PLAN_STAYS[lie]) {
+        for (var j = 1, n = Math.ceil(roll / 2); j <= n; j++) {
+          at = on(d + roll * j / n);
+          lie = lieAt(H, at.x, at.z);
+          if (PLAN_STAYS[lie]) break;
+        }
+      }
+      out.shots.push({ x: at.x, z: at.z, lie: lie, mis: o[1], land: { x: land.x, z: land.z }, shot: s });
+      out.counts[lie] = (out.counts[lie] || 0) + 1;
+      if (PLAN_TROUBLE.indexOf(lie) >= 0) out.trouble++;
+    });
+    out.n = out.shots.length;
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------
   // The swing meter
   // ---------------------------------------------------------------------------
   // The marker runs from 0 to 1 (full power) on the backswing, then back down past 0
@@ -2153,7 +2213,7 @@
   return {
     buildHole: buildHole, groundOf: groundOf, treesNear: treesNear, elevOf: elevOf, heightAt: heightAt, slopeAt: slopeAt, playsLike: playsLike, landingOf: landingOf,
     groundMeet: groundMeet, landedAt: landedAt, rollOnLanding: rollOnLanding, localOf: localOf, ROLL_MU: ROLL_MU, toHole: toHole, lieAt: lieAt, pinFor: pinFor, LIE_WORDS: LIE_WORDS, FRINGE: FRINGE, inPoly: inPoly, centroidOf: centroidOf, grow: grow, rounded: rounded, PATH_W: PATH_W, AIR_K: AIR_K, thinAir: thinAir, treeHit: treeHit, wetAt: wetAt,
-    rankShots: rankShots, clubPools: clubPools, chartPools: chartPools, playPools: playPools, clubList: clubList, planYds: planYds, planCarry: planCarry, planReach: planReach, totalOf: totalOf,
+    rankShots: rankShots, clubPools: clubPools, chartPools: chartPools, playPools: playPools, clubList: clubList, planYds: planYds, planAim: planAim, planOff: planOff, planShots: planShots, PLAN_TROUBLE: PLAN_TROUBLE, planCarry: planCarry, planReach: planReach, totalOf: totalOf,
     METER: METER, timingOf: timingOf, meterBackTime: meterBackTime, meterDownSpeed: meterDownSpeed, timingWord: timingWord, pickShot: pickShot, dropPoint: dropPoint, LIE: LIE, adjustShot: adjustShot,
     LAW: LAW, clubLaw: clubLaw, facePathOf: facePathOf, swingProfile: swingProfile, SWIPE: SWIPE, tempoTarget: tempoTarget, powerOfDepth: powerOfDepth,
     readSwing: readSwing, SWING: SWING, strikeOf: strikeOf, swingShot: swingShot, shapeOf: shapeOf, MIS_SHANK: MIS_SHANK,

@@ -86,6 +86,7 @@
       tab: savedTab(), scope: null, dispClub: 'All', progClub: null, progMetric: 'carry_yds', progCmp: 'auto', gapView: 'map', lzCmp: '', lzClub: 'All', statClub: null, openTip: null,
       rp: { club: 'All', idx: 0, speed: 1, view: 'tee', best: false },
       game: { setup: false, card: false, dir: null },
+      plan: { open: false, hole: 1, club: null, off: 0 },
       book: { setup: false, open: null, set: null, home: false, kept: null },
       goalsEdit: false, goalsAll: false, goalSrc: 'me', practiceClub: null, check: {}, practiceView: 'range', rvFrame: {}, rvMarks: true,
       sessionsView: 'list', sessionId: null, newSession: false, addMode: null, editNotes: false,
@@ -3431,7 +3432,7 @@
     const el = $('#view-game');
     if (!GM || !COURSES || !FL) { el.innerHTML = '<div class="card"><p class="empty">The game didn’t load. Reload the page to try again.</p></div>'; return; }
     const st = gmState(), pools = gmPools(), round = gmRound(st);
-    if (!round || ui.game.setup) { el.innerHTML = gmSetupHtml(st, pools, round); return; }
+    if (!round || ui.game.setup) { el.innerHTML = gmSetupHtml(st, pools, round); gpMount(); return; }
     if (round.cards.every((c) => c.done)) { el.innerHTML = gmOverHtml(round); return; }
     if (!COURSES.loaded(round.course)) { gmLoadCourse(el, round.course); return; }
     el.innerHTML = gmPlayHtml(round);
@@ -3510,6 +3511,7 @@
         <p class="gm-src">Pars and yardages come from the course scorecard, and the holes from OpenStreetMap’s map of the course: its fairways, greens, tee boxes and bunkers, ${esc(course.water)} and the boundary. The trees are placed between the holes. The most a hole can cost is double par.</p>
         ${GM_MAP_CREDIT}
       </div>
+      <div id="gpBox">${gpHtml(set, course, pools)}</div>
       ${gmHistoryHtml(st, course, round)}`;
   }
   function gmHistoryHtml(st, course, round) {
@@ -3527,6 +3529,264 @@
       <span class="sc">${r.strokes} (${GM.toParText(r.toPar)})</span></li>`).join('')}</ul>
       ${bestTees.length ? `<p class="hint">Best 18 holes at ${esc(course.name)}: ${bestTees.map((id) => { const b = best[id]; return `${id ? esc(gmTeeName(course, id)) + ' tees ' : ''}${b.strokes} (${GM.toParText(b.toPar)}) on ${esc(C.fmtDate(b.date, { short: true }))}`; }).join('; ')}.</p>` : ''}${erase}</div>`;
   }
+  // ----- The hole planner: his real shots with a club, laid on a hole from its tee -----
+  // A hole of the course and tees chosen above, a club, and every shot the game plays with it
+  // (GolfGame.planShots: his solid shots and his mis-hits from his recent sessions, as the game
+  // plays them), each flown its own carry and left-right down the line he aims and rolled out
+  // to its total over the real ground. The counts say where they finish. The aim starts down
+  // the middle (the hole's line of play) and is his to move, with a tap on the map or the
+  // buttons; the page never suggests one. ui.plan: { open, hole, club, off }. gp: the hole and
+  // its map, drawn once: the camera is the hole's, from the tee out past his longest shot with
+  // any club, so the map stays still while he tries clubs and aims; and the plans so far.
+  let gp = null;
+  const GP_LIES = ['green', 'fringe', 'fairway', 'rough', 'bunker', 'trees', 'water', 'ob'];
+  const GP_IN = { green: 'on the green', fringe: 'on the fringe', fairway: 'in the fairway', rough: 'in the rough', bunker: 'in a bunker', trees: 'under the trees', water: 'in the water', ob: 'out of bounds' };
+  const GP_MAX_OFF = 60, GP_AMBER = '#ffb020';
+  function gpAir(course) { return 1 + GM.AIR_K * (course.altitudeFt || 0); }
+  function gpChip(action, v, label, cur, extra) {
+    return `<button type="button" class="chip" data-action="${action}" data-v="${esc(v)}" aria-pressed="${String(v) === String(cur)}">${label}${extra || ''}</button>`;
+  }
+  function gpHoleOf(course) { const n = +ui.plan.hole; return course.holes.some((h) => h.n === n) ? n : course.holes[0].n; }
+  // The club picked, or the one he'd likely hit off this tee: on a par 3 the one whose number is
+  // nearest the yardage, on a longer hole the longest that doesn't usually go past the green.
+  function gpClubOf(pools, course, n, tee) {
+    const list = GM.clubList(pools);
+    if (!list.length) return null;
+    if (ui.plan.club && pools[ui.plan.club]) return ui.plan.club;
+    const def = course.holes.find((h) => h.n === n), yds = def.yds[tee] || 0, air = gpAir(course), goes = (p) => GM.planYds(p) * air;
+    if (def.par === 3) return list.reduce((b, p) => (Math.abs(goes(p) - yds) < Math.abs(goes(b) - yds) ? p : b)).club;
+    const fit = list.filter((p) => goes(p) <= yds + 10);
+    return (fit.length ? fit[fit.length - 1] : list[0]).club;
+  }
+  function gpHtml(set, course, pools) {
+    const list = GM.clubList(pools);
+    if (!list.length) return '';
+    if (!ui.plan.open) {
+      return `<h2>Plan a tee shot</h2><div class="card gp">
+        <p class="note">Lay your real shots with a club on any hole at ${esc(course.name)} and see where they finish: in the fairway, the rough, the sand, the water or the trees.</p>
+        <div class="row-actions"><button type="button" class="btn" data-action="gp-open">${icon('target')}<span>Plan a tee shot</span></button></div></div>`;
+    }
+    const n = gpHoleOf(course), def = course.holes.find((h) => h.n === n), club = gpClubOf(pools, course, n, set.tee), air = gpAir(course);
+    return `<h2>Plan a tee shot</h2><div class="card gp">
+      <p class="note">Your shots with a club hit from the ${esc(gmTeeName(course, set.tee))} tees at ${esc(course.name)} (the course and tees above): every one the game plays, each with its own carry and left-right, rolled out to its total.</p>
+      <div class="field"><span class="label" id="gpHoleL">Hole</span><div class="chips gm-holes" role="group" aria-labelledby="gpHoleL">${course.holes.map((h) => gpChip('gp-hole', h.n, String(h.n), n)).join('')}</div>
+        <p class="hint">Hole ${n}: par ${def.par}, ${def.yds[set.tee] || '–'} yds. ${esc(def.note)}</p></div>
+      <div class="field"><span class="label" id="gpClubL">Club</span><div class="chips gm-clubs" role="group" aria-labelledby="gpClubL">${list.slice().reverse().map((p) => gpChip('gp-club', p.club, esc(p.club), club, `<span class="cd">${Math.round(GM.planYds(p) * air)}</span>`)).join('')}</div></div>
+      <p class="note gp-wait" hidden></p>
+      <div class="gp-grid"><div class="gp-map">
+        <div class="gm-stage gp-stage"><canvas class="gm-canvas gp-canvas" role="img" aria-label="Hole ${n} from the tee"></canvas></div>
+        <div class="gp-aim">
+          <button type="button" class="btn small ghost" data-action="gp-aim" data-d="-5" aria-label="Aim 5 yards farther left">◀ Left</button>
+          <button type="button" class="btn small ghost" data-action="gp-aim" data-d="0" aria-label="Aim down the middle">Middle</button>
+          <button type="button" class="btn small ghost" data-action="gp-aim" data-d="5" aria-label="Aim 5 yards farther right">Right ▶</button>
+        </div>
+        <p class="gp-aim-t" aria-live="polite"></p></div>
+        <div class="gp-out"></div></div>
+      ${GM_MAP_CREDIT}
+    </div>`;
+  }
+  function gpWait(box, text, retry) {
+    const w = $('.gp-wait', box);
+    w.innerHTML = esc(text) + (retry ? ' <button type="button" class="btn small" data-action="gp-retry">Try again</button>' : '');
+    w.hidden = false;
+    $('.gp-stage', box).hidden = true;
+    $('.gp-aim', box).hidden = true;
+    $('.gp-out', box).innerHTML = '';
+  }
+  // Draws the planner once the setup page is up, fetching the course's map first if it isn't here.
+  function gpMount() {
+    const box = $('#gpBox .gp'), canvas = box && $('.gp-canvas', box);
+    if (!canvas) return;
+    const set = gmSettings(gmState(), gmPools()), course = gmCourse(set.course);
+    if (!COURSES.loaded(course.id)) {
+      gpWait(box, `Loading the map of ${course.name}…`);
+      const who = playerId;
+      COURSES.load(course.id).then(() => { if (who === playerId && ui.tab === 'game' && $('#gpBox .gp') === box) gpMount(); },
+        (e) => { if (who === playerId && $('#gpBox .gp') === box) gpWait(box, `${e.message}. Check the connection, then try again.`, true); });
+      return;
+    }
+    if (!canvas.dataset.on) { canvas.dataset.on = '1'; canvas.addEventListener('click', gpTap); }
+    gpDraw(box, set, course);
+  }
+  function gpResize() { if ($('#gpBox .gp-canvas')) gpMount(); }
+  // The hole from above, out past the farthest shot he has with any club (or just past the
+  // green, if that's nearer), 40 yds either side of the line of play, drawn once.
+  function gpHole(k, course, n, tee, pools, w, h, dpr) {
+    const H = GM.buildHole(course, n, tee), st = H.start, air = H.air || 1, s0 = GM.toHole(H, st.x, st.z).s;
+    let far = 0;
+    Object.keys(pools).forEach((c) => (pools[c].ranked || []).concat(pools[c].mis || []).forEach((x) => {
+      if (C.isNum(x.carry_yds) && x.carry_yds > 0) far = Math.max(far, GM.totalOf(x) * air);
+    }));
+    const reach = Math.min(H.L + 24, s0 + far + 30), hd = GM.headingTo(st, GM.planAim(H, Math.min(far, H.L), 0));
+    const pts = [st, FL.offsetPoint(st.x, st.z, hd, -12, 0)];
+    H.path.forEach((q) => { if (q.s >= s0 - 8 && q.s <= reach) pts.push(FL.offsetPoint(q.x, q.z, q.h, 0, -40), FL.offsetPoint(q.x, q.z, q.h, 0, 40)); });
+    const cam = FL.fitTop(pts, w, h, hd, 0.04), bg = document.createElement('canvas');
+    bg.width = Math.round(w * dpr);
+    bg.height = Math.round(h * dpr);
+    const b = bg.getContext('2d');
+    b.setTransform(dpr, 0, 0, dpr, 0, 0);
+    FL.drawHole(b, cam, H, null, {});
+    return { k, H, cam, bg, w, h, dpr, green: { x: H.green.x, z: H.green.z }, plans: new Map() };
+  }
+  // Where about two of every three solid shots finish: an oval round their middle, 1.5 standard
+  // deviations each way along the shot and across it (from the shots as they finish on the hole,
+  // or, with fewer than 3, from the club's numbers, as on the game's map).
+  function gpZone(H, pool, res, typ) {
+    const st = H.start, hd = res.heading, air = H.air || 1, sh = Math.sin(hd), ch = Math.cos(hd);
+    const pts = res.shots.filter((x) => !x.mis).map((x) => ({ a: (x.x - st.x) * sh + (x.z - st.z) * ch, s: (x.x - st.x) * ch - (x.z - st.z) * sh }));
+    const mean = (v) => v.reduce((t, x) => t + x, 0) / v.length, sd = (v) => { const m = mean(v); return Math.sqrt(v.reduce((t, x) => t + (x - m) * (x - m), 0) / (v.length - 1)); };
+    if (pts.length >= 3) {
+      const a = pts.map((p) => p.a), sv = pts.map((p) => p.s);
+      return { c: FL.offsetPoint(st.x, st.z, hd, mean(a), mean(sv)), rz: Math.max(3, 1.5 * sd(a)), rx: Math.max(3, 1.5 * sd(sv)), hd };
+    }
+    const sp = pool.spread;
+    return { c: FL.offsetPoint(st.x, st.z, hd, typ, sp.off * air), rz: Math.max(3, 1.5 * sp.lenSd * air), rx: Math.max(3, 1.5 * sp.offSd * air), hd };
+  }
+  function gpPlan(club, pool) {
+    const key = club + '|' + ui.plan.off;
+    let p = gp.plans.get(key);
+    if (!p) {
+      const H = gp.H, typ = GM.planYds(pool) * (H.air || 1), aim = GM.planAim(H, typ, ui.plan.off), res = GM.planShots(H, pool, aim);
+      p = { typ, aim, res, zone: gpZone(H, pool, res, typ) };
+      gp.plans.set(key, p);
+    }
+    return p;
+  }
+  function gpAimText() { const o = Math.round(ui.plan.off); return o === 0 ? 'Aimed down the middle' : `Aimed ${gmYds(Math.abs(o))} ${o < 0 ? 'left' : 'right'} of the middle`; }
+  function gpBad(x) { return GM.PLAN_TROUBLE.indexOf(x.lie) >= 0; }
+  function gpPaint(ctx, plan) {
+    const cam = gp.cam, st = gp.H.start, z = plan.zone, ring = [];
+    ctx.clearRect(0, 0, gp.w, gp.h);
+    ctx.drawImage(gp.bg, 0, 0, gp.w, gp.h);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 48; i++) {
+      const a = 2 * Math.PI * i / 48, q = FL.offsetPoint(z.c.x, z.c.z, z.hd, z.rz * Math.sin(a), z.rx * Math.cos(a)), sc = FL.project(cam, q.x, 0, q.z);
+      if (sc) ring.push(sc);
+    }
+    if (ring.length > 2) {
+      ctx.beginPath();
+      ring.forEach((q, i) => { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); });
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      ctx.fill();
+      ctx.setLineDash([6, 5]);
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    const end = FL.offsetPoint(st.x, st.z, plan.res.heading, plan.typ, 0);
+    gmPathOnMap(ctx, cam, [[st.x, st.z], [end.x, end.z]], 'rgba(0,0,0,0.3)', 4, [7, 6]);
+    gmPathOnMap(ctx, cam, [[st.x, st.z], [end.x, end.z]], 'rgba(255,255,255,0.95)', 2, [7, 6]);
+    // the shots, those in trouble last so they show on top
+    plan.res.shots.slice().sort((a, b) => gpBad(a) - gpBad(b)).forEach((x) => {
+      const q = FL.project(cam, x.x, 0, x.z);
+      if (!q) return;
+      const col = gpBad(x) ? GP_AMBER : '#ffffff';
+      ctx.beginPath();
+      ctx.arc(q.x, q.y, 4.5, 0, 2 * Math.PI);
+      if (x.mis) {
+        ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.stroke();
+        ctx.lineWidth = 2.2; ctx.strokeStyle = col; ctx.stroke();
+      } else {
+        ctx.fillStyle = col; ctx.fill();
+        ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.stroke();
+      }
+    });
+    const g = FL.project(cam, gp.green.x, 0, gp.green.z);
+    if (g && g.x > -20 && g.x < gp.w + 20 && g.y > -30 && g.y < gp.h + 30) gmFlag(ctx, cam, gp.green);
+    gmDot(ctx, cam, st.x, st.z, 5.5, '#ffffff', 'rgba(0,0,0,0.6)');
+    const q = FL.project(cam, end.x, 0, end.z);
+    if (q) {
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(q.x, q.y, 9, 0, 2 * Math.PI); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(q.x - 14, q.y); ctx.lineTo(q.x - 5, q.y); ctx.moveTo(q.x + 5, q.y); ctx.lineTo(q.x + 14, q.y);
+      ctx.moveTo(q.x, q.y - 14); ctx.lineTo(q.x, q.y - 5); ctx.moveTo(q.x, q.y + 5); ctx.lineTo(q.x, q.y + 14); ctx.stroke();
+    }
+    // how far he usually hits it, beside the line halfway out, clear of where the shots finish
+    const m = FL.offsetPoint(st.x, st.z, plan.res.heading, plan.typ / 2, 0), mq = FL.project(cam, m.x, 0, m.z);
+    if (mq) FL.pill(ctx, cam, mq.x + 44, mq.y + 14, gmYds(plan.typ));
+  }
+  // The clubs to compare off this tee, aimed the same way, longest first: on a par 3 the four
+  // whose numbers are nearest the yardage, on a longer hole the four longest that don't
+  // usually go past the green; always with the one picked, and only clubs with real shots.
+  function gpCompare(pools, def, tee, air, club) {
+    const yds = def.yds[tee] || 0, goes = (p) => GM.planYds(p) * air;
+    const real = GM.clubList(pools).filter((p) => !p.chart);
+    let pick = def.par === 3 ? real.slice().sort((a, b) => Math.abs(goes(a) - yds) - Math.abs(goes(b) - yds)).slice(0, 4)
+      : real.filter((p) => goes(p) <= yds + 10).slice(-4);
+    if (pools[club] && !pools[club].chart && pick.indexOf(pools[club]) < 0) pick = pick.slice(0, 3).concat(pools[club]);
+    const order = GM.clubList(pools);
+    return pick.sort((a, b) => order.indexOf(b) - order.indexOf(a));
+  }
+  function gpOutHtml(plan, pools, club, def, tee, air) {
+    const pool = pools[club], r = plan.res, name = C.clubName(club, data.clubs).toLowerCase();
+    if (pool.chart) {
+      return `<p class="note">Your ${esc(name)} plays your yardage chart’s ${Math.round(plan.typ)} yds until a range session from ${esc(C.fmtDate(data.yardageChart.date, { short: true }))} on has it, so there are no real shots to lay on the hole yet. The oval is that distance with an ordinary golfer’s spread; hit the club at the range and your own shots show here. Tap the map to aim anywhere.</p>`;
+    }
+    if (!r.n) return `<p class="note">None of your shots with the ${esc(name)} have a left-right number, so they can’t be laid on the hole.</p>`;
+    const main = def.par === 3 ? 'green' : 'fairway', got = r.counts[main] || 0, pc = (v, n) => Math.round(100 * v / n) + '%';
+    const head = `<p class="gp-head"><strong>${got} of ${r.n}</strong> ${GP_IN[main]}${r.trouble ? `, <strong>${r.trouble}</strong> in trouble` : ', none in trouble'}.</p>`;
+    const rows = GP_LIES.filter((l) => r.counts[l]).map((l) => `<li${GM.PLAN_TROUBLE.indexOf(l) >= 0 ? ' class="bad"' : ''}><span class="k">${esc(GM.LIE_WORDS[l])}</span><span class="v">${r.counts[l]}</span><span class="pc">${pc(r.counts[l], r.n)}</span></li>`).join('');
+    const skip = r.noSide ? `<p class="hint">${plural(r.noSide, 'more shot')} without a left-right number ${r.noSide === 1 ? 'isn’t' : 'aren’t'} on the map.</p>` : '';
+    const cmp = gpCompare(pools, def, tee, air, club).map((p) => ({ p, x: gpPlan(p.club, p).res })).filter((o) => o.x.n >= 3);
+    const table = cmp.length > 1 ? `<h4 class="gp-ct">Club by club, aimed the same way</h4>
+      <table class="gp-cmp"><thead><tr><th scope="col">Club</th><th scope="col">Goes</th><th scope="col">${def.par === 3 ? 'Green' : 'Fairway'}</th><th scope="col">Trouble</th></tr></thead>
+      <tbody>${cmp.map((o) => `<tr${o.p.club === club ? ' class="cur" aria-current="true"' : ''}><th scope="row"><button type="button" class="gp-pick" data-action="gp-club" data-v="${esc(o.p.club)}">${esc(o.p.club)}<span>${plural(o.x.n, 'shot')}</span></button></th>
+        <td>${Math.round(GM.planYds(o.p) * air)}</td><td>${pc(o.x.counts[main] || 0, o.x.n)}</td><td>${pc(o.x.trouble, o.x.n)}</td></tr>`).join('')}</tbody></table>` : '';
+    const key = `<p class="hint">Each dot is one of your shots: filled for solid contact, a ring for a mis-hit, amber in trouble (sand, trees, water or out of bounds). The oval is where about two of every three solid ones finish. The middle is the hole’s line of play; tap the map to aim anywhere.</p>`;
+    return `${head}<ul class="plain gp-counts">${rows}</ul>${skip}${key}${table}`;
+  }
+  function gpLabel(n, def, club, plan) {
+    const r = plan.res, name = C.clubName(club, data.clubs).toLowerCase();
+    const where = GP_LIES.filter((l) => r.counts[l]).map((l) => `${r.counts[l]} ${GP_IN[l]}`);
+    return `Hole ${n} from the tee, par ${def.par}: ${r.n ? `your ${plural(r.n, 'shot')} with the ${name}` : `where your ${name} goes`}, ${gpAimText().toLowerCase()}${where.length ? '. ' + andList(where) : ''}.`;
+  }
+  function gpDraw(box, set, course) {
+    const canvas = $('.gp-canvas', box), ctx = canvas.getContext ? canvas.getContext('2d') : null;
+    if (!ctx) { gpWait(box, 'This phone can’t draw the hole.'); return; }
+    $('.gp-wait', box).hidden = true;
+    $('.gp-stage', box).hidden = false;
+    $('.gp-aim', box).hidden = false;
+    const pools = gmPools(), n = gpHoleOf(course), def = course.holes.find((h) => h.n === n), club = gpClubOf(pools, course, n, set.tee), pool = pools[club];
+    const w = Math.max(240, Math.floor(canvas.parentElement.getBoundingClientRect().width));
+    const h = Math.round(Math.min(480, Math.max(280, w), Math.max(220, (window.innerHeight || 800) * 0.7)));
+    const dpr = Math.min(2, window.devicePixelRatio || 1), k = [playerId, course.id, set.tee, n, w, h, dpr, Object.keys(pools).map((c) => c + ':' + (pools[c].ranked || []).length + '/' + (pools[c].mis || []).length).join()].join('|');
+    if (!gp || gp.k !== k) gp = gpHole(k, course, n, set.tee, pools, w, h, dpr);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    canvas.style.height = h + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const plan = gpPlan(club, pool);
+    gpPaint(ctx, plan);
+    canvas.setAttribute('aria-label', gpLabel(n, def, club, plan));
+    $('.gp-aim-t', box).textContent = gpAimText();
+    $('.gp-out', box).innerHTML = gpOutHtml(plan, pools, club, def, set.tee, gp.H.air || 1);
+  }
+  // A tap on the map aims through that spot (only its direction counts); one behind the tee doesn't.
+  function gpTap(e) {
+    if (!gp) return;
+    const box = $('#gpBox .gp'), canvas = e.currentTarget, r = canvas.getBoundingClientRect(), p = FL.unproject(gp.cam, e.clientX - r.left, e.clientY - r.top);
+    if (!p || !box) return;
+    const H = gp.H, st = H.start, pools = gmPools(), set = gmSettings(gmState(), pools), course = gmCourse(set.course);
+    const club = gpClubOf(pools, course, gpHoleOf(course), set.tee), pool = pools[club];
+    if (!pool) return;
+    const typ = GM.planYds(pool) * (H.air || 1), mid = GM.planAim(H, typ, 0), hd = GM.headingTo(st, mid);
+    if ((p.x - st.x) * Math.sin(hd) + (p.z - st.z) * Math.cos(hd) < 5) return;
+    ui.plan.off = gmClamp(Math.round(GM.planOff(H, typ, p.x, p.z)), -GP_MAX_OFF, GP_MAX_OFF);
+    gpDraw(box, set, course);
+  }
+  // The planner's card again (a new hole or club), keeping the page where it is.
+  function gpRefresh() {
+    const wrap = $('#gpBox');
+    if (!wrap) return;
+    const st = gmState(), pools = gmPools(), set = gmSettings(st, pools);
+    wrap.innerHTML = gpHtml(set, gmCourse(set.course), pools);
+    gpMount();
+  }
+
   // A rounds reset from the data file ("rounds_reset": "YYYY-MM-DD"): the first time a phone
   // sees it, it erases this player's round in progress and past rounds from that day or
   // before (so test rounds go from every phone). Rounds played after that are kept.
@@ -7290,6 +7550,18 @@
       renderGame();
     },
     'gm-start'() { gmStartRound(); },
+    'gp-open'() { ui.plan.open = true; gpRefresh(); },
+    'gp-hole'(b) { Object.assign(ui.plan, { hole: +b.dataset.v, club: null, off: 0 }); gpRefresh(); },
+    'gp-club'(b) { ui.plan.club = b.dataset.v; gpRefresh(); },
+    'gp-aim'(b) {
+      const d = +b.dataset.d;
+      ui.plan.off = d ? gmClamp(Math.round(ui.plan.off + d), -GP_MAX_OFF, GP_MAX_OFF) : 0;
+      const box = $('#gpBox .gp');
+      if (!box || !gp) return;
+      const set = gmSettings(gmState(), gmPools());
+      gpDraw(box, set, gmCourse(set.course));
+    },
+    'gp-retry'() { gpMount(); },
     'gm-continue'() { ui.game.setup = false; renderGame(); gmScrollTop(); },
     'gm-new'() { ui.game.setup = true; gmStop(); renderGame(); window.scrollTo(0, 0); },
     'gm-erase'() {
@@ -7941,7 +8213,7 @@
       lastW = window.innerWidth;
       hideTip();
       fitTabs();
-      if (ui.tab === 'stats') renderStats(); else if (ui.tab === 'progress') renderProgress(); else if (ui.tab === 'game') gmResize();
+      if (ui.tab === 'stats') renderStats(); else if (ui.tab === 'progress') renderProgress(); else if (ui.tab === 'game') { gmResize(); gpResize(); }
     }, 150);
   });
 
