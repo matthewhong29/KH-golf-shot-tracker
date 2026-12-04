@@ -2,7 +2,8 @@
 // hole, where the drive went, the approach's yardage and whether it found the green (or which
 // side it missed), the chips, bunker shots, putts and penalties. From those it works out the
 // usual numbers (fairways, greens in regulation, putts, scrambling, sand saves), where the
-// strokes over par went, and an unofficial handicap index. No DOM; the node tests load it.
+// strokes over par went, an unofficial handicap index, and the yards GPS gives on the course (from
+// the phone's position, which is never kept). No DOM; the node tests load it.
 //
 // Where the strokes went: each hole's strokes over par split four ways, adding up exactly to
 // the score, using nothing but the player's own card (no benchmarks):
@@ -439,6 +440,74 @@
       waiting: wait ? { id: wait.round.id, nine: wait.nine, date: wait.round.date } : null, holes: holes, need: index === null ? Math.max(0, HCP.holes - holes) : 0 };
   }
 
+  // ----- GPS on the course: yards from the phone's position, which is never kept -----
+  // A fix is { lat, lon } in degrees. How far apart two are, in yards: the haversine formula on a
+  // sphere of the earth's mean radius (within a fraction of a yard over a shot).
+  var EARTH_YDS = 6371008.8 / 0.9144;
+  function gpsYds(a, b) {
+    var r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+    var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 2 * EARTH_YDS * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+  // A fix on a mapped course, in the map's yards east (x) and north (z) of its origin, the way
+  // scripts/build-course-map.py puts OpenStreetMap's points there.
+  function gpsLocal(origin, fix) {
+    var kx = 111320 * Math.cos(origin.lat * Math.PI / 180) / 0.9144, ky = 110540 / 0.9144;
+    return { x: (fix.lon - origin.lon) * kx, z: (fix.lat - origin.lat) * ky };
+  }
+  function inPoly(poly, p) {
+    var inside = false;
+    for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      var a = poly[i], b = poly[j];
+      if ((a[1] > p.z) !== (b[1] > p.z) && p.x < (b[0] - a[0]) * (p.z - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
+    }
+    return inside;
+  }
+  // The yards to the front, the middle and the back of a green (poly: its outline, [[x, z], ...];
+  // mid: its middle) from p, along the line from p through the middle: where that line first
+  // and last crosses the green's edge. Null on the green.
+  function greenYds(poly, mid, p) {
+    if (!poly || poly.length < 3 || inPoly(poly, p)) return null;
+    var dx = mid.x - p.x, dz = mid.z - p.z, L = Math.sqrt(dx * dx + dz * dz), ts = [];
+    if (!(L > 0)) return null;
+    var ux = dx / L, uz = dz / L;
+    for (var i = 0; i < poly.length; i++) {
+      var a = poly[i], b = poly[(i + 1) % poly.length], ex = b[0] - a[0], ez = b[1] - a[1], den = ux * ez - uz * ex;
+      if (Math.abs(den) < 1e-12) continue;
+      var wx = a[0] - p.x, wz = a[1] - p.z, t = (wx * ez - wz * ex) / den, u = (wx * uz - wz * ux) / den;
+      if (u >= 0 && u <= 1 && t > 0) ts.push(t);
+    }
+    return ts.length ? { front: Math.min.apply(null, ts), middle: L, back: Math.max.apply(null, ts) } : { front: L, middle: L, back: L };
+  }
+  // How far each club went on the course: the drives and a par 5's second shots he measured with
+  // GPS (tee.gps, sec.gps: their yds are where the ball stopped), with the club he marked; not a
+  // topped one, nor a drive with a penalty. → [{ club, n, avg, best, yds: [...], courses: [ids] }],
+  // longest first.
+  function clubYds(rounds) {
+    var by = {};
+    function add(club, yds, course) {
+      if (!club || !isNum(yds) || yds <= 0) return;
+      var e = by[club] || (by[club] = { club: club, yds: [], courses: [] });
+      e.yds.push(yds);
+      if (e.courses.indexOf(course || null) < 0) e.courses.push(course || null);
+    }
+    (rounds || []).forEach(function (r) {
+      (r && Array.isArray(r.cards) ? r.cards : []).forEach(function (c) {
+        if (!c) return;
+        var t = c.tee, sc = c.sec;
+        if (c.par >= 4 && t && t.gps && t.to !== 'short' && !teePen(c)) add(t.club, t.yds, r.course);
+        if (c.par === 5 && sc && sc.gps && !sc.go && sc.to !== 'short') add(sc.club, sc.yds, r.course);
+      });
+    });
+    return Object.keys(by).map(function (k) {
+      var e = by[k];
+      e.n = e.yds.length;
+      e.avg = e.yds.reduce(function (x, v) { return x + v; }, 0) / e.n;
+      e.best = Math.max.apply(null, e.yds);
+      return e;
+    }).sort(function (a, b) { return b.avg - a.avg; });
+  }
+
   // A round's card checked (for a copy saved anywhere but this page): messages for what's wrong.
   // Things that don't add up but still have a meaning the page reads (a penalty off the tee with
   // no stroke for it counts no penalty; a drive on a par 3 doesn't count; an approach marked off
@@ -599,5 +668,6 @@
     autoScore: autoScore, scoreOf: scoreOf, appYds: appYds, teePen: teePen, setTeePen: setTeePen, setSec: setSec, setPar: setPar, holeParts: holeParts, stats: stats, weakness: weakness, callouts: callouts, check: check, pct: pct,
     cleanRound: cleanRound, okRound: okRound, mergeRounds: mergeRounds, applyRounds: applyRounds,
     HCP: HCP, HCP_TABLE: HCP_TABLE, okRating: okRating, okSlope: okSlope, okHcp: okHcp, courseHandicap: courseHandicap, strokesOn: strokesOn, adjustedScore: adjustedScore,
-    differential: differential, hcpHoles: hcpHoles, hcpWhy: hcpWhy, handicap: handicap };
+    differential: differential, hcpHoles: hcpHoles, hcpWhy: hcpWhy, handicap: handicap,
+    gpsYds: gpsYds, gpsLocal: gpsLocal, greenYds: greenYds, clubYds: clubYds };
 });

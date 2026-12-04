@@ -1270,12 +1270,13 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 .bk-ss.under{color:var(--g600)}
 .bk-ss.over{color:var(--nw-ink)}
 .bk-page{padding-top:16px}
-.bk-ph{display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center;padding-bottom:12px}
+.bk-ph{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;padding-bottom:12px}
 .bk-ph-n{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:72px;padding:8px 10px 6px;border-radius:12px;background:var(--g600);color:#fff}
 .bk-hk{font-size:16px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#e0f5ea;line-height:1.2}
 .bk-hn{font-family:var(--display);font-size:2.5rem;font-weight:800;line-height:1.05;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
 .bk-par{font-family:var(--display);font-weight:800;font-size:1.6rem;margin:0;line-height:1.15;letter-spacing:-.03em}
-.bk-yd{margin:2px 0 0;font-weight:700;color:var(--ink-2);white-space:nowrap}
+.bk-yd{margin:2px 0 0;font-weight:700;color:var(--ink-2)}
+.bk-yd span{white-space:nowrap}
 .bk-hnote{margin:0 0 14px;color:var(--ink-2);font-size:16px;line-height:1.5}
 .bk-pars{margin:0}
 .bk-setpar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:0 0 14px}
@@ -1284,7 +1285,7 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 .bk-thumb{width:84px;height:112px;border-radius:14px;border:1px solid var(--line-2);background:var(--fairway);box-shadow:var(--shadow-sm)}
 .bk-sec{border-top:1px solid var(--line);padding:16px 0}
 .bk-sec h4{font-size:16px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 10px}
-.bk-two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.bk-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(152px,1fr));gap:14px}
 .bk-clubs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
 .bk-clubs .chip{flex:none}
 .bk-clubs .chip[data-sug]{border-style:dashed;border-color:var(--g600);color:var(--g700)}
@@ -1300,6 +1301,8 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 .bk-zl{fill:#fff;font:700 14px var(--font);text-anchor:middle;paint-order:stroke;stroke:rgba(10,56,37,.55);stroke-width:3px}
 .bk-zl.s{text-anchor:start}
 .bk-zl.e{text-anchor:end}
+/* the green's drawing is wider than the fairway's, so it's drawn smaller on a phone: its labels are a little bigger to stay 16px on a 320px screen */
+.bk-gr .bk-zl{font-size:15.5px}
 .bk-path{stroke:#fff;stroke-width:2.2;stroke-dasharray:5 5;fill:none}
 .bk-ball{fill:#fff;stroke:#0f1d16;stroke-width:2.2}
 .bk-fringe{fill:#88c95e}
@@ -1355,6 +1358,27 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 .bk-hcp-rate{color:var(--ink-2)}
 .bk-rate-f .row-actions{margin-top:0}
 .bk-hhcp input{width:4.6em}
+.bk-gps-off{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.bk-gps-off .bk-hint{margin:0}
+.bk-gps-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.bk-gps-top h4{margin:0}
+.bk-fmb{display:grid;grid-template-columns:1fr 1.25fr 1fr;gap:8px;margin:10px 0 8px;text-align:center}
+.bk-fmb>div{display:flex;flex-direction:column;gap:2px;padding:8px 4px;border-radius:var(--r-sm);background:var(--soft)}
+.bk-fmb .mid{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-line)}
+.bk-fmb .k{font-size:16px;color:var(--muted)}
+.bk-fmb .v{font-size:1.9rem;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums;color:var(--ink)}
+.bk-fmb .mid .v{font-size:2.3rem;color:var(--accent-ink)}
+.bk-gps-s{margin:6px 0 0;font-size:16px;color:var(--muted)}
+.bk-gps-use{margin-top:2px}
+.bk-gps-m{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.bk-gps-m .bk-hint{margin:6px 0 0}
+.bk-gps-d{margin:0 0 8px;font-size:1.1rem}
+.bk-gps-d span{font-size:1.6rem;font-weight:700;font-variant-numeric:tabular-nums}
+.bk-cy-t{width:100%;margin-top:8px;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.bk-cy-t th,.bk-cy-t td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--line)}
+.bk-cy-t th:first-child{text-align:left}
+.bk-cy-t thead th{font-size:16px;font-weight:600;color:var(--muted)}
+.bk-cy-t tbody th span{display:block;font-size:16px;font-weight:400;color:var(--muted)}
 .bk-sum-t{font-family:var(--display);font-size:1.45rem;font-weight:800;letter-spacing:-.03em;line-height:1.2;margin:4px 0 6px}
 .bk-sum-t span{font-family:var(--font);font-size:1rem;font-weight:600;color:var(--ink-2)}
 .bk-sum-top{display:flex;align-items:baseline;gap:14px;margin:4px 0 12px}
@@ -1439,9 +1463,9 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 <script src="js/flight.js?v=2ad20c35"></script>
 <script src="js/courses.js?v=2c7debb5"></script>
 <script src="js/game.js?v=d6379083"></script>
-<script src="js/book.js?v=551c802d"></script>
+<script src="js/book.js?v=064c1ed2"></script>
 <script src="js/club.js?v=ce5a3c40"></script>
 <script src="js/live.js?v=aa9bcfe3"></script>
-<script src="js/app.js?v=dc25469a"></script>
+<script src="js/app.js?v=70de6d26"></script>
 </body>
 </html>

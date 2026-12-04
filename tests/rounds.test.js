@@ -323,3 +323,43 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
   const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'app.js'), 'utf8');
   ok(/hcp: h\.hcp \}\)\);/.test(app) && /rating: rate\.rating, slope: rate\.slope/.test(app), 'a round on a listed course starts with its handicap row, and with the rating and slope from the setup');
 }
+
+// ----- GPS on the course: yards from the phone's position, which is never kept -----
+{
+  section('Rounds: GPS yardages and shots measured on the course');
+  const near = (a, b, tol) => Math.abs(a - b) <= tol;
+  ok(near(B.gpsYds({ lat: 37.7, lon: -122.5 }, { lat: 37.701, lon: -122.5 }), 121.6, 0.1) && near(B.gpsYds({ lat: 0, lon: 0 }, { lat: 0, lon: 0.001 }), 121.6, 0.1),
+    'a thousandth of a degree north, or east on the equator, is about 121.6 yds');
+  const o = { lat: 37.722938, lon: -122.491412 }, p = B.gpsLocal(o, { lat: o.lat + 0.001, lon: o.lon + 0.001 });
+  eq([Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10], [96.3, 120.9], 'a fix in the map’s yards: east (x) and north (z) of its origin, as the map’s build script puts OSM’s points');
+  ok(near(Math.hypot(p.x, p.z), B.gpsYds(o, { lat: o.lat + 0.001, lon: o.lon + 0.001 }), 1.5), 'and the map’s yards agree with the distance between the fixes to within a yard or so');
+  // a green 20 yds square, its middle 100 yds north
+  const sq = [[-10, 90], [10, 90], [10, 110], [-10, 110]], mid = { x: 0, z: 100 };
+  eq(B.greenYds(sq, mid, { x: 0, z: 0 }), { front: 90, middle: 100, back: 110 }, 'front, middle and back along the line to the middle of the green');
+  const diag = B.greenYds(sq, mid, { x: -100, z: 0 });
+  ok(near(diag.front, Math.hypot(100, 100) - Math.hypot(10, 10), 1e-9) && near(diag.back, Math.hypot(100, 100) + Math.hypot(10, 10), 1e-9), 'from off to the side, it crosses the green corner to corner');
+  eq([B.greenYds(sq, mid, { x: 3, z: 104 }), B.greenYds(null, mid, { x: 0, z: 0 })], [null, null], 'on the green (or with no green to measure) there are none');
+  // the real courses: their maps say where they are, and the 1st green from the White tee is about its yardage
+  const CO = require('../js/courses.js'), GG = require('../js/game.js');
+  CO.list.forEach((c) => ok(c.map && c.map.origin && Math.abs(c.map.origin.lat) > 30 && Math.abs(c.map.origin.lon) > 100, c.name + ': the map keeps its origin, for GPS'));
+  const HP = CO.get('harding-park'), H1 = GG.buildHole(HP, 1, 'white'), y1 = B.greenYds(H1.green.poly, { x: H1.green.x, z: H1.green.z }, H1.start);
+  ok(y1.front < y1.middle && y1.middle < y1.back && near(y1.middle, 375, 12) && y1.back - y1.front > 15 && y1.back - y1.front < 50,
+    `Harding Park’s 1st from the White tee (375 yds): ${Math.round(y1.front)}, ${Math.round(y1.middle)} and ${Math.round(y1.back)} to the front, middle and back`);
+  // how far each club went: only shots measured with GPS, not a topped one, nor a drive with a penalty
+  const card = (n, par, tee, sec) => Object.assign({ n, par, putts: 2 }, tee ? { tee } : {}, sec ? { sec } : {});
+  const rounds = [{ id: 'r1', course: 'harding-park', cards: [
+    card(1, 4, { club: 'Driver', yds: 231, gps: 1, to: 'fairway' }), card(2, 4, { club: 'Driver', yds: 245, gps: 1, to: 'right' }),
+    card(3, 4, { club: 'Driver', yds: 280, to: 'fairway' }), card(4, 5, { club: '3w', yds: 205, gps: 1, to: 'left' }, { club: '5hy', yds: 172, gps: 1, to: 'fairway' }),
+    card(5, 4, { club: 'Driver', yds: 60, gps: 1, to: 'short' }), Object.assign(card(6, 4, { club: 'Driver', yds: 200, gps: 1, to: 'left', pen: 'water' }), { pen: 1 }),
+    card(7, 5, { club: 'Driver', yds: 238, gps: 1, to: 'fairway' }, { go: true, yds: 220, gps: 1 }), card(8, 3, { club: '7i', yds: 150, gps: 1 })] }];
+  const cy = B.clubYds(rounds);
+  eq(cy.map((x) => [x.club, x.n, Math.round(x.avg * 10) / 10, x.best]), [['Driver', 3, 238, 245], ['3w', 1, 205, 205], ['5hy', 1, 172, 172]],
+    'how far each club went on the course: the drives and lay-ups measured with GPS, longest first; not one tapped on the drawing, a topped one, one in the water or a par 3’s');
+  eq(B.clubYds([]), [], 'and nothing when nothing’s measured');
+  // the page keeps no position: the fix and the mark live in memory, and only yards are saved
+  const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'app.js'), 'utf8');
+  const gps = app.slice(app.indexOf('// ----- GPS on the hole page'), app.indexOf('// ----- How far each club goes on the course'));
+  ok(gps.length > 1000 && !/saveJSON|localStorage|sessionStorage|bkStore/.test(gps), 'the GPS part of the page never stores the phone’s position');
+  ok(/BK\.setSec\(c, \{ yds: d, gps: 1 \}\); else c\.tee = Object\.assign\(\{\}, c\.tee, \{ yds: d, gps: 1 \}\);/.test(app), 'a shot measured with GPS saves its yards and nothing else');
+  ok(/c\.tee && c\.tee\.gps \? undefined : yds/.test(app), 'a tap on the fairway drawing keeps a drive’s GPS yards');
+}

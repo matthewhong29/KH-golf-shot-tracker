@@ -101,6 +101,13 @@ function audit(W) {
   const browser = await chromium.launch();
   const found = {}; // rule -> what -> { where: [...], eg }: one line for each element, with an example
   const add = (rule, what, where, eg) => { found[rule] = found[rule] || {}; const f = (found[rule][what] = found[rule][what] || { where: [], eg }); if (f.where.indexOf(where) < 0) f.where.push(where); };
+  async function check(page, w, where) {
+    const r = await page.evaluate(audit, w);
+    if (r.scroll > 1) add('sideways scroll', `the page is ${r.scroll}px wider than the screen${r.overflow.length ? ': ' + r.overflow.slice(0, 2).join(', ') : ''}`, where);
+    r.small.forEach((x) => add('text under 16px', x[0], where, x[1]));
+    r.taps.forEach((x) => add('tap targets under 44px', x[0], where, x[1]));
+    r.contrast.forEach((x) => add('contrast under AA', x[0], where, x[1]));
+  }
   try {
     for (const w of WIDTHS) {
       for (const pid of PLAYERS) {
@@ -120,12 +127,16 @@ function audit(W) {
           // the Game tab with its hole planner open, so its map, counts and table are checked too
           if (tab === 'game' && await page.evaluate(() => { const b = document.querySelector('[data-action="gp-open"]'); if (b) b.click(); return !!b; })) await page.waitForTimeout(900);
           await page.evaluate(() => window.scrollTo(0, 0));
-          const r = await page.evaluate(audit, w);
-          const where = `${pid} ${tab} @${w}`;
-          if (r.scroll > 1) add('sideways scroll', `the page is ${r.scroll}px wider than the screen${r.overflow.length ? ': ' + r.overflow.slice(0, 2).join(', ') : ''}`, where);
-          r.small.forEach((x) => add('text under 16px', x[0], where, x[1]));
-          r.taps.forEach((x) => add('tap targets under 44px', x[0], where, x[1]));
-          r.contrast.forEach((x) => add('contrast under AA', x[0], where, x[1]));
+          await check(page, w, `${pid} ${tab} @${w}`);
+          // the Rounds tab with a round started at Harding Park: a hole's page, with GPS on (this
+          // browser shares no location, so it says how to allow it)
+          if (tab === 'rounds' && await page.evaluate(() => { const b = document.querySelector('[data-action="bk-new"]'); if (b) b.click(); return !!b; })) {
+            await page.waitForTimeout(300);
+            const steps = ['[data-action="bk-set"][data-k="course"][data-v="harding-park"]', '[data-action="bk-start"]', '[data-action="bk-gps"]'];
+            for (const sel of steps) { await page.evaluate((q) => { const b = document.querySelector(q); if (b) b.click(); }, sel); await page.waitForTimeout(sel === steps[1] ? 900 : 300); }
+            await page.evaluate(() => window.scrollTo(0, 0));
+            await check(page, w, `${pid} rounds (a hole) @${w}`);
+          }
         }
         await ctx.close();
       }

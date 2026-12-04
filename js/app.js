@@ -87,7 +87,7 @@
       rp: { club: 'All', idx: 0, speed: 1, view: 'tee', best: false },
       game: { setup: false, card: false, dir: null },
       plan: { open: false, hole: 1, club: null, off: 0 },
-      book: { setup: false, open: null, set: null, home: false, kept: null },
+      book: { setup: false, open: null, set: null, home: false, kept: null, gps: false },
       goalsEdit: false, goalsAll: false, goalSrc: 'me', practiceClub: null, check: {}, practiceView: 'range', rvFrame: {}, rvMarks: true,
       sessionsView: 'list', sessionId: null, newSession: false, addMode: null, editNotes: false,
       entry: { club: null, other: false, swing: '', target: null, dir: { curve_ft: null, offline_ft: null } },
@@ -160,6 +160,8 @@
     if (!players.some((p) => p.id === id)) return;
     askedFor = null;
     if (gmMo) gmMotionStop();
+    bkGpsStop();
+    bkG.mark = null;
     const tab = ui.tab;
     playerId = id;
     try { localStorage.setItem(LS + '.lastPlayer', id); } catch (e) { /* ignore */ }
@@ -1099,6 +1101,7 @@
     gmStop();
     // the phone's motion is only read on the Game tab
     if (gmMo && ui.tab !== 'game') gmMotionStop();
+    if (ui.tab !== 'rounds') bkGpsStop();
     renderHeader();
     renderGoals();
     renderBanner();
@@ -6597,7 +6600,12 @@
       if (r) { el.innerHTML = bkSummaryHtml(r); return; }
       ui.book.open = null;
     }
-    if (cur && !ui.book.home) { el.innerHTML = bkHoleHtml(cur); bkThumb(cur); bkClubsInView(); return; }
+    if (cur && !ui.book.home) {
+      el.innerHTML = bkHoleHtml(cur); bkThumb(cur); bkClubsInView();
+      if (ui.book.gps) { bkGpsStart(); bkGpsPaint(); } else bkGpsStop();
+      return;
+    }
+    bkGpsStop();
     el.innerHTML = bkMainHtml(s);
   }
   // The day a round was last changed (on this phone's clock), YYYY-MM-DD.
@@ -6650,6 +6658,7 @@
       ${full.length && full.length < done.length ? `<p class="hint">Rounds of fewer than ${BK_MIN_HOLES} holes aren’t in these numbers.</p>` : ''}
       <h2>Handicap index</h2>
       ${bkHcpHtml(done)}
+      ${bkClubYdsHtml(s.rounds.filter((r) => bkPlayed(r) > 0))}
       <h2>Your rounds</h2>
       <div class="bk-list">${done.map((r) => bkRowHtml(r, full.length > 0)).join('')}</div>
       <p class="hint bk-keep" id="bkSync">${bkSyncHtml(s, null)} <button type="button" class="link-btn" data-action="bk-export">Save a copy</button></p>`;
@@ -6974,11 +6983,12 @@
         <header class="bk-ph">
           <div class="bk-ph-n"><span class="bk-hk">Hole</span><span class="bk-hn">${c.n}</span></div>
           <div class="bk-ph-m" data-live="ph">
-            <p class="bk-par">Par ${c.par}</p>${C.isNum(c.yds) || BK.okHcp(c.hcp) ? `<p class="bk-yd">${[C.isNum(c.yds) ? `${c.yds} yds${r.teeName ? ` · ${esc(r.teeName)}` : ''}` : '', BK.okHcp(c.hcp) ? `Hcp ${c.hcp}` : ''].filter(Boolean).join(' · ')}</p>` : ''}
+            <p class="bk-par">Par ${c.par}</p>${C.isNum(c.yds) || BK.okHcp(c.hcp) ? `<p class="bk-yd">${[C.isNum(c.yds) ? `<span>${c.yds} yds${r.teeName ? ` · ${esc(r.teeName)}` : ''}</span>` : '', BK.okHcp(c.hcp) ? `<span>Hcp ${c.hcp}</span>` : ''].filter(Boolean).join(' · ')}</p>` : ''}
           </div>
           ${course ? '<canvas class="bk-thumb" aria-hidden="true"></canvas>' : ''}
         </header>
         ${def && def.note ? `<p class="bk-hnote">${esc(def.note)}</p>` : ''}
+        ${bkGpsHtml(r, c)}
         ${course ? '' : `<div class="bk-setpar"><div class="chips bk-pars" role="group" aria-label="Par">${[3, 4, 5].map((p) => bkPick('bk-par', p, 'Par ' + p, c.par === p)).join('')}</div>
           <label class="bk-hyds"><input type="number" inputmode="numeric" min="50" max="700" value="${C.isNum(c.yds) ? c.yds : ''}" placeholder="Yardage" data-input="bk-hyds" aria-label="The hole’s yardage"><span>yds</span></label>
           <label class="bk-hyds bk-hhcp"><span>Hcp</span><input type="number" inputmode="numeric" min="1" max="18" value="${BK.okHcp(c.hcp) ? c.hcp : ''}" placeholder="–" data-input="bk-hhcp" aria-label="The hole’s handicap on the scorecard (1 is the hardest)"></label></div>`}
@@ -7001,7 +7011,7 @@
   }
   function bkTeeHtml(r, c) {
     const t = c.tee || {}, clubs = bkClubs(), club = t.club || '', pen = BK.teePen(c) ? t.pen : null, sug = club ? null : bkTeeClub(r, c);
-    const res = t.to === 'short' ? 'Topped or short' : t.to ? `${t.to === 'fairway' ? 'In the fairway' : t.to === 'left' ? 'Missed left' : 'Missed right'}${C.isNum(t.yds) ? ` · ${t.yds} yds` : ''}` : '';
+    const res = bkShotRes(t);
     return `<section class="bk-sec" aria-labelledby="bkTeeH">
       <h4 id="bkTeeH">Off the tee</h4>
       ${sug ? `<p class="bk-hint">Tap the club you hit${C.isNum(sug.n) ? ` (${esc(sug.c)} on hole ${sug.n})` : ` (${esc(sug.c)}?)`}.</p>` : ''}
@@ -7016,11 +7026,18 @@
       </div>
     </section>`;
   }
+  // Where a drive or a lay-up finished and how far it went (by GPS, when he measured it).
+  function bkShotRes(t) {
+    const yds = C.isNum(t.yds) ? `${t.yds} yds${t.gps ? ' by GPS' : ''}` : '';
+    if (t.to === 'short') return 'Topped or short';
+    if (t.to) return `${t.to === 'fairway' ? 'In the fairway' : t.to === 'left' ? 'Missed left' : 'Missed right'}${yds ? ' · ' + yds : ''}`;
+    return t.gps && yds ? `${yds}: tap where it finished` : '';
+  }
   // A par 5's second shot: a lay-up (its club, and where it finished and how far it went, from a
   // tap on the drawing), or Went for the green, when the approach below was the second shot.
   function bkSecHtml(c) {
     const t = c.sec || {}, clubs = bkClubs(), club = t.club || '';
-    const res = t.to === 'short' ? 'Topped or short' : t.to ? `${t.to === 'fairway' ? 'In the fairway' : t.to === 'left' ? 'Missed left' : 'Missed right'}${C.isNum(t.yds) ? ` · ${t.yds} yds` : ''}` : '';
+    const res = bkShotRes(t);
     return `<section class="bk-sec" aria-labelledby="bkSecH">
       <h4 id="bkSecH">Second shot</h4>
       <div class="chips bk-go">${bkPick('bk-sgo', 1, 'Went for the green', t.go)}</div>
@@ -7131,6 +7148,115 @@
     });
   }
   // The hole from above, from its tee to its green, as in a yardage book (courses on the map).
+  // ----- GPS on the hole page: yards from the phone's position, which is never kept -----
+  // Turned on from the hole page (ui.book.gps; the phone asks to share its location the first
+  // time), it watches the position while that page is up and stops off it. On a mapped course
+  // it shows the yards to the front, the middle and the back of this hole's green (and puts
+  // the middle into the approach when he taps it); anywhere, Mark my ball and then walking to
+  // where it stopped measures the shot, saved as the drive or a par 5's second shot (tee.yds,
+  // sec.yds, with gps: 1). Only those yards are saved: bkG keeps the last fix and the mark in
+  // memory, and they go when the page closes.
+  const bkG = { watch: null, fix: null, err: null, mark: null, hole: null, loading: null };
+  const BK_GPS_ROUGH = 30, BK_GPS_MAX = 450, BK_GPS_NEAR = 700;
+  function bkGpsOk() { return !!(navigator.geolocation && navigator.geolocation.watchPosition); }
+  function bkGpsStart() {
+    if (bkG.watch != null || !bkGpsOk()) return;
+    try {
+      bkG.watch = navigator.geolocation.watchPosition((p) => {
+        bkG.fix = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy / 0.9144, at: Date.now() };
+        bkG.err = null;
+        bkGpsPaint();
+      }, (e) => {
+        bkG.err = e && e.code === 1 ? 'Location is off for this page. To use GPS, allow it in your phone’s settings for the browser, then turn GPS on again.'
+          : 'No GPS fix yet. Out in the open it usually takes a few seconds.';
+        if (e && e.code === 1) bkGpsStop();
+        bkGpsPaint();
+      }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 30000 });
+    } catch (e) { bkG.watch = null; }
+  }
+  function bkGpsStop() {
+    if (bkG.watch != null && bkGpsOk()) navigator.geolocation.clearWatch(bkG.watch);
+    bkG.watch = null;
+    bkG.fix = null;
+  }
+  // This hole's green on a mapped course: its outline and middle in the map's yards, and the
+  // map's origin (null on a course he typed in, or until the map is here: it's fetched then).
+  function bkGpsHole(r, c) {
+    if (!r || !c || !r.course || !COURSES || !GM || !COURSES.get(r.course)) return null;
+    const key = r.course + '|' + c.n + '|' + (r.tee || '');
+    if (bkG.hole && bkG.hole.key === key) return bkG.hole;
+    if (!COURSES.loaded(r.course)) {
+      if (bkG.loading !== r.course) { bkG.loading = r.course; COURSES.load(r.course).then(() => { bkG.loading = null; bkGpsPaint(); }, () => { bkG.loading = null; }); }
+      return null;
+    }
+    const course = COURSES.get(r.course), H = GM.buildHole(course, c.n, r.tee || course.tees[0].id);
+    if (!H || !course.map.origin) return null;
+    bkG.hole = { key, poly: H.green.poly, mid: { x: H.green.x, z: H.green.z }, origin: course.map.origin };
+    return bkG.hole;
+  }
+  // The yards to this hole's green from the last fix: { front, middle, back, ok } (ok: near
+  // enough, and a fix good enough, to use), { on: true } on the green, { far } miles off, or null.
+  function bkGpsGreen() {
+    const s = bkState(), r = bkCur(s), c = r && r.cards[r.idx], f = bkG.fix, g = bkGpsHole(r, c);
+    if (!f || !g) return null;
+    const y = BK.greenYds(g.poly, g.mid, BK.gpsLocal(g.origin, f));
+    if (!y) return { on: true };
+    if (y.middle > BK_GPS_NEAR) return { far: y.middle };
+    return Object.assign(y, { ok: f.acc <= BK_GPS_ROUGH });
+  }
+  function bkGpsHtml(r, c) {
+    if (!bkGpsOk()) return '';
+    const mapped = !!(r.course && COURSES && COURSES.get(r.course));
+    if (!ui.book.gps) {
+      return `<section class="bk-sec bk-gps-off"><button type="button" class="btn small" data-action="bk-gps">${icon('target')}<span>${mapped ? 'GPS yardages' : 'Measure with GPS'}</span></button>
+        <p class="bk-hint">${mapped ? 'The yards to the front, middle and back of the green, and how far your drives go,' : 'How far your drives go,'} from your phone’s location. Only the yards are kept, never where you were.</p></section>`;
+    }
+    const marked = bkG.mark && bkG.mark.rid === r.id && bkG.mark.n === c.n;
+    const saves = c.par >= 4 ? [['tee', 'Save as the drive']].concat(c.par === 5 && !(c.sec && c.sec.go) ? [['sec', 'Save as the second shot']] : []) : [];
+    return `<section class="bk-sec bk-gps" aria-labelledby="bkGpsH">
+      <div class="bk-gps-top"><h4 id="bkGpsH">GPS</h4><button type="button" class="btn small ghost" data-action="bk-gps-off">Turn off</button></div>
+      ${mapped ? `<div class="bk-fmb">
+        <div><span class="k">Front</span><span class="v" data-gps="front">–</span></div>
+        <div class="mid"><span class="k">Middle</span><span class="v" data-gps="middle">–</span></div>
+        <div><span class="k">Back</span><span class="v" data-gps="back">–</span></div></div>
+      <button type="button" class="btn small bk-gps-use" data-action="bk-gps-use" hidden><span>Use <span data-gps="use">–</span> yds for the ${c.par === 3 ? 'tee shot' : 'approach'}</span></button>` : ''}
+      <p class="bk-gps-s" data-gps="status">Finding you…</p>
+      <div class="bk-gps-m">${marked ? `<p class="bk-gps-d"><span data-gps="walk">–</span> from your mark</p>
+        <div class="row-actions">${saves.map(([k, l]) => `<button type="button" class="btn small primary" data-action="bk-gps-save" data-v="${k}">${l}</button>`).join('')}<button type="button" class="btn small ghost" data-action="bk-gps-mark">Mark again</button></div>`
+        : `<button type="button" class="btn small" data-action="bk-gps-mark">Mark my ball</button>
+        <p class="bk-hint">Mark it before you hit, then walk to where it stopped to see how far it went.</p>`}</div>
+    </section>`;
+  }
+  // The numbers brought up to date with each fix, in place (the buttons stay put under his thumb).
+  function bkGpsPaint() {
+    const box = $('#view-rounds .bk-gps');
+    if (!box) return;
+    const set = (k, v) => { const el = box.querySelector(`[data-gps="${k}"]`); if (el && el.textContent !== v) el.textContent = v; };
+    const f = bkG.fix, use = $('.bk-gps-use', box), y = bkGpsGreen();
+    let status = bkG.err || 'Finding you…';
+    if (f) status = f.acc > BK_GPS_ROUGH ? `Waiting for a better fix: accurate to about ${Math.round(f.acc)} yds now` : `Accurate to about ${Math.max(1, Math.round(f.acc))} yds`;
+    ['front', 'middle', 'back'].forEach((k) => set(k, y && y.ok ? String(Math.round(y[k])) : '–'));
+    if (y && y.on) status = 'On the green';
+    else if (y && y.far) status = `You’re ${y.far >= 1760 ? (y.far / 1760).toFixed(1) + ' miles' : Math.round(y.far) + ' yds'} from this green: the yards show once you’re on the hole`;
+    else if (f && !y && box.querySelector('[data-gps="middle"]') && bkG.loading) status = 'Loading the course map…';
+    if (use) { use.hidden = !(y && y.ok); if (y && y.ok) set('use', String(Math.round(y.middle))); }
+    const r = bkCur(bkState()), m = bkG.mark;
+    if (f && m && r && m.rid === r.id) set('walk', gmYds(BK.gpsYds(m, f)));
+    set('status', status);
+  }
+
+  // ----- How far each club goes on the course (the shots he measured with GPS) -----
+  function bkClubYdsHtml(rounds) {
+    const list = BK.clubYds(rounds);
+    if (!list.length) return '';
+    const pools = GM ? gmPools() : {}, high = list.some((x) => x.courses.some((id) => { const c = id && COURSES ? COURSES.get(id) : null; return c && c.altitudeFt > 3000; }));
+    return `<h2>Your clubs on the course</h2><div class="card bk-cy">
+      <p class="note">How far your drives and second shots went, measured with GPS on the hole pages, next to how far each club usually goes at the range.</p>
+      <table class="bk-cy-t"><thead><tr><th scope="col">Club</th><th scope="col">On the course</th><th scope="col">Longest</th><th scope="col">Range</th></tr></thead>
+      <tbody>${list.map((x) => { const p = pools[x.club]; return `<tr><th scope="row">${esc(x.club)}<span>${plural(x.n, 'shot')}</span></th><td>${Math.round(x.avg)}</td><td>${x.best}</td><td>${p ? Math.round(GM.planYds(p)) : '–'}</td></tr>`; }).join('')}</tbody></table>
+      <p class="hint">On the course is the average, to where the ball stopped, roll and all, so Range is the club’s typical total too (carry and roll), from your recent range sessions.${high ? ' At Edgewood the ball goes about 7% farther in the thin air.' : ''}</p></div>`;
+  }
+
   function bkThumb(r) {
     const cv = $('.bk-thumb');
     if (!cv || !r.course || !COURSES || !GM || !FL) return;
@@ -7251,7 +7377,7 @@
     const t = Object.assign({}, c.tee);
     t.to = to;
     t.x = C.isNum(x) ? x : null;
-    if (yds !== undefined) t.yds = yds;
+    if (yds !== undefined) { t.yds = yds; delete t.gps; }
     c.tee = t;
   }
   // Where the approach finished: on the green (no chips or bunker shot needed) or off it
@@ -7330,7 +7456,7 @@
       const p = bkTap(b, e, BK_FW.w, BK_FW.h);
       if (!p) return;
       const x = bkClamp((p.x - BK_FW.w / 2) / (BK_FW.w / 2), -1, 1), yds = Math.round(bkClamp((BK_FW.tee - p.y) / ((BK_FW.tee - BK_FW.top) / BK_FW.yds), 0, BK_FW.yds) / 5) * 5;
-      bkEdit((c, r) => bkSetDrive(c, r, BK.driveZone(x), x, yds));
+      bkEdit((c, r) => bkSetDrive(c, r, BK.driveZone(x), x, c.tee && c.tee.gps ? undefined : yds));
     },
     'bk-tzone'(b) {
       const v = b.dataset.v;
@@ -7344,20 +7470,44 @@
       const p = bkTap(b, e, BK_FW.w, BK_FW.h);
       if (!p) return;
       const x = bkClamp((p.x - BK_FW.w / 2) / (BK_FW.w / 2), -1, 1), yds = Math.round(bkClamp((BK_FW.tee - p.y) / ((BK_FW.tee - BK_FW.top) / BK_FW.yds), 0, BK_FW.yds) / 5) * 5;
-      bkEdit((c) => BK.setSec(c, { to: BK.driveZone(x), x, yds }));
+      bkEdit((c) => BK.setSec(c, Object.assign({ to: BK.driveZone(x), x }, c.sec && c.sec.gps ? {} : { yds })));
     },
     'bk-szone'(b) {
       const v = b.dataset.v;
       bkEdit((c) => {
         const t = c.sec || {};
         if (t.to === v) BK.setSec(c, { to: null, x: null });
-        else BK.setSec(c, Object.assign({ to: v, x: v === 'left' ? -0.62 : v === 'right' ? 0.62 : v === 'fairway' ? 0 : null }, v === 'short' ? { yds: null } : {}));
+        else BK.setSec(c, Object.assign({ to: v, x: v === 'left' ? -0.62 : v === 'right' ? 0.62 : v === 'fairway' ? 0 : null }, v === 'short' ? { yds: null, gps: null } : {}));
       });
     },
     'bk-sclub'(b) { bkEdit((c) => BK.setSec(c, { club: (c.sec || {}).club === b.dataset.v ? null : b.dataset.v })); },
     'bk-sgo'() { bkEdit((c) => BK.setSec(c, { go: !(c.sec && c.sec.go) })); },
     'bk-tclub'(b) { bkEdit((c) => { c.tee = Object.assign({}, c.tee, { club: (c.tee || {}).club === b.dataset.v ? null : b.dataset.v }); }); },
     'bk-tpen'(b) { bkEdit((c) => BK.setTeePen(c, b.dataset.v)); },
+    'bk-gps'() { ui.book.gps = true; bkG.err = null; renderRounds(); },
+    'bk-gps-off'() { ui.book.gps = false; bkG.mark = null; bkGpsStop(); renderRounds(); },
+    'bk-gps-mark'() {
+      const s = bkState(), r = bkCur(s), f = bkG.fix;
+      if (!r) return;
+      if (!f || f.acc > BK_GPS_ROUGH) { toast('Waiting for a good GPS fix'); return; }
+      bkG.mark = { lat: f.lat, lon: f.lon, rid: r.id, n: r.cards[r.idx].n };
+      renderRounds();
+    },
+    'bk-gps-save'(b) {
+      const s = bkState(), r = bkCur(s), f = bkG.fix, m = bkG.mark, k = b.dataset.v;
+      if (!r || !m || !f) return;
+      const d = Math.round(BK.gpsYds(m, f));
+      if (d < 5) { toast('You’re still at your mark: walk to the ball first'); return; }
+      if (d > BK_GPS_MAX) { toast(`That’s ${d} yds: mark your ball again before the shot`); return; }
+      bkG.mark = null;
+      bkEdit((c) => { if (k === 'sec') BK.setSec(c, { yds: d, gps: 1 }); else c.tee = Object.assign({}, c.tee, { yds: d, gps: 1 }); });
+      toast(`${k === 'sec' ? 'Second shot' : 'Drive'}: ${d} yds`);
+    },
+    'bk-gps-use'() {
+      const y = bkGpsGreen();
+      if (!y || !y.ok) return;
+      bkEdit((c) => { c.app = Object.assign({}, c.app, { yds: Math.round(y.middle) }); });
+    },
     'bk-ayds'(b) {
       const d = +b.dataset.d;
       bkEdit((c) => { const y = bkAppYds(c); c.app = Object.assign({}, c.app, { yds: Math.max(0, (C.isNum(y) ? y : c.par === 3 ? 150 : 140) + d) }); });
