@@ -118,6 +118,7 @@ function audit(W) {
         const page = await ctx.newPage();
         let tab = 'load';
         page.on('pageerror', (e) => add('console errors', e.message.split('\n')[0], `${pid} ${tab} @${w}`));
+        page.on('dialog', (d) => d.accept()); // picking up on a hole asks first
         page.on('console', (m) => { if (m.type() === 'error' && !BLOCKED.test((m.location() || {}).url || '') && !BLOCKED.test(m.text())) add('console errors', m.text().split('\n')[0].slice(0, 160), `${pid} ${tab} @${w}`); });
         await page.goto(`${BASE}?player=${pid}#stats`, { waitUntil: 'load' });
         await page.waitForTimeout(1200);
@@ -128,6 +129,35 @@ function audit(W) {
           if (tab === 'game' && await page.evaluate(() => { const b = document.querySelector('[data-action="gp-open"]'); if (b) b.click(); return !!b; })) await page.waitForTimeout(900);
           await page.evaluate(() => window.scrollTo(0, 0));
           await check(page, w, `${pid} ${tab} @${w}`);
+          // a game together on one hole (a par 3): whose turn it is, the hole, its scores and the game over
+          if (tab === 'game') {
+            await page.waitForFunction(() => [...document.querySelectorAll('[data-action="tg-who"]')].filter((b) => !b.disabled).length >= 2, null, { timeout: 4000 }).catch(() => {});
+            const click = (q) => page.evaluate((x) => { const b = document.querySelector(x); if (b && !b.disabled) b.click(); return !!b && !b.disabled; }, q);
+            for (const q of ['[data-action="gm-set"][data-k="holes"][data-v="one"]', '[data-action="gm-set"][data-k="one"][data-v="3"]']) { await click(q); await page.waitForTimeout(200); }
+            if (await click('[data-action="tg-start"]')) {
+              await page.waitForTimeout(600);
+              await page.evaluate(() => window.scrollTo(0, 0));
+              await check(page, w, `${pid} game (together: whose turn) @${w}`);
+              for (let k = 0; k < 4 && !(await page.$('.tg-hole')); k++) {
+                await click('[data-action="tg-go"]');
+                await page.waitForTimeout(600);
+                if (!k) { await page.evaluate(() => window.scrollTo(0, 0)); await check(page, w, `${pid} game (together: a hole) @${w}`); }
+                await click('.gm-skip:not([hidden])');
+                await page.waitForTimeout(200);
+                await click('[data-action="gm-pickup"]');
+                await page.waitForTimeout(200);
+                await click('[data-action="gm-next"]');
+                await page.waitForTimeout(300);
+              }
+              await click('[data-action="tg-card"]');
+              await page.waitForTimeout(150);
+              await page.evaluate(() => window.scrollTo(0, 0));
+              await check(page, w, `${pid} game (together: the hole’s scores) @${w}`);
+              await click('[data-action="tg-next"]');
+              await page.waitForTimeout(300);
+              await check(page, w, `${pid} game (together: game over) @${w}`);
+            } else add('console errors', 'a game together didn’t start', `${pid} game @${w}`);
+          }
           // the Rounds tab with a round started at Harding Park: a hole's page, with GPS on (this
           // browser shares no location, so it says how to allow it)
           if (tab === 'rounds' && await page.evaluate(() => { const b = document.querySelector('[data-action="bk-new"]'); if (b) b.click(); return !!b; })) {

@@ -82,3 +82,58 @@ section('Game: the hole planner (his real shots laid on a hole from its tee)');
   ok(/class="card gp">[\s\S]*?\$\{GM_MAP_CREDIT\}/.test(app) && /gmSetupHtml\(st, pools, round\); gpMount\(\);/.test(app) && /gmResize\(\); gpResize\(\);/.test(app),
     'the planner credits OpenStreetMap and USGS like every map, and draws once the setup page is up (and again on a resize)');
 }
+
+section('Game: playing together (pass the phone, each player with their own clubs)');
+{
+  const CO = require('../js/courses.js'), HP = CO.get('harding-park');
+  const holes = HP.holes.map((h) => ({ n: h.n, hcp: h.hcp })), sumOf = (o) => Object.keys(o).reduce((t, k) => t + o[k], 0);
+  // strokes go to the hardest holes first, by the card's handicap row
+  const five = GG.strokesOn(holes, 5), hard5 = HP.holes.filter((h) => h.hcp <= 5).map((h) => h.n).sort((a, b) => a - b);
+  eq([sumOf(five), Object.keys(five).filter((n) => five[n] === 1).map(Number).sort((a, b) => a - b)], [5, hard5], 'five strokes over 18: one on each of the five hardest holes');
+  const twenty = GG.strokesOn(holes, 20), two = HP.holes.filter((h) => h.hcp <= 2).map((h) => h.n);
+  ok(sumOf(twenty) === 20 && two.every((n) => twenty[n] === 2) && HP.holes.every((h) => twenty[h.n] >= 1), 'twenty strokes: one on every hole, and a second on the two hardest');
+  const front = GG.strokesOn(holes.filter((h) => h.n <= 9), 3), f3 = HP.holes.filter((h) => h.n <= 9).sort((a, b) => a.hcp - b.hcp).slice(0, 3).map((h) => h.n);
+  ok(sumOf(front) === 3 && f3.every((n) => front[n] === 1), 'over the front nine, its three hardest holes get three strokes');
+  eq([sumOf(GG.strokesOn(holes, 0)), sumOf(GG.strokesOn(holes, -4)), sumOf(GG.strokesOn(holes, 'x'))], [0, 0, 0], 'no strokes, or nonsense, gives none');
+  // three players over three holes: a par 4, a par 3 and a par 5
+  const shot = (from, to, lie, extra) => Object.assign({ kind: 'real', club: '7i', from, to, lie, result: 'ok', penalty: 0 }, extra || {});
+  const card = (n, par, score, shots) => ({ n, par, yds: 300, shots: shots || [], strokes: score, penalties: 0, done: true, score, picked: false });
+  const round = (cards) => ({ v: 1, course: 'harding-park', tee: 'white', idx: 0, seed: 7, cards });
+  const P = [
+    { strokes: 0, round: round([card(1, 4, 5, [shot([0, 0], [0, 250], 'fairway')]), card(3, 3, 3, [shot([0, 0], [0, 150], 'green', { pinFt: 20 })]), card(4, 5, 6, [shot([0, 0], [0, 200], 'water', { result: 'water', penalty: 1 })])]) },
+    { strokes: 0, round: round([card(1, 4, 5, [shot([0, 0], [0, 270], 'rough')]), card(3, 3, 4, [shot([0, 0], [0, 150], 'green', { pinFt: 12 })]), card(4, 5, 6, [shot([0, 0], [0, 280], 'fairway')])]) },
+    { strokes: 1, round: round([card(1, 4, 6, [shot([0, 0], [0, 240], 'fairway', { result: 'tree' })]), card(3, 3, 4, [shot([0, 0], [0, 140], 'bunker')]), card(4, 5, 6, [shot([0, 0], [0, 230], 'fairway')])]) }
+  ];
+  const m = GG.matchOf(P, HP), h = m.holes;
+  eq(h.map((x) => x.skin.to), [-1, 0, 2], 'skins: a tie on the 1st carries it, the 3rd goes to the one lowest score, the 4th to a net score');
+  eq([h[1].skin.worth, h[2].skin.worth, m.carry], [2, 1, 0], 'the 3rd is worth two skins, with the one carried over');
+  eq(h[2].strokes, [0, 0, 1], 'the third player’s stroke is on the hardest of the three holes (the 4th, its handicap 1)');
+  eq([h[0].drive && h[0].drive.i, h[0].drive && Math.round(h[0].drive.v), h[1].drive, h[2].drive && h[2].drive.i], [0, 250, null, 1],
+    'longest drive: in the fairway only (a tree on the way still counts), none on a par 3, none after the water');
+  eq([h[1].pin && h[1].pin.i, h[1].pin && h[1].pin.v, h[0].pin], [1, 12, null], 'closest to the pin: the tee shot on the green nearest the pin, on par 3s only');
+  eq(m.totals.map((t) => [t.gross, t.net, t.toPar, t.skins, t.pins, t.drives]), [[14, 14, 2, 2, 0, 1], [15, 15, 3, 0, 1, 1], [16, 15, 4, 1, 0, 0]], 'each player’s totals: strokes, net, to par, skins and contests');
+  eq([m.bestDrive.i, Math.round(m.bestDrive.v), m.bestDrive.n, m.bestPin.i, m.bestPin.n, m.done], [1, 280, 4, 1, 3, true], 'the longest drive and the closest shot of the game');
+  eq([GG.matchLeaders(m, 'stroke'), GG.matchLeaders(m, 'skins')], [[0], [0]], 'the leader: the fewest strokes, or the most skins');
+  // a tie on the last hole: its skins go to nobody, and a tie at the top is a tie
+  const tied = GG.matchOf([{ strokes: 0, round: round([card(1, 4, 4), card(3, 3, 3)]) }, { strokes: 0, round: round([card(1, 4, 4), card(3, 3, 3)]) }], HP);
+  eq([tied.carry, tied.holes[1].skin.worth, GG.matchLeaders(tied, 'stroke'), GG.matchLeaders(tied, 'skins')], [2, 2, [0, 1], [0, 1]], 'ties all the way: two skins left over, and everyone leads');
+  // only the holes everyone has finished count
+  const part = [{ strokes: 0, round: round([card(1, 4, 4), card(3, 3, 3)]) }, { strokes: 0, round: round([card(1, 4, 5), Object.assign(card(3, 3, 2), { done: false, score: null })]) }];
+  const pm = GG.matchOf(part, HP);
+  eq([pm.holes.length, pm.done, pm.totals[0].gross, pm.totals[0].skins], [1, false, 4, 1], 'a hole still being played isn’t counted yet');
+  // the honour, and the contests' rules
+  eq([GG.honourOf([0, 1, 2], [5, 4, 4]), GG.honourOf([2, 0, 1], [4, 4, 4])], [[1, 2, 0], [2, 0, 1]], 'the honour: the lowest score on the last hole, a tie keeping the order played');
+  eq([GG.pinOf(card(3, 3, 1, [shot([0, 0], [0, 150], 'holed', { result: 'holed' })])), GG.pinOf(card(3, 3, 4, [shot([0, 0], [0, 150], 'green', { pinFt: 9, penalty: 1 })])), GG.pinOf(card(1, 4, 4, [shot([0, 0], [0, 150], 'green', { pinFt: 9 })]))],
+    [0, null, null], 'a hole in one is closest of all; a penalty or a longer hole has no closest to the pin');
+  eq([GG.driveOf(card(1, 4, 4, [shot([0, 0], [0, 260], 'fairway', { result: 'ob', penalty: 1 })])), GG.driveOf(card(1, 4, 4, [shot([0, 0], [0, 260], 'bunker')])), Math.round(GG.driveOf(card(1, 4, 4, [shot([0, 0], [30, 40], 'green')])))],
+    [null, null, 50], 'out of bounds or in the sand is no drive; one on a short par 4’s green is, measured over the ground');
+  // the page: each turn plays that player's own clubs, bag and hand, and his data is only read
+  const app = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
+  const inRound = app.slice(app.indexOf('  function gmClubs() {'), app.indexOf('  // ----- The round -----'));
+  ok(!/\bdata\.(clubs|equipment|sessions|yardageChart)\b/.test(inRound) && /gmD\(\)\.equipment/.test(inRound), 'everything a hole does uses the golfer whose turn it is (gmD), never the page’s player');
+  ok(/function gmHand\(\) \{ if \(gm && gm\.who\) return gm\.who\.hand;/.test(app) && /saveJSON\(st && st\.tg \? TG_KEY : key\('game'\), st\)/.test(app), 'his hand is his own, and a game together is saved as the phone’s, not one player’s');
+  const tgData = app.slice(app.indexOf('  function tgData(id) {'), app.indexOf('  function tgHand(id)'));
+  ok(tgData.length > 100 && !/saveJSON|saveLocal|setItem/.test(tgData), 'another player’s data is read from this phone, never written');
+  ok(/if \(gm\.who && gm\.card\.par === 3 && !gm\.card\.shots\.length\) stroke\.pinFt = /.test(app), 'a par 3’s tee shot keeps how far from the pin it finished, in a game together only');
+  ok(/with: m\.players\.filter\(\(q\) => q !== p\)\.map\(\(q\) => q\.name\)/.test(app) && /' · with ' \+ andList\(w\)/.test(app), 'each player’s rounds say who they played with');
+}

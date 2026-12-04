@@ -85,7 +85,7 @@
     return Object.assign({
       tab: savedTab(), scope: null, dispClub: 'All', progClub: null, progMetric: 'carry_yds', progCmp: 'auto', gapView: 'map', lzCmp: '', lzClub: 'All', statClub: null, openTip: null,
       rp: { club: 'All', idx: 0, speed: 1, view: 'tee', best: false },
-      game: { setup: false, card: false, dir: null },
+      game: { setup: false, card: false, dir: null, tg: null },
       plan: { open: false, hole: 1, club: null, off: 0 },
       book: { setup: false, open: null, set: null, home: false, kept: null, gps: false },
       goalsEdit: false, goalsAll: false, goalSrc: 'me', practiceClub: null, check: {}, practiceView: 'range', rvFrame: {}, rvMarks: true,
@@ -102,8 +102,8 @@
   // changed in a session from the data file } (C.applyEdits shows it on top of the file's copy).
   function emptyLocal() { return { sessions: [], edits: {}, hidden: [], player: null, baselineSessionId: null, goals: emptyGoals() }; }
   // This device's edits, checked over, so a corrupt or hand-edited copy can't break the page.
-  function loadLocal() {
-    const d = loadJSON(key('local'));
+  function loadLocal(k) {
+    const d = loadJSON(k || key('local'));
     const l = d && typeof d === 'object' && Array.isArray(d.sessions) ? Object.assign(emptyLocal(), d) : emptyLocal();
     const obj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
     l.sessions = l.sessions.filter((s) => obj(s) && s.id != null && s.id !== '')
@@ -3382,7 +3382,7 @@
   function gmPools() { return GM.playPools(data.sessions, data.equipment, data.yardageChart, (list) => C.recentSessions(list)); }
   function gmClamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function gmState() { const st = loadJSON(key('game')); return st && typeof st === 'object' ? st : {}; }
-  function gmStore(st) { if (!saveJSON(key('game'), st)) toast('Couldn’t save the round on this phone'); }
+  function gmStore(st) { if (!saveJSON(st && st.tg ? TG_KEY : key('game'), st)) toast('Couldn’t save the round on this phone'); }
   function gmCourse(id) { return COURSES ? COURSES.get(id) || COURSES.list[0] : null; }
   // The settings for the next round. The real swing is the way to play now: settings
   // saved before it existed (v < 2) move from the swing meter to it.
@@ -3400,8 +3400,15 @@
     set.v = 2;
     return set;
   }
-  function gmHand() { const st = gm ? gm.st : gmState(); return st.last && st.last.hand === 'L' ? 'L' : 'R'; }
+  function gmHand() { if (gm && gm.who) return gm.who.hand; const st = gm ? gm.st : gmState(); return st.last && st.last.hand === 'L' ? 'L' : 'R'; }
+  // Whose shots these are: in a game together, the player whose turn it is (his clubs, his bag,
+  // his sessions); otherwise the player whose page this is.
+  function gmD() { return gm && gm.who ? gm.who.data : data; }
   function gmTeeName(course, id) { const t = course.tees.find((x) => x.id === id); return t ? t.name : cap(id); }
+  function gmHolesOf(set, course) {
+    const all = course.holes.map((h) => h.n);
+    return set.holes === 'front' ? all.filter((n) => n <= 9) : set.holes === 'back' ? all.filter((n) => n >= 10) : set.holes === 'one' ? [+set.one] : all;
+  }
   // The saved round, if it's one this page can carry on with: a known course and tees, and
   // holes with their shots. Anything else is set aside rather than breaking the tab.
   function gmRound(st) {
@@ -3421,8 +3428,13 @@
   // and a new one can start, rather than leaving the tab blank.
   function renderGame() {
     try { renderGameNow(); } catch (e) {
-      const st = gmState();
-      if (st.round) {
+      const st = gmState(), t = tgState();
+      if (tgShowing && t.match) {
+        gmStop();
+        t.match = null; tgStore(t);
+        toast('The game together couldn’t be read, so it was set aside');
+        try { renderGameNow(); return; } catch (e2) { /* fall through */ }
+      } else if (st.round) {
         gmStop();
         delete st.round; gmStore(st);
         toast('The saved round couldn’t be read, so it was set aside');
@@ -3434,8 +3446,12 @@
   function renderGameNow() {
     const el = $('#view-game');
     if (!GM || !COURSES || !FL) { el.innerHTML = '<div class="card"><p class="empty">The game didn’t load. Reload the page to try again.</p></div>'; return; }
-    const st = gmState(), pools = gmPools(), round = gmRound(st);
-    if (!round || ui.game.setup) { el.innerHTML = gmSetupHtml(st, pools, round); gpMount(); return; }
+    const st = gmState(), pools = gmPools(), round = gmRound(st), t = tgState(), m = tgMatch(t);
+    // A game together shows when it was picked, or when it's under way and a round alone isn't.
+    const going = !!round && round.cards.some((c) => !c.done);
+    tgShowing = !!m && !ui.game.setup && (ui.game.tg === true || (ui.game.tg == null && !m.over && !going));
+    if (tgShowing) { renderTogether(el, t, m); return; }
+    if (!round || ui.game.setup) { el.innerHTML = gmSetupHtml(st, pools, round); gpMount(); tgFetchAll(); return; }
     if (round.cards.every((c) => c.done)) { el.innerHTML = gmOverHtml(round); return; }
     if (!COURSES.loaded(round.course)) { gmLoadCourse(el, round.course); return; }
     el.innerHTML = gmPlayHtml(round);
@@ -3468,7 +3484,8 @@
   function gmPrefetch() {
     if (!COURSES) return;
     const st = gmState(), last = st.last && COURSES.get(st.last.course) ? st.last.course : COURSES.list[0].id;
-    [st.round && st.round.course, last].forEach((id) => { if (id) COURSES.prefetch(id); });
+    const tm = tgState().match;
+    [st.round && st.round.course, tm && tm.course, last].forEach((id) => { if (id && COURSES.get(id)) COURSES.prefetch(id); });
   }
 
   // ----- Before a round: the course, tees, holes and how shots are played -----
@@ -3482,12 +3499,13 @@
     const plays = allChart ? 'Each club plays its yardage chart numbers' : charted.length ? 'Each club plays your real shots, or your yardage chart’s numbers' : 'Each club plays your real shots';
     const live = set.mode === 'live' || !clubs.length, mode = live ? 'live' : set.mode, lefty = set.hand === 'L';
     const t = round ? GM.totals(round) : null, next = round ? round.cards.find((c) => !c.done) : null;
+    const tgs = tgState(), tm = tgMatch(tgs), tgGoing = tm && !tm.over ? tgGoingHtml(tm) : '';
     const going = round && next ? `<div class="card">
         <div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title">Round in progress</h3></div>
         <p class="note">${esc(gmCourse(round.course).name)}, ${esc(gmTeeName(gmCourse(round.course), round.tee))} tees: hole ${next.n} is next${t.played ? `, ${GM.toParText(t.toPar)} after ${plural(t.played, 'hole')}` : ''}.</p>
         <div class="row-actions"><button class="btn" data-action="gm-continue">Carry on</button></div></div>` : '';
-    return `${going}
-      <h2>${round && next ? 'Or start a new round' : 'Play a round'}</h2>
+    return `${going}${tgGoing}
+      <h2>${(round && next) || tgGoing ? 'Or start a new round' : 'Play a round'}</h2>
       <div class="card gm-setup">
         <div class="gm-hero"><div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title">${esc(course.name)}</h3></div>
         ${COURSES.list.length > 1 ? `<div class="chips gm-courses" role="group" aria-label="Course">${COURSES.list.map((c) => gmChip('course', c.id, esc(c.name), set.course)).join('')}</div>` : ''}
@@ -3514,6 +3532,7 @@
         <p class="gm-src">Pars and yardages come from the course scorecard, and the holes from OpenStreetMap’s map of the course: its fairways, greens, tee boxes and bunkers, ${esc(course.water)} and the boundary. The trees are placed between the holes. The most a hole can cost is double par.</p>
         ${GM_MAP_CREDIT}
       </div>
+      <div id="tgBox">${tgSetupHtml(tgs, set, course)}</div>
       <div id="gpBox">${gpHtml(set, course, pools)}</div>
       ${gmHistoryHtml(st, course, round)}`;
   }
@@ -3528,7 +3547,8 @@
     const known = (r) => COURSES.get(r.course);
     const MODE_WORDS = { swing: 'real swing', meter: 'swing meter', live: 'from the range' };
     const modesText = (r) => { const m = Array.isArray(r.modes) && r.modes.length ? r.modes : [r.mode]; return m.length === 1 && m[0] === 'swing' ? '' : ' · ' + m.map((x) => MODE_WORDS[x] || x).join(' and '); };
-    return `<h2>Your rounds</h2><div class="card"><ul class="plain gm-rounds">${hist.slice(0, 8).map((r) => `<li><span>${esc(C.fmtDate(r.date, { short: true }))} · ${esc(known(r) ? known(r).name : 'Another course')} · ${esc(r.label || plural(r.holes, 'hole'))} · ${esc(known(r) ? gmTeeName(known(r), r.tee) : cap(String(r.tee || '')))}${esc(modesText(r))}</span>
+    const withText = (r) => { const w = Array.isArray(r.with) ? r.with.filter((x) => typeof x === 'string' && x) : []; return w.length ? ' · with ' + andList(w) : ''; };
+    return `<h2>Your rounds</h2><div class="card"><ul class="plain gm-rounds">${hist.slice(0, 8).map((r) => `<li><span>${esc(C.fmtDate(r.date, { short: true }))} · ${esc(known(r) ? known(r).name : 'Another course')} · ${esc(r.label || plural(r.holes, 'hole'))} · ${esc(known(r) ? gmTeeName(known(r), r.tee) : cap(String(r.tee || '')))}${esc(modesText(r))}${esc(withText(r))}</span>
       <span class="sc">${r.strokes} (${GM.toParText(r.toPar)})</span></li>`).join('')}</ul>
       ${bestTees.length ? `<p class="hint">Best 18 holes at ${esc(course.name)}: ${bestTees.map((id) => { const b = best[id]; return `${id ? esc(gmTeeName(course, id)) + ' tees ' : ''}${b.strokes} (${GM.toParText(b.toPar)}) on ${esc(C.fmtDate(b.date, { short: true }))}`; }).join('; ')}.</p>` : ''}${erase}</div>`;
   }
@@ -3807,10 +3827,10 @@
   }
 
   // ----- During a round -----
-  function gmPlayHtml(round) {
+  function gmPlayHtml(round, who, m) {
     const course = gmCourse(round.course), card = round.cards[round.idx], def = course.holes.find((h) => h.n === card.n), t = GM.totals(round);
     return `<div class="gm-top">
-        <div class="gm-title"><h2>Hole ${card.n} <span class="gm-par">· par ${card.par} · ${card.yds} yds</span></h2>
+        <div class="gm-title"><h2>${who ? `<span class="gm-who">${esc(who.name)}</span>` : ''}Hole ${card.n} <span class="gm-par">· par ${card.par} · ${card.yds} yds</span></h2>
           <span class="gm-total">${t.played ? `${GM.toParText(t.toPar)} after ${plural(t.played, 'hole')}` : `${esc(gmTeeName(course, round.tee))} tees`}</span></div>
         <p class="gm-note">${esc(def ? def.note : '')}</p>
       </div>
@@ -3825,9 +3845,9 @@
         <div class="row-actions gm-actions">
           <button type="button" class="btn small ghost" data-action="gm-card" aria-expanded="${!!ui.game.card}">Scorecard</button>
           <button type="button" class="btn small ghost" data-action="gm-pickup">Pick up</button>
-          <button type="button" class="btn small ghost" data-action="gm-quit">End round</button>
+          <button type="button" class="btn small ghost" data-action="${who ? 'tg-quit' : 'gm-quit'}">${who ? 'End game' : 'End round'}</button>
         </div>
-        <div class="gm-scorecard"${ui.game.card ? '' : ' hidden'}>${ui.game.card ? gmScorecardHtml(round) : ''}</div>
+        <div class="gm-scorecard"${ui.game.card ? '' : ' hidden'}>${ui.game.card ? (who && m ? tgCardHtml(m, tgSum(m)) : gmScorecardHtml(round)) : ''}</div>
         ${GM_MAP_CREDIT}
       </div>`;
   }
@@ -3853,7 +3873,7 @@
         <div class="row-actions"><button class="btn block" data-action="gm-new">${icon('flag')}<span>Play again</span></button></div></div>`;
   }
 
-  function gmMount(st, round, pools) {
+  function gmMount(st, round, pools, who) {
     gmStop();
     const box = $('#game'), canvas = $('.gm-canvas', box), ctx = canvas && canvas.getContext ? canvas.getContext('2d') : null;
     if (!ctx) { $('.gm-controls', box).innerHTML = '<p class="empty">This phone can’t draw the hole.</p>'; return; }
@@ -3863,14 +3883,15 @@
     if (round.mode === 'meter' && !(round.v2 >= 2)) round.mode = 'swing';
     round.v2 = 2;
     if (!GM_MODE_OK[round.mode] || (round.mode !== 'live' && !Object.keys(pools).length)) round.mode = 'live';
-    gm = { st, round, card, course, H, pin, pools, box, canvas, ctx, phase: 'aim', aim: null, club: null, busy: false, raf: 0, meter: null, meterEl: null, pad: null, lastSwing: null, bgs: new Map() };
+    gm = { st, round, card, course, H, pin, pools, who: who || null, box, canvas, ctx, phase: 'aim', aim: null, club: null, busy: false, raf: 0, meter: null, meterEl: null, pad: null, lastSwing: null, bgs: new Map() };
     if (!card.done && !round.ball) round.ball = { x: H.start.x, z: H.start.z, lie: 'tee' };
     gm.ball = round.ball || { x: pin.x, z: pin.z, lie: 'green' };
     gmSize();
     canvas.addEventListener('click', gmCanvasTap);
     if (card.done) { gm.phase = 'holed'; gm.ballHidden = true; gmView(); gmControls(); gmDraw(); return; }
     gmNewSpot();
-    if (!card.strokes && !card.intro && !REDUCED) gmIntro();
+    // In a game together the hole's flyover plays once, for the first to play it.
+    if (!card.strokes && !card.intro && !(who && who.seen) && !REDUCED) gmIntro();
   }
   function gmStop() {
     if (!gm) return;
@@ -3899,8 +3920,8 @@
     const withShots = GM.clubList(gm.pools).map((p) => p.club);
     if (gm.round.mode !== 'live') return withShots;
     const all = new Set(withShots);
-    Object.keys(data.clubs || {}).forEach((c) => all.add(c));
-    const bag = data.equipment && data.equipment.bag;
+    Object.keys(gmD().clubs || {}).forEach((c) => all.add(c));
+    const bag = gmD().equipment && gmD().equipment.bag;
     if (bag && typeof bag === 'object' && !Array.isArray(bag)) Object.keys(bag).forEach((c) => all.add(c));
     return C.sortClubs(Array.from(all).filter((c) => GM_CLUB_RE.test(c)));
   }
@@ -3920,7 +3941,7 @@
   // The slope of his stance toward `at`. A tee box is level (the 6-yd heights only see the hill
   // round it, as on a green), so a tee shot has none.
   function gmSlopeTo(at) { return gmLie() === 'tee' ? null : GM.slopeAt(gm.H.ground, gm.ball.x, gm.ball.z, GM.headingTo(gm.ball, at)); }
-  function gmLieSlope(at) { return GM.lieSlope(gmSlopeTo(at || gmAimPoint()), gm.club, gmHand(), data.equipment); }
+  function gmLieSlope(at) { return GM.lieSlope(gmSlopeTo(at || gmAimPoint()), gm.club, gmHand(), gmD().equipment); }
   function gmSuggest() {
     const list = gmClubs(), d = GM.playsLike(GM.dist(gm.ball, gm.pin), gmRise(gm.pin), 46) / (gm.H.air || 1);
     const withShots = {};
@@ -3981,7 +4002,7 @@
     if (gm.round.mode !== 'swing' || !pool || gmPutting()) return null;
     const type = gmShotType(), d = gmPlays(at), k = gm.club + ':' + type + '@' + gm.ball.x.toFixed(1) + ',' + gm.ball.z.toFixed(1) + ':' + Math.round(d) + ':' + Math.round(GM.headingTo(gm.ball, at) * 20) + ':' + gmHand() + (gm.round.easy ? 'e' : '');
     gm.shapes = gm.shapes || new Map();
-    if (!gm.shapes.has(k)) gm.shapes.set(k, GM.shapeAllowance(pool, GM.strokeFor(pool, d, gmLie(), type), gmLie(), { hand: gmHand(), easy: gm.round.easy, equip: data.equipment, slope: gmSlopeTo(at), type }));
+    if (!gm.shapes.has(k)) gm.shapes.set(k, GM.shapeAllowance(pool, GM.strokeFor(pool, d, gmLie(), type), gmLie(), { hand: gmHand(), easy: gm.round.easy, equip: gmD().equipment, slope: gmSlopeTo(at), type }));
     return gm.shapes.get(k);
   }
   // A new spot for the ball (a new hole, or after a shot): pick the club and the view.
@@ -4200,7 +4221,7 @@
   function gmLabel() {
     const b = gm.ball, d = GM.dist(b, gm.pin), where = (GM_WHERE[b.lie] || GM.LIE_WORDS[b.lie] || '').toLowerCase();
     let s = `Hole ${gm.card.n} from above. The ball is ${where || 'in play'}, ${gmPutting() ? gmFtText(d * 3) + ' from the hole' : gmYds(d) + ' from the pin'}.`;
-    if (gm.phase === 'aim') s += ` Aiming ${gmYds(GM.dist(b, gmAimPoint()))} with the ${C.clubName(gm.club, data.clubs).toLowerCase()}.`;
+    if (gm.phase === 'aim') s += ` Aiming ${gmYds(GM.dist(b, gmAimPoint()))} with the ${C.clubName(gm.club, gmD().clubs).toLowerCase()}.`;
     gm.canvas.setAttribute('aria-label', s);
     gm.canvas.classList.toggle('aim', gm.phase === 'aim');
   }
@@ -4209,7 +4230,7 @@
     if (card.done) return `Hole ${card.n}: ${card.picked ? 'picked up' : plural(card.score, 'stroke')}`;
     const where = GM_WHERE[b.lie] || GM.LIE_WORDS[b.lie] || '';
     const far = gmPutting() || b.lie === 'green' ? `${gmFtText(d * 3)} from the hole` : `${gmYds(d)} to the pin`;
-    const slope = gmPutting() || b.lie === 'green' ? '' : GM.slopeWords(GM.lieSlope(gmSlopeTo(gm.pin), gm.club || '7i', gmHand(), data.equipment));
+    const slope = gmPutting() || b.lie === 'green' ? '' : GM.slopeWords(GM.lieSlope(gmSlopeTo(gm.pin), gm.club || '7i', gmHand(), gmD().equipment));
     return [`Shot ${card.strokes + 1}`, where + (slope ? ', ' + slope : ''), far, card.penalties ? plural(card.penalties, 'penalty stroke') : ''].filter(Boolean).join(' · ');
   }
 
@@ -4244,7 +4265,7 @@
   function gmLiveHtml() {
     const lie = gmLie(), f = GM.LIE[lie], dir = ui.game.dir;
     const lieNote = f && f.dist < 1 ? ` From the ${lie === 'trees' ? 'trees it’s a low punch, about 40%' : lie === 'bunker' ? 'sand it goes about 20%' : 'rough it goes about 10%'} shorter than on the range.` : '';
-    const typed = `<p class="hint">Hit your ${esc(C.clubName(gm.club, data.clubs).toLowerCase())} at the range, then type in what the screen shows.${lieNote}</p>
+    const typed = `<p class="hint">Hit your ${esc(C.clubName(gm.club, gmD().clubs).toLowerCase())} at the range, then type in what the screen shows.${lieNote}</p>
       <div class="grid2">
         <div class="field"><label for="gmCarry">Carry (yds)</label><input id="gmCarry" type="number" inputmode="decimal" min="1"></div>
         <div class="field"><label for="gmTotal">Total (yds)</label><input id="gmTotal" type="number" inputmode="decimal" placeholder="if shown"></div>
@@ -4272,11 +4293,13 @@
     if (gm.phase === 'holed') {
       const card = gm.card, r = gm.round, t = GM.totals(r), nxt = r.cards[r.idx + 1];
       const name = card.picked ? 'Picked up' : GM.scoreName(card.score, card.par);
+      const tm = gm.who ? tgMatch(gm.st) : null, up = tm ? tgCurrent(tm) : null;
+      const go = gm.who ? (up ? `Pass the phone to ${esc(up.name)}` : `See hole ${card.n}’s scores`) : nxt ? `Next: hole ${nxt.n}` : 'See your round';
       hit.innerHTML = '';
       box.innerHTML = `<div class="gm-done"><span class="big">${esc(name)}</span>
         <span class="s">${card.picked ? `Double par: ${card.score}` : plural(card.score, 'stroke')} on hole ${card.n} · ${GM.toParText(t.toPar)} after ${plural(t.played, 'hole')}</span>
         ${gmSwingSummary(card.shots, 'this hole')}
-        <button type="button" class="btn block" data-action="gm-next">${nxt ? `Next: hole ${nxt.n}` : 'See your round'}</button></div>`;
+        <button type="button" class="btn block" data-action="gm-next">${go}</button></div>`;
       $('[data-action="gm-pickup"]', gm.box).disabled = true;
       lvAfterControls();
       return;
@@ -4299,7 +4322,7 @@
     }
     const sugg = gm.suggClub || gmSuggest();
     hit.innerHTML = gm.round.mode === 'live' ? gmLiveHtml() : real ? gmPadHtml('swing') : gmMeterHtml('swing');
-    box.innerHTML = `<div class="gm-label"><span>Club</span>${sugg ? `<span class="sg">Suggested: ${esc(C.clubName(sugg, data.clubs).toLowerCase())}</span>` : ''}</div>
+    box.innerHTML = `<div class="gm-label"><span>Club</span>${sugg ? `<span class="sg">Suggested: ${esc(C.clubName(sugg, gmD().clubs).toLowerCase())}</span>` : ''}</div>
       ${gmClubChips()}
       ${gmShotChips()}
       <div class="gm-aimrow">
@@ -4326,7 +4349,7 @@
     const air = gm.H.air || 1;
     const climb = Math.abs(rise) >= 1.5 ? `plays ${Math.round(plays * air)}, ${Math.round(Math.abs(rise) * 3)} ft ${rise > 0 ? 'uphill' : 'downhill'}` : '';
     let sub = '';
-    if (gm.round.mode === 'live') sub = pool ? `Your ${C.clubName(gm.club, data.clubs).toLowerCase()} usually goes about ${Math.round(GM.planYds(pool) * air)}` : 'Tap the map to aim';
+    if (gm.round.mode === 'live') sub = pool ? `Your ${C.clubName(gm.club, gmD().clubs).toLowerCase()} usually goes about ${Math.round(GM.planYds(pool) * air)}` : 'Tap the map to aim';
     else if (pool) {
       const type = gmShotType(), sc = GM.strokeScale(type, pool), p = GM.strokeFor(pool, plays, gmLie(), type), full = gmReach(gm.club) * (type === 'normal' ? 1 : GM.planReach(type, pool)) * sc;
       const what = GM.ownStroke(type) ? GM.SHOTS[type].name.toLowerCase() + ' stroke' : 'swing';
@@ -5066,13 +5089,13 @@
       gmMsgHtml('Practice stroke', `A stroke like that rolls about ${gmFtText(r.rep.len)}${r.holed ? ', and it would drop' : ''}.`, gmPuttReportHtml(r.rep, ft, true));
       return;
     }
-    const out = GM.swingShot(gm.pools[gm.club], sw, { lie: gmLie(), easy: gm.round.easy, hand: gmHand(), still: true, slope: gmSlopeTo(gmAimPoint()), equip: data.equipment, type: gmShotType() });
+    const out = GM.swingShot(gm.pools[gm.club], sw, { lie: gmLie(), easy: gm.round.easy, hand: gmHand(), still: true, slope: gmSlopeTo(gmAimPoint()), equip: gmD().equipment, type: gmShotType() });
     const r = out.rep, side = Math.round(Math.abs(r.side));
     gmPadWord(r, 'practice');
     gmMsgHtml(`Practice swing · ${r.shape}`, `A swing like that: ${Math.round(r.carry * (gm.H.air || 1))} yds carry${side >= 1 ? `, ${gmYds(side)} ${r.side < 0 ? 'left' : 'right'}` : ', on line'}.`, gmSwingReportHtml(r, true));
   }
   function gmRealSwing(sw) {
-    const rnd = gmRnd(), lie = gmLie(), out = GM.swingShot(gm.pools[gm.club], sw, { lie, rnd, easy: gm.round.easy, hand: gmHand(), slope: gmSlopeTo(gmAimPoint()), equip: data.equipment, type: gmShotType() });
+    const rnd = gmRnd(), lie = gmLie(), out = GM.swingShot(gm.pools[gm.club], sw, { lie, rnd, easy: gm.round.easy, hand: gmHand(), slope: gmSlopeTo(gmAimPoint()), equip: gmD().equipment, type: gmShotType() });
     if (!out) { gmPadCancel(); return; }
     gmPadWord(out.rep, out.rep.mis ? out.rep.shape.toLowerCase() + ', ' + GM_MIS_WORD[out.rep.mis].toLowerCase() : out.rep.shape.toLowerCase());
     gmPlay(out.shot, { kind: 'real', rep: out.rep, power: sw.power, rnd, lie });
@@ -5133,12 +5156,12 @@
   function gmRealShotLine(rep) {
     const r = rep.real;
     if (!r || r.made) return '';
-    const sess = gmSessionOf(r), name = C.clubName(rep.club, data.clubs).toLowerCase();
+    const sess = gmSessionOf(r), name = C.clubName(rep.club, gmD().clubs).toLowerCase();
     if (r.chart) return `${rep.mis ? 'A mis-hit with' : 'Struck like'} your ${name} on your yardage chart${rep.mis ? '' : `: ${C.fmtRaw(Math.round(r.carry_yds))} yds carry`}.`;
     return `${rep.mis ? 'A mis-hit like' : 'Struck like'} your ${name}${sess ? ` on ${C.fmtDate(sess.date, { short: true })}` : ''}${r.time ? ` at ${r.time}` : ''}: ${C.fmtRaw(r.carry_yds)} yds carry.`;
   }
   function gmSwingReportHtml(rep, practice) {
-    const name = C.clubName(rep.club, data.clubs).toLowerCase();
+    const name = C.clubName(rep.club, gmD().clubs).toLowerCase();
     const rows = [
       ['Tempo', `${GM.ratioText(rep.ratio)} <span class="w">(goal ${GM.goalText(rep.target)})</span>`],
       ['Back', `${Math.round(rep.depth * 100)}%${rep.depth > 1.02 ? ' <span class="w">(past full)</span>' : ''}`],
@@ -5266,7 +5289,7 @@
     const set = lvSettings(), paused = lv.reader.paused(), marked = !!set.boxes.carry;
     const last = lv.last ? `<span class="s">Last: ${esc(LIVE.readingText(lv.last, set.units))}</span>` : '';
     const say = !marked ? 'Mark the numbers to start reading.' : paused ? 'Paused: shots on the screen aren’t played.'
-      : gm && !gmPutting() && gm.phase !== 'holed' ? `Hit your ${C.clubName(gm.club, data.clubs).toLowerCase()}. It plays as soon as its numbers show.` : 'Watching the screen.';
+      : gm && !gmPutting() && gm.phase !== 'holed' ? `Hit your ${C.clubName(gm.club, gmD().clubs).toLowerCase()}. It plays as soon as its numbers show.` : 'Watching the screen.';
     return `<div class="gm-lv on" id="gmLv">
       <canvas class="gm-lv-thumb" id="gmLvThumb" width="176" height="132" aria-hidden="true"></canvas>
       <div class="gm-lv-txt" aria-live="polite"><span class="gm-lv-t">${paused ? 'Paused' : marked ? '<span class="dot" aria-hidden="true"></span>Reading the screen' : 'Window shared'}</span><span class="s">${esc(say)}</span>${last}</div>
@@ -5579,7 +5602,7 @@
   }
   function gmPlay(shot, info) {
     const from = gm.ball, aim = gmAimPoint();
-    const res = GM.playShot(gm.H, from, aim, shot, { pin: gm.pin, equip: data.equipment, rnd: info.rnd });
+    const res = GM.playShot(gm.H, from, aim, shot, { pin: gm.pin, equip: gmD().equipment, rnd: info.rnd });
     if (!res) { toast('That shot needs a carry'); gmMeterReset(); return; }
     const pick = info.pick, rep = info.rep, real = pick ? pick.shot : rep ? rep.real : null;
     const stroke = {
@@ -5588,6 +5611,7 @@
       grade: pick ? pick.grade : rep ? (rep.mis ? 'mishit' : null) : null, real: real && real.id && !real.made && !(pick && pick.made) ? real.id : null, track: res.track
     };
     if (rep) stroke.sw = gmSwingRecord(rep);
+    if (gm.who && gm.card.par === 3 && !gm.card.shots.length) stroke.pinFt = r1(GM.dist(res.rest, gm.pin) * 3);
     const type = info.type || (rep && rep.type);
     if (type && !GM.plainShot(type)) stroke.type = type;
     gmCommit(stroke, res.next, res.result === 'holed');
@@ -5614,7 +5638,7 @@
   let gmClipOff = false;
   function gmClipOK() { return !!GC && !gmClipOff && GC.supported(); }
   const GM_CLIP_LIE = { tee: 'tee', fairway: 'fairway', fringe: 'fringe', green: 'green', rough: 'rough', trees: 'trees', bunker: 'bunker' };
-  function gmLoft(club) { const b = data.equipment && data.equipment.bag, e = b && b[club]; return e && C.isNum(e.loft_deg) ? e.loft_deg : null; }
+  function gmLoft(club) { const b = gmD().equipment && gmD().equipment.bag, e = b && b[club]; return e && C.isNum(e.loft_deg) ? e.loft_deg : null; }
   function gmHexRGB(h) { const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(h || ''); return m ? [1, 2, 3].map((i) => parseInt(m[i], 16)) : null; }
   // What the clip needs from the shot: its speed, launch and start line (from the flight
   // when the screen didn't give them), how full the swing was, and any mis-hit.
@@ -5680,7 +5704,7 @@
     const me = gm, skip = $('.gm-skip', gm.box);
     gm.phase = 'clip';
     if (skip) skip.hidden = false;
-    gm.canvas.setAttribute('aria-label', `Your swing with the ${C.clubName(club, data.clubs).toLowerCase()}, close up and in slow motion`);
+    gm.canvas.setAttribute('aria-label', `Your swing with the ${C.clubName(club, gmD().clubs).toLowerCase()}, close up and in slow motion`);
     gm.canvas.classList.remove('aim');
     let t = 0, last = 0, slow = 0, n = 0;
     const end = () => {
@@ -5748,9 +5772,9 @@
     gm.raf = requestAnimationFrame(tick);
   }
   const GM_MADE = { thin: ['A thin mis-hit', 'it came off low and ran'], fat: ['A fat mis-hit', 'it came up well short'], toe: ['Off the toe', 'a weak mis-hit'], shank: ['A shank', 'it shot off to the side'] };
-  function gmSessionOf(shot) { return data.sessions.find((s) => C.sessionShots(s).indexOf(shot) >= 0) || null; }
+  function gmSessionOf(shot) { return gmD().sessions.find((s) => C.sessionShots(s).indexOf(shot) >= 0) || null; }
   function gmAfterShot(res, info, shot) {
-    const card = gm.card, name = C.clubName(shot.club, data.clubs);
+    const card = gm.card, name = C.clubName(shot.club, gmD().clubs);
     const flown = `${Math.round(res.carry)} carry${Math.abs(res.total - res.carry) >= 1 ? `, ${Math.round(res.total)} total` : ''}`;
     const title = (info.kind === 'meter' ? GM.timingWord(info.e) + ' · ' : info.kind === 'real' ? info.rep.shape + ' · ' : info.screen ? 'Off the screen · ' : 'From the range · ') + `${name} · ${flown}`;
     const nb = res.next, d = nb ? GM.dist(nb, gm.pin) : 0;
@@ -5857,6 +5881,11 @@
   function gmFinish(r) {
     if (r.finished) return;
     r.finished = true;
+    if (gm && gm.who) {
+      const m = tgMatch(gm.st);
+      if (m && m.players.every((p) => p.round.cards.every((c) => c.done))) tgSave(gm.st, m);
+      return;
+    }
     const t = GM.totals(r);
     gm.st.history = [{ date: todayISO(), course: r.course, tee: r.tee, holes: t.holes, label: r.label || '', strokes: t.strokes, par: t.par, toPar: t.toPar, mode: r.mode, modes: gmModesOf(r), scores: r.cards.map((c) => c.score) }]
       .concat(gm.st.history || []).slice(0, 20);
@@ -5884,8 +5913,7 @@
           .concat(st.history || []).slice(0, 20);
       }
     }
-    const all = course.holes.map((h) => h.n);
-    const holes = set.holes === 'front' ? all.filter((n) => n <= 9) : set.holes === 'back' ? all.filter((n) => n >= 10) : set.holes === 'one' ? [+set.one] : all;
+    const holes = gmHolesOf(set, course);
     const mode = Object.keys(pools).length ? set.mode : 'live';
     st.round = GM.newRound(course, { tee: set.tee, holes, mode, easy: set.easy, date: todayISO() });
     st.round.v2 = 2;
@@ -5923,6 +5951,351 @@
     gmSize();
     gmView();
     gmDraw();
+  }
+
+  // ----- Playing together: pass the phone, a hole at a time -----
+  // Two to four players play the course, tees and holes picked above on one phone, each with his
+  // own clubs (his range shots, his bag, the way he swings): one plays the whole hole, then hands
+  // the phone on. Each has a round of his own (the cards a round alone has) on the same pins, and
+  // GolfGame.matchOf sums them up: stroke play or skins, the strokes each player gets (by the
+  // card's handicap row), closest to the pin on the par 3s and the longest drive on the others.
+  // The game is this phone's, not one player's: LS.together = { tg: 1, last (the setup), match,
+  // history }. match: { v: 1, course, tee, label, game, players: [{ id, name, hand, strokes,
+  // round }], order (who plays the hole, in turn: the honour first), hole (its card's index),
+  // ready (the player who took the phone for it), over, saved }. Another player's clubs come from
+  // his data file as this phone last had it, with his changes made here: read, never written.
+  const TG_KEY = LS + '.together', TG_MAX = 4;
+  const TG_GAMES = [['stroke', 'Stroke play'], ['skins', 'Skins']];
+  const tgTried = new Set(), tgMemo = new Map();
+  let tgShowing = false;
+  function tgState() { const t = loadJSON(TG_KEY); return Object.assign(t && typeof t === 'object' && !Array.isArray(t) ? t : {}, { tg: 1 }); }
+  function tgStore(t) { gmStore(t); }
+  function tgName(id) { const p = players.find((x) => x.id === id); return p ? p.name : cap(id); }
+  function tgGameName(g) { return g === 'skins' ? 'Skins' : 'Stroke play'; }
+  // The game in progress (or just over), if this page can carry on with it: a known course, and
+  // every player's round in shape on the same holes. Anything else is set aside.
+  function tgMatch(t) {
+    const m = t && t.match;
+    if (!m || typeof m !== 'object' || m.v !== 1 || !COURSES || !COURSES.get(m.course) || !Array.isArray(m.players) || m.players.length < 2) return null;
+    if (!m.players.every((p) => p && typeof p.id === 'string' && typeof p.name === 'string' && gmRound({ round: p.round }))) return null;
+    const holes = m.players[0].round.cards.map((c) => c.n).join();
+    if (!m.players.every((p) => p.round.cards.map((c) => c.n).join() === holes && p.round.tee === m.players[0].round.tee)) return null;
+    const n = m.players[0].round.cards.length;
+    if (!(Number.isInteger(m.hole) && m.hole >= 0 && m.hole < n)) m.hole = 0;
+    if (!Array.isArray(m.order) || m.order.length !== m.players.length || !m.players.every((p, i) => m.order.indexOf(i) >= 0)) m.order = m.players.map((p, i) => i);
+    m.players.forEach((p) => { if (!Number.isInteger(p.strokes) || p.strokes < 0) p.strokes = 0; });
+    return m;
+  }
+  function tgSum(m) { return GM.matchOf(m.players, gmCourse(m.course)); }
+  // Who's up on the hole: the first in turn who hasn't finished it (none once all have).
+  function tgCurrent(m) { const i = m.order.find((k) => !m.players[k].round.cards[m.hole].done); return i === undefined ? null : m.players[i]; }
+  // A player's data from this phone: his data file as last loaded here (on his page, or for a
+  // game together) with his changes made here on top, merged the way his own page merges them.
+  function tgData(id) {
+    if (id === playerId) return data;
+    let b = null, l = null;
+    try { b = localStorage.getItem(LS + '.' + id + '.bundle'); l = localStorage.getItem(LS + '.' + id + '.local'); } catch (e) { return null; }
+    if (!b) return null;
+    const k = b.length + ':' + (l || '').length, hit = tgMemo.get(id);
+    if (hit && hit.k === k && hit.b === b && hit.l === l) return hit.d;
+    let file = null;
+    try { file = JSON.parse(b); } catch (e) { file = null; }
+    if (!file || !Array.isArray(file.sessions)) return null;
+    const lo = C.reconcileLocal(file.sessions, loadLocal(LS + '.' + id + '.local')).local;
+    const d = {
+      clubs: Object.assign({}, file.clubs || {}, lo.clubs || {}), equipment: file.equipment || null, yardageChart: C.yardageChart(file.yardage_chart),
+      sessions: C.mergeLocalSessions(file.sessions, lo).map((x) => Object.assign({}, x.s, { _source: x.source })), file
+    };
+    tgMemo.set(id, { k, b, l, d });
+    return d;
+  }
+  function tgHand(id) { const g = loadJSON(LS + '.' + id + '.game'); return g && g.last && g.last.hand === 'L' ? 'L' : 'R'; }
+  // A player in the game: his clubs as the game plays them (GolfGame.playPools: his recent shots).
+  function tgWho(p) {
+    const d = tgData(p.id);
+    if (!d) return null;
+    const pools = p.id === playerId ? gmPools() : GM.playPools(d.sessions, d.equipment, d.yardageChart, (list) => C.recentSessions(list));
+    return { id: p.id, name: p.name, hand: p.hand === 'L' ? 'L' : 'R', data: d, pools };
+  }
+  // The other players' data files, fetched once each time the page opens, so the game plays their
+  // newest shots and a player whose file isn't on this phone yet can join. A copy from the
+  // service worker (no signal) only fills in for one this phone doesn't have.
+  function tgFetch(id, done) {
+    const p = players.find((x) => x.id === id);
+    if (!p || id === playerId || tgTried.has(id)) return;
+    tgTried.add(id);
+    fetch(p.file, { cache: 'no-cache' }).then((r) => {
+      if (!r.ok) return null;
+      const copy = !!r.headers.get('X-Offline-Copy');
+      return r.json().then((d) => ({ d, copy }));
+    }).then((got) => {
+      if (!got || !got.d || !Array.isArray(got.d.sessions)) return;
+      const k = LS + '.' + id + '.bundle', old = loadJSON(k);
+      if ((got.copy && old) || JSON.stringify(old) === JSON.stringify(got.d)) return;
+      saveJSON(k, got.d);
+      if (done) done();
+    }).catch(() => { /* no signal: this phone's copy, if it has one */ });
+  }
+  function tgFetchAll() { players.forEach((p) => tgFetch(p.id, () => { if (ui.tab === 'game' && $('#tgBox')) tgRefresh(); })); }
+  // His unofficial handicap index from his real rounds (the Rounds tab), or null.
+  function tgIndex(id) {
+    if (!BK) return null;
+    let s = id === playerId ? bkState() : loadJSON(LS + '.' + id + '.book');
+    if (!s || typeof s !== 'object' || !Array.isArray(s.rounds)) s = { rounds: [], pending: {}, gone: [], goneAt: {} };
+    if (id !== playerId) { const d = tgData(id), f = d && d.file; if (f) s = Object.assign({}, s, BK.mergeRounds(s, f.stat_book_rounds, f.stat_book_deleted)); }
+    const done = s.rounds.filter((r) => r && Array.isArray(r.cards) && bkPlayed(r) > 0 && (r.done || r.id !== s.cur));
+    try { return BK.handicap(done).index; } catch (e) { return null; }
+  }
+  // The players picked (in the players' order), those whose clubs this phone has.
+  function tgPicked(t) {
+    const want = t.last && Array.isArray(t.last.players) ? t.last.players : players.map((p) => p.id);
+    return players.filter((p) => want.indexOf(p.id) >= 0 && tgData(p.id)).map((p) => p.id).slice(0, TG_MAX);
+  }
+  // The strokes each player gets: what was set here, or, once every player has a handicap index,
+  // the difference from the lowest (for 18 holes, and in proportion for fewer). The game's
+  // courses have no rating or slope, so an index counts as it is.
+  function tgStrokes(t, ids, holes) {
+    const set = t.last && t.last.strokes && typeof t.last.strokes === 'object' ? t.last.strokes : {};
+    const idx = ids.map(tgIndex), all = ids.length > 0 && idx.every((v) => v !== null), ch = idx.map((v) => (v === null ? 0 : Math.round(v * holes / 18)));
+    const low = all ? Math.min.apply(null, ch) : 0;
+    return ids.map((id, k) => (Number.isInteger(set[id]) && set[id] >= 0 ? set[id] : all ? ch[k] - low : 0));
+  }
+  function tgSetupHtml(t, set, course) {
+    const ids = tgPicked(t), game = t.last && t.last.game === 'skins' ? 'skins' : 'stroke', holes = gmHolesOf(set, course).length, strokes = tgStrokes(t, ids, holes);
+    const missing = players.filter((p) => !tgData(p.id)).map((p) => p.name);
+    const chips = players.map((p) => `<button type="button" class="chip" data-action="tg-who" data-v="${esc(p.id)}" aria-pressed="${ids.indexOf(p.id) >= 0}"${tgData(p.id) ? '' : ' disabled'}>${esc(p.name)}</button>`).join('');
+    const rows = ids.map((id, k) => {
+      const who = tgWho({ id, name: tgName(id), hand: tgHand(id) }), n = who ? Object.keys(who.pools).length : 0, idx = tgIndex(id), nm = tgName(id);
+      const chart = who && n && Object.keys(who.pools).every((c) => who.pools[c].chart);
+      const sub = [n ? (chart ? 'Yardage chart' : plural(n, 'club')) : 'No range shots yet: types in shots at the range', idx !== null ? `Index ${bkIdx(idx)}` : '', who && who.hand === 'L' ? 'Left-handed' : ''].filter(Boolean).join(' · ');
+      return `<li><span class="tg-nm">${esc(nm)}<span class="sub">${esc(sub)}</span></span>
+        <span class="bk-step"><button type="button" class="bk-sb" data-action="tg-str" data-v="${esc(id)}" data-d="-1" aria-label="${esc(nm)}’s strokes: one fewer"${strokes[k] > 0 ? '' : ' disabled'}>−</button>
+        <output aria-label="${esc(nm)}’s strokes">${strokes[k]}</output><button type="button" class="bk-sb" data-action="tg-str" data-v="${esc(id)}" data-d="1" aria-label="${esc(nm)}’s strokes: one more"${strokes[k] < 54 ? '' : ' disabled'}>+</button></span></li>`;
+    }).join('');
+    return `<h2>Play together</h2>
+      <div class="card tg-setup">
+        <p class="note">Pass the phone: each player plays a hole with their own clubs, then hands it on. Everyone plays the course, tees and holes above, with the same pins.</p>
+        <div class="field"><span class="label" id="tgWhoL">Who’s playing</span>
+          <div class="chips" role="group" aria-labelledby="tgWhoL">${chips}</div>
+          ${missing.length ? `<p class="hint">${esc(andList(missing))}: not on this phone yet. Open the page with a signal to load their shots.</p>` : ''}</div>
+        <div class="field"><span class="label" id="tgGameL">Game</span>
+          <div class="chips" role="group" aria-labelledby="tgGameL">${TG_GAMES.map(([v, l]) => `<button type="button" class="chip" data-action="tg-game" data-v="${v}" aria-pressed="${v === game}">${l}</button>`).join('')}</div>
+          <p class="hint">${game === 'skins' ? 'Each hole is worth a skin, won by the one lowest score. A tie carries it on to the next hole.' : 'The fewest strokes wins, after taking off the strokes each player gets.'}</p></div>
+        ${ids.length ? `<div class="field"><span class="label">Strokes each player gets</span><ul class="plain tg-list">${rows}</ul>
+          <p class="hint">They come off the hardest holes first, by the scorecard’s handicap row. Once everyone has a handicap index (Rounds tab), they start at the difference.</p></div>` : ''}
+        <p class="hint">On every hole: closest to the pin on the par 3s (tee shots on the green) and the longest drive on the par 4s and 5s (in the fairway).</p>
+        <div class="row-actions"><button type="button" class="btn block primary" data-action="tg-start"${ids.length >= 2 ? '' : ' disabled'}>${icon('flag')}<span>Tee off together</span></button></div>
+        ${ids.length >= 2 ? '' : '<p class="hint">Pick two or more players.</p>'}
+        ${tgPastHtml(t)}
+      </div>`;
+  }
+  // The last few games together: who won, and everyone's score.
+  function tgPastHtml(t) {
+    const h = (Array.isArray(t.history) ? t.history : []).filter((g) => g && Array.isArray(g.players) && g.players.length).slice(0, 3);
+    if (!h.length) return '';
+    const won = (g) => { const w = Array.isArray(g.won) ? g.won : []; return w.length === 1 ? `${w[0]} won` : w.length ? `${andList(w)} tied` : ''; };
+    return `<h4 class="tg-h">Games together</h4><ul class="plain gm-rounds">${h.map((g) => `<li><span>${esc(C.fmtDate(g.date, { short: true }))} · ${esc(COURSES.get(g.course) ? COURSES.get(g.course).name : 'Another course')} · ${esc(g.label || plural(g.holes, 'hole'))} · ${esc(tgGameName(g.game).toLowerCase())}</span>
+      <span class="sc">${esc(won(g))}</span>
+      <span class="tg-ps">${esc(g.players.map((p) => `${p.name} ${p.strokes}${g.game === 'skins' ? ` (${plural(p.skins || 0, 'skin')})` : ''}`).join(' · '))}</span></li>`).join('')}</ul>`;
+  }
+  function tgGoingHtml(m) {
+    const course = gmCourse(m.course), card = m.players[0].round.cards[m.hole], cur = tgCurrent(m);
+    return `<div class="card">
+        <div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title">Game together in progress</h3></div>
+        <p class="note">${esc(andList(m.players.map((p) => p.name)))} at ${esc(course.name)}, ${esc(gmTeeName(course, m.tee))} tees: ${esc(tgGameName(m.game).toLowerCase())}, ${cur ? `${esc(cur.name)} is up on hole ${card.n}` : `hole ${card.n} is done`}.</p>
+        <div class="row-actions"><button class="btn" data-action="tg-continue">Carry on</button></div></div>`;
+  }
+  // The setup's card again (a player, the game or the strokes changed), keeping the page where it is.
+  function tgRefresh() {
+    const box = $('#tgBox');
+    if (!box) return;
+    const spot = focusSpot(document.activeElement), st = gmState(), set = gmSettings(st, gmPools());
+    box.innerHTML = tgSetupHtml(tgState(), set, gmCourse(set.course));
+    keepFocus(spot);
+  }
+  function tgStart() {
+    const st = gmState(), set = gmSettings(st, gmPools()), course = gmCourse(set.course), t = tgState(), ids = tgPicked(t);
+    if (ids.length < 2) { toast('Pick two or more players'); return; }
+    const old = tgMatch(t);
+    if (old && !old.over) {
+      if (!window.confirm('Start a new game together? The one being played ends.')) return;
+      tgSave(t, old);
+    }
+    const holes = gmHolesOf(set, course), seed = Math.floor(Math.random() * 1e9), strokes = tgStrokes(t, ids, holes.length);
+    const label = set.holes === 'one' ? `Hole ${+set.one}` : GM_HOLES[set.holes] || '';
+    const ps = ids.map((id, k) => {
+      const p = { id, name: tgName(id), hand: tgHand(id), strokes: strokes[k] }, who = tgWho(p);
+      const mode = who && Object.keys(who.pools).length ? set.mode : 'live';
+      p.round = Object.assign(GM.newRound(course, { tee: set.tee, holes, mode, easy: set.easy, date: todayISO(), seed }), { v2: 2, label });
+      return p;
+    });
+    t.match = { v: 1, started: todayISO(), course: course.id, tee: set.tee, label, game: t.last && t.last.game === 'skins' ? 'skins' : 'stroke', players: ps, order: ps.map((p, i) => i), hole: 0, ready: null, over: false };
+    tgStore(t);
+    Object.assign(ui.game, { setup: false, card: false, dir: null, tg: true });
+    gmScrollOnLoad = !COURSES.loaded(course.id);
+    renderGame();
+    gmScrollTop();
+  }
+  // The game's holes that everyone has finished go in each player's rounds (on this phone), with
+  // who he played with, and the game in the games together. Once only.
+  function tgSave(t, m) {
+    if (m.saved) return;
+    const sum = tgSum(m), k = sum.holes.length;
+    if (!k) return;
+    m.saved = true;
+    const all = m.players[0].round.cards.length, name = m.label || plural(all, 'hole'), label = k === all ? name : `${k} of ${name}`, day = todayISO();
+    m.players.forEach((p, i) => {
+      const tt = sum.totals[i];
+      const entry = { date: day, course: m.course, tee: m.tee, holes: k, label, strokes: tt.gross, par: tt.par, toPar: tt.toPar, mode: p.round.mode, modes: gmModesOf(p.round),
+        scores: p.round.cards.slice(0, k).map((c) => c.score), with: m.players.filter((q) => q !== p).map((q) => q.name) };
+      const gk = LS + '.' + p.id + '.game', g = loadJSON(gk), g2 = g && typeof g === 'object' && !Array.isArray(g) ? g : {};
+      g2.history = [entry].concat(Array.isArray(g2.history) ? g2.history : []).slice(0, 20);
+      saveJSON(gk, g2);
+    });
+    const won = GM.matchLeaders(sum, m.game).map((i) => m.players[i].name);
+    t.history = [{ date: day, course: m.course, tee: m.tee, label, holes: k, game: m.game, won,
+      players: m.players.map((p, i) => ({ id: p.id, name: p.name, strokes: sum.totals[i].gross, toPar: sum.totals[i].toPar, net: sum.totals[i].net, given: p.strokes, skins: sum.totals[i].skins })) }]
+      .concat(Array.isArray(t.history) ? t.history : []).slice(0, 10);
+  }
+  function tgEnd() {
+    const t = gm && gm.who ? gm.st : tgState(), m = tgMatch(t);
+    if (!m) return;
+    const k = tgSum(m).holes.length;
+    if (!window.confirm(k ? `End the game? The ${plural(k, 'hole')} everyone has finished go in each player’s rounds.` : 'End the game?')) return;
+    gmStop();
+    if (k) { tgSave(t, m); Object.assign(m, { over: true, ended: true }); } else t.match = null;
+    tgStore(t);
+    Object.assign(ui.game, { setup: !k, card: false, tg: k ? true : null });
+    renderGame();
+    window.scrollTo(0, 0);
+  }
+  function renderTogether(el, t, m) {
+    gmStop();
+    if (m.over) { el.innerHTML = tgOverHtml(m, tgSum(m)); return; }
+    if (!COURSES.loaded(m.course)) { gmLoadCourse(el, m.course); return; }
+    const cur = tgCurrent(m), sum = tgSum(m);
+    m.players.forEach((p) => { p.round.idx = m.hole; });
+    if (!cur) { el.innerHTML = tgHoleHtml(m, sum); return; }
+    if (m.ready !== cur.id) { el.innerHTML = tgPassHtml(m, cur, sum); return; }
+    const who = tgWho(cur);
+    if (!who) {
+      el.innerHTML = `<div class="card"><p class="note">${esc(cur.name)}’s shots aren’t on this phone. Connect to the internet, then try again.</p>
+        <div class="row-actions"><button class="btn" data-action="tg-retry">Try again</button><button class="btn ghost" data-action="tg-quit">End game</button></div></div>`;
+      return;
+    }
+    who.seen = m.players.some((p) => p !== cur && p.round.cards[m.hole].intro);
+    el.innerHTML = gmPlayHtml(cur.round, who, m);
+    gmMount(t, cur.round, who.pools, who);
+  }
+  function tgTopHtml(m, card, sum) {
+    const course = gmCourse(m.course), def = course.holes.find((h) => h.n === card.n), worth = sum.carry + 1;
+    return `<div class="gm-top">
+        <div class="gm-title"><h2>Hole ${card.n} <span class="gm-par">· par ${card.par} · ${card.yds} yds</span></h2>
+          <span class="gm-total">${m.game === 'skins' ? (worth > 1 ? `Worth ${worth} skins` : 'Skins') : 'Stroke play'}</span></div>
+        <p class="gm-note">${esc(def ? def.note : '')}</p>
+      </div>`;
+  }
+  // Hand the phone over: whose turn it is, before that player sees the hole.
+  function tgPassHtml(m, cur, sum) {
+    const card = cur.round.cards[m.hole], k = m.players.indexOf(cur), gets = sum.gets[k][card.n] || 0;
+    const first = !m.players.some((p) => p.round.cards[m.hole].done);
+    const lead = first ? (m.hole === 0 ? `${cur.name} tees off first.` : `${cur.name} has the honour.`) : `Hand the phone to ${cur.name}.`;
+    const who = tgWho(cur), pools = who ? who.pools : {}, cl = Object.keys(pools), chart = cl.filter((c) => pools[c].chart).length;
+    const flies = cur.round.mode === 'live' || !cl.length ? `${cur.name} types in each shot from the range screen`
+      : chart === cl.length ? `Every club plays ${cur.name}’s yardage chart` : chart ? `Every shot flies like ${cur.name}’s range shots, or the yardage chart’s numbers` : `Every shot flies like ${cur.name}’s own range shots`;
+    return `${tgTopHtml(m, card, sum)}
+      <div class="card tg-pass">
+        <p class="tg-turn">${esc(cur.name)}<span>’s turn</span></p>
+        <p class="note">${esc(lead)} ${esc(flies)}${gets ? `, and ${esc(cur.name)} gets ${plural(gets, 'stroke')} on this hole` : ''}.</p>
+        <div class="row-actions"><button type="button" class="btn block primary" data-action="tg-go">${icon('flag')}<span>${esc(cur.name)}: play hole ${card.n}</span></button></div>
+        ${tgStandHtml(m, sum)}
+        ${tgFootHtml(m, sum)}
+      </div>`;
+  }
+  function tgStandRows(m, sum) {
+    const skins = m.game === 'skins';
+    return m.players.map((p, i) => ({ p, i, t: sum.totals[i] })).sort((a, b) => (skins ? b.t.skins - a.t.skins : 0) || a.t.net - b.t.net || a.t.gross - b.t.gross || a.i - b.i);
+  }
+  // Where everyone stands after the holes all have finished.
+  function tgStandHtml(m, sum) {
+    if (!sum.holes.length) return '';
+    const net = m.players.some((p) => p.strokes > 0), skins = m.game === 'skins';
+    return `<h4 class="tg-h">After ${plural(sum.holes.length, 'hole')}</h4>
+      <table class="gp-cmp tg-tab"><thead><tr><th scope="col">Player</th>${skins ? '<th scope="col">Skins</th>' : ''}<th scope="col">Strokes</th>${net ? '<th scope="col">Net</th>' : ''}</tr></thead>
+      <tbody>${tgStandRows(m, sum).map(({ p, t }) => `<tr><th scope="row">${esc(p.name)}</th>${skins ? `<td>${t.skins}</td>` : ''}<td>${t.gross} <span class="tp">${GM.toParText(t.toPar)}</span></td>${net ? `<td>${t.net} <span class="tp">${GM.toParText(t.netToPar)}</span></td>` : ''}</tr>`).join('')}</tbody></table>
+      ${skins && sum.carry ? `<p class="hint">${plural(sum.carry, 'skin')} carried over from a tie.</p>` : ''}`;
+  }
+  function tgFootHtml(m, sum) {
+    return `<div class="row-actions gm-actions"><button type="button" class="btn small ghost" data-action="tg-card" aria-expanded="${!!ui.game.card}">Scorecard</button>
+        <button type="button" class="btn small ghost" data-action="tg-quit">End game</button></div>
+      <div class="tg-sc"${ui.game.card ? '' : ' hidden'}>${ui.game.card ? tgCardHtml(m, sum) : ''}</div>`;
+  }
+  // The game's card: a row for each hole, a column for each player; a dot for each stroke a
+  // player gets on a hole, and the skin's winner marked.
+  function tgCardHtml(m, sum) {
+    const cards = m.players.map((p) => p.round.cards), skins = m.game === 'skins', given = m.players.some((p) => p.strokes > 0);
+    const rows = cards[0].map((c0, i) => {
+      const h = sum.holes[i];
+      return `<tr${i === m.hole && !m.over ? ' class="cur"' : ''}><th scope="row">${c0.n}</th><td>${c0.par}</td>${cards.map((cs, k) => {
+        const c = cs[i], got = sum.gets[k][c0.n] || 0, won = !!h && skins && h.skin.to === k;
+        const v = c.done ? String(c.score) : c.strokes ? `${c.strokes}…` : '–';
+        return `<td${won ? ' class="won"' : ''}>${v}${got ? `<span class="dot" aria-hidden="true">${'•'.repeat(Math.min(got, 3))}</span><span class="sr"> (${plural(got, 'stroke')} given)</span>` : ''}${won ? '<span class="sr"> (won the skin)</span>' : ''}</td>`;
+      }).join('')}</tr>`;
+    }).join('');
+    const par = sum.holes.reduce((a, h) => a + h.par, 0);
+    return `<table class="tg-card"><thead><tr><th scope="col">Hole</th><th scope="col">Par</th>${m.players.map((p) => `<th scope="col">${esc(p.name)}</th>`).join('')}</tr></thead>
+      <tbody>${rows}</tbody>
+      ${sum.holes.length ? `<tfoot><tr><th scope="row">${sum.holes.length < cards[0].length ? `${sum.holes.length} holes` : 'Total'}</th><td>${par}</td>${sum.totals.map((t) => `<td>${t.gross}</td>`).join('')}</tr></tfoot>` : ''}</table>
+      ${given || skins ? `<p class="hint">${[given ? 'A dot is a stroke given on that hole.' : '', skins ? 'The green score won the skin.' : ''].filter(Boolean).join(' ')}</p>` : ''}`;
+  }
+  // A hole everyone has finished: the scores, the skin, closest to the pin or the longest drive.
+  function tgHoleHtml(m, sum) {
+    const h = sum.holes[m.hole], cards0 = m.players[0].round.cards, last = m.hole >= cards0.length - 1;
+    if (!h) return `<div class="card"><p class="note">This hole’s scores aren’t all in.</p>${tgFootHtml(m, sum)}</div>`;
+    const net = h.strokes.some((x) => x > 0), skins = m.game === 'skins', nm = (i) => `<strong>${esc(m.players[i].name)}</strong>`;
+    const order = m.players.map((p, i) => i).sort((a, b) => h.net[a] - h.net[b] || h.gross[a] - h.gross[b] || m.order.indexOf(a) - m.order.indexOf(b));
+    const rows = order.map((i) => {
+      const c = m.players[i].round.cards[m.hole];
+      return `<tr${skins && h.skin.to === i ? ' class="cur"' : ''}><th scope="row">${esc(m.players[i].name)}</th><td>${h.gross[i]} <span class="tp">${esc(c.picked ? 'Picked up' : GM.scoreName(h.gross[i], h.par))}</span></td>${net ? `<td>${h.net[i]}${h.strokes[i] ? ` <span class="tp">(${plural(h.strokes[i], 'stroke')})</span>` : ''}</td>` : ''}</tr>`;
+    }).join('');
+    const lines = [];
+    if (skins) {
+      lines.push(h.skin.to >= 0 ? `${nm(h.skin.to)} wins ${h.skin.worth > 1 ? `${h.skin.worth} skins, with ${h.skin.worth - 1} carried over` : 'the skin'}.`
+        : last ? `A tie on the last hole, so ${h.skin.worth > 1 ? `its ${h.skin.worth} skins go` : 'its skin goes'} to nobody.` : `A tie, so the skin carries over: hole ${cards0[m.hole + 1].n} is worth ${h.skin.worth + 1}.`);
+    }
+    if (h.par === 3) lines.push(h.pin ? `Closest to the pin: ${nm(h.pin.i)}, ${h.pin.v === 0 ? 'a hole in one!' : gmFtText(h.pin.v)}.` : 'Closest to the pin: nobody’s tee shot found the green.');
+    else lines.push(h.drive ? `Longest drive: ${nm(h.drive.i)}, ${gmYds(h.drive.v)}.` : 'Longest drive: nobody’s drive found the fairway.');
+    const up = last ? null : GM.honourOf(m.order, h.gross)[0];
+    return `<div class="gm-top"><div class="gm-title"><h2>Hole ${h.n} <span class="gm-par">· par ${h.par}</span></h2><span class="gm-total">${tgGameName(m.game)}</span></div></div>
+      <div class="card tg-hole">
+        <table class="gp-cmp tg-tab"><thead><tr><th scope="col">Player</th><th scope="col">Score</th>${net ? '<th scope="col">Net</th>' : ''}</tr></thead><tbody>${rows}</tbody></table>
+        <ul class="plain tg-won">${lines.map((l) => `<li>${l}</li>`).join('')}</ul>
+        <div class="row-actions"><button type="button" class="btn block primary" data-action="tg-next">${last ? 'See the results' : `Next: hole ${cards0[m.hole + 1].n} · ${esc(m.players[up].name)} has the honour`}</button></div>
+        ${tgStandHtml(m, sum)}
+        ${tgFootHtml(m, sum)}
+      </div>`;
+  }
+  // The game over: who won, everyone's totals and contests, and the card.
+  function tgOverHtml(m, sum) {
+    const course = gmCourse(m.course), skins = m.game === 'skins', net = m.players.some((p) => p.strokes > 0);
+    const lead = sum.holes.length ? GM.matchLeaders(sum, m.game).map((i) => m.players[i].name) : [];
+    const big = lead.length === 1 ? `${lead[0]} wins` : lead.length ? `${andList(lead)} tie` : 'Game over';
+    const all = m.players[0].round.cards.length, name = m.label || plural(all, 'hole'), label = sum.holes.length === all ? name : `${sum.holes.length} of ${name}`;
+    const rows = tgStandRows(m, sum).map(({ p, t }) => `<tr><th scope="row">${esc(p.name)}</th>${skins ? `<td>${t.skins}</td>` : ''}<td>${t.gross} <span class="tp">${GM.toParText(t.toPar)}</span></td>${net ? `<td>${t.net}</td>` : ''}</tr>`).join('');
+    // each contest: who won it on how many holes, and the best of the game
+    const won = (k) => tgStandRows(m, sum).map(({ p, t }) => ({ p, v: t[k] })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v)
+      .map((x, j) => `<strong>${esc(x.p.name)}</strong> on ${j ? x.v : plural(x.v, 'hole')}`);
+    const best = [];
+    if (sum.bestDrive) best.push(`Longest drive: ${andList(won('drives'))}. The longest: <strong>${esc(m.players[sum.bestDrive.i].name)}</strong>, ${gmYds(sum.bestDrive.v)} on hole ${sum.bestDrive.n}.`);
+    if (sum.bestPin) best.push(`Closest to the pin: ${andList(won('pins'))}. The closest: <strong>${esc(m.players[sum.bestPin.i].name)}</strong>, ${sum.bestPin.v === 0 ? 'a hole in one' : gmFtText(sum.bestPin.v)} on hole ${sum.bestPin.n}.`);
+    if (skins && sum.carry) best.push(`${plural(sum.carry, 'skin')} tied at the end went to nobody.`);
+    return `<h2>${m.ended ? 'Game ended' : 'Game over'}</h2>
+      <div class="card tg-over"><div class="gm-done"><span class="big">${esc(big)}</span>
+        <span class="s">${esc(tgGameName(m.game))} · ${esc(label)} at ${esc(course.name)}, ${esc(gmTeeName(course, m.tee))} tees</span></div>
+        ${sum.holes.length ? `<table class="gp-cmp tg-tab"><thead><tr><th scope="col">Player</th>${skins ? '<th scope="col">Skins</th>' : ''}<th scope="col">Strokes</th>${net ? '<th scope="col">Net</th>' : ''}</tr></thead><tbody>${rows}</tbody></table>` : ''}
+        ${best.length ? `<ul class="plain tg-won">${best.map((l) => `<li>${l}</li>`).join('')}</ul>` : ''}
+        <h4 class="tg-h">Scorecard</h4>${tgCardHtml(m, sum)}
+        <div class="row-actions"><button class="btn block" data-action="tg-again">${icon('flag')}<span>Play again</span></button></div></div>`;
   }
 
   // ----- Sessions -----
@@ -7436,7 +7809,7 @@
       // Back to a round in progress: straight to the hole, as when it started (once its course is in).
       if (ui.tab === 'game' && gm) { gmScrollTop(); return; }
       window.scrollTo(0, 0);
-      gmScrollOnLoad = ui.tab === 'game' && !ui.game.setup && !!gmState().round;
+      gmScrollOnLoad = ui.tab === 'game' && !ui.game.setup && (!!gmState().round || !!tgState().match);
     },
     player(b) { if (b.dataset.id !== playerId) switchPlayer(b.dataset.id); },
     'bk-kept'() { const r = bkCur(bkState()); ui.book.kept = r ? r.id : null; renderRounds(); },
@@ -7712,7 +8085,68 @@
       gpDraw(box, set, gmCourse(set.course));
     },
     'gp-retry'() { gpMount(); },
-    'gm-continue'() { ui.game.setup = false; renderGame(); gmScrollTop(); },
+    'gm-continue'() { Object.assign(ui.game, { setup: false, tg: false }); renderGame(); gmScrollTop(); },
+    'tg-continue'() { Object.assign(ui.game, { setup: false, tg: true, card: false }); renderGame(); gmScrollTop(); },
+    'tg-who'(b) {
+      const t = tgState(), cur = tgPicked(t), id = b.dataset.v;
+      if (!tgData(id)) return;
+      const next = cur.indexOf(id) >= 0 ? cur.filter((x) => x !== id) : cur.concat(id);
+      if (next.length > TG_MAX) { toast(`Up to ${TG_MAX} players`); return; }
+      t.last = Object.assign({}, t.last, { players: next });
+      tgStore(t);
+      tgRefresh();
+    },
+    'tg-game'(b) { const t = tgState(); t.last = Object.assign({}, t.last, { game: b.dataset.v === 'skins' ? 'skins' : 'stroke' }); tgStore(t); tgRefresh(); },
+    'tg-str'(b) {
+      const t = tgState(), ids = tgPicked(t), id = b.dataset.v, k = ids.indexOf(id);
+      if (k < 0) return;
+      const set = gmSettings(gmState(), gmPools()), now = tgStrokes(t, ids, gmHolesOf(set, gmCourse(set.course)).length)[k];
+      const strokes = Object.assign({}, t.last && t.last.strokes, { [id]: gmClamp(now + Number(b.dataset.d), 0, 54) });
+      t.last = Object.assign({}, t.last, { strokes });
+      tgStore(t);
+      tgRefresh();
+    },
+    'tg-start'() { tgStart(); },
+    'tg-go'() {
+      const t = tgState(), m = tgMatch(t), cur = m && tgCurrent(m);
+      if (!cur) return;
+      m.ready = cur.id;
+      tgStore(t);
+      ui.game.card = false;
+      renderGame();
+      gmScrollTop();
+    },
+    'tg-next'() {
+      const t = tgState(), m = tgMatch(t);
+      if (!m || m.over || tgCurrent(m)) return;
+      const h = tgSum(m).holes[m.hole];
+      if (m.hole >= m.players[0].round.cards.length - 1) { tgSave(t, m); m.over = true; }
+      else {
+        if (h) m.order = GM.honourOf(m.order, h.gross);
+        m.hole++;
+        m.ready = null;
+      }
+      tgStore(t);
+      ui.game.card = false;
+      renderGame();
+      if (m.over) window.scrollTo(0, 0); else gmScrollTop();
+    },
+    'tg-card'(b) {
+      ui.game.card = !ui.game.card;
+      const box = $('.tg-sc'), m = tgMatch(tgState());
+      if (box && m) { box.innerHTML = ui.game.card ? tgCardHtml(m, tgSum(m)) : ''; box.hidden = !ui.game.card; }
+      b.setAttribute('aria-expanded', String(ui.game.card));
+    },
+    'tg-quit'() { tgEnd(); },
+    'tg-retry'() { tgTried.clear(); tgFetchAll(); setTimeout(() => { if (ui.tab === 'game' && !gm) renderGame(); }, 1500); renderGame(); },
+    'tg-again'() {
+      const t = tgState();
+      t.match = null;
+      tgStore(t);
+      Object.assign(ui.game, { setup: true, card: false, tg: null });
+      renderGame();
+      window.scrollTo(0, 0);
+    },
     'gm-new'() { ui.game.setup = true; gmStop(); renderGame(); window.scrollTo(0, 0); },
     'gm-erase'() {
       if (!window.confirm(`Erase all of ${playerName()}’s rounds on this phone? The round in progress and every past round are deleted.`)) return;
@@ -7726,8 +8160,11 @@
     'gm-quit'() { gmEndRound(); },
     'gm-card'(b) {
       ui.game.card = !ui.game.card;
-      const box = $('.gm-scorecard'), r = gmRound(gm ? gm.st : gmState());
-      if (box && r) { box.innerHTML = ui.game.card ? gmScorecardHtml(r) : ''; box.hidden = !ui.game.card; }
+      const box = $('.gm-scorecard');
+      let html = '';
+      if (gm && gm.who) { const m = tgMatch(gm.st); html = m ? tgCardHtml(m, tgSum(m)) : ''; }
+      else { const r = gmRound(gm ? gm.st : gmState()); html = r ? gmScorecardHtml(r) : ''; }
+      if (box) { box.innerHTML = ui.game.card ? html : ''; box.hidden = !ui.game.card; }
       b.setAttribute('aria-expanded', String(ui.game.card));
     },
     'gm-club'(b) {
@@ -7839,6 +8276,17 @@
     },
     'gm-next'() {
       if (!gm) return;
+      // A game together: the phone goes to the next player, or everyone's scores for the hole.
+      if (gm.who) {
+        const t = gm.st, m = tgMatch(t);
+        if (m) m.ready = null;
+        gmStore(t);
+        gmStop();
+        ui.game.card = false;
+        renderGame();
+        gmScrollTop();
+        return;
+      }
       const r = gm.round;
       if (r.idx < r.cards.length - 1) r.idx++;
       gmStore(gm.st);

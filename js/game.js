@@ -2210,6 +2210,81 @@
     return { played: played.length, holes: round.cards.length, strokes: strokes, par: par, toPar: strokes - par, allPar: round.cards.reduce(function (t, c) { return t + c.par; }, 0) };
   }
 
+  // ----- Playing together: two to four players on one phone, a hole at a time -----
+  // Each player plays his own round (his clubs, his card) on the same holes, tees and pins, and
+  // these sum the game up. players: [{ strokes, round }]; course: its scorecard (for the
+  // handicap row). Nothing here needs the map.
+  // The strokes a player gets on each hole: his strokes for the round given out by the card's
+  // handicap row, the hardest hole first, one a hole and then round again. { hole n: strokes }
+  function strokesOn(holes, strokes) {
+    var rank = function (h) { return isNum(h.hcp) ? h.hcp : 99; };
+    var order = holes.slice().sort(function (a, b) { return rank(a) - rank(b) || a.n - b.n; });
+    var s = Math.max(0, Math.round(isNum(strokes) ? strokes : 0)), len = order.length, out = {};
+    order.forEach(function (h, i) { out[h.n] = Math.floor(s / len) + (i < s % len ? 1 : 0); });
+    return out;
+  }
+  // Closest to the pin: a par 3's tee shot that finished on the green (or in the hole), how far
+  // from the pin in feet (pinFt, kept with the shot). A miss or a penalty has none.
+  function pinOf(card) {
+    var s = card && card.par === 3 && card.shots && card.shots[0];
+    if (!s || s.kind === 'putt' || s.penalty) return null;
+    if (s.result === 'holed') return 0;
+    return s.lie === 'green' && isNum(s.pinFt) ? s.pinFt : null;
+  }
+  // Longest drive: a par 4's or 5's tee shot that finished in the fairway (or on the green) with
+  // no penalty, how far it went over the ground, in yds.
+  function driveOf(card) {
+    var s = card && card.par >= 4 && card.shots && card.shots[0];
+    if (!s || s.kind === 'putt' || s.penalty || !/^(ok|tree)$/.test(s.result) || !/^(fairway|fringe|green)$/.test(s.lie)) return null;
+    if (!Array.isArray(s.from) || !Array.isArray(s.to)) return null;
+    return Math.hypot(s.to[0] - s.from[0], s.to[1] - s.from[1]);
+  }
+  // The best of the players' numbers (the lowest, or the highest with most), { i, v } or null;
+  // a tie goes to the one listed first.
+  function bestOf(vals, most) {
+    var best = null;
+    vals.forEach(function (v, i) { if (isNum(v) && (!best || (most ? v > best.v : v < best.v))) best = { i: i, v: v }; });
+    return best;
+  }
+  // The game so far, over the holes every player has finished, in order: each hole's scores and
+  // the strokes taken off them (net), its skin, closest to the pin and longest drive; and each
+  // player's totals. A skin goes to the one lowest net score on a hole; a tie carries it on, so
+  // the next hole is worth one more.
+  function matchOf(players, course) {
+    var cards = players.map(function (p) { return p.round.cards; });
+    var holes = cards[0].map(function (c) { var d = course.holes.filter(function (h) { return h.n === c.n; })[0]; return { n: c.n, hcp: d ? d.hcp : null }; });
+    var gets = players.map(function (p) { return strokesOn(holes, p.strokes); });
+    var tot = players.map(function () { return { played: 0, gross: 0, net: 0, par: 0, toPar: 0, netToPar: 0, skins: 0, pins: 0, drives: 0 }; });
+    var out = [], carry = 0, bestPin = null, bestDrive = null;
+    for (var i = 0; i < holes.length; i++) {
+      if (!cards.every(function (cs) { return cs[i] && cs[i].done && isNum(cs[i].score); })) break;
+      var n = holes[i].n, par = cards[0][i].par;
+      var gross = cards.map(function (cs) { return cs[i].score; });
+      var str = gets.map(function (g) { return g[n] || 0; });
+      var net = gross.map(function (g, k) { return g - str[k]; });
+      var low = Math.min.apply(null, net), lows = net.filter(function (x) { return x === low; }).length;
+      var worth = carry + 1, skin = lows === 1 ? { to: net.indexOf(low), worth: worth } : { to: -1, worth: worth };
+      if (skin.to >= 0) { tot[skin.to].skins += worth; carry = 0; } else carry = worth;
+      var pin = bestOf(cards.map(function (cs) { return pinOf(cs[i]); }), false);
+      var drive = bestOf(cards.map(function (cs) { return driveOf(cs[i]); }), true);
+      if (pin) { tot[pin.i].pins++; if (!bestPin || pin.v < bestPin.v) bestPin = { i: pin.i, v: pin.v, n: n }; }
+      if (drive) { tot[drive.i].drives++; if (!bestDrive || drive.v > bestDrive.v) bestDrive = { i: drive.i, v: drive.v, n: n }; }
+      gross.forEach(function (g, k) { var t = tot[k]; t.played++; t.gross += g; t.net += net[k]; t.par += par; t.toPar = t.gross - t.par; t.netToPar = t.net - t.par; });
+      out.push({ n: n, par: par, gross: gross, strokes: str, net: net, skin: skin, pin: pin, drive: drive });
+    }
+    return { holes: out, totals: tot, carry: carry, bestPin: bestPin, bestDrive: bestDrive, done: out.length === holes.length, gets: gets };
+  }
+  // Who's ahead (several in a tie): the fewest strokes, net of the strokes given, or the most skins.
+  function matchLeaders(sum, game) {
+    var val = function (t) { return game === 'skins' ? -t.skins : t.net; }, all = sum.totals.map(val), best = Math.min.apply(null, all);
+    return all.map(function (v, i) { return v === best ? i : -1; }).filter(function (i) { return i >= 0; });
+  }
+  // Who plays first on the next hole (the honour): the lowest score on the last one; a tie keeps
+  // the order they played it in. order: player indexes as they played; gross: scores by index.
+  function honourOf(order, gross) {
+    return order.slice().sort(function (a, b) { return gross[a] - gross[b] || order.indexOf(a) - order.indexOf(b); });
+  }
+
   return {
     buildHole: buildHole, groundOf: groundOf, treesNear: treesNear, elevOf: elevOf, heightAt: heightAt, slopeAt: slopeAt, playsLike: playsLike, landingOf: landingOf,
     groundMeet: groundMeet, landedAt: landedAt, rollOnLanding: rollOnLanding, localOf: localOf, ROLL_MU: ROLL_MU, toHole: toHole, lieAt: lieAt, pinFor: pinFor, LIE_WORDS: LIE_WORDS, FRINGE: FRINGE, inPoly: inPoly, centroidOf: centroidOf, grow: grow, rounded: rounded, PATH_W: PATH_W, AIR_K: AIR_K, thinAir: thinAir, treeHit: treeHit, wetAt: wetAt,
@@ -2225,6 +2300,7 @@
     DECK: DECK, lieFactor: lieFactor, playShot: playShot, rollOut: rollOut, TRUNK: TRUNK, LEAVES: LEAVES, CUP: CUP, flightOpts: flightOpts,
     PUTT: PUTT, puttTarget: puttTarget, puttSweep: puttSweep, putt: putt, TAP_IN: TAP_IN,
     suggestClub: suggestClub, SURE: SURE, aimFor: aimFor, treesInWay: treesInWay, powerFor: powerFor, headingTo: headingTo, dist: dist,
-    scoreName: scoreName, toParText: toParText, MAX_OVER: MAX_OVER, newRound: newRound, totals: totals, seedOf: seedOf
+    scoreName: scoreName, toParText: toParText, MAX_OVER: MAX_OVER, newRound: newRound, totals: totals, seedOf: seedOf,
+    strokesOn: strokesOn, pinOf: pinOf, driveOf: driveOf, matchOf: matchOf, matchLeaders: matchLeaders, honourOf: honourOf
   };
 });
