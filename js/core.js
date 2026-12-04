@@ -292,10 +292,58 @@
   // shot. A thin or topped one there is still a mis-hit, and so is any fat shot later on.
   // shots: one session's shots. → Map(shot → 'partial' | 'warm-up').
   var WARMUP = { balls: 10, minutes: 5, minSession: 20, clubs: /^(LW|SW|GW|AW|PW|[89]i|\d{2}°)$/ };
+  // ----- The wedge matrix: each wedge's carry at three swing lengths, beside its full swing -----
+  // A shot's `swing` says how far the lead arm went back, on a clock face with the golfer at its
+  // centre, seen face on: 7:30 (halfway down from level), 9:00 (level with the ground) or 10:30
+  // (halfway up). It's a half swing, so it goes with `partial: true`.
+  var SWING_LENGTHS = ['7:30', '9:00', '10:30'];
+  var WEDGES = /^(PW|GW|AW|SW|LW)$/;
+  // → { club: { '9:00': { carry (the median, whole yds), n, low, high, sessions, last (date) } } }:
+  //   each club and length's shots with a carry, from its last `pool` sessions with them (3).
+  function wedgeMatrix(sessions, pool) {
+    pool = pool || 3;
+    var seen = {}, out = {};
+    (sessions || []).slice().sort(compareSessions).reverse().forEach(function (s) {
+      var by = {};
+      sessionShots(s).forEach(function (x) {
+        if (!x || !x.club || SWING_LENGTHS.indexOf(x.swing) < 0 || !isNum(x.carry_yds)) return;
+        var k = x.club + '|' + x.swing;
+        (by[k] || (by[k] = [])).push(x);
+      });
+      Object.keys(by).forEach(function (k) {
+        var v = seen[k] || (seen[k] = { sessions: [], shots: [] });
+        if (v.sessions.length >= pool) return;
+        v.sessions.push(s);
+        v.shots = v.shots.concat(by[k]);
+      });
+    });
+    Object.keys(seen).forEach(function (k) {
+      var i = k.indexOf('|'), v = seen[k], c = v.shots.map(function (x) { return x.carry_yds; });
+      (out[k.slice(0, i)] || (out[k.slice(0, i)] = {}))[k.slice(i + 1)] = { carry: roundHalfEven(median(c), 0), n: c.length,
+        low: Math.min.apply(null, c), high: Math.max.apply(null, c), sessions: v.sessions, last: v.sessions[0].date || '' };
+    });
+    return out;
+  }
+  // The half swing for a yardage: the club and length whose carry is nearest, within `within`
+  // yds (4). → { club, swing, carry, d } or null.
+  function swingFor(yds, matrix, within) {
+    var best = null;
+    if (!isNum(yds)) return null;
+    Object.keys(matrix || {}).forEach(function (c) {
+      SWING_LENGTHS.forEach(function (len) {
+        var m = matrix[c][len];
+        if (!m || !isNum(m.carry)) return;
+        var d = Math.abs(m.carry - yds);
+        if (!best || d < best.d) best = { club: c, swing: len, carry: m.carry, d: d };
+      });
+    });
+    return best && best.d <= (within == null ? 4 : within) ? best : null;
+  }
   function clockMin(t) { var m = /^(\d{1,2}):(\d{2})$/.exec(String(t || '')); return m ? +m[1] * 60 + +m[2] : null; }
   function practiceSwings(shots) {
     var out = new Map(), list = (shots || []).filter(Boolean);
-    list.forEach(function (s) { if (s.partial === true) out.set(s, 'partial'); });
+    // a wedge swing to 7:30, 9:00 or 10:30 (swing) is a half swing even if partial was left off
+    list.forEach(function (s) { if (s.partial === true || SWING_LENGTHS.indexOf(s.swing) >= 0) out.set(s, 'partial'); });
     var rest = list.filter(function (s) { return !out.has(s); });
     if (rest.length < WARMUP.minSession) return out;
     var order = rest.map(function (s, i) { return { s: s, i: i, t: clockMin(s.time) }; }).filter(function (o) { return o.t != null; })
@@ -315,14 +363,18 @@
   }
   // "5 warm-up swings to start (PW, 44–50 yds)", for the highlights.
   function practiceText(easy) {
-    var warm = [], part = [];
-    easy.forEach(function (why, s) { (why === 'warm-up' ? warm : part).push(s); });
+    var warm = [], part = [], clock = [];
+    easy.forEach(function (why, s) { (why === 'warm-up' ? warm : SWING_LENGTHS.indexOf(s.swing) >= 0 ? clock : part).push(s); });
     var bits = [];
     function clubsOf(list) { return sortClubs(list.map(function (s) { return s.club; }).filter(function (c, i, a) { return c && a.indexOf(c) === i; })).join(', '); }
     function carries(list) { var v = list.map(function (s) { return s.carry_yds; }).filter(isNum); return v.length ? fmtRange(Math.min.apply(null, v), Math.max.apply(null, v)) + ' yds' : ''; }
     if (warm.length) bits.push(plural(warm.length, 'warm-up swing') + ' to start (' + [clubsOf(warm), carries(warm)].filter(Boolean).join(', ') + ')');
+    if (clock.length) {
+      var lens = SWING_LENGTHS.filter(function (l) { return clock.some(function (s) { return s.swing === l; }); });
+      bits.push(plural(clock.length, 'wedge swing') + ' to ' + joinList(lens) + ' (' + [clubsOf(clock), carries(clock)].filter(Boolean).join(', ') + ')');
+    }
     if (part.length) bits.push(plural(part.length, 'half swing or drill ball', 'half swings or drill balls') + ' (' + [clubsOf(part), carries(part)].filter(Boolean).join(', ') + ')');
-    return bits.length ? cap1(joinList(bits)) + ': left out of the numbers, and not counted as mis-hits.' : '';
+    return bits.length ? cap1(joinList(bits)) + ': left out of the numbers, and not counted as mis-hits.' + (clock.length ? ' The wedge swings are in Practice’s wedge matrix.' : '') : '';
   }
   function cap1(t) { return t ? t.charAt(0).toUpperCase() + t.slice(1) : t; }
 
@@ -774,7 +826,8 @@
   // past; his typical carry when the screen gave no totals. (A pure strike's finish put most balls
   // short.) finish(shot), when given, says where a shot finished (the replay passes where it draws
   // each one, with any roll it had to estimate), so the pin and the balls agree.
-  function pinPool(entry) { return entry ? (entry.solid && entry.solid.length ? entry.solid : entry.shots || []) : []; }
+  // (With only half swings, like a session for the wedge matrix, the pin goes where they finish.)
+  function pinPool(entry) { return entry ? (entry.solid && entry.solid.length ? entry.solid : entry.shots && entry.shots.length ? entry.shots : entry.easy || []) : []; }
   function pinFor(entry, club, equip, finish) {
     var pool = pinPool(entry), tot = pool.map(function (s) { return finish ? finish(s) : s.total_yds; }).filter(isNum);
     var v = tot.length ? median(tot) : median(pool.map(function (s) { return s.carry_yds; }));
@@ -1156,6 +1209,11 @@
           return w.club + ' (' + w.flags.map(function (f) { return f.text; }).join('; ') + ')';
         }).join(', ') + '.' });
       }
+    } else if (all) {
+      // every ball a half swing (a session for the wedge matrix, say): no full-swing numbers
+      var halfClubs = clubs.filter(function (c) { return data[c].easy.length; });
+      out.push({ id: 'count', text: plural(all, 'shot') + ' with ' + plural(halfClubs.length, 'club') + ' (' + halfClubs.join(', ') + '), none of them full swings.' });
+      if (easy.size) out.push({ id: 'practice', text: practiceText(easy) });
     } else if (clubs.length) {
       out.push({ id: 'count', text: 'Ranges only; individual shots weren’t recorded.' });
       var parts = [];
@@ -1909,7 +1967,7 @@
     sessionShots: sessionShots, hasSummary: hasSummary, isSummaryOnly: isSummaryOnly, compareSessions: compareSessions, recentSessions: recentSessions, RECENT_SHOTS: RECENT_SHOTS, yardageChart: yardageChart, chartMid: chartMid,
     asList: asList, clubData: clubData, entryHasData: entryHasData, metricStat: metricStat, mishits: mishits,
     sessionMishits: sessionMishits, outliers: outliers, sessionOutliers: sessionOutliers, OUTLIER: OUTLIER,
-    practiceSwings: practiceSwings, fullSwings: fullSwings, bestRun: bestRun, runText: runText, RUN_MIN: RUN_MIN, weekStreak: weekStreak, dateApprox: dateApprox, sessionPractice: sessionPractice, practiceText: practiceText, WARMUP: WARMUP,
+    practiceSwings: practiceSwings, fullSwings: fullSwings, SWING_LENGTHS: SWING_LENGTHS, WEDGES: WEDGES, wedgeMatrix: wedgeMatrix, swingFor: swingFor, bestRun: bestRun, runText: runText, RUN_MIN: RUN_MIN, weekStreak: weekStreak, dateApprox: dateApprox, sessionPractice: sessionPractice, practiceText: practiceText, WARMUP: WARMUP,
     solidCount: solidCount, solidPct: solidPct, SOLID_METRIC: SOLID_METRIC, latestShotSession: latestShotSession,
     needsWork: needsWork, NEEDS_WORK: NEEDS_WORK, clubGoals: clubGoals, GOALS: GOALS, LAUNCH_WINDOWS: LAUNCH_WINDOWS,
     mergeGoals: mergeGoals, applyGoals: applyGoals,

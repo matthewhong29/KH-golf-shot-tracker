@@ -328,6 +328,24 @@ button.cal-d:focus-visible .cal-dot{outline:3px solid var(--g400);outline-offset
 .cal-key-dot{width:18px;height:18px;border-radius:50%;flex:none}
 .cal-key-dot.range{background:var(--g600)}
 .cal-key-dot.round{box-shadow:inset 0 0 0 2.5px var(--g600)}
+/* Practice: the wedge matrix, with a clock face for the swing lengths */
+.wm-top{display:flex;align-items:center;flex-wrap:wrap;gap:4px 20px;margin:4px 0 14px}
+.wm-top .note{flex:1 1 15em;margin:0}
+.wc{flex:none;display:block;width:200px;height:150px;max-width:100%;margin:0 auto}
+.wc-face{fill:var(--surface-2);stroke:var(--line-2);stroke-width:2}
+.wc-tick{stroke:var(--axis);stroke-width:2;stroke-linecap:round}
+.wc-arm{stroke:var(--g600);stroke-width:4;stroke-linecap:round}
+.wc-hand{fill:var(--g600)}
+.wc-mid{fill:var(--ink-2)}
+.wc-l{font-size:16px;font-weight:600;fill:var(--ink-2);font-family:var(--font)}
+.wm-t th,.wm-t td{text-align:center;vertical-align:middle;padding:6px 4px}
+.wm-t th:first-child{text-align:left;padding-left:12px}
+.wm-cell{display:inline-flex;align-items:center;justify-content:center;min-width:48px;min-height:44px;padding:0 6px;margin:0;border:0;border-radius:10px;background:var(--accent-soft);color:var(--g700);font:inherit;font-size:1.1rem;font-weight:700;font-variant-numeric:tabular-nums;cursor:pointer}
+.wm-cell.full{background:var(--surface);color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--line-2)}
+.wm-cell.few{background:var(--surface);color:var(--ink-2);box-shadow:inset 0 0 0 1.5px var(--accent-line)}
+.wm-cell:focus-visible{outline:3px solid var(--g400);outline-offset:2px}
+.wm-few{font-size:16px;margin-left:1px}
+.wm-none{color:var(--muted)}
 .chart .lz.sel .lz-then{stroke:var(--ink-2);stroke-width:2.5}
 .chart .lz.sel .lz-then-mid{stroke:var(--ink-2)}
 .lz-table .lz-chg{white-space:normal;min-width:12em;text-align:left}
@@ -1351,7 +1369,7 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="importFile" accept="application/json,.json" hidden>
 
-<script src="js/core.js?v=76e6a767"></script>
+<script src="js/core.js?v=becfa7ab"></script>
 <script src="js/tips.js?v=cebc9e18"></script>
 <script src="js/drillart.js?v=3969f498"></script>
 <script src="js/review.js?v=f031a108"></script>
@@ -1361,6 +1379,6 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 <script src="js/book.js?v=f41ddde4"></script>
 <script src="js/club.js?v=ce5a3c40"></script>
 <script src="js/live.js?v=aa9bcfe3"></script>
-<script src="js/app.js?v=b439e600"></script>
+<script src="js/app.js?v=872c40e9"></script>
 </body>
 </html>

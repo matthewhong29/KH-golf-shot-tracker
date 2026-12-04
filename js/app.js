@@ -89,7 +89,7 @@
       book: { setup: false, open: null, set: null, home: false, kept: null },
       goalsEdit: false, goalsAll: false, goalSrc: 'me', practiceClub: null, check: {}, practiceView: 'range', rvFrame: {}, rvMarks: true,
       sessionsView: 'list', sessionId: null, newSession: false, addMode: null, editNotes: false,
-      entry: { club: null, other: false, dir: { curve_ft: null, offline_ft: null } },
+      entry: { club: null, other: false, swing: '', dir: { curve_ft: null, offline_ft: null } },
       imp: { text: '', parsed: null, columns: null, sig: '', include: {}, flips: {}, defaultClub: '', lateralUnit: 'ft', apexUnit: 'ft' }
     }, savedPractice());
   }
@@ -1644,7 +1644,10 @@
     const uRef = U ? C.strikeReference(U.pooled, club, eq) : null;
     const G = C.clubGoals(e, club, eq, U ? { typical: U.typical, ref: uRef } : undefined);
     const nMis = e.mis.length, nOut = e.outliers.length;
-    const shotsLine = !e.shots.length ? 'Ranges only; individual shots weren’t recorded.'
+    const clockOnly = e.easy && e.easy.length && e.easy.every((x) => C.SWING_LENGTHS.indexOf(x.swing) >= 0);
+    const shotsLine = !e.shots.length && e.easy && e.easy.length
+      ? `${clockOnly ? plural(e.easy.length, 'wedge swing') : plural(e.easy.length, 'warm-up or half swing', 'warm-up or half swings')} and no full swings, so there are no numbers for it in this session${e.easy.some((x) => x.swing) ? '; the wedge swings are in Practice’s wedge matrix' : ''}.`
+      : !e.shots.length ? 'Ranges only; individual shots weren’t recorded.'
       : (nMis ? `${plural(e.shots.length, 'shot')}: ${C.solidCount(e)} solid, ${plural(nMis, 'likely mis-hit')}` : `${plural(e.shots.length, 'shot')}, all solid`)
         + (nMis && nOut ? ` (the mis-hit${nMis > 1 ? 's' : ''} and ${plural(nOut, 'outlier')} are left out of the numbers)`
           : nMis ? ' (left out of the numbers)'
@@ -1702,9 +1705,9 @@
       ${tiles}
       ${flags.length ? `<div class="work-box">${NW_PILL}<ul>${flags.map((f) => `<li>${esc(cap(f.text))}.</li>`).join('')}</ul></div>` : ''}
       ${goals}
-      <h4 class="cc-sub">The numbers</h4>
+      ${rows.length ? `<h4 class="cc-sub">The numbers</h4>
       <dl class="stat-list">${rows.join('')}</dl>
-      <p class="hint">${clubNumbersNote(e, sess, nOut)} Curve and offline are in feet; L = left, R = right.</p>
+      <p class="hint">${clubNumbersNote(e, sess, nOut)} Curve and offline are in feet; L = left, R = right.</p>` : ''}
     </div>`;
   }
   // What the club card's numbers are: from its shots (mis-hits left out), or the session's recorded
@@ -2104,7 +2107,7 @@
   function rpInfo() {
     const it = rp.item, s = it.shot, tr = rp.cur, pin = rp.c.pin, name = C.clubName(s.club, data.clubs);
     const many = new Set(rp.items.map((i) => i.session.id)).size > 1;
-    const tag = { mis: 'Likely mis-hit', out: 'Outlier', 'warm-up': 'Warm-up swing', partial: 'Half swing or drill ball' }[it.kind] || '';
+    const tag = it.kind === 'partial' && s.swing ? `${s.swing} wedge swing` : { mis: 'Likely mis-hit', out: 'Outlier', 'warm-up': 'Warm-up swing', partial: 'Half swing or drill ball' }[it.kind] || '';
     const best = ui.rp.best && it.rank;
     $('.rp-what', rp.card).innerHTML = `<span class="t">${esc(name)} · ${best ? `best ${it.rank} of ${it.of}` : `shot ${rp.idx + 1} of ${rp.list.length}`}</span>
       <span class="s">${esc([many ? C.fmtDate(it.session.date, { short: true }) : '', s.time, tag].filter(Boolean).join(' · '))}</span>`;
@@ -2130,9 +2133,11 @@
     const words = { launch: 'launch angle', apex: 'peak height', landing: 'landing angle', hang: 'time in the air', total: 'roll', curve: 'curve', offline: 'direction' };
     const est = tr.estimated.filter((k) => words[k]).map((k) => words[k]);
     const aim = best ? rpAim(s.club) : null, ref = best && aim == null ? C.strikeReference(rp.entries[s.club], s.club, data.equipment) : null;
+    // the shots the pin went by: his solid shots, or his half swings when the club had nothing else
+    const pe = rp.entries[s.club], pinWhat = pe && !(pe.shots || []).length && (pe.easy || []).length ? 'half swings' : 'solid shots';
     $('.rp-hint', rp.card).textContent = (best ? `Best ${it.of}: the solid shots that came closest to an ideal one, ranked by the yards each landed short of ${aim != null ? `your usual pure strike (${aim} yds)` : `a pure strike${ref ? ` (${ref.carry} yds)` : ''}`} plus the yards it finished off line. ` : '') +
-      ({ total: `The pin is at your typical finish with the ${name.toLowerCase()}${many ? ' over these sessions' : ' in this session'}: ${pin} yds, the middle of your solid shots, carry plus roll, so about half finish short of it and half past. `,
-        carry: `The pin is at your typical finish with the ${name.toLowerCase()}${many ? ' over these sessions' : ' in this session'}: ${pin} yds, the middle of your solid shots’ carry plus an estimated roll (the screen didn’t give where they finished). ` })[C.pinBasis(rp.entries[s.club], s.club, data.equipment)] +
+      ({ total: `The pin is at your typical finish with the ${name.toLowerCase()}${many ? ' over these sessions' : ' in this session'}: ${pin} yds, the middle of your ${pinWhat}, carry plus roll, so about half finish short of it and half past. `,
+        carry: `The pin is at your typical finish with the ${name.toLowerCase()}${many ? ' over these sessions' : ' in this session'}: ${pin} yds, the middle of your ${pinWhat}’ carry plus an estimated roll (the screen didn’t give where they finished). ` })[C.pinBasis(rp.entries[s.club], s.club, data.equipment)] +
       (est.length ? `Not on the screen, so estimated: ${est.join(', ')}.` : 'Everything is drawn from the screen’s numbers.');
     rpLabel();
   }
@@ -3065,6 +3070,47 @@
       <p class="hint">${left ? `Your yardages, the game and the Rounds tab’s club picks use these numbers for ${left === clubs.length ? 'every club' : plural(left, 'club')} until a range session from ${esc(C.fmtDate(ch.date, { short: true }))} on has it. Then your range shots take over, mis-hits and all.` : 'Your range sessions since this chart have every club now, so those are your numbers.'}</p></div>`;
   }
   const HERO_ART = `<svg class="hero-art" viewBox="0 0 160 110" aria-hidden="true"><path d="M6 106C24 32 90 8 126 86" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-dasharray=".01 13"/><path d="M140 20v78" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="M143 20l17 7-17 7z" fill="currentColor"/><circle cx="128" cy="94" r="7" fill="currentColor"/></svg>`;
+  // ----- Practice: the wedge matrix (each wedge's carry at 7:30, 9:00 and 10:30, and a full swing) -----
+  // A clock face with the golfer at its centre, seen face on: the lead arm back to each length.
+  function swingClockSvg() {
+    const cx = 128, cy = 74, r = 52, at = (h, k) => { const a = (h / 12) * 2 * Math.PI; return [cx + Math.sin(a) * r * k, cy - Math.cos(a) * r * k]; };
+    const ticks = [0, 3, 6, 9].map((h) => { const [x0, y0] = at(h, 0.84), [x1, y1] = at(h, 1); return `<line class="wc-tick" x1="${f1(x0)}" y1="${f1(y0)}" x2="${f1(x1)}" y2="${f1(y1)}"/>`; }).join('');
+    const arms = [[7.5, '7:30'], [9, '9:00'], [10.5, '10:30']].map(([h, l]) => {
+      const [x, y] = at(h, 0.92), [lx, ly] = at(h, 1.22);
+      return `<line class="wc-arm" x1="${cx}" y1="${cy}" x2="${f1(x)}" y2="${f1(y)}"/><circle class="wc-hand" cx="${f1(x)}" cy="${f1(y)}" r="5"/><text class="wc-l" x="${f1(lx)}" y="${f1(ly + 6)}" text-anchor="end">${l}</text>`;
+    }).join('');
+    return `<svg class="wc" viewBox="0 0 200 150" width="200" height="150" role="img" aria-label="A clock face with you at its centre: the lead arm back to 7:30 (halfway down from level), 9:00 (level with the ground) or 10:30 (halfway up).">
+      <circle class="wc-face" cx="${cx}" cy="${cy}" r="${r}"/>${ticks}${arms}<circle class="wc-mid" cx="${cx}" cy="${cy}" r="6"/></svg>`;
+  }
+  function wedgeCard(pc) {
+    const M = C.wedgeMatrix(data.sessions, PRACTICE_POOL);
+    const bag = Object.keys((data.equipment && data.equipment.bag) || {});
+    const clubs = C.sortClubs([...new Set(Object.keys(pc).concat(bag, Object.keys(data.clubs || {}), Object.keys(M)))]).filter((c) => C.WEDGES.test(c));
+    if (!clubs.length) return '';
+    const have = clubs.some((c) => M[c]);
+    const short = (iso) => C.fmtDate(iso, { short: true });
+    const none = '<td><span class="wm-none">—</span><span class="sr">none yet</span></td>';
+    const cell = (c, len) => {
+      const m = M[c] && M[c][len];
+      if (!m) return none;
+      const lines = [`${c} ${len}: ${m.carry} yds`, `the middle of ${plural(m.n, 'shot')}${m.n > 1 ? `, ${m.low}–${m.high} yds` : ''}`, m.sessions.length > 1 ? `${plural(m.sessions.length, 'session')}, the last ${short(m.last)}` : short(m.last)];
+      return `<td><button type="button" class="wm-cell${m.n < 3 ? ' few' : ''}" data-tip="${tipAttr(lines)}" aria-label="${esc(lines.join(', '))}">${m.carry}${m.n < 3 ? '<span class="wm-few" aria-hidden="true">*</span>' : ''}</button></td>`;
+    };
+    // a full swing: Your yardages' number, or the yardage chart's for a wedge it stands in for
+    const stand = chartStandIns();
+    const full = (c) => {
+      const p = pc[c], chart = !p && stand[c] ? C.chartMid(stand[c].carry_yds) : null, v = p ? p.play : chart;
+      if (!C.isNum(v)) return none;
+      const lines = [`${c} full swing: ${v} yds`, !p || p.chart ? 'from your yardage chart' : `your typical carry, from ${plural(p.carries, 'solid shot')}`];
+      return `<td><button type="button" class="wm-cell full" data-tip="${tipAttr(lines)}" aria-label="${esc(lines.join(', '))}">${v}</button></td>`;
+    };
+    const few = clubs.some((c) => C.SWING_LENGTHS.some((l) => M[c] && M[c][l] && M[c][l].n < 3));
+    return `<div class="card wm"><div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title">Wedge matrix</h3></div>
+      <div class="wm-top"><p class="note">How far each wedge carries with a shorter swing, for the shots between your full wedges: the lead arm back to 7:30, 9:00 or 10:30 on a clock face, with the same rhythm each time.${have ? '' : ' Nothing’s marked yet, so only the full swings are in.'}</p>${swingClockSvg()}</div>
+      <div class="table-wrap"><table class="matrix wm-t"><thead><tr><th scope="col">Club</th>${C.SWING_LENGTHS.map((l) => `<th scope="col">${l}</th>`).join('')}<th scope="col">Full</th></tr></thead>
+        <tbody>${clubs.map((c) => `<tr><th scope="row">${esc(c)}</th>${C.SWING_LENGTHS.map((l) => cell(c, l)).join('')}${full(c)}</tr>`).join('')}</tbody></table></div>
+      <p class="hint">Carries in yds: the middle of each swing’s shots${have ? `, from its last ${PRACTICE_POOL} sessions (tap one for how many)` : ''}. Full is your typical carry from Your yardages${clubs.some((c) => !pc[c] && stand[c]) || clubs.some((c) => pc[c] && pc[c].chart) ? ' (your yardage chart’s, until a range session has the club)' : ''}.${few ? ' * from fewer than 3 shots so far.' : ''} To fill it in, hit 5 or so balls with each wedge at each length, then pick the swing when you add a shot on the Sessions tab, or ${esc(sendTo('photos'))} and say which balls were which (“the SW shots from 1:05 to 1:09 were 9:00”).</p></div>`;
+  }
   function renderTips() {
     const el = $('#view-tips');
     const t = TIPS[playerId];
@@ -3113,6 +3159,7 @@
           <ul class="yard-list">${rows}</ul>
           <p class="hint">A pure strike is one of your best-struck shots: the top quarter by ball speed, launched at a normal height. Each club uses its last ${PRACTICE_POOL} sessions, so these grow as you improve, and one bad day doesn’t move them.${clubs.some(isOld) ? ' Numbers in grey are more than 6 weeks old: hit those clubs again to bring them up to date.' : ''}</p></div>
         ${chartCard()}
+        ${wedgeCard(pc)}
         <div class="card" id="practiceCard">${practiceCard(ui.practiceClub, pc[ui.practiceClub], t)}</div>
         ${clubsCard(clubs)}`
       : `<div class="card"><h3 class="card-title">Numbers to aim for</h3><p>After ${esc(playerName())}’s first range session, each club’s pure-strike distance and the numbers to aim for show up here, with a quick way to check a shot.</p></div>${chartCard()}`}`;
@@ -5773,7 +5820,7 @@
       C.isNum(x.club_speed_mph) ? C.fmtRaw(x.club_speed_mph) + ' mph club' : null,
       C.isNum(x.spin_rpm) ? C.fmtRaw(x.spin_rpm) + ' rpm' : null
     ].filter(Boolean).map(span).join('');
-    const tag = SHOT_TAGS[kind];
+    const tag = kind === 'partial' && x.swing ? `${x.swing} wedge swing, left out of the full-swing numbers (it’s in Practice’s wedge matrix)` : SHOT_TAGS[kind];
     return `<div class="shot${tag ? ' ' + kind : ''}"><div class="main">${main}</div>${sub ? `<div class="meta">${sub}</div>` : ''}${tag ? `<p class="shot-tag">${esc(tag)}</p>` : ''}${x.note ? `<p class="shot-note">${esc(x.note)}</p>` : ''}
       <button class="icon-btn" data-action="delete-shot" data-idx="${idx}" aria-label="Delete shot ${esc(x.club)} ${esc(x.time || '')}">×</button></div>`;
   }
@@ -5788,6 +5835,8 @@
     { key: 'hang_time_s', label: 'Hang time (s)', more: true }, { key: 'club_speed_mph', label: 'Club speed (mph)', more: true },
     { key: 'spin_rpm', label: 'Spin (rpm)', more: true }
   ];
+  // The swing: a full one (the default), a wedge swing to 7:30, 9:00 or 10:30, or another half swing.
+  const ENTRY_SWINGS = [['', 'Full'], ['7:30', '7:30'], ['9:00', '9:00'], ['10:30', '10:30'], ['half', 'Other half swing']];
   function knownClubs() {
     const set = new Set(Object.keys(C.clubData(data.sessions)).concat(Object.keys(data.clubs || {})));
     if (ui.entry.club) set.add(ui.entry.club);
@@ -5810,6 +5859,9 @@
         <select id="entryOther" data-change="entry-other-club" style="margin-top:10px"${ui.entry.other ? '' : ' hidden'} aria-label="Another club"><option value="">Pick another club</option>
           ${C.STANDARD_CLUBS.filter((c) => clubs.indexOf(c) < 0).map((c) => `<option value="${c}">${esc(C.clubName(c))} (${c})</option>`).join('')}</select>
       </div>
+      <div class="field"><span class="label" id="entrySwingL">Swing</span>
+        <div class="chips" role="group" aria-labelledby="entrySwingL">${ENTRY_SWINGS.map(([v, l]) => `<button type="button" class="chip" data-action="entry-swing" data-swing="${v}" aria-pressed="${(ui.entry.swing || '') === v}">${l}</button>`).join('')}</div>
+        <p class="hint" style="margin-top:6px">A wedge swing to 7:30, 9:00 or 10:30 (where the lead arm stops, on a clock face) goes in Practice’s wedge matrix. Any swing but a full one is left out of the full-swing numbers.</p></div>
       <div class="grid2">${ENTRY_FIELDS.filter((f) => !f.more).map(field).join('')}</div>
       ${dirField('curve_ft', 'Curve (ft)')}${dirField('offline_ft', 'Offline (ft)')}
       <details class="more"><summary>More: hang time, club speed, spin</summary><div class="grid2">${ENTRY_FIELDS.filter((f) => f.more).map(field).join('')}</div></details>
@@ -5821,6 +5873,8 @@
     const shot = { id: C.nextShotId(session), time: src.time || null, club: src.club };
     C.CORE_KEYS.forEach((k) => { shot[k] = C.isNum(src[k]) ? src[k] : null; });
     OPTIONAL_KEYS.forEach((k) => { if (C.isNum(src[k])) shot[k] = src[k]; });
+    if (src.partial === true) shot.partial = true;
+    if (C.SWING_LENGTHS.indexOf(src.swing) >= 0) { shot.partial = true; shot.swing = src.swing; }
     if (src.note) shot.note = src.note;
     return shot;
   }
@@ -5854,9 +5908,11 @@
     }
     const note = $('#e_note').value.trim();
     if (note) src.note = note;
+    // a half swing is kept out of the full-swing numbers; a wedge swing says how far back it went
+    if (ui.entry.swing) { src.partial = true; if (C.SWING_LENGTHS.indexOf(ui.entry.swing) >= 0) src.swing = ui.entry.swing; }
     addShots(s.id, [src]);
     ui.entry.dir = { curve_ft: null, offline_ft: null };
-    toast(`${club} · ${C.fmtRaw(src.carry_yds)} yds saved`);
+    toast(`${club}${src.swing ? ' ' + src.swing : ''} · ${C.fmtRaw(src.carry_yds)} yds saved`);
     const c = $('#e_carry_yds');
     if (c) c.focus();
   }
@@ -6026,13 +6082,13 @@
   }
   function exportName(ext) { return (playerInfo().file.split('/').pop() || playerId + '_golf_data.json').replace(/\.json$/, '') + ext; }
   function exportCSV() {
-    const cols = ['session_id', 'date', 'device', 'shot_id', 'time', 'club'].concat(C.METRICS.map((m) => m.key), ['likely_mishit', 'outlier', 'practice_swing', 'note']);
+    const cols = ['session_id', 'date', 'device', 'shot_id', 'time', 'club'].concat(C.METRICS.map((m) => m.key), ['likely_mishit', 'outlier', 'practice_swing', 'swing', 'note']);
     const q = (v) => v == null ? '' : /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
     const lines = [cols.join(',')];
     data.sessions.forEach((s) => {
       const mis = C.sessionMishits([s]), odd = C.sessionOutliers([s]), easy = C.sessionPractice([s]);
       C.sessionShots(s).forEach((x) => {
-        lines.push([s.id, s.date, s.device, x.id, x.time, x.club].concat(C.METRICS.map((m) => C.metricValue(x, m.key)), [mis.has(x) ? 'yes' : '', odd.has(x) ? 'yes' : '', easy.get(x) || '', x.note]).map(q).join(','));
+        lines.push([s.id, s.date, s.device, x.id, x.time, x.club].concat(C.METRICS.map((m) => C.metricValue(x, m.key)), [mis.has(x) ? 'yes' : '', odd.has(x) ? 'yes' : '', easy.get(x) || '', x.swing || '', x.note]).map(q).join(','));
       });
     });
     download(exportName('.csv'), lines.join('\n'), 'text/csv');
@@ -6169,8 +6225,15 @@
     const course = r && r.course && COURSES ? COURSES.get(r.course) : null;
     return 1 + (GM && C.isNum(GM.AIR_K) ? GM.AIR_K : 0) * ((course && course.altitudeFt) || 0);
   }
+  // The wedge matrix's half swings (C.wedgeMatrix), as Practice shows them.
+  let bkWedgeMemo = null;
+  function bkWedges() {
+    if (!bkWedgeMemo || bkWedgeMemo.data !== data) bkWedgeMemo = { data, v: C.wedgeMatrix(data.sessions, PRACTICE_POOL) };
+    return bkWedgeMemo.v;
+  }
   // The club for a yardage: the one whose typical carry (with the course's thin air) is nearest,
-  // within 20 yds: { c, carry } with the carry it plays there.
+  // within 20 yds: { c, carry } with the carry it plays there. Between full wedges, a wedge swing
+  // to 7:30, 9:00 or 10:30 whose carry is nearer (within 4 yds) is suggested instead: { swing }.
   function bkSuggest(yds, r) {
     if (!C.isNum(yds) || yds <= 0) return null;
     const carries = bkCarries(), air = bkAir(r);
@@ -6180,6 +6243,8 @@
       const v = carries[c] * air, d = Math.abs(v - yds);
       if (!best || d < best.d) best = { c, d, carry: Math.round(v), base: carries[c], chart: !!(bkCarryMemo && bkCarryMemo.src && bkCarryMemo.src[c] === 'chart') };
     });
+    const half = C.swingFor(yds / air, bkWedges(), 4 / air);
+    if (half && (!best || Math.abs(half.carry * air - yds) < best.d)) best = { c: half.club, swing: half.swing, d: Math.abs(half.carry * air - yds), carry: Math.round(half.carry * air), base: half.carry, chart: false };
     return best && best.d <= 20 ? best : null;
   }
   // The approach's yardage: what he set, or what the card works out (BK.appYds).
@@ -6544,7 +6609,7 @@
         <label class="bk-ydsv"><input type="number" inputmode="numeric" min="0" max="700" value="${C.isNum(yds) ? yds : ''}" placeholder="–" data-input="bk-ayds" data-live="ayds" aria-label="The ${c.par === 3 ? 'tee shot’s' : 'approach’s'} yardage"><span>yds</span></label>
         <button type="button" class="bk-sb" data-action="bk-ayds" data-d="5" aria-label="5 yds more">+</button>
       </div>
-      <p class="bk-hint" data-live="sug">${sug ? `Suggested: ${esc(sug.c)}, ${sug.chart ? 'your yardage chart says' : 'your typical carry'} ${sug.base} yds${air > 1.005 ? ` (about ${sug.carry} here, in the thin air)` : ''}. Tap the club you hit.` : 'Tap the club you hit.'}</p>
+      <p class="bk-hint" data-live="sug">${sug ? `Suggested: ${esc(sug.c)}${sug.swing ? ` with a ${sug.swing} swing, which carries` : sug.chart ? ', your yardage chart says' : ', your typical carry'} ${sug.base} yds${air > 1.005 ? ` (about ${sug.carry} here, in the thin air)` : ''}. Tap the club you hit.` : 'Tap the club you hit.'}</p>
       <div class="chips bk-clubs" role="group" aria-label="Club">${clubs.map((k) => bkPick('bk-aclub', k, esc(k), club === k, sug && sug.c === k ? ' data-sug="1"' : '')).join('')}</div>
       ${bkGreenSvg(c)}
       <p class="bk-res" aria-live="polite">${res ? esc(res) + (club && !a.holed ? ` · ${esc(club)}` : '') : 'Tap where it finished: on the green, or off it.'}</p>
@@ -7329,6 +7394,11 @@
     'add-mode'(b) { ui.addMode = b.dataset.mode; renderSessions(); },
     'entry-club'(b) {
       ui.entry.club = b.dataset.club; ui.entry.other = false;
+      // a wedge swing to 7:30, 9:00 or 10:30 stays picked from wedge to wedge, not onto a longer club
+      if (C.SWING_LENGTHS.indexOf(ui.entry.swing) >= 0 && !C.WEDGES.test(ui.entry.club)) {
+        ui.entry.swing = '';
+        $$('[data-action="entry-swing"]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.swing === '')));
+      }
       $$('[data-action="entry-club"]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
       $('[data-action="entry-other"]').setAttribute('aria-pressed', 'false');
       const sel = $('#entryOther'); if (sel) { sel.hidden = true; sel.value = ''; }
@@ -7342,6 +7412,10 @@
       const k = b.dataset.key, d = b.dataset.dir;
       ui.entry.dir[k] = ui.entry.dir[k] === d ? null : d;
       $$(`[data-action="entry-dir"][data-key="${k}"]`).forEach((x) => x.setAttribute('aria-pressed', String(ui.entry.dir[k] === x.dataset.dir)));
+    },
+    'entry-swing'(b) {
+      ui.entry.swing = b.dataset.swing;
+      $$('[data-action="entry-swing"]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
     },
     'save-shot'() { saveShot(); },
     'delete-shot'(b) {

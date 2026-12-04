@@ -12,6 +12,7 @@ const ROOT = path.join(__dirname, '..');
 const SwingReview = require('../js/review.js');
 const TIPS = require('../js/tips.js');
 const Book = require('../js/book.js');
+const GolfCore = require('../js/core.js');
 const CLUB_RE = /^(Driver|[2-9]w|[2-7]hy|[2-9]i|PW|GW|SW|LW|\d{2}°)$/;
 const CORE_KEYS = ['carry_yds', 'total_yds', 'ball_speed_mph', 'launch_deg', 'apex_ft', 'landing_deg', 'hang_time_s', 'curve_ft', 'offline_ft'];
 // Loose plausibility ranges: outside them is a warning (likely a misread), not an error.
@@ -88,6 +89,11 @@ function checkPlayerFile(file, playerId) {
       // a session marked "shot_level_data": "partial" has shots with only some numbers known
       if (shot.carry_yds == null && s.shot_level_data !== 'partial') warnings.push(`${w}: no carry distance`);
       if ('partial' in shot && shot.partial !== true) warnings.push(`${w}: "partial" should be true (a ball that wasn't a full swing) or left out`);
+      // a wedge swing for the wedge matrix: how far the lead arm went back, on a clock face
+      if ('swing' in shot) {
+        if (GolfCore.SWING_LENGTHS.indexOf(shot.swing) < 0) errors.push(`${w}: "swing" must be one of ${GolfCore.SWING_LENGTHS.map((x) => `"${x}"`).join(', ')} (or left out for a full swing)`);
+        else if (shot.partial !== true) errors.push(`${w}: a "swing" of ${shot.swing} is a half swing, so it needs "partial": true too`);
+      }
       if (typeof shot.carry_yds === 'number' && typeof shot.total_yds === 'number' && shot.total_yds < shot.carry_yds - 5) {
         warnings.push(`${w}: total (${shot.total_yds}) is well short of carry (${shot.carry_yds}); check the photo`);
       }

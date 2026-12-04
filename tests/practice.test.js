@@ -178,3 +178,53 @@ section('Practice: Drills headings step down one level at a time (item 25)');
   const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'app.js'), 'utf8');
   ok(/<summary><span class="fnum" aria-hidden="true">\$\{i \+ 1\}<\/span><h3 class="focus-h">/.test(app), 'each focus area’s title is an H3 (under the H2 Tips & drills), so its drills’ H4s don’t skip a level');
 }
+
+section('Practice: the wedge matrix (each wedge’s carry at 7:30, 9:00 and 10:30)');
+{
+  let k = 0;
+  const sw = (club, swing, carry, extra) => Object.assign({ id: 'w-' + (++k), time: `13:${String(k % 60).padStart(2, '0')}`, club, carry_yds: carry, total_yds: carry == null ? null : carry + 2, ball_speed_mph: 50, launch_deg: 32,
+    apex_ft: 30, landing_deg: 46, hang_time_s: null, curve_ft: 0, offline_ft: 3, partial: true, swing }, extra || {});
+  const full = (club, carry) => ({ id: 'f-' + (++k), time: '13:59', club, carry_yds: carry, total_yds: carry + 3, ball_speed_mph: 70, launch_deg: 30, apex_ft: 50, landing_deg: 48, hang_time_s: null, curve_ft: 0, offline_ft: 0 });
+  const day = (d, shots) => ({ id: `${d}-toptracer`, date: d, device: 'Toptracer', shots });
+  // four sessions with SW 9:00 swings: only the last three count; the oldest one's 90s don't
+  const sessions = [
+    day('2026-11-01', [sw('SW', '9:00', 90), sw('SW', '9:00', 90), sw('SW', '9:00', 90)]),
+    day('2026-11-08', [sw('SW', '9:00', 48), sw('SW', '9:00', 50), full('SW', 75)]),
+    day('2026-11-15', [sw('SW', '9:00', 52), sw('SW', '7:30', 31), sw('SW', '7:30', null), sw('PW', '10:30', 88)]),
+    day('2026-11-22', [sw('SW', '9:00', 55), sw('SW', '9:00', 51), sw('SW', '10:30', 66), full('SW', 77), full('PW', 100)])
+  ];
+  const M = C.wedgeMatrix(sessions, 3);
+  eq([M.SW['9:00'].carry, M.SW['9:00'].n, M.SW['9:00'].low, M.SW['9:00'].high, M.SW['9:00'].sessions.length, M.SW['9:00'].last], [51, 5, 48, 55, 3, '2026-11-22'],
+    'SW 9:00: the middle of its shots from its last 3 sessions with them (48, 50, 52, 55, 51), not the oldest one’s');
+  eq([M.SW['7:30'].carry, M.SW['7:30'].n], [31, 1], 'a wedge swing with no carry on the screen isn’t counted');
+  eq([M.SW['10:30'].carry, M.PW['10:30'].carry, M.PW['9:00'], M.SW.Full], [66, 88, undefined, undefined], 'each club and length on its own; full swings aren’t in it');
+  eq(C.wedgeMatrix([], 3), {}, 'no sessions, an empty matrix');
+  eq(C.wedgeMatrix([day('2026-11-29', [full('SW', 70), Object.assign(full('SW', 40), { partial: true })])], 3), {}, 'a half swing without a length isn’t in it');
+  // a wedge swing is a half swing: out of the full-swing numbers even if partial was left off
+  const noFlag = sw('SW', '9:00', 50, { partial: undefined });
+  const mix = [noFlag, full('SW', 75), full('SW', 76), full('SW', 74)];
+  eq([C.practiceSwings(mix).get(noFlag), C.fullSwings(mix).length, C.clubData([{ id: 'm', shots: mix }]).SW.easy.length], ['partial', 3, 1],
+    'a swing of 9:00 is a half swing, with or without partial: true');
+  // the highlights name them
+  const hl = C.buildHighlights([sessions[3]], null);
+  eq(hl.find((h) => h.id === 'practice').text, '3 wedge swings to 9:00 and 10:30 (SW, 51–66 yds): left out of the numbers, and not counted as mis-hits. The wedge swings are in Practice’s wedge matrix.',
+    'the highlights say which were wedge swings, and where they went');
+  // a session of nothing but wedge swings isn't "ranges only"
+  const only = C.buildHighlights([day('2026-12-01', [sw('SW', '9:00', 50), sw('SW', '9:00', 52), sw('PW', '7:30', 45)])], null).map((h) => h.text);
+  eq(only, ['3 shots with 2 clubs (SW, PW), none of them full swings.', '3 wedge swings to 7:30 and 9:00 (SW, PW, 45–52 yds): left out of the numbers, and not counted as mis-hits. The wedge swings are in Practice’s wedge matrix.'],
+    'a session of only wedge swings says so');
+  // the replay's pin, with only half swings, goes where they finish
+  const half = C.clubData([day('2026-12-01', [sw('SW', '9:00', 50), sw('SW', '9:00', 52), sw('SW', '9:00', 54)])]).SW;
+  eq(C.pinFor(half, 'SW', null), 54, 'with only half swings, the pin is at their typical finish (52 carry + 2 roll)');
+  // the half swing for a yardage (the Rounds tab's suggestion)
+  eq([C.swingFor(53, M), C.swingFor(64, M), C.swingFor(40, M)], [{ club: 'SW', swing: '9:00', carry: 51, d: 2 }, { club: 'SW', swing: '10:30', carry: 66, d: 2 }, null],
+    'the nearest wedge swing within 4 yds, or none');
+  eq(C.swingFor(86, M, 4).club, 'PW', 'any club with wedge swings marked');
+  // the data file's shape (scripts/check-data.js checks it)
+  eq(C.SWING_LENGTHS, ['7:30', '9:00', '10:30'], 'the three lengths');
+  ok(['PW', 'GW', 'AW', 'SW', 'LW'].every((c) => C.WEDGES.test(c)) && !C.WEDGES.test('9i'), 'the wedges');
+  const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'app.js'), 'utf8');
+  ok(/if \(C\.SWING_LENGTHS\.indexOf\(src\.swing\) >= 0\) \{ shot\.partial = true; shot\.swing = src\.swing; \}/.test(app), 'a shot added on the phone keeps its swing, as a half swing');
+  const check = require('fs').readFileSync(require('path').join(__dirname, '..', 'scripts', 'check-data.js'), 'utf8');
+  ok(/"swing" must be one of/.test(check) && /needs "partial": true too/.test(check), 'the data check takes only the three lengths, with partial: true');
+}
