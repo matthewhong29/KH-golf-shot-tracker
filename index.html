@@ -346,6 +346,21 @@ button.cal-d:focus-visible .cal-dot{outline:3px solid var(--g400);outline-offset
 .wm-cell:focus-visible{outline:3px solid var(--g400);outline-offset:2px}
 .wm-few{font-size:16px;margin-left:1px}
 .wm-none{color:var(--muted)}
+/* Practice: the combine */
+.cb-plan{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.cb-plan li{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 12px;padding:9px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2)}
+.cb-t{font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;min-width:4.6em}
+.cb-c{color:var(--ink-2)}
+.cb-bar{display:inline-block;vertical-align:middle;width:64px;height:8px;border-radius:4px;background:var(--soft-2);overflow:hidden;margin-right:10px}
+.cb-bar>span{display:block;height:100%;background:var(--g600);border-radius:4px}
+.cb-s{font-weight:700;font-variant-numeric:tabular-nums;color:var(--ink)}
+.cb-tab th,.cb-tab td{vertical-align:middle}
+.cb-tab td:last-child{white-space:nowrap}
+.cb-hist{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.cb-hist li{display:grid;grid-template-columns:4.2em minmax(0,1fr) 2.2em;align-items:center;gap:12px;min-height:30px}
+.cb-hist .cb-bar{width:100%;margin:0}
+.cb-hist .cb-s{text-align:right}
+.cb-hd{color:var(--ink-2);font-variant-numeric:tabular-nums}
 .chart .lz.sel .lz-then{stroke:var(--ink-2);stroke-width:2.5}
 .chart .lz.sel .lz-then-mid{stroke:var(--ink-2)}
 .lz-table .lz-chg{white-space:normal;min-width:12em;text-align:left}
@@ -1369,7 +1384,7 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="importFile" accept="application/json,.json" hidden>
 
-<script src="js/core.js?v=becfa7ab"></script>
+<script src="js/core.js?v=4f07e9b5"></script>
 <script src="js/tips.js?v=cebc9e18"></script>
 <script src="js/drillart.js?v=3969f498"></script>
 <script src="js/review.js?v=f031a108"></script>
@@ -1379,6 +1394,6 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 <script src="js/book.js?v=f41ddde4"></script>
 <script src="js/club.js?v=ce5a3c40"></script>
 <script src="js/live.js?v=aa9bcfe3"></script>
-<script src="js/app.js?v=872c40e9"></script>
+<script src="js/app.js?v=45705b58"></script>
 </body>
 </html>

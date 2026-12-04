@@ -324,6 +324,102 @@
     });
     return out;
   }
+  // ----- The combine: the same targets every time, 3 balls at each, every ball scored 0 to 100 -----
+  // A ball's points: 100 on the target, down to 0 at a miss of a quarter of the target's distance
+  // (25 yds at 100) or more. The miss is how far it finished from the target, long or short and
+  // left or right (carry, and offline in yds). A drive's target is a carry to reach: falling
+  // short of it is a miss, flying past it isn't. With no left or right number, carry alone.
+  // (A quarter, not a fifth: scored against their own typical carries, a fifth left a quarter of
+  // Dad's hybrid shots with nothing, so a session told him little.)
+  var COMBINE = { balls: 3, targets: 5, zeroAt: 0.25, round: 5 };
+  function combinePoints(shot, target, driver) {
+    if (!shot || !isNum(shot.carry_yds) || !isNum(target) || target <= 0) return null;
+    var along = driver ? Math.max(0, target - shot.carry_yds) : shot.carry_yds - target;
+    var side = isNum(shot.offline_ft) ? shot.offline_ft / 3 : 0;
+    var miss = Math.sqrt(along * along + side * side);
+    return Math.max(0, Math.round(100 * (1 - miss / (COMBINE.zeroAt * target))));
+  }
+  // A session's combine: its balls with a target_yds. → { score, balls, targets: [{ yds, driver,
+  // club (the one hit most), n, score }] (shortest first, the drive last), session }, or null.
+  function combineScore(session) {
+    var by = {}, pts = [];
+    sessionShots(session).forEach(function (x) {
+      if (!x || !isNum(x.target_yds)) return;
+      var drv = x.club === 'Driver', pt = combinePoints(x, x.target_yds, drv);
+      if (pt == null) return;
+      var k = (drv ? 'D' : 'T') + x.target_yds, t = by[k] || (by[k] = { yds: x.target_yds, driver: drv, clubs: {}, points: [] });
+      t.points.push(pt);
+      t.clubs[x.club] = (t.clubs[x.club] || 0) + 1;
+      pts.push(pt);
+    });
+    if (!pts.length) return null;
+    var avg = function (v) { return Math.round(v.reduce(function (a, b) { return a + b; }, 0) / v.length); };
+    var targets = Object.keys(by).map(function (k) {
+      var t = by[k], club = Object.keys(t.clubs).sort(function (a, b) { return t.clubs[b] - t.clubs[a]; })[0];
+      return { yds: t.yds, driver: t.driver, club: club, n: t.points.length, score: avg(t.points) };
+    }).sort(function (a, b) { return (a.driver ? 1 : 0) - (b.driver ? 1 : 0) || a.yds - b.yds; });
+    var mean = pts.reduce(function (a, b) { return a + b; }, 0) / pts.length;
+    var sd = pts.length > 1 ? Math.sqrt(pts.reduce(function (a, b) { return a + (b - mean) * (b - mean); }, 0) / (pts.length - 1)) : 0;
+    return { score: avg(pts), mean: mean, sd: sd, balls: pts.length, targets: targets, session: session };
+  }
+  // From one combine to the next: the change in score, and whether it's bigger than the spread of
+  // their balls could make by luck (1.65 standard errors, as Progress's arrows). → { d, sig } or null.
+  function combineChange(prev, cur) {
+    if (!prev || !cur) return null;
+    var se = Math.sqrt(prev.sd * prev.sd / prev.balls + cur.sd * cur.sd / cur.balls), d = cur.mean - prev.mean;
+    return { d: cur.score - prev.score, sig: se > 0 ? Math.abs(d) > 1.65 * se : d !== 0 };
+  }
+  // Every session's combine, oldest first.
+  function combines(sessions) {
+    return (sessions || []).slice().sort(compareSessions).map(combineScore).filter(Boolean);
+  }
+  // The targets to hit. A player's own `combine` block ({ targets: [yds], driver: yds }) wins;
+  // then his first combine's, so every combine is scored against the same ones; before his first,
+  // up to 5 spread through his bag from the number each club plays (Practice's typical carry), each
+  // to the nearest 5 yds, and a drive at his driver's. clubs: { club: carry }.
+  // → { targets: [{ yds, club }], driver: { yds, club } or null, from: 'file' | 'first' | 'yardages' }
+  function combinePlan(clubs, sessions, fixed) {
+    var r5 = function (v) { return Math.round(v / COMBINE.round) * COMBINE.round; };
+    var nearest = function (yds) {
+      var best = null;
+      Object.keys(clubs || {}).forEach(function (c) { if (c !== 'Driver' && isNum(clubs[c]) && (!best || Math.abs(clubs[c] - yds) < Math.abs(clubs[best] - yds))) best = c; });
+      return best;
+    };
+    if (fixed && Array.isArray(fixed.targets) && fixed.targets.length) {
+      return { targets: fixed.targets.filter(isNum).map(function (y) { return { yds: y, club: nearest(y) }; }),
+        driver: isNum(fixed.driver) ? { yds: fixed.driver, club: 'Driver' } : null, from: 'file' };
+    }
+    var all = combines(sessions), first = all[0];
+    // a drive joins the plan with the first combine that has one (his driver may come later)
+    var drive = null;
+    all.some(function (c) { drive = c.targets.filter(function (t) { return t.driver; })[0] || null; return !!drive; });
+    if (first) {
+      return { targets: first.targets.filter(function (t) { return !t.driver; }).map(function (t) { return { yds: t.yds, club: t.club }; }),
+        driver: drive ? { yds: drive.yds, club: 'Driver' } : null, from: 'first', session: first.session };
+    }
+    // each club's number to the nearest 5 (the shorter club where two land on the same), then the
+    // ones nearest to evenly spaced points from his shortest to his longest
+    var byYds = {};
+    Object.keys(clubs || {}).filter(function (c) { return c !== 'Driver' && isNum(clubs[c]) && clubs[c] > 0; })
+      .sort(function (a, b) { return clubs[a] - clubs[b]; })
+      .forEach(function (c) { var y = r5(clubs[c]); if (!byYds[y]) byYds[y] = c; });
+    var ys = Object.keys(byYds).map(Number).sort(function (a, b) { return a - b; }), pick = [];
+    if (ys.length <= COMBINE.targets) pick = ys;
+    else {
+      for (var i = 0; i < COMBINE.targets; i++) {
+        var want = ys[0] + (ys[ys.length - 1] - ys[0]) * i / (COMBINE.targets - 1), best = null;
+        ys.forEach(function (y) { if (pick.indexOf(y) < 0 && (best == null || Math.abs(y - want) < Math.abs(best - want))) best = y; });
+        pick.push(best);
+      }
+      pick.sort(function (a, b) { return a - b; });
+    }
+    return { targets: pick.map(function (y) { return { yds: y, club: byYds[y] }; }),
+      driver: isNum(clubs && clubs.Driver) && clubs.Driver > 0 ? { yds: r5(clubs.Driver), club: 'Driver' } : null, from: 'yardages' };
+  }
+  // "Combine score: 62 (65 yds 71 · 85 yds 64 · Driver 48)."
+  function combineText(c) {
+    return 'Combine score: ' + c.score + ' of 100 (' + c.targets.map(function (t) { return (t.driver ? 'Driver' : t.yds + ' yds') + ' ' + t.score; }).join(' · ') + ').';
+  }
   // The half swing for a yardage: the club and length whose carry is nearest, within `within`
   // yds (4). → { club, swing, carry, d } or null.
   function swingFor(yds, matrix, within) {
@@ -1201,6 +1297,9 @@
       // his longest run of solid full swings within 10 yds of the line
       var run = bestRun(scope);
       if (run && run.n >= RUN_MIN) out.push({ id: 'run', n: run.n, text: runText(run, scope.length > 1) });
+      // a session's combine score (one session at a time: each is scored on its own)
+      var cs = scope.length === 1 ? combineScore(scope[0]) : null;
+      if (cs) out.push({ id: 'combine', score: cs.score, text: combineText(cs) });
 
       var work = shotClubs.map(function (c) { return { club: c, flags: needsWork(data[c]) }; })
         .filter(function (w) { return w.flags.length; });
@@ -1967,7 +2066,7 @@
     sessionShots: sessionShots, hasSummary: hasSummary, isSummaryOnly: isSummaryOnly, compareSessions: compareSessions, recentSessions: recentSessions, RECENT_SHOTS: RECENT_SHOTS, yardageChart: yardageChart, chartMid: chartMid,
     asList: asList, clubData: clubData, entryHasData: entryHasData, metricStat: metricStat, mishits: mishits,
     sessionMishits: sessionMishits, outliers: outliers, sessionOutliers: sessionOutliers, OUTLIER: OUTLIER,
-    practiceSwings: practiceSwings, fullSwings: fullSwings, SWING_LENGTHS: SWING_LENGTHS, WEDGES: WEDGES, wedgeMatrix: wedgeMatrix, swingFor: swingFor, bestRun: bestRun, runText: runText, RUN_MIN: RUN_MIN, weekStreak: weekStreak, dateApprox: dateApprox, sessionPractice: sessionPractice, practiceText: practiceText, WARMUP: WARMUP,
+    practiceSwings: practiceSwings, fullSwings: fullSwings, SWING_LENGTHS: SWING_LENGTHS, WEDGES: WEDGES, wedgeMatrix: wedgeMatrix, swingFor: swingFor, COMBINE: COMBINE, combinePoints: combinePoints, combineScore: combineScore, combines: combines, combinePlan: combinePlan, combineText: combineText, combineChange: combineChange, bestRun: bestRun, runText: runText, RUN_MIN: RUN_MIN, weekStreak: weekStreak, dateApprox: dateApprox, sessionPractice: sessionPractice, practiceText: practiceText, WARMUP: WARMUP,
     solidCount: solidCount, solidPct: solidPct, SOLID_METRIC: SOLID_METRIC, latestShotSession: latestShotSession,
     needsWork: needsWork, NEEDS_WORK: NEEDS_WORK, clubGoals: clubGoals, GOALS: GOALS, LAUNCH_WINDOWS: LAUNCH_WINDOWS,
     mergeGoals: mergeGoals, applyGoals: applyGoals,

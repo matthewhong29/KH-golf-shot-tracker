@@ -89,6 +89,10 @@ function checkPlayerFile(file, playerId) {
       // a session marked "shot_level_data": "partial" has shots with only some numbers known
       if (shot.carry_yds == null && s.shot_level_data !== 'partial') warnings.push(`${w}: no carry distance`);
       if ('partial' in shot && shot.partial !== true) warnings.push(`${w}: "partial" should be true (a ball that wasn't a full swing) or left out`);
+      // a combine ball: the target it was hit at
+      if ('target_yds' in shot && (typeof shot.target_yds !== 'number' || !(shot.target_yds >= 10 && shot.target_yds <= 400))) {
+        errors.push(`${w}: "target_yds" must be the combine target in yards (10 to 400), or left out`);
+      }
       // a wedge swing for the wedge matrix: how far the lead arm went back, on a clock face
       if ('swing' in shot) {
         if (GolfCore.SWING_LENGTHS.indexOf(shot.swing) < 0) errors.push(`${w}: "swing" must be one of ${GolfCore.SWING_LENGTHS.map((x) => `"${x}"`).join(', ')} (or left out for a full swing)`);
@@ -211,6 +215,25 @@ function checkPlayerFile(file, playerId) {
         }
       });
     }
+  }
+  // combine (optional): the combine's targets, when Matthew sets them ({ targets: [yds], driver: yds
+  // or null }); without it, the first combine's are the plan. Every combine should use the plan's
+  // targets, or its score won't compare.
+  if (data.combine != null) {
+    const cb = data.combine;
+    if (typeof cb !== 'object' || !Array.isArray(cb.targets) || !cb.targets.length || !cb.targets.every((y) => typeof y === 'number' && y >= 10 && y <= 400)) {
+      errors.push('combine: "targets" must be a list of yardages (10 to 400)');
+    }
+    if (cb && cb.driver != null && !(typeof cb.driver === 'number' && cb.driver >= 50 && cb.driver <= 400)) errors.push('combine: "driver" must be a yardage (50 to 400) or null');
+  }
+  {
+    const all = GolfCore.combines(data.sessions || []);
+    const plan = data.combine && Array.isArray(data.combine.targets) ? { targets: data.combine.targets, driver: data.combine.driver }
+      : all.length ? { targets: all[0].targets.filter((t) => !t.driver).map((t) => t.yds), driver: (all[0].targets.find((t) => t.driver) || {}).yds } : null;
+    all.forEach((c) => {
+      const off = c.targets.filter((t) => (t.driver ? t.yds !== plan.driver : plan.targets.indexOf(t.yds) < 0)).map((t) => (t.driver ? 'a drive to ' : '') + t.yds);
+      if (off.length) warnings.push(`session ${c.session.id}: combine target${off.length > 1 ? 's' : ''} ${off.join(', ')} aren't the plan's (${plan.targets.join(', ')}${plan.driver ? ', driver ' + plan.driver : ''}), so its score won't compare`);
+    });
   }
   // yardage_chart (optional): how far each club goes from an estimate or a fitting, not a range
   // session: { date, source, clubs: { "7i": { carry_yds, total_yds, ball_speed_mph,

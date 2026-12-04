@@ -89,7 +89,7 @@
       book: { setup: false, open: null, set: null, home: false, kept: null },
       goalsEdit: false, goalsAll: false, goalSrc: 'me', practiceClub: null, check: {}, practiceView: 'range', rvFrame: {}, rvMarks: true,
       sessionsView: 'list', sessionId: null, newSession: false, addMode: null, editNotes: false,
-      entry: { club: null, other: false, swing: '', dir: { curve_ft: null, offline_ft: null } },
+      entry: { club: null, other: false, swing: '', target: null, dir: { curve_ft: null, offline_ft: null } },
       imp: { text: '', parsed: null, columns: null, sig: '', include: {}, flips: {}, defaultClub: '', lateralUnit: 'ft', apexUnit: 'ft' }
     }, savedPractice());
   }
@@ -188,6 +188,8 @@
       clubs: Object.assign({}, b.clubs || {}, local.clubs || {}),
       equipment: b.equipment || null,
       yardageChart: C.yardageChart(b.yardage_chart),
+      // the combine's targets when the file sets them ({ targets: [yds], driver: yds }); else the first combine's
+      combine: b.combine && typeof b.combine === 'object' ? b.combine : null,
       // local.baselineSessionId: null = use the file's; '' = none (first session per club)
       baseline_session_id: local.baselineSessionId != null ? (local.baselineSessionId || null) : (b.baseline_session_id || null),
       goals: C.mergeGoals(b.personal_goals, local.goals),
@@ -3111,6 +3113,48 @@
         <tbody>${clubs.map((c) => `<tr><th scope="row">${esc(c)}</th>${C.SWING_LENGTHS.map((l) => cell(c, l)).join('')}${full(c)}</tr>`).join('')}</tbody></table></div>
       <p class="hint">Carries in yds: the middle of each swing’s shots${have ? `, from its last ${PRACTICE_POOL} sessions (tap one for how many)` : ''}. Full is your typical carry from Your yardages${clubs.some((c) => !pc[c] && stand[c]) || clubs.some((c) => pc[c] && pc[c].chart) ? ' (your yardage chart’s, until a range session has the club)' : ''}.${few ? ' * from fewer than 3 shots so far.' : ''} To fill it in, hit 5 or so balls with each wedge at each length, then pick the swing when you add a shot on the Sessions tab, or ${esc(sendTo('photos'))} and say which balls were which (“the SW shots from 1:05 to 1:09 were 9:00”).</p></div>`;
   }
+  // ----- Practice: the combine (the same targets every time, 3 balls at each, scored 0 to 100) -----
+  // The number each club plays (Your yardages', or the yardage chart's for a club it stands in for).
+  function combinePlays(pc) {
+    const plays = {}, stand = chartStandIns();
+    Object.keys(pc).forEach((c) => { if (C.isNum(pc[c].play)) plays[c] = pc[c].play; });
+    Object.keys(stand).forEach((c) => { if (plays[c] == null) { const v = C.chartMid(stand[c].carry_yds); if (C.isNum(v)) plays[c] = v; } });
+    return plays;
+  }
+  function combinePlanFor(pc) { return C.combinePlan(combinePlays(pc || practiceClubs()), data.sessions, data.combine); }
+  function combineCard(pc) {
+    const plan = combinePlanFor(pc), list = C.combines(data.sessions);
+    if (!plan.targets.length && !list.length) return '';
+    const short = (iso) => C.fmtDate(iso, { short: true });
+    const z = C.COMBINE.zeroAt, nBalls = (plan.targets.length + (plan.driver ? 1 : 0)) * C.COMBINE.balls;
+    const planList = `<ol class="cb-plan">${plan.targets.map((t) => `<li><span class="cb-t">${t.yds} yds</span>${t.club ? `<span class="cb-c">${esc(C.clubName(t.club, data.clubs))}</span>` : ''}</li>`).join('')}${plan.driver ? `<li><span class="cb-t">Driver</span><span class="cb-c">${plan.driver.yds} yds or more, on line</span></li>` : ''}</ol>`;
+    const how = `<p class="hint">${C.COMBINE.balls} balls at each target, shortest first${plan.driver ? ', then 3 drives' : ''}: ${nBalls} balls. Each ball scores up to 100: 100 on the target, down to 0 at a miss of a quarter of its distance (${Math.round(z * (plan.targets[0] ? plan.targets[0].yds : 100))} yds at ${plan.targets[0] ? plan.targets[0].yds : 100}), long, short, left or right.${plan.driver ? ' A drive only loses points for falling short of its number or missing the line.' : ''} Your score is the average of every ball, mis-hits and all, and it’s only ever compared with your own.${!plan.driver && ((data.equipment && data.equipment.bag && data.equipment.bag.Driver) || (data.clubs || {}).Driver) ? ' Your driver has no range numbers yet, so there’s no drive in it; once it has, 3 drives join the end.' : ''} ${plan.from === 'yardages' ? 'These targets come from your typical carries now; your first combine keeps them, so every combine after it compares.' : plan.from === 'first' ? `These are your first combine’s targets (${esc(short(plan.session.date))}), kept so every combine compares.` : 'These are the targets set in your data file.'} Hit them in order, then ${esc(sendTo('photos'))} and say it was the combine, or pick each ball’s target when you add it on the Sessions tab.</p>`;
+    if (!list.length) {
+      return `<div class="card cb"><div class="card-head"><span class="head-ico">${icon('target')}</span><h3 class="card-title">Combine</h3></div>
+        <p class="note">A test you can repeat: the same targets every time, scored out of 100, so you can see your distance control and aim improve.</p>
+        <h4 class="cc-sub">Your targets</h4>${planList}${how}</div>`;
+    }
+    const last = list[list.length - 1], prev = list.length > 1 ? list[list.length - 2] : null;
+    const best = list.reduce((a, b) => (b.score > a.score ? b : a));
+    // the change from the last one: an arrow only when it's bigger than luck
+    const ch = C.combineChange(prev, last), was = prev ? short(prev.session.date) : '';
+    const delta = !ch ? null : ch.sig ? { cls: ch.d > 0 ? 'up' : 'down', dir: ch.d > 0 ? 'up' : 'down', text: `${plural(Math.abs(ch.d), 'point')} since ${was}` }
+      : { cls: 'same', text: `About the same as ${was}${ch.d ? ` (${ch.d > 0 ? '+' : '−'}${Math.abs(ch.d)})` : ''}` };
+    const tiles = [
+      kpi({ label: 'Latest', value: String(last.score), unit: 'of 100', sub: `${short(last.session.date)} · ${plural(last.balls, 'ball')}`, delta }),
+      kpi({ label: 'Best', value: String(best.score), unit: 'of 100', sub: best === last ? 'This one' : short(best.session.date) })
+    ];
+    const rows = last.targets.map((t) => `<tr><th scope="row">${t.driver ? `${t.yds}+ yds` : `${t.yds} yds`}</th><td>${esc(t.club || '')}</td><td>${t.n}</td><td><span class="cb-bar" aria-hidden="true"><span style="width:${t.score}%"></span></span><span class="cb-s">${t.score}</span></td></tr>`).join('');
+    const hist = list.slice().reverse().map((c) => `<li><span class="cb-hd">${esc(short(c.session.date))}</span><span class="cb-bar" aria-hidden="true"><span style="width:${c.score}%"></span></span><span class="cb-s">${c.score}</span></li>`).join('');
+    const odd = list.filter((c) => c.targets.some((t) => !plan.targets.some((q) => q.yds === t.yds) && !(t.driver && plan.driver && plan.driver.yds === t.yds)));
+    return `<div class="card cb"><div class="card-head"><span class="head-ico">${icon('target')}</span><h3 class="card-title">Combine</h3></div>
+      <div class="kpis">${tiles.join('')}</div>
+      <h4 class="cc-sub">${esc(short(last.session.date))}, target by target</h4>
+      <div class="table-wrap"><table class="matrix cb-tab"><thead><tr><th scope="col">Target</th><th scope="col">Club</th><th scope="col">Balls</th><th scope="col">Score</th></tr></thead><tbody>${rows}</tbody></table></div>
+      ${list.length > 1 ? `<h4 class="cc-sub">Every combine</h4><ul class="cb-hist">${hist}</ul>` : ''}
+      ${odd.length ? `<p class="note">${esc(odd.map((c) => short(c.session.date)).join(', '))} used other targets, so ${odd.length > 1 ? 'they don’t' : 'it doesn’t'} quite compare.</p>` : ''}
+      <details class="more"><summary>Your targets and how it’s scored</summary>${planList}${how}</details></div>`;
+  }
   function renderTips() {
     const el = $('#view-tips');
     const t = TIPS[playerId];
@@ -3160,6 +3204,7 @@
           <p class="hint">A pure strike is one of your best-struck shots: the top quarter by ball speed, launched at a normal height. Each club uses its last ${PRACTICE_POOL} sessions, so these grow as you improve, and one bad day doesn’t move them.${clubs.some(isOld) ? ' Numbers in grey are more than 6 weeks old: hit those clubs again to bring them up to date.' : ''}</p></div>
         ${chartCard()}
         ${wedgeCard(pc)}
+        ${combineCard(pc)}
         <div class="card" id="practiceCard">${practiceCard(ui.practiceClub, pc[ui.practiceClub], t)}</div>
         ${clubsCard(clubs)}`
       : `<div class="card"><h3 class="card-title">Numbers to aim for</h3><p>After ${esc(playerName())}’s first range session, each club’s pure-strike distance and the numbers to aim for show up here, with a quick way to check a shot.</p></div>${chartCard()}`}`;
@@ -5818,7 +5863,8 @@
       C.isNum(x.curve_ft) ? 'curve ' + dirU(x.curve_ft, 'ft') : null,
       C.isNum(x.hang_time_s) ? C.fmtRaw(x.hang_time_s) + ' s hang' : null,
       C.isNum(x.club_speed_mph) ? C.fmtRaw(x.club_speed_mph) + ' mph club' : null,
-      C.isNum(x.spin_rpm) ? C.fmtRaw(x.spin_rpm) + ' rpm' : null
+      C.isNum(x.spin_rpm) ? C.fmtRaw(x.spin_rpm) + ' rpm' : null,
+      C.isNum(x.target_yds) ? `combine: ${x.club === 'Driver' ? `drive to ${x.target_yds}` : `${x.target_yds}-yd target`}, ${C.combinePoints(x, x.target_yds, x.club === 'Driver')} points` : null
     ].filter(Boolean).map(span).join('');
     const tag = kind === 'partial' && x.swing ? `${x.swing} wedge swing, left out of the full-swing numbers (it’s in Practice’s wedge matrix)` : SHOT_TAGS[kind];
     return `<div class="shot${tag ? ' ' + kind : ''}"><div class="main">${main}</div>${sub ? `<div class="meta">${sub}</div>` : ''}${tag ? `<p class="shot-tag">${esc(tag)}</p>` : ''}${x.note ? `<p class="shot-note">${esc(x.note)}</p>` : ''}
@@ -5837,6 +5883,16 @@
   ];
   // The swing: a full one (the default), a wedge swing to 7:30, 9:00 or 10:30, or another half swing.
   const ENTRY_SWINGS = [['', 'Full'], ['7:30', '7:30'], ['9:00', '9:00'], ['10:30', '10:30'], ['half', 'Other half swing']];
+  // The combine's targets on the shot form: tapping one picks its club too.
+  function entryCombineHtml() {
+    const plan = combinePlanFor(), t = ui.entry.target;
+    const chips = plan.targets.map((x) => ({ v: String(x.yds), l: `${x.yds}${x.club ? ' · ' + x.club : ''}`, club: x.club || '' }))
+      .concat(plan.driver ? [{ v: 'D' + plan.driver.yds, l: `Driver ${plan.driver.yds}`, club: 'Driver' }] : []);
+    if (!chips.length) return '';
+    return `<details class="more"${t ? ' open' : ''}><summary>Combine: which target</summary>
+      <div class="chips" role="group" aria-label="Combine target"><button type="button" class="chip" data-action="entry-target" data-target="" aria-pressed="${!t}">Not the combine</button>${chips.map((x) => `<button type="button" class="chip" data-action="entry-target" data-target="${x.v}" data-club="${esc(x.club)}" aria-pressed="${t === x.v}">${esc(x.l)}</button>`).join('')}</div>
+      <p class="hint" style="margin-top:6px">${C.COMBINE.balls} balls at each target; Practice scores the combine.</p></details>`;
+  }
   function knownClubs() {
     const set = new Set(Object.keys(C.clubData(data.sessions)).concat(Object.keys(data.clubs || {})));
     if (ui.entry.club) set.add(ui.entry.club);
@@ -5865,6 +5921,7 @@
       <div class="grid2">${ENTRY_FIELDS.filter((f) => !f.more).map(field).join('')}</div>
       ${dirField('curve_ft', 'Curve (ft)')}${dirField('offline_ft', 'Offline (ft)')}
       <details class="more"><summary>More: hang time, club speed, spin</summary><div class="grid2">${ENTRY_FIELDS.filter((f) => f.more).map(field).join('')}</div></details>
+      ${entryCombineHtml()}
       <div class="field"><label for="e_note">Note</label><input id="e_note" type="text" placeholder="optional"></div>
       <button class="btn block" data-action="save-shot">Save shot</button>
       <p class="hint">Only the club and carry are needed. Leave anything you don’t have blank.</p>`;
@@ -5875,6 +5932,7 @@
     OPTIONAL_KEYS.forEach((k) => { if (C.isNum(src[k])) shot[k] = src[k]; });
     if (src.partial === true) shot.partial = true;
     if (C.SWING_LENGTHS.indexOf(src.swing) >= 0) { shot.partial = true; shot.swing = src.swing; }
+    if (C.isNum(src.target_yds) && src.target_yds > 0) shot.target_yds = src.target_yds;
     if (src.note) shot.note = src.note;
     return shot;
   }
@@ -5910,9 +5968,11 @@
     if (note) src.note = note;
     // a half swing is kept out of the full-swing numbers; a wedge swing says how far back it went
     if (ui.entry.swing) { src.partial = true; if (C.SWING_LENGTHS.indexOf(ui.entry.swing) >= 0) src.swing = ui.entry.swing; }
+    // a combine ball: the target it was hit at
+    if (ui.entry.target) src.target_yds = +String(ui.entry.target).replace(/^D/, '');
     addShots(s.id, [src]);
     ui.entry.dir = { curve_ft: null, offline_ft: null };
-    toast(`${club}${src.swing ? ' ' + src.swing : ''} · ${C.fmtRaw(src.carry_yds)} yds saved`);
+    toast(`${club}${src.swing ? ' ' + src.swing : ''} · ${C.fmtRaw(src.carry_yds)} yds saved${C.isNum(src.target_yds) ? ` · combine, ${C.combinePoints(src, src.target_yds, club === 'Driver')} points` : ''}`);
     const c = $('#e_carry_yds');
     if (c) c.focus();
   }
@@ -6082,13 +6142,13 @@
   }
   function exportName(ext) { return (playerInfo().file.split('/').pop() || playerId + '_golf_data.json').replace(/\.json$/, '') + ext; }
   function exportCSV() {
-    const cols = ['session_id', 'date', 'device', 'shot_id', 'time', 'club'].concat(C.METRICS.map((m) => m.key), ['likely_mishit', 'outlier', 'practice_swing', 'swing', 'note']);
+    const cols = ['session_id', 'date', 'device', 'shot_id', 'time', 'club'].concat(C.METRICS.map((m) => m.key), ['likely_mishit', 'outlier', 'practice_swing', 'swing', 'target_yds', 'note']);
     const q = (v) => v == null ? '' : /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
     const lines = [cols.join(',')];
     data.sessions.forEach((s) => {
       const mis = C.sessionMishits([s]), odd = C.sessionOutliers([s]), easy = C.sessionPractice([s]);
       C.sessionShots(s).forEach((x) => {
-        lines.push([s.id, s.date, s.device, x.id, x.time, x.club].concat(C.METRICS.map((m) => C.metricValue(x, m.key)), [mis.has(x) ? 'yes' : '', odd.has(x) ? 'yes' : '', easy.get(x) || '', x.swing || '', x.note]).map(q).join(','));
+        lines.push([s.id, s.date, s.device, x.id, x.time, x.club].concat(C.METRICS.map((m) => C.metricValue(x, m.key)), [mis.has(x) ? 'yes' : '', odd.has(x) ? 'yes' : '', easy.get(x) || '', x.swing || '', C.isNum(x.target_yds) ? x.target_yds : '', x.note]).map(q).join(','));
       });
     });
     download(exportName('.csv'), lines.join('\n'), 'text/csv');
@@ -7412,6 +7472,13 @@
       const k = b.dataset.key, d = b.dataset.dir;
       ui.entry.dir[k] = ui.entry.dir[k] === d ? null : d;
       $$(`[data-action="entry-dir"][data-key="${k}"]`).forEach((x) => x.setAttribute('aria-pressed', String(ui.entry.dir[k] === x.dataset.dir)));
+    },
+    'entry-target'(b) {
+      ui.entry.target = b.dataset.target || null;
+      $$('[data-action="entry-target"]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      // the target's club, picked for him
+      const c = b.dataset.club, chip = c ? $(`[data-action="entry-club"][data-club="${c}"]`) : null;
+      if (chip) actions['entry-club'](chip);
     },
     'entry-swing'(b) {
       ui.entry.swing = b.dataset.swing;

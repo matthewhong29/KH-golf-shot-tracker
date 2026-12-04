@@ -228,3 +228,48 @@ section('Practice: the wedge matrix (each wedge’s carry at 7:30, 9:00 and 10:3
   const check = require('fs').readFileSync(require('path').join(__dirname, '..', 'scripts', 'check-data.js'), 'utf8');
   ok(/"swing" must be one of/.test(check) && /needs "partial": true too/.test(check), 'the data check takes only the three lengths, with partial: true');
 }
+
+section('Practice: the combine (the same targets every time, scored 0 to 100)');
+{
+  // a ball's points: 100 on the target, 0 at a miss of a quarter of its distance
+  const pts = (carry, off, t, drv) => C.combinePoints({ carry_yds: carry, offline_ft: off }, t, drv);
+  eq([pts(100, 0, 100), pts(90, 0, 100), pts(100, 30, 100), pts(110, -30, 100), pts(75, 0, 100), pts(60, 0, 100)], [100, 60, 60, 43, 0, 0],
+    'on the target 100; 10 yds short, or 10 yds right, 60; 0 at a miss of 25 yds or more at 100');
+  eq([pts(220, 30, 200, true), pts(180, null, 200, true), pts(200, 0, 200, true)], [80, 60, 100], 'a drive loses points for falling short or missing the line, not for flying past');
+  eq([pts(null, 0, 100), C.combinePoints({ carry_yds: 100 }, 100)], [null, 100], 'no carry, no points; no left or right number, carry alone');
+  // a session's score
+  let k = 0;
+  const ball = (club, t, carry, off) => ({ id: 'c-' + (++k), time: '10:00', club, carry_yds: carry, total_yds: carry + 3, ball_speed_mph: 80, launch_deg: 20, apex_ft: 60, landing_deg: 42, hang_time_s: null, curve_ft: 0, offline_ft: off, target_yds: t });
+  const day = (d, shots) => ({ id: d + '-toptracer', date: d, device: 'Toptracer', shots });
+  const s1 = day('2026-12-01', [ball('PW', 85, 85, 0), ball('PW', 85, 80, 0), ball('PW', 85, 90, 15), ball('7i', 110, 100, 0), ball('7i', 110, 110, 0), ball('7i', 110, 120, -30),
+    ball('Driver', 190, 200, 30), ball('Driver', 190, 170, 0), ball('Driver', 190, 150, 0), Object.assign(ball('9i', 95, 95, 0), { target_yds: undefined })]);
+  const c1 = C.combineScore(s1);
+  eq([c1.score, c1.balls, c1.targets.map((t) => [t.yds, t.driver, t.club, t.n, t.score])], [68, 9, [[85, false, 'PW', 3, 81], [110, false, '7i', 3, 71], [190, true, 'Driver', 3, 51]]],
+    'the score is the average of every ball (PW 100, 76, 67; 7i 64, 100, 49; drives 79, 58, 16); the drive last; a ball with no target isn’t in it');
+  eq(C.combineText(c1), 'Combine score: 68 of 100 (85 yds 81 · 110 yds 71 · Driver 51).', 'the highlight’s words');
+  eq(C.buildHighlights([s1], null).find((h) => h.id === 'combine').score, 68, 'Stats’ highlights give a session’s combine score');
+  ok(!C.buildHighlights([s1, day('2026-12-02', [])], null).some((h) => h.id === 'combine'), 'not when sessions are pooled');
+  eq(C.combineScore(day('2026-12-01', [ball('PW', 85, 85, 0)].map((x) => Object.assign(x, { target_yds: undefined })))), null, 'no target, no combine');
+  // the change from one to the next counts only when it's bigger than luck
+  const s2 = day('2026-12-08', s1.shots.filter((x) => C.isNum(x.target_yds)).map((x) => Object.assign({}, x, { id: x.id + 'b', carry_yds: x.carry_yds + (x.target_yds - x.carry_yds) * 0.5, offline_ft: x.offline_ft / 2 })));
+  const c2 = C.combineScore(s2), list = C.combines([s2, s1]);
+  eq([list.map((c) => c.session.id), c2.score > c1.score], [['2026-12-01-toptracer', '2026-12-08-toptracer'], true], 'every combine, oldest first');
+  eq(C.combineChange(c1, c2).sig, false, '+' + (c2.score - c1.score) + ' from 9 balls each is within luck');
+  const tight = (sc, n) => ({ score: sc, mean: sc, sd: 6, balls: n });
+  eq([C.combineChange(tight(60, 18), tight(70, 18)).sig, C.combineChange(tight(60, 18), tight(62, 18)).sig], [true, false], 'a 10-point change from steady balls is real; 2 points isn’t');
+  // the plan: before his first combine, from his yardages; then the first combine's
+  const dadPlays = { SW: 64, PW: 86, '9i': 96, '7i': 111, '5hy': 134, '5w': 137 };
+  eq(C.combinePlan(dadPlays, [], null), { targets: [{ yds: 65, club: 'SW' }, { yds: 85, club: 'PW' }, { yds: 95, club: '9i' }, { yds: 110, club: '7i' }, { yds: 135, club: '5hy' }], driver: null, from: 'yardages' },
+    'Dad’s plan from his yardages: five targets to the nearest 5, no two the same (his 5 hybrid and 5 wood both make 135), and no drive with no driver numbers');
+  const m3Plays = { SW: 64, PW: 77, '9i': 95, '8i': 110, '7i': 118, '6i': 128, '4hy': 134, '3w': 149, Driver: 160 };
+  eq(C.combinePlan(m3Plays, [], null).targets.map((t) => t.yds).concat(C.combinePlan(m3Plays, [], null).driver.yds), [65, 95, 110, 130, 150, 160], 'M3’s: spread evenly from his shortest to his longest, and a drive');
+  const fromFirst = C.combinePlan(dadPlays, [s2, s1], null);
+  eq([fromFirst.from, fromFirst.session.id, fromFirst.targets.map((t) => t.yds), fromFirst.driver.yds], ['first', '2026-12-01-toptracer', [85, 110], 190], 'after his first combine, its targets are the plan');
+  const noDrive = day('2026-11-20', [ball('PW', 85, 85, 0)]);
+  eq(C.combinePlan(dadPlays, [noDrive, s1], null).driver.yds, 190, 'a drive joins the plan with the first combine that has one');
+  eq(C.combinePlan(dadPlays, [s1], { targets: [60, 90], driver: null }), { targets: [{ yds: 60, club: 'SW' }, { yds: 90, club: 'PW' }], driver: null, from: 'file' }, 'a combine block in the data file wins');
+  const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'app.js'), 'utf8');
+  ok(/if \(C\.isNum\(src\.target_yds\) && src\.target_yds > 0\) shot\.target_yds = src\.target_yds;/.test(app), 'a ball added on the phone keeps its combine target');
+  const check = require('fs').readFileSync(require('path').join(__dirname, '..', 'scripts', 'check-data.js'), 'utf8');
+  ok(/"target_yds" must be the combine target/.test(check) && /so its score won't compare/.test(check), 'the data check takes a target in yards, and warns about targets that aren’t the plan’s');
+}
