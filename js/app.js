@@ -7256,7 +7256,7 @@
         ${H.waiting ? `<p class="hint">Your ${esc(bkMonDay(H.waiting.date))} 9-hole score is waiting for another nine to pair with.</p>` : ''}
         ${noRate ? `<p class="note">${noRate === 1 ? 'One of your rounds has' : `${noRate} of your rounds have`} no course rating and slope yet, so ${noRate === 1 ? 'it doesn’t' : 'they don’t'} count: open ${noRate === 1 ? 'it' : 'one'} below to add them (they’re on the scorecard).</p>` : ''}
         ${rows ? `<h4 class="bk-hcp-h">Your scores <span>(differentials, newest first)</span></h4><ul class="bk-hcp-list">${rows}</ul>` : ''}
-        <p class="hint">Worked out the World Handicap System’s way: each score’s differential is (113 ÷ slope) × (adjusted score − course rating), each hole counted at most a net double bogey (par + 5 until there’s an index). The index is the average of the lowest differentials of the last 20 scores (from 3 scores, fewer of them). Unofficial: only the rounds here count, and the day’s playing conditions aren’t in it.</p>
+        <p class="hint">Worked out the World Handicap System’s way: each score’s differential is (113 ÷ slope) × (adjusted score − course rating), each hole counted at most a net double bogey (par + 5 until there’s an index). The index is the average of the lowest differentials of the last 20 scores (from 3 scores, fewer of them). Unofficial: only the rounds here count, the day’s playing conditions aren’t in it, and a 9-hole score pairs with your next one (since 2024 the official system fills in the other nine with an expected score the USGA doesn’t publish).</p>
       </div>`;
   }
 
