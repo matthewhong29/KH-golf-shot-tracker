@@ -6102,27 +6102,32 @@
     return players.filter((p) => want.indexOf(p.id) >= 0 && tgData(p.id)).map((p) => p.id).slice(0, TG_MAX);
   }
   // The strokes each player gets: what was set here, or, once every player has a handicap index,
-  // the difference from the lowest. Both are for 18 holes, and in proportion for fewer: one set
-  // here is kept per 18 holes (t.last.strokes18), so 12 is 6 over nine holes and 1 on one hole.
-  // The game's courses have no rating or slope, so an index counts as it is.
+  // the difference from the lowest course handicap (BK.playedHcp: from the tees' rating and slope
+  // where the course list has the USGA's, Harding Park's; without them, the index as it is). Both
+  // are for 18 holes, and in proportion for fewer: one set here is kept per 18 holes
+  // (t.last.strokes18), so 12 is 6 over nine holes and 1 on one hole.
   const TG_MAX_STROKES = 54;
   function tgSet18(t) { return t.last && t.last.strokes18 && typeof t.last.strokes18 === 'object' ? t.last.strokes18 : {}; }
   function tgByHand(t, id) { const v = tgSet18(t)[id]; return Number.isInteger(v) && v >= 0; }
   function tgAllIndexed(ids) { return ids.length > 0 && ids.every((id) => tgIndex(id) !== null); }
-  function tgStrokes(t, ids, holes) {
-    const set = tgSet18(t), idx = ids.map(tgIndex), all = ids.length > 0 && idx.every((v) => v !== null), ch = idx.map((v) => (v === null ? 0 : Math.round(v * holes / 18)));
+  // A player's course handicap on the holes and tees picked (null without an index).
+  function tgHcp(idx, set, course) {
+    return idx === null ? null : BK.playedHcp(idx, bkTeeRate(course.id, set.tee), course.holes, gmHolesOf(set, course));
+  }
+  function tgStrokes(t, ids, set, course) {
+    const holes = gmHolesOf(set, course).length, by = tgSet18(t), idx = ids.map(tgIndex), all = ids.length > 0 && idx.every((v) => v !== null), ch = idx.map((v) => tgHcp(v, set, course) || 0);
     const low = all ? Math.min.apply(null, ch) : 0;
-    return ids.map((id, k) => (tgByHand(t, id) ? Math.round(set[id] * holes / 18) : all ? ch[k] - low : 0));
+    return ids.map((id, k) => (tgByHand(t, id) ? Math.round(by[id] * holes / 18) : all ? ch[k] - low : 0));
   }
   function tgSetupHtml(t, set, course) {
-    const ids = tgPicked(t), game = t.last && t.last.game === 'skins' ? 'skins' : 'stroke', holes = gmHolesOf(set, course).length, strokes = tgStrokes(t, ids, holes);
+    const ids = tgPicked(t), game = t.last && t.last.game === 'skins' ? 'skins' : 'stroke', holes = gmHolesOf(set, course).length, strokes = tgStrokes(t, ids, set, course), rated = bkTeeRate(course.id, set.tee);
     const most = Math.round(TG_MAX_STROKES * holes / 18), byHand = ids.some((id) => tgByHand(t, id));
     const missing = players.filter((p) => !tgData(p.id)).map((p) => p.name);
     const chips = players.map((p) => `<button type="button" class="chip" data-action="tg-who" data-v="${esc(p.id)}" aria-pressed="${ids.indexOf(p.id) >= 0}"${tgData(p.id) ? '' : ' disabled'}>${esc(p.name)}</button>`).join('');
     const rows = ids.map((id, k) => {
       const who = tgWho({ id, name: tgName(id), hand: tgHand(id) }), n = who ? Object.keys(who.pools).length : 0, idx = tgIndex(id), nm = tgName(id);
       const chart = who && n && Object.keys(who.pools).every((c) => who.pools[c].chart);
-      const sub = [n ? (chart ? 'Yardage chart' : plural(n, 'club')) : 'No range shots yet: types in shots at the range', idx !== null ? `Index ${bkIdx(idx)}` : '', who && who.hand === 'L' ? 'Left-handed' : ''].filter(Boolean).join(' · ');
+      const sub = [n ? (chart ? 'Yardage chart' : plural(n, 'club')) : 'No range shots yet: types in shots at the range', idx !== null ? `Index ${bkIdx(idx)}` : '', idx !== null && rated ? `Course handicap ${tgHcp(idx, set, course)}${holes === 18 ? '' : ` for ${plural(holes, 'hole')}`}` : '', who && who.hand === 'L' ? 'Left-handed' : ''].filter(Boolean).join(' · ');
       return `<li><span class="tg-nm">${esc(nm)}<span class="sub">${esc(sub)}</span></span>
         <span class="bk-step"><button type="button" class="bk-sb" data-action="tg-str" data-v="${esc(id)}" data-d="-1" aria-label="${esc(nm)}’s strokes: one fewer"${strokes[k] > 0 ? '' : ' disabled'}>−</button>
         <output aria-label="${esc(nm)}’s strokes">${strokes[k]}</output><button type="button" class="bk-sb" data-action="tg-str" data-v="${esc(id)}" data-d="1" aria-label="${esc(nm)}’s strokes: one more"${strokes[k] < most ? '' : ' disabled'}>+</button></span></li>`;
@@ -6137,7 +6142,7 @@
           <div class="chips" role="group" aria-labelledby="tgGameL">${TG_GAMES.map(([v, l]) => `<button type="button" class="chip" data-action="tg-game" data-v="${v}" aria-pressed="${v === game}">${l}</button>`).join('')}</div>
           <p class="hint">${game === 'skins' ? 'Each hole is worth a skin, won by the one lowest score. A tie carries it on to the next hole.' : 'The fewest strokes wins, after taking off the strokes each player gets.'}</p></div>
         ${ids.length ? `<div class="field"><span class="label">Strokes each player gets</span><ul class="plain tg-list">${rows}</ul>
-          <p class="hint">They come off the hardest holes first, by the scorecard’s handicap row, and go up and down with the number of holes (half over nine). Once everyone has a handicap index (Rounds tab), they start at the difference.</p>
+          <p class="hint">They come off the hardest holes first, by the scorecard’s handicap row, and go up and down with the number of holes (half over nine). Once everyone has a handicap index (Rounds tab), they start at the difference${rated ? ` in course handicaps from the ${esc(rated.name)} tees (the USGA’s rating ${rated.rating} and slope ${rated.slope})` : ''}.</p>
           ${byHand ? `<div class="row-actions"><button type="button" class="btn small ghost" data-action="tg-str-reset">${tgAllIndexed(ids) ? 'Back to the handicap indexes' : 'Back to no strokes'}</button></div>` : ''}</div>` : ''}
         <p class="hint">On every hole: closest to the pin on the par 3s (tee shots on the green) and the longest drive on the par 4s and 5s (in the fairway).</p>
         <div class="row-actions"><button type="button" class="btn block primary" data-action="tg-start"${ids.length >= 2 ? '' : ' disabled'}>${icon('flag')}<span>Tee off together</span></button></div>
@@ -6177,7 +6182,7 @@
       if (!window.confirm('Start a new game together? The one being played ends.')) return;
       tgSave(t, old);
     }
-    const holes = gmHolesOf(set, course), seed = Math.floor(Math.random() * 1e9), strokes = tgStrokes(t, ids, holes.length);
+    const holes = gmHolesOf(set, course), seed = Math.floor(Math.random() * 1e9), strokes = tgStrokes(t, ids, set, course);
     const label = set.holes === 'one' ? `Hole ${+set.one}` : GM_HOLES[set.holes] || '';
     const ps = ids.map((id, k) => {
       const p = { id, name: tgName(id), hand: tgHand(id), strokes: strokes[k] }, who = tgWho(p);
@@ -7198,6 +7203,16 @@
   // ----- The handicap: the tees' rating and slope, and an index from his rounds (BK.handicap) -----
   function bkIdx(v) { return v < 0 ? '+' + (-v).toFixed(1) : v.toFixed(1); }
   function bkMonDay(iso) { const p = dateParts(iso); return p ? `${p.mon} ${p.day}` : iso; }
+  // A listed course's tees with their rating and slope (the USGA's men's numbers, in
+  // js/courses.js), or null when they have none.
+  function bkTeeRate(courseId, tee) {
+    const c = courseId && COURSES ? COURSES.get(courseId) : null, t = c ? c.tees.find((x) => x.id === tee) : null;
+    return t && BK.okRating(t.rating) && BK.okSlope(t.slope) ? t : null;
+  }
+  // Those tees' numbers when a rating and slope are the same (with each nine's own): BK.teeRate.
+  function bkCardRate(courseId, tee, rating, slope) { return BK.teeRate(bkTeeRate(courseId, tee), rating, slope); }
+  // The tees picked in the setup, or the course's first when it hasn't those.
+  function bkTeeOf(course, tee) { return course.tees.some((t) => t.id === tee) ? tee : course.tees[0].id; }
   // The rating and slope to start a round with: his last round on the same course and tees (a
   // course typed in: the same name), else the scorecard's in js/courses.js when it has them.
   function bkRateFrom(s, courseId, tee, name) {
@@ -7205,8 +7220,8 @@
     const same = s.rounds.filter((r) => BK.okRating(r.rating) && BK.okSlope(r.slope) && (courseId ? r.course === courseId && r.tee === tee : !r.course && !!nm && String(r.name || '').trim().toLowerCase() === nm))
       .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1))[0];
     if (same) return { rating: same.rating, slope: same.slope };
-    const c = courseId && COURSES ? COURSES.get(courseId) : null, t = c ? c.tees.find((x) => x.id === tee) : null;
-    return t && BK.okRating(t.rating) && BK.okSlope(t.slope) ? { rating: t.rating, slope: t.slope } : { rating: null, slope: null };
+    const t = bkTeeRate(courseId, tee);
+    return t ? { rating: t.rating, slope: t.slope } : { rating: null, slope: null };
   }
   // A rating and slope as typed: { rating, slope } (both null when both are blank), or null when
   // they don't make sense (one without the other, or out of range).
@@ -7231,17 +7246,22 @@
     const pre = bkRateFrom(s, course ? course.id : null, tee, set.name);
     return { rating: pre.rating == null ? '' : String(pre.rating), slope: pre.slope == null ? '' : String(pre.slope) };
   }
-  // Under the rating and slope: where to find them, or, with an index, his course handicap there.
+  // Under the rating and slope: where they're from (the USGA's, when they're the course list's),
+  // or where to find them; and, with an index, his course handicap there (over a nine, from the
+  // nine's own rating and slope when the course list has them).
   function bkChText(s, set, course, rv, sv) {
     const v = bkRateRead(rv, sv), H = BK.handicap(bkDone(s));
-    const base = 'Optional. The 18 holes’ numbers for your tees, on the scorecard (or at ncrdb.usga.org). They can go in after the round too.';
-    if (!v || v.rating === null || H.index === null) return base;
     const nine = set.holes === 'front' || set.holes === 'back', want = (n) => (set.holes === 'front' ? n <= 9 : set.holes === 'back' ? n >= 10 : true);
+    const tee = course ? bkTeeOf(course, set.tee) : null, card = course && v && v.rating !== null ? bkCardRate(course.id, tee, v.rating, v.slope) : null;
+    const own = nine && card && card.nines ? card.nines[set.holes] || null : null;
+    const from = card ? `The USGA’s numbers for the men’s ${course.tees.find((t) => t.id === tee).name} tees${own ? ` (the ${set.holes} nine’s own: ${own.rating} and ${own.slope})` : ''}.` : '';
+    const base = from || 'Optional. The 18 holes’ numbers for your tees, on the scorecard (or at ncrdb.usga.org). They can go in after the round too.';
+    if (!v || v.rating === null || H.index === null) return base;
     const before = course ? null : bkTyped(s).find((x) => x.name.trim().toLowerCase() === String(set.name || '').trim().toLowerCase());
     const pars = course ? course.holes.filter((h) => want(h.n)).map((h) => h.par) : before ? before.cards.filter((c) => want(c.n)).map((c) => c.par) : [];
     if (pars.length !== (nine ? 9 : 18)) return base;
-    const ch = BK.courseHandicap(H.index, v.slope, nine ? v.rating / 2 : v.rating, pars.reduce((a, b) => a + b, 0), nine ? 9 : 18);
-    return `With your index of ${bkIdx(H.index)}, your course handicap from these tees is ${ch}${nine ? ' for 9 holes' : ''}: ${bkStrokesText(ch, nine ? 9 : 18)}.`;
+    const ch = BK.courseHandicap(H.index, own ? own.slope : v.slope, own ? own.rating : nine ? v.rating / 2 : v.rating, pars.reduce((a, b) => a + b, 0), nine ? 9 : 18);
+    return `${from ? from + ' ' : ''}With your index of ${bkIdx(H.index)}, your course handicap from these tees is ${ch}${nine ? ' for 9 holes' : ''}: ${bkStrokesText(ch, nine ? 9 : 18)}.`;
   }
   function bkRateFieldsHtml(s, set, course, tee) {
     const v = bkRateVals(s, set, course, tee);
@@ -7252,12 +7272,14 @@
         </div>
         <p class="hint" id="bkRateH">${esc(bkChText(s, set, course, v.rating, v.slope))}</p></div>`;
   }
-  // The rating and slope on a round's card, as two fields and Save.
-  function bkRateFormHtml(r, cancel) {
+  // The rating and slope on a round's card, as two fields and Save (fill: numbers to start with
+  // when it has none, the course list's for its tees).
+  function bkRateFormHtml(r, cancel, fill) {
+    const has = BK.okRating(r.rating) && BK.okSlope(r.slope), f = !has && fill ? fill : null;
     return `<div class="bk-rate-f">
         <div class="grid2">
-          <div class="field"><label for="bkRateR">Course rating</label><input id="bkRateR" type="number" inputmode="decimal" step="0.1" min="40" max="85" value="${BK.okRating(r.rating) ? r.rating : ''}" placeholder="e.g. 71.5"></div>
-          <div class="field"><label for="bkRateS">Slope</label><input id="bkRateS" type="number" inputmode="numeric" step="1" min="55" max="155" value="${BK.okSlope(r.slope) ? r.slope : ''}" placeholder="e.g. 125"></div>
+          <div class="field"><label for="bkRateR">Course rating</label><input id="bkRateR" type="number" inputmode="decimal" step="0.1" min="40" max="85" value="${has ? r.rating : f ? f.rating : ''}" placeholder="e.g. 71.5"></div>
+          <div class="field"><label for="bkRateS">Slope</label><input id="bkRateS" type="number" inputmode="numeric" step="1" min="55" max="155" value="${has ? r.slope : f ? f.slope : ''}" placeholder="e.g. 125"></div>
         </div>
         <div class="row-actions"><button class="btn small primary" data-action="bk-rate-save" data-id="${esc(r.id)}">${icon('check')}<span>Save</span></button>${cancel ? '<button class="btn small ghost" data-action="bk-rate-cancel">Cancel</button>' : ''}</div>
       </div>`;
@@ -7269,13 +7291,15 @@
     if (why === 'holes') return r.cards.length >= 9 ? '<p class="hint bk-hcp-r">A round counts toward your handicap once all 18 holes, or a whole nine, are marked.</p>' : '';
     const s = bkState(), title = '<h4 class="bk-hcp-t">For your handicap</h4>';
     if (why === 'rating') {
+      const fill = r.course ? bkTeeRate(r.course, r.tee) : null;
       return `<section class="bk-hcp-r" aria-label="For your handicap">${title}
-        <p>Add the course rating and slope for your tees (the 18 holes’ numbers, on the scorecard) and this round counts toward your handicap index.</p>
-        ${bkRateFormHtml(r, false)}</section>`;
+        <p>Add the course rating and slope for your tees (the 18 holes’ numbers, on the scorecard) and this round counts toward your handicap index.${fill ? ` The USGA’s numbers for the men’s ${esc(fill.name)} tees are filled in: tap Save.` : ''}</p>
+        ${bkRateFormHtml(r, false, fill)}</section>`;
     }
     const H = BK.handicap(bkDone(s)), sc = H.scores.find((x) => x.ids.indexOf(r.id) >= 0), part = sc ? sc.parts.find((p) => p.id === r.id) : null;
+    const hh = BK.hcpHoles(r), own = hh && hh.holes === 9 ? BK.nineRate(r, hh.nine) : null;
     const rateLine = ui.book.rate === r.id ? bkRateFormHtml(r, true)
-      : `<p class="bk-hcp-rate">Course rating ${r.rating} · slope ${r.slope} <button type="button" class="link-btn" data-action="bk-rate-edit" data-id="${esc(r.id)}">Change</button></p>`;
+      : `<p class="bk-hcp-rate">Course rating ${r.rating} · slope ${r.slope}${own ? ` (the ${hh.nine} nine’s own: ${own.rating} · ${own.slope})` : ''} <button type="button" class="link-btn" data-action="bk-rate-edit" data-id="${esc(r.id)}">Change</button></p>`;
     let body;
     if (!r.done && r.id === s.cur) body = '<p>It counts toward your handicap index when the round is finished.</p>';
     else if (!sc) body = `<p>A 9-hole score: it pairs with your next 9-hole round to make an 18-hole score for your handicap index.</p>`;
@@ -7380,7 +7404,9 @@
     const cur = bkCur(s);
     if (cur) cur.done = true;
     const date = /^\d{4}-\d{2}-\d{2}$/.test(set.date || '') ? set.date : todayISO();
-    const r = BK.newRound({ course: course ? course.id : null, name, tee, teeName, date, holes, rating: rate.rating, slope: rate.slope, seq: s.rounds.filter((x) => x.date === date).length + 1 });
+    // each nine's own numbers too, when the rating and slope are the course list's for these tees
+    const card = course && rate.rating !== null ? bkCardRate(course.id, tee, rate.rating, rate.slope) : null;
+    const r = BK.newRound({ course: course ? course.id : null, name, tee, teeName, date, holes, rating: rate.rating, slope: rate.slope, nines: card ? card.nines : null, seq: s.rounds.filter((x) => x.date === date).length + 1 });
     while (s.rounds.some((x) => x.id === r.id)) r.id += 'b';
     bkMark(s, r);
     s.rounds.push(r);
@@ -8095,7 +8121,14 @@
       if (!r) return;
       const v = bkRateRead(($('#bkRateR') || {}).value, ($('#bkRateS') || {}).value);
       if (!v) { toast('Check the course rating (40 to 85) and the slope (55 to 155)'); const i = $('#bkRateR'); if (i) i.focus(); return; }
-      if (v.rating === null) { delete r.rating; delete r.slope; } else { r.rating = v.rating; r.slope = v.slope; }
+      if (v.rating === null) { delete r.rating; delete r.slope; delete r.nines; }
+      else {
+        // each nine's own numbers when they're the course list's for its tees; numbers saved
+        // again as they were keep the nines they had (a course re-rated since keeps old rounds')
+        const same = r.rating === v.rating && r.slope === v.slope, card = r.course ? bkCardRate(r.course, r.tee, v.rating, v.slope) : null;
+        r.rating = v.rating; r.slope = v.slope;
+        if (card && card.nines) r.nines = card.nines; else if (!same) delete r.nines;
+      }
       bkMark(s, r);
       bkStore(s);
       ui.book.rate = null;
@@ -8188,7 +8221,7 @@
     'tg-str'(b) {
       const t = tgState(), ids = tgPicked(t), id = b.dataset.v, k = ids.indexOf(id);
       if (k < 0) return;
-      const set = gmSettings(gmState(), gmPools()), holes = gmHolesOf(set, gmCourse(set.course)).length, now = tgStrokes(t, ids, holes)[k];
+      const set = gmSettings(gmState(), gmPools()), course = gmCourse(set.course), holes = gmHolesOf(set, course).length, now = tgStrokes(t, ids, set, course)[k];
       const next = gmClamp(now + Number(b.dataset.d), 0, Math.round(TG_MAX_STROKES * holes / 18));
       const strokes18 = Object.assign({}, tgSet18(t), { [id]: Math.min(TG_MAX_STROKES, Math.round(next * 18 / holes)) });
       t.last = Object.assign({}, t.last, { strokes18 });

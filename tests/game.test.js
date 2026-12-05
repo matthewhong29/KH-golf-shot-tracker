@@ -203,7 +203,14 @@ section('Game: playing together (pass the phone, each player with their own club
     'with a GitHub key another player’s file comes from the repo, and the site’s copy never replaces one this phone has');
   ok(/function renderTogether\(el, t, m\) \{\n    gmStop\(\);\n    tgFetchAll\(\);/.test(app) && /id="tgMissing"/.test(app), 'opening the page straight into a game fetches the other players’ newest files too');
   // strokes set by hand count for 18 holes and scale, with a way back
-  ok(/tgByHand\(t, id\) \? Math\.round\(set\[id\] \* holes \/ 18\)/.test(app) && /\[id\]: Math\.min\(TG_MAX_STROKES, Math\.round\(next \* 18 \/ holes\)\)/.test(act('tg-str')),
+  ok(/tgByHand\(t, id\) \? Math\.round\(by\[id\] \* holes \/ 18\)/.test(app) && /\[id\]: Math\.min\(TG_MAX_STROKES, Math\.round\(next \* 18 \/ holes\)\)/.test(act('tg-str')),
     'strokes set by hand are kept for 18 holes, so a nine or one hole gets its share');
+  // from the handicap indexes: the difference in course handicaps on the tees picked, from their
+  // rating and slope where the course list has the USGA's (BK.playedHcp; the sums are in the rounds tests)
+  ok(/function tgHcp\(idx, set, course\) \{\n    return idx === null \? null : BK\.playedHcp\(idx, bkTeeRate\(course\.id, set\.tee\), course\.holes, gmHolesOf\(set, course\)\);/.test(app) &&
+    /ch = idx\.map\(\(v\) => tgHcp\(v, set, course\) \|\| 0\)/.test(app) && (app.match(/= tgStrokes\(t, ids, set, course\)/g) || []).length === 3 && !/tgStrokes\(t, ids, holes/.test(app),
+    'strokes from the indexes are the difference in course handicaps on the tees and holes picked, wherever they’re worked out');
+  ok(/rated \? ` in course handicaps from the \$\{esc\(rated\.name\)\} tees \(the USGA’s rating \$\{rated\.rating\} and slope \$\{rated\.slope\}\)` : ''/.test(app),
+    'and the setup says so where the tees have the USGA’s numbers');
   ok(/data-action="tg-str-reset"/.test(app) && /delete t\.last\.strokes18;/.test(act('tg-str-reset')), 'and there’s a way back to the handicap indexes');
 }

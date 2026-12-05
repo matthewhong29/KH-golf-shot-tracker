@@ -324,6 +324,92 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
   ok(/hcp: h\.hcp \}\)\);/.test(app) && /rating: rate\.rating, slope: rate\.slope/.test(app), 'a round on a listed course starts with its handicap row, and with the rating and slope from the setup');
 }
 
+// ----- The courses' ratings: the USGA's numbers on the course list, and each nine's own -----
+{
+  section('Rounds: the courses’ course ratings and slopes (the USGA’s), and each nine’s own');
+  const GC = require('../js/courses.js'), HP = GC.get('harding-park'), blue = HP.tees.find((t) => t.id === 'blue'), white = HP.tees.find((t) => t.id === 'white');
+  const nums = (t) => [t.id, t.rating, t.slope, t.nines.front.rating, t.nines.front.slope, t.nines.back.rating, t.nines.back.slope];
+  eq(HP.tees.map(nums), [['blue', 73.5, 131, 36.6, 131, 36.9, 131], ['white', 71.2, 127, 35.6, 126, 35.6, 128]],
+    'Harding Park: the USGA’s men’s numbers for the Blue and White tees, for the 18 holes and each nine (as Matthew sent them on Dec 5, 2026)');
+  GC.list.forEach((c) => c.tees.filter((t) => t.rating != null || t.slope != null || t.nines != null).forEach((t) => {
+    ok(B.okRating(t.rating) && B.okSlope(t.slope) && (!t.nines || B.ninesAddUp(t.rating, t.slope, t.nines)),
+      `${c.name}, ${t.name} tees: a rating and slope that make sense, and nines that add up to them (the ratings to the rating, the slopes’ average to the slope)`);
+  }));
+  ok(HP.sources.some((x) => /USGA Course Rating and Slope Database/.test(x.title) && x.url === 'https://ncrdb.usga.org/'), 'the USGA’s database is among Harding Park’s sources');
+  eq([B.ninesAddUp(73.5, 131, { front: { rating: 36.6, slope: 131 }, back: { rating: 36.7, slope: 131 } }), B.ninesAddUp(71.2, 127, { front: { rating: 35.6, slope: 126 }, back: { rating: 35.6, slope: 126 } }),
+    B.ninesAddUp(69.2, 125, { front: { rating: 34.7, slope: 124 }, back: { rating: 34.5, slope: 126 } }), B.ninesAddUp(73.5, 131, { front: { rating: 36.6, slope: 131 }, back: { rating: 36.8, slope: 131 } }),
+    B.ninesAddUp(61.4, 96, { front: { rating: 30.7, slope: 96 } })], [false, false, true, true, false],
+    'nines that don’t add up: ratings 0.2 short, slopes averaging 126 for a 127; ones that do: the White/Red combination’s, and ratings a tenth out (each nine rounded on its own); one nine alone can’t');
+
+  // the tees' numbers come with a round only when its rating and slope are theirs
+  eq(B.teeRate(blue, 73.5, 131), { rating: 73.5, slope: 131, nines: { front: { rating: 36.6, slope: 131 }, back: { rating: 36.9, slope: 131 } } }, 'a round on the Blue tees with their rating and slope: the nines’ own numbers too');
+  eq([B.teeRate(blue, 73.4, 131), B.teeRate(blue, 73.5, 130), B.teeRate(blue, null, null), B.teeRate({ id: 'x', name: 'X', yds: 6000 }, 73.5, 131), B.teeRate(null, 73.5, 131)], [null, null, null, null, null],
+    'other numbers (from another card, or before a course was re-rated), none, or tees without numbers: nothing');
+  eq(B.teeRate({ rating: 70, slope: 120 }, 70, 120), { rating: 70, slope: 120, nines: null }, 'tees with only the 18 holes’ numbers: no nines');
+
+  // a round keeps its nines with the 18 holes' numbers, and the data file keeps them
+  const nr = B.newRound({ date: '2026-12-05', name: 'TPC Harding Park', course: 'harding-park', tee: 'blue', rating: 73.5, slope: 131, nines: blue.nines, holes: Array.from({ length: 9 }, (x, i) => ({ n: i + 1, par: 4 })) });
+  eq(nr.nines, { front: { rating: 36.6, slope: 131 }, back: { rating: 36.9, slope: 131 } }, 'a new round keeps each nine’s own numbers');
+  ok(nr.nines !== blue.nines && nr.nines.front !== blue.nines.front, 'as a copy, so nothing done to a round reaches the course list');
+  eq(['nines' in B.newRound({ date: '2026-12-05', nines: blue.nines, holes: [] }), 'nines' in B.newRound({ date: '2026-12-05', rating: 73.5, slope: 131, nines: { front: { rating: 73.5, slope: 131 }, back: { rating: 36.9, slope: 200 } }, holes: [] })],
+    [false, false], 'not without the 18 holes’ numbers, nor ones that make no sense (a nine’s rating is 20 to 42.5, its slope 55 to 155)');
+  eq(B.newRound({ date: '2026-12-05', rating: 73.5, slope: 131, nines: { back: { rating: 36.9, slope: 131 }, middle: { rating: 30, slope: 100 } }, holes: [] }).nines, { back: { rating: 36.9, slope: 131 } },
+    'one nine alone is kept, anything but the front and back dropped');
+  const cl = B.cleanRound(Object.assign({}, nr, { updated: '2026-12-05T10:00:00Z' })), ks = Object.keys(cl);
+  eq([ks.slice(ks.indexOf('rating'), ks.indexOf('rating') + 4), cl.nines], [['rating', 'slope', 'nines', 'updated'], nr.nines], 'the data file keeps them, after the rating and slope');
+  const w = [];
+  eq([B.check(Object.assign({}, nr, { nines: { front: { rating: 73.5, slope: 131 } } }), w).length, B.check(Object.assign({}, nr, { nines: { front: { rating: 36.6, slope: 131 }, middle: {} } }), w).length,
+    B.check(Object.assign({}, nr, { nines: [36.6, 131] }), w).length, B.check(nr, w).length], [1, 1, 1, 0], 'the check takes a front and a back nine, each with a rating of 20 to 42.5 and a whole-number slope');
+  eq(w, [], 'Harding Park’s Blue nines add up: no warning');
+  B.check(Object.assign({}, nr, { nines: { front: { rating: 36.6, slope: 131 }, back: { rating: 36.2, slope: 131 } } }), w);
+  B.check(Object.assign({}, nr, { rating: null, slope: null }), w);
+  ok(w.length === 2 && /don’t add up/.test(w[0]) && /without the 18 holes’ rating/.test(w[1]), 'and warns about nines that don’t add up to the 18 holes’ numbers, or nines without them');
+
+  // the handicap: a nine counts with its own numbers, else half the 18 holes' rating and the same slope
+  let k = 0;
+  const day = (d) => new Date(Date.UTC(2026, 0, 1) + d * 864e5).toISOString().slice(0, 10);
+  const nine = (lo, scores, o) => Object.assign({ v: 2, id: 'n9-' + String(++k).padStart(2, '0'), date: day(k), name: 'TPC Harding Park', course: 'harding-park', tee: 'blue', rating: 73.5, slope: 131, done: true,
+    cards: scores.map((sc, i) => ({ n: lo + i, par: 4, putts: 2, score: sc })) }, o || {});
+  const f1 = nine(1, [5, 5, 5, 5, 5, 4, 4, 4, 4], { nines: blue.nines }), f2 = nine(1, [5, 5, 5, 5, 5, 5, 4, 4, 4], { nines: blue.nines });
+  let sc = B.handicap([f1, f2]).scores[0];
+  eq([sc.adjusted, sc.rating, sc.slope, sc.diff, sc.parts.map((p) => [p.rating, p.slope, p.own])], [83, 73.2, 131, 8.5, [[36.6, 131, true], [36.6, 131, true]]],
+    'two front nines at Harding Park from the Blue tees: 36.6 each, the front nine’s own, so (113 ÷ 131) × (83 − 73.2) = 8.5');
+  const bare = (r) => { const x = Object.assign({}, r); delete x.nines; return x; };
+  sc = B.handicap([bare(f1), bare(f2)]).scores[0];
+  eq([sc.rating, sc.slope, sc.diff, sc.parts.map((p) => [p.rating, p.own])], [73.5, 131, 8.2, [[36.75, false], [36.75, false]]], 'without the nines’ own numbers: half the 18 holes’ rating each (8.2)');
+  const wf = nine(1, [5, 5, 5, 5, 5, 4, 4, 4, 4], { tee: 'white', rating: 71.2, slope: 127, nines: white.nines }), typed = nine(10, [5, 5, 5, 5, 5, 5, 4, 4, 4], { course: null, tee: null, name: 'Elsewhere', rating: 72, slope: 113 });
+  sc = B.handicap([wf, typed]).scores[0];
+  eq([sc.rating, sc.slope, sc.diff, sc.parts.map((p) => [p.rating, p.slope, p.own])], [71.6, 120, 10.7, [[35.6, 126, true], [36, 113, false]]],
+    'the White front nine’s own (35.6, 126) paired with a nine typed in elsewhere (half of 72, 113): 71.6, the slopes averaged to 120');
+  const back = nine(10, [5, 5, 5, 5, 5, 4, 4, 4, 4], { nines: { front: blue.nines.front } });
+  eq(B.handicap([f1, back]).scores[0].parts.map((p) => [p.nine, p.rating, p.own]), [['front', 36.6, true], ['back', 36.75, false]], 'a back nine counts with the back nine’s own numbers only: without them, half');
+  const stopped = nine(1, [5, 5, 5, 5, 5, 4, 4, 4, 4, 4, 4, 4], { nines: blue.nines });
+  stopped.cards = stopped.cards.concat([13, 14, 15, 16, 17, 18].map((n) => ({ n, par: 4 })));
+  eq([B.hcpHoles(stopped).nine, B.nineRate(stopped, 'front'), B.nineRate(stopped, 'middle'), B.nineRate(bare(stopped), 'front')], ['front', { rating: 36.6, slope: 131 }, null, null],
+    'a round stopped after 12 holes gives its front nine, with the front nine’s own numbers');
+  const full = nine(1, [5, 5, 5, 5, 5, 4, 4, 4, 4, 5, 5, 5, 5, 5, 4, 4, 4, 4], { nines: blue.nines });
+  eq([B.handicap([full]).scores[0].rating, B.handicap([full]).scores[0].slope], [73.5, 131], 'all 18 holes: the 18 holes’ rating and slope');
+
+  // a course handicap on the holes played of a listed course: the game together's strokes
+  const all = HP.holes.map((h) => h.n), front = all.filter((n) => n <= 9), backN = all.filter((n) => n >= 10), none = { id: 'x', name: 'X', yds: 6000 };
+  eq([20, 30].map((i) => [B.playedHcp(i, blue, HP.holes, all), B.playedHcp(i, blue, HP.holes, front), B.playedHcp(i, blue, HP.holes, backN), B.playedHcp(i, blue, HP.holes, [4])]), [[25, 12, 12, 1], [36, 18, 18, 2]],
+    'from the Blue tees an index of 20 is 25 for 18 holes (20 × 131 ÷ 113 + 73.5 − 72), 12 over either nine (from its own numbers), 1 on one hole; 30 is 36');
+  eq([B.playedHcp(20, white, HP.holes, all), B.playedHcp(20, white, HP.holes, front), B.playedHcp(30, white, HP.holes, backN)], [22, 11, 17], 'from the White tees: 22, 11 over the front nine (35.6, 126), 17 for 30 over the back (35.6, 128)');
+  eq([B.playedHcp(20, none, HP.holes, all), B.playedHcp(20, none, HP.holes, front), B.playedHcp(20, null, HP.holes, [4]), B.playedHcp(null, blue, HP.holes, all), B.playedHcp(20, blue, HP.holes, [])], [20, 10, 1, null, null],
+    'tees without numbers: the index as it is, in proportion to the holes; no index, or no holes: none');
+  eq(B.playedHcp(30, blue, HP.holes, all) - B.playedHcp(20, blue, HP.holes, all), 11, 'so between indexes of 20 and 30, 11 strokes from the Blue tees (10 with the indexes as they are)');
+
+  // the page: a round starts with the nines when its numbers are the course list's, and its card keeps them in step
+  const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'app.js'), 'utf8');
+  ok(/const card = course && rate\.rating !== null \? bkCardRate\(course\.id, tee, rate\.rating, rate\.slope\) : null;/.test(app) && /rating: rate\.rating, slope: rate\.slope, nines: card \? card\.nines : null/.test(app),
+    'a round on a listed course starts with each nine’s own numbers when its rating and slope are the course list’s');
+  ok(/delete r\.rating; delete r\.slope; delete r\.nines;/.test(app) && /if \(card && card\.nines\) r\.nines = card\.nines; else if \(!same\) delete r\.nines;/.test(app),
+    'changed on its card: the nines follow the rating and slope (taken off with them, kept when they’re saved again as they were)');
+  ok(/own \? own\.rating : nine \? v\.rating \/ 2 : v\.rating/.test(app) && /The USGA’s numbers for the men’s/.test(app), 'the setup’s course handicap over a nine is from its own numbers, and says where the numbers are from');
+  ok(/const t = bkTeeRate\(courseId, tee\);\n    return t \? \{ rating: t\.rating, slope: t\.slope \}/.test(app) && /bkRateFormHtml\(r, false, fill\)/.test(app),
+    'the course list’s numbers fill in the setup (after his last round on the tees) and a round’s card that has none');
+}
+
 // ----- GPS on the course: yards from the phone's position, which is never kept -----
 {
   section('Rounds: GPS yardages and shots measured on the course');

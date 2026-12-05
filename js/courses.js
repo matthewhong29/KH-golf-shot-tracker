@@ -1,7 +1,9 @@
 // GolfCourses: real courses for the Game tab; the node tests load it too.
 //
 // Each course: its scorecard (par, each set of tees' yardage and the handicap row for every
-// hole, with a short note from course guides), and two files of its own in js/courses/, loaded when a
+// hole, with a short note from course guides; and, where the USGA's Course Rating and Slope
+// Database has them, each set of tees' course rating and slope: the men's, for the 18 holes and
+// each nine, `nines`), and two files of its own in js/courses/, loaded when a
 // round on it starts (load), so the page doesn't fetch every course on every visit: its map
 // (COURSE.js: the ground as mapped in OpenStreetMap, © OpenStreetMap contributors, ODbL)
 // and the height of its ground (COURSE-elev.js: from the USGS 3D Elevation Program). In
@@ -19,8 +21,8 @@
     blurb: 'A public course on Lake Merced, lined with tall cypress trees. It has hosted the PGA Championship.',
     water: 'Lake Merced',
     tees: [
-      { id: 'blue', name: 'Blue', yds: 6845 },
-      { id: 'white', name: 'White', yds: 6405 }
+      { id: 'blue', name: 'Blue', yds: 6845, rating: 73.5, slope: 131, nines: { front: { rating: 36.6, slope: 131 }, back: { rating: 36.9, slope: 131 } } },
+      { id: 'white', name: 'White', yds: 6405, rating: 71.2, slope: 127, nines: { front: { rating: 35.6, slope: 126 }, back: { rating: 35.6, slope: 128 } } }
     ],
     holes: [
       { n: 1, par: 4, hcp: 13, yds: { blue: 395, white: 375 }, note: 'A straight opener with no fairway bunkers. Cypress trees line the right.' },
@@ -43,12 +45,15 @@
       { n: 18, par: 4, hcp: 2, yds: { blue: 440, white: 420 }, note: 'A long, gentle dogleg left around Lake Merced. The drive carries the water, bunkers wait on the right, and the green sits above the fairway.' }
     ],
     // Blue yardages from Offcourse's scorecard, White from GolfPass's; the handicap row (hcp,
-    // the men's) from GolfPass's and Greenskeeper.org's cards, which agree; the notes from the
-    // course guides and hole-by-hole write-ups; the map from OpenStreetMap.
+    // the men's) from GolfPass's and Greenskeeper.org's cards, which agree; the course rating
+    // and slope (the men's rows for Blue and White, as Matthew sent them from the USGA's Course
+    // Rating and Slope Database on 2026-12-05); the notes from the course guides and
+    // hole-by-hole write-ups; the map from OpenStreetMap.
     sources: [
       { title: 'Scorecard, Blue tees (Offcourse)', url: 'https://offcourse.co/courses/scorecard/tpc-harding-park/' },
       { title: 'Scorecard, White tees (GolfPass)', url: 'https://www.golfpass.com/travel-advisor/courses/231-tpc-harding-park-harding-course' },
       { title: 'Scorecard, the handicap row (Greenskeeper.org)', url: 'https://greenskeeper.org/northern_california/san_francisco_and_north_bay_area/Harding_Park_Golf_Course/scorecard.cfm' },
+      { title: 'Course rating and slope: Harding Park (TPC) GC (USGA Course Rating and Slope Database)', url: 'https://ncrdb.usga.org/' },
       { title: '2020 PGA Championship course guide (PGA.com)', url: 'https://www.pga.com/story/2020-pga-championship-tpc-harding-park-course-guide' },
       { title: 'Hole-by-hole guide (Irish Examiner)', url: 'https://www.irishexaminer.com/sport/golf/arid-40027592.html' },
       { title: 'A hole-by-hole look (CBS San Francisco)', url: 'https://www.cbsnews.com/sanfrancisco/news/pga-championship-a-hole-by-hole-look-at-tpc-harding-park/' },
