@@ -50,16 +50,21 @@ section('Game: the hole planner (his real shots laid on a hole from its tee)');
     'planOff reads back the yds left (−) or right (+) of the middle an aim is');
   const far = GG.planAim(H1, 900, 0);
   ok(Math.abs(GG.toHole(H1, far.x, far.z).s - H1.L) < 1, 'aiming past the green aims at the end of the line, the green');
-  // a straight shot: on the line through the aim, at its total; one 30 ft right finishes right, more so as it rolls on
+  // a straight shot: on the line through the aim, at its total; one 30 ft right finishes 10 yds right, as in the game
   const st = GG.planShots(H1, one(150, 158, 0), mid), s0 = st.shots[0], l0 = local(H1, s0, st.heading);
   ok(Math.abs(l0.a - 158) < 0.5 && Math.abs(l0.s) < 0.1 && Math.abs(local(H1, s0.land, st.heading).a - 150) < 0.5, `a straight shot lands at its carry (150) and finishes at its total (${l0.a.toFixed(1)}) on the line`);
-  const rt = GG.planShots(H1, one(150, 158, 30), mid), l1 = local(H1, rt.shots[0], rt.heading);
-  ok(Math.abs(local(H1, rt.shots[0].land, rt.heading).s - 10) < 0.1 && Math.abs(l1.s - 10 * 158 / 150) < 0.1, `30 ft right: 10 yds right where it lands, ${l1.s.toFixed(1)} where it finishes`);
-  // water and sand stop it
+  const rt = GG.planShots(H1, one(150, 158, 30), mid), l1 = local(H1, rt.shots[0], rt.heading), ld = local(H1, rt.shots[0].land, rt.heading);
+  ok(Math.abs(l1.s - 10) < 0.1 && ld.s > 9 && ld.s < 10, `30 ft right finishes 10 yds right, where its offline says, as the game plays it (${ld.s.toFixed(1)} where it lands)`);
+  // water and sand stop it; the rough slows it
   const H18 = GG.buildHole(level, 18, 'white'), wet = GG.planShots(H18, one(80, 88, 0), GG.planAim(H18, 80, 0)).shots[0];
   ok(wet.lie === 'water' && GG.dist(wet, wet.land) < 1e-9, 'the 18th’s drive carries the water: 80 yds lands in it and stays there');
-  const H2 = GG.buildHole(level, 2, 'white'), sand = GG.planShots(H2, one(200, 230, -75, 'Driver'), GG.planAim(H2, 200, 0)).shots[0];
-  ok(GG.lieAt(H2, sand.land.x, sand.land.z) === 'rough' && sand.lie === 'bunker' && GG.dist(H2.start, sand) < 225, 'one that lands in the rough and rolls into a bunker stops in it, short of its total');
+  const H2 = GG.buildHole(level, 2, 'white'), sand = GG.planShots(H2, one(205, 235, -45, 'Driver'), GG.planAim(H2, 205, 0)).shots[0];
+  ok(GG.lieAt(H2, sand.land.x, sand.land.z) === 'fairway' && sand.lie === 'bunker' && GG.dist(H2.start, sand) < 230, `one that lands in the fairway and rolls into a bunker stops in it, short of its total (${GG.dist(H2.start, sand).toFixed(0)} of 235)`);
+  const rough = GG.planShots(H2, one(200, 230, -75, 'Driver'), GG.planAim(H2, 200, 0)).shots[0], rl = GG.dist(rough, rough.land);
+  ok(GG.lieAt(H2, rough.land.x, rough.land.z) === 'rough' && rl > 1 && rl < 15, `one that lands in the rough rolls ${rl.toFixed(0)} of its 30 yds, as the game’s rough slows it`);
+  // a tree it hits: in the trees, wherever it drops
+  const tree = one(150, 165, -150, '5hy'), hit = GG.playShot(H1, { x: H1.start.x, z: H1.start.z, lie: 'tee' }, mid, tree.ranked[0], { rnd: () => 0.5 });
+  eq([hit.result, GG.planShots(H1, tree, mid).shots[0].lie], ['tree', 'trees'], 'a shot that hits a tree counts as in the trees');
   // the counts, his mis-hits, shots it can't place and a club that plays the yardage chart
   const dad = gload('dad_golf_data.json'), m2 = gload('matthew_golf_data.json');
   const pools = GG.playPools(gameSess(dad), dad.equipment, null, (l) => C.recentSessions(l)), hy = pools['5hy'];
@@ -68,6 +73,18 @@ section('Game: the hole planner (his real shots laid on a hole from its tee)');
   ok(tally === r.n && r.n === placeable && r.n + r.noSide === hy.ranked.length + hy.mis.length && r.shots.filter((x) => x.mis).length === hy.mis.filter((x) => C.isNum(x.offline_ft)).length,
     `Dad’s 5 hybrid off the 1st: all ${r.n} of his shots placed (solid and mis-hit), and the counts add up`);
   eq(r.trouble, GG.PLAN_TROUBLE.reduce((x, k) => x + (r.counts[k] || 0), 0), 'trouble: the sand, the trees, the water and out of bounds');
+  // every shot finishes where the game's swing would put it, on the real ground (the slopes and the thin air too)
+  const same = (H, pool) => {
+    const aim = GG.planAim(H, GG.planYds(pool) * (H.air || 1), 0), res = GG.planShots(H, pool, aim, null, { equip: dad.equipment });
+    const from = { x: H.start.x, z: H.start.z, lie: 'tee' }, list = pool.ranked.concat(pool.mis).filter((x) => C.isNum(x.carry_yds) && x.carry_yds > 0 && C.isNum(x.offline_ft));
+    return res.n === list.length && res.shots.every((x, i) => {
+      const g = GG.playShot(H, from, aim, list[i], { equip: dad.equipment, rnd: () => 0.5 });
+      return Math.hypot(g.rest.x - x.x, g.rest.z - x.z) < 1e-9 && (g.result === 'tree' ? 'trees' : g.lie) === x.lie;
+    });
+  };
+  const EWr = CO.get('edgewood-tahoe');
+  ok(same(H1r, hy) && same(GG.buildHole(HP, 13, 'white'), pools['7i']) && same(GG.buildHole(EWr, 3, 'white'), hy),
+    'each shot on the planner finishes where the game plays it off the tee: Harding’s 1st and 13th, and Edgewood’s 3rd up in the thin air');
   const noSide = GG.planShots(H1, one(150, 158, null), mid);
   eq([noSide.n, noSide.noSide], [0, 1], 'a shot without a left-right number can’t be placed');
   const chart = GG.playPools(gameSess(m2), m2.equipment, C.yardageChart(m2.yardage_chart), (l) => C.recentSessions(l));
@@ -77,10 +94,45 @@ section('Game: the hole planner (his real shots laid on a hole from its tee)');
   const EW = CO.get('edgewood-tahoe'), Hew = GG.buildHole(Object.assign({}, EW, { id: 'edgewood-level', elev: null }), 1, 'white');
   const thin = GG.planShots(Hew, one(150, 158, 0), GG.planAim(Hew, 160, 0));
   ok(Math.abs(local(Hew, thin.shots[0], thin.heading).a - 158 * Hew.air) < 0.5, `at Edgewood the same shot finishes ${(158 * Hew.air).toFixed(1)} yds out, in the thin air`);
+  // a tap near the tee on a dogleg aims the way it points, never the other way (gpTap's sums)
+  const tapAim = (course, n, tee, pool, out, side) => {
+    const H = GG.buildHole(course, n, tee), s = H.start, typ = GG.planYds(pool) * (H.air || 1), hd = GG.headingTo(s, GG.planAim(H, typ, 0));
+    const p = { x: s.x + out * Math.sin(hd) + side * Math.cos(hd), z: s.z + out * Math.cos(hd) - side * Math.sin(hd) };
+    const off = Math.max(-60, Math.min(60, Math.round(GG.planOff(H, typ, p.x, p.z)))), a = GG.headingTo(s, GG.planAim(H, typ, off)) - hd;
+    return { off, turn: Math.atan2(Math.sin(a), Math.cos(a)) };
+  };
+  const ew3 = tapAim(EWr, 3, 'white', chart.Driver, 10, -40), hp18 = tapAim(HP, 18, 'white', pools.PW, 10, -30);
+  ok(ew3.off < 0 && ew3.turn < 0 && hp18.off < 0 && hp18.turn < 0, `a tap 10 yds out and 40 left on Edgewood’s 3rd aims left (${ew3.off}), and 30 left on Harding’s 18th too (${hp18.off})`);
+  let wrong = 0, taps = 0;
+  [[HP, pools], [EWr, chart]].forEach(([co, pl]) => co.holes.forEach((h) => ['Driver', '7i', 'PW'].filter((c) => pl[c]).forEach((c) => [6, 12, 40].forEach((out) => [-40, -15, 15, 40].forEach((side) => {
+    const r = tapAim(co, h.n, 'white', pl[c], out, side);
+    taps++;
+    if (Math.sign(r.turn) !== Math.sign(side) && Math.abs(r.turn) > 0.01) wrong++;
+  })))));
+  eq(wrong, 0, `every one of ${taps} taps near and past the tee, on every hole of both courses, aims to the side it was tapped`);
   // the page: the planner credits the map, and draws once the setup is up
   const app = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
   ok(/class="card gp">[\s\S]*?\$\{GM_MAP_CREDIT\}/.test(app) && /gmSetupHtml\(st, pools, round\); gpMount\(\);/.test(app) && /gmResize\(\); gpResize\(\);/.test(app),
     'the planner credits OpenStreetMap and USGS like every map, and draws once the setup page is up (and again on a resize)');
+  ok(/GM\.planShots\(H, pool, aim, null, \{ equip: data\.equipment \}\)/.test(app), 'the planner flies his shots with his own clubs’ lofts, as the game does');
+}
+
+section('Game: a club plays his recent shots only once it has 5 solid ones in them');
+{
+  const dad = gload('dad_golf_data.json'), sess = gameSess(dad), recent = (l) => C.recentSessions(l);
+  const flies = { '7i': [105, 18, 80, 45], SW: [60, 30, 60, 50] };   // ball speed, launch, apex and landing like a solid strike
+  const shot = (i, club, carry, total, off) => { const f = flies[club]; return { id: 'z-' + i, time: '10:' + String(i).padStart(2, '0'), club, carry_yds: carry, total_yds: total, ball_speed_mph: f[0], launch_deg: f[1], apex_ft: f[2], landing_deg: f[3], hang_time_s: null, curve_ft: 0, offline_ft: off }; };
+  const session = (list) => ({ id: '2026-12-01-toptracer', date: '2026-12-01', device: 'toptracer', shot_level_data: true, shots: list });
+  const sevens = Array.from({ length: 29 }, (x, i) => shot(i, '7i', 140 + (i % 5), 148 + (i % 5), (i % 7) - 3));
+  const before = GG.playPools(sess, dad.equipment, null, recent);
+  const withOne = sess.concat(session(sevens.concat(shot(40, 'SW', 70, 74, 0)))), one = GG.playPools(withOne, dad.equipment, null, recent);
+  ok(before.SW.ranked.length >= 5 && one.SW.ranked.length === before.SW.ranked.length + 1, `one sand wedge in a new session doesn’t replace its ${before.SW.ranked.length} solid shots: it joins them`);
+  const lately = new Set(C.recentSessions(withOne).reduce((a, x) => a.concat(x.shots.map((y) => y.id)), []));
+  ok(one['7i'].ranked.every((x) => lately.has(x.id)) && one['7i'].ranked.length < sess.reduce((n, x) => n + x.shots.filter((y) => y.club === '7i').length, 0) + 29,
+    'a club with plenty of shots lately plays only those');
+  const withFive = sess.concat(session(sevens.concat([0, 1, 2, 3, 4].map((k) => shot(41 + k, 'SW', 70 + k, 74 + k, k - 2)))));
+  const five = GG.playPools(withFive, dad.equipment, null, recent), swLately = GG.clubPools(C.recentSessions(withFive), dad.equipment).SW;
+  eq([GG.RECENT_SOLID, five.SW.ranked.length], [5, swLately.ranked.length], `with 5 solid ones lately, the sand wedge plays only its recent shots (${swLately.ranked.length})`);
 }
 
 section('Game: playing together (pass the phone, each player with their own clubs)');
@@ -136,4 +188,22 @@ section('Game: playing together (pass the phone, each player with their own club
   ok(tgData.length > 100 && !/saveJSON|saveLocal|setItem/.test(tgData), 'another player’s data is read from this phone, never written');
   ok(/if \(gm\.who && gm\.card\.par === 3 && !gm\.card\.shots\.length\) stroke\.pinFt = /.test(app), 'a par 3’s tee shot keeps how far from the pin it finished, in a game together only');
   ok(/with: m\.players\.filter\(\(q\) => q !== p\)\.map\(\(q\) => q\.name\)/.test(app) && /' · with ' \+ andList\(w\)/.test(app), 'each player’s rounds say who they played with');
+  // which game shows: the results after a reload, both under way, the course loading, a round alone after one together
+  const act = (name) => app.slice(app.indexOf(`    '${name}'(`), app.indexOf('\n    },', app.indexOf(`    '${name}'(`)));
+  ok(/tgSave\(t, m\); m\.over = true; \}[\s\S]*?Object\.assign\(ui\.game, \{ card: false, tg: true \}\)/.test(act('tg-next')), 'the last hole’s results show even when the game started showing after a reload');
+  ok(/if \(ui\.game\.tg == null && going && together\) ui\.game\.setup = true;/.test(app) && /\(ui\.game\.tg === true \|\| \(ui\.game\.tg == null && together\)\)/.test(app),
+    'with a round alone and a game together both under way, the setup offers both, each with its Carry on');
+  ok(/gmLoadCourse\(el, m\.course, 'tg-continue'\)/.test(app) && /data-action="\$\{again \|\| 'gm-continue'\}">Try again/.test(app), 'a game together’s course that didn’t load tries again in the game together');
+  ok(/Object\.assign\(ui\.game, \{ setup: false, card: false, dir: null, tg: false \}\);\n    gmScrollOnLoad/.test(app) && /'gm-new'\(\) \{ Object\.assign\(ui\.game, \{ setup: true, tg: null \}\)/.test(app),
+    'a round alone started after a game together shows the round, not the game');
+  ok(/Object\.assign\(ui\.game, \{ card: false, tg: false \}\);   \/\/ a finished round alone shows its summary/.test(act('gm-next')), 'a finished round alone shows its own summary');
+  // the other players' files: from the repo with a key (the site's copy only fills in), and fetched in a game too
+  const fetchOf = app.slice(app.indexOf('  function tgFetch(id, done) {'), app.indexOf('  function tgFetchAll() {'));
+  ok(/ghReady\(\) \? ghGetFile\(p\.file\)\.then\(\(f\) => \(\{ d: JSON\.parse\(f\.text\), copy: false \}\), \(\) => site\(true\)\) : site\(false\)/.test(fetchOf) && /if \(\(got\.copy && old\)/.test(fetchOf),
+    'with a GitHub key another player’s file comes from the repo, and the site’s copy never replaces one this phone has');
+  ok(/function renderTogether\(el, t, m\) \{\n    gmStop\(\);\n    tgFetchAll\(\);/.test(app) && /id="tgMissing"/.test(app), 'opening the page straight into a game fetches the other players’ newest files too');
+  // strokes set by hand count for 18 holes and scale, with a way back
+  ok(/tgByHand\(t, id\) \? Math\.round\(set\[id\] \* holes \/ 18\)/.test(app) && /\[id\]: Math\.min\(TG_MAX_STROKES, Math\.round\(next \* 18 \/ holes\)\)/.test(act('tg-str')),
+    'strokes set by hand are kept for 18 holes, so a nine or one hole gets its share');
+  ok(/data-action="tg-str-reset"/.test(app) && /delete t\.last\.strokes18;/.test(act('tg-str-reset')), 'and there’s a way back to the handicap indexes');
 }

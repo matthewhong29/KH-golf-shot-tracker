@@ -3483,8 +3483,11 @@
     if (!GM || !COURSES || !FL) { el.innerHTML = '<div class="card"><p class="empty">The game didn’t load. Reload the page to try again.</p></div>'; return; }
     const st = gmState(), pools = gmPools(), round = gmRound(st), t = tgState(), m = tgMatch(t);
     // A game together shows when it was picked, or when it's under way and a round alone isn't.
-    const going = !!round && round.cards.some((c) => !c.done);
-    tgShowing = !!m && !ui.game.setup && (ui.game.tg === true || (ui.game.tg == null && !m.over && !going));
+    // With both under way and neither picked (after a reload or a change of player), the setup
+    // shows both, each with its Carry on.
+    const going = !!round && round.cards.some((c) => !c.done), together = !!m && !m.over;
+    if (ui.game.tg == null && going && together) ui.game.setup = true;
+    tgShowing = !!m && !ui.game.setup && (ui.game.tg === true || (ui.game.tg == null && together));
     if (tgShowing) { renderTogether(el, t, m); return; }
     if (!round || ui.game.setup) { el.innerHTML = gmSetupHtml(st, pools, round); gpMount(); tgFetchAll(); return; }
     if (round.cards.every((c) => c.done)) { el.innerHTML = gmOverHtml(round); return; }
@@ -3497,9 +3500,10 @@
   // they weren't fetched ahead of time (gmPrefetch). While they come in the card says so,
   // with a way back to the setup; if they don't, it says why and offers to try again. Each
   // load acts only on the card that asked for it: the same player, still waiting for that
-  // course, with no game on the screen.
+  // course, with no game on the screen. again: the action that tries again (a game together's
+  // is tg-continue, so it stays in the game).
   let gmLoadTok = 0, gmScrollOnLoad = false;
-  function gmLoadCourse(el, id) {
+  function gmLoadCourse(el, id, again) {
     const c = gmCourse(id), tok = ++gmLoadTok, who = playerId, back = '<button class="btn ghost" data-action="gm-new">Back</button>';
     const mine = () => tok === gmLoadTok && who === playerId && ui.tab === 'game' && !gm && !ui.game.setup;
     el.innerHTML = `<div class="card"><p class="note">Loading ${esc(c.name)}…</p><div class="row-actions">${back}</div></div>`;
@@ -3511,7 +3515,7 @@
     }, (e) => {
       if (!mine()) return;
       el.innerHTML = `<div class="card"><p class="empty">${esc(e.message)}. Check the connection, then try again.</p>
-        <div class="row-actions"><button class="btn" data-action="gm-continue">Try again</button>${back}</div></div>`;
+        <div class="row-actions"><button class="btn" data-action="${again || 'gm-continue'}">Try again</button>${back}</div></div>`;
     });
   }
   // Soon after the page is up (and on switching player), the course of the round in progress
@@ -3546,7 +3550,7 @@
         ${COURSES.list.length > 1 ? `<div class="chips gm-courses" role="group" aria-label="Course">${COURSES.list.map((c) => gmChip('course', c.id, esc(c.name), set.course)).join('')}</div>` : ''}
         <p class="note">${esc(course.place)} · par ${COURSES.par(course)}. ${esc(course.blurb)}</p></div>
         <ul class="gm-how">
-          ${allChart ? '' : `<li>Every shot flies like your real range shots with that club${C.recentSessions(data.sessions).length < data.sessions.filter((s) => shotCount(s)).length ? `, from about your last ${C.RECENT_SHOTS}` : ''}: its distance, its height and your usual shape.${C.recentSessions(data.sessions).length < data.sessions.filter((s) => shotCount(s)).length ? ' A club you haven’t hit lately plays all its shots.' : ''} The number on each club is how far it usually goes, so a pure strike flies past it.</li>`}
+          ${allChart ? '' : `<li>Every shot flies like your real range shots with that club${C.recentSessions(data.sessions).length < data.sessions.filter((s) => shotCount(s)).length ? `, from about your last ${C.RECENT_SHOTS}` : ''}: its distance, its height and your usual shape.${C.recentSessions(data.sessions).length < data.sessions.filter((s) => shotCount(s)).length ? ` A club with fewer than ${GM.RECENT_SOLID} solid shots among them plays all its shots.` : ''} The number on each club is how far it usually goes, so a pure strike flies past it.</li>`}
           ${charted.length ? `<li>${allChart ? 'Every club plays its numbers from your yardage chart' : `Clubs on your yardage chart (${esc(charted.join(', '))}) play its numbers`} until a range session from ${esc(C.fmtDate(data.yardageChart.date, { short: true }))} on has them. Your swing still sends them left or right, and a badly timed one is a mis-hit.</li>` : ''}
           <li><strong>Real swing:</strong> put your thumb on the ball, drag down for the backswing, then swipe up through the ball. A gold ring rises at the pace of a perfect tempo: 3 : 1, back to down.</li>
           <li>Quick from the top shuts the face, so it starts ${lefty ? 'right' : 'left'}; slow leaves it open, so it starts ${lefty ? 'left' : 'right'}. Swipe up and to the ${lefty ? 'left' : 'right'} for a draw, up and to the ${lefty ? 'right' : 'left'} for a fade.</li>
@@ -3589,9 +3593,10 @@
   }
   // ----- The hole planner: his real shots with a club, laid on a hole from its tee -----
   // A hole of the course and tees chosen above, a club, and every shot the game plays with it
-  // (GolfGame.planShots: his solid shots and his mis-hits from his recent sessions, as the game
-  // plays them), each flown its own carry and left-right down the line he aims and rolled out
-  // to its total over the real ground. The counts say where they finish. The aim starts down
+  // (GolfGame.planShots: his solid shots and his mis-hits from his recent sessions), each played
+  // down the line he aims exactly as the game plays a full swing off the tee (GolfGame.playShot):
+  // flown its own carry and left-right, then rolled out over the real ground. The counts say
+  // where they finish. The aim starts down
   // the middle (the hole's line of play) and is his to move, with a tap on the map or the
   // buttons; the page never suggests one. ui.plan: { open, hole, club, off }. gp: the hole and
   // its map, drawn once: the camera is the hole's, from the tee out past his longest shot with
@@ -3626,7 +3631,7 @@
     }
     const n = gpHoleOf(course), def = course.holes.find((h) => h.n === n), club = gpClubOf(pools, course, n, set.tee), air = gpAir(course);
     return `<h2>Plan a tee shot</h2><div class="card gp">
-      <p class="note">Your shots with a club hit from the ${esc(gmTeeName(course, set.tee))} tees at ${esc(course.name)} (the course and tees above): every one the game plays, each with its own carry and left-right, rolled out to its total.</p>
+      <p class="note">Your shots with a club hit from the ${esc(gmTeeName(course, set.tee))} tees at ${esc(course.name)} (the course and tees above): every one the game plays, flown and rolled out over the hole just as the game plays it.</p>
       <div class="field"><span class="label" id="gpHoleL">Hole</span><div class="chips gm-holes" role="group" aria-labelledby="gpHoleL">${course.holes.map((h) => gpChip('gp-hole', h.n, String(h.n), n)).join('')}</div>
         <p class="hint">Hole ${n}: par ${def.par}, ${def.yds[set.tee] || '–'} yds. ${esc(def.note)}</p></div>
       <div class="field"><span class="label" id="gpClubL">Club</span><div class="chips gm-clubs" role="group" aria-labelledby="gpClubL">${list.slice().reverse().map((p) => gpChip('gp-club', p.club, esc(p.club), club, `<span class="cd">${Math.round(GM.planYds(p) * air)}</span>`)).join('')}</div></div>
@@ -3704,7 +3709,7 @@
     const key = club + '|' + ui.plan.off;
     let p = gp.plans.get(key);
     if (!p) {
-      const H = gp.H, typ = GM.planYds(pool) * (H.air || 1), aim = GM.planAim(H, typ, ui.plan.off), res = GM.planShots(H, pool, aim);
+      const H = gp.H, typ = GM.planYds(pool) * (H.air || 1), aim = GM.planAim(H, typ, ui.plan.off), res = GM.planShots(H, pool, aim, null, { equip: data.equipment });
       p = { typ, aim, res, zone: gpZone(H, pool, res, typ) };
       gp.plans.set(key, p);
     }
@@ -5954,7 +5959,7 @@
     st.round.v2 = 2;
     st.round.label = set.holes === 'one' ? `Hole ${+set.one}` : GM_HOLES[set.holes] || '';
     gmStore(st);
-    Object.assign(ui.game, { setup: false, card: false, dir: null });
+    Object.assign(ui.game, { setup: false, card: false, dir: null, tg: false });
     gmScrollOnLoad = !COURSES.loaded(course.id);   // a course still loading brings the hole into view once it's in
     renderGame();
     gmScrollTop();
@@ -6053,17 +6058,21 @@
     return { id: p.id, name: p.name, hand: p.hand === 'L' ? 'L' : 'R', data: d, pools };
   }
   // The other players' data files, fetched once each time the page opens, so the game plays their
-  // newest shots and a player whose file isn't on this phone yet can join. A copy from the
-  // service worker (no signal) only fills in for one this phone doesn't have.
+  // newest shots and a player whose file isn't on this phone yet can join. With a GitHub key it
+  // reads the repo, as each player's own page does (the site can be a minute behind a round or
+  // goal this phone just saved there), and the site's copy then only fills in for a file this
+  // phone doesn't have. So does a copy from the service worker (no signal).
   function tgFetch(id, done) {
     const p = players.find((x) => x.id === id);
     if (!p || id === playerId || tgTried.has(id)) return;
     tgTried.add(id);
-    fetch(p.file, { cache: 'no-cache' }).then((r) => {
+    const site = (fill) => fetch(p.file, { cache: 'no-cache' }).then((r) => {
       if (!r.ok) return null;
-      const copy = !!r.headers.get('X-Offline-Copy');
+      const copy = fill || !!r.headers.get('X-Offline-Copy');
       return r.json().then((d) => ({ d, copy }));
-    }).then((got) => {
+    });
+    const load = ghReady() ? ghGetFile(p.file).then((f) => ({ d: JSON.parse(f.text), copy: false }), () => site(true)) : site(false);
+    load.then((got) => {
       if (!got || !got.d || !Array.isArray(got.d.sessions)) return;
       const k = LS + '.' + id + '.bundle', old = loadJSON(k);
       if ((got.copy && old) || JSON.stringify(old) === JSON.stringify(got.d)) return;
@@ -6071,7 +6080,13 @@
       if (done) done();
     }).catch(() => { /* no signal: this phone's copy, if it has one */ });
   }
-  function tgFetchAll() { players.forEach((p) => tgFetch(p.id, () => { if (ui.tab === 'game' && $('#tgBox')) tgRefresh(); })); }
+  // Once a file comes in: the setup's players again, or the turn of a player whose shots weren't here.
+  function tgFetchAll() {
+    players.forEach((p) => tgFetch(p.id, () => {
+      if (ui.tab !== 'game') return;
+      if ($('#tgBox')) tgRefresh(); else if ($('#tgMissing') && !gm) renderGame();
+    }));
+  }
   // His unofficial handicap index from his real rounds (the Rounds tab), or null.
   function tgIndex(id) {
     if (!BK) return null;
@@ -6087,16 +6102,21 @@
     return players.filter((p) => want.indexOf(p.id) >= 0 && tgData(p.id)).map((p) => p.id).slice(0, TG_MAX);
   }
   // The strokes each player gets: what was set here, or, once every player has a handicap index,
-  // the difference from the lowest (for 18 holes, and in proportion for fewer). The game's
-  // courses have no rating or slope, so an index counts as it is.
+  // the difference from the lowest. Both are for 18 holes, and in proportion for fewer: one set
+  // here is kept per 18 holes (t.last.strokes18), so 12 is 6 over nine holes and 1 on one hole.
+  // The game's courses have no rating or slope, so an index counts as it is.
+  const TG_MAX_STROKES = 54;
+  function tgSet18(t) { return t.last && t.last.strokes18 && typeof t.last.strokes18 === 'object' ? t.last.strokes18 : {}; }
+  function tgByHand(t, id) { const v = tgSet18(t)[id]; return Number.isInteger(v) && v >= 0; }
+  function tgAllIndexed(ids) { return ids.length > 0 && ids.every((id) => tgIndex(id) !== null); }
   function tgStrokes(t, ids, holes) {
-    const set = t.last && t.last.strokes && typeof t.last.strokes === 'object' ? t.last.strokes : {};
-    const idx = ids.map(tgIndex), all = ids.length > 0 && idx.every((v) => v !== null), ch = idx.map((v) => (v === null ? 0 : Math.round(v * holes / 18)));
+    const set = tgSet18(t), idx = ids.map(tgIndex), all = ids.length > 0 && idx.every((v) => v !== null), ch = idx.map((v) => (v === null ? 0 : Math.round(v * holes / 18)));
     const low = all ? Math.min.apply(null, ch) : 0;
-    return ids.map((id, k) => (Number.isInteger(set[id]) && set[id] >= 0 ? set[id] : all ? ch[k] - low : 0));
+    return ids.map((id, k) => (tgByHand(t, id) ? Math.round(set[id] * holes / 18) : all ? ch[k] - low : 0));
   }
   function tgSetupHtml(t, set, course) {
     const ids = tgPicked(t), game = t.last && t.last.game === 'skins' ? 'skins' : 'stroke', holes = gmHolesOf(set, course).length, strokes = tgStrokes(t, ids, holes);
+    const most = Math.round(TG_MAX_STROKES * holes / 18), byHand = ids.some((id) => tgByHand(t, id));
     const missing = players.filter((p) => !tgData(p.id)).map((p) => p.name);
     const chips = players.map((p) => `<button type="button" class="chip" data-action="tg-who" data-v="${esc(p.id)}" aria-pressed="${ids.indexOf(p.id) >= 0}"${tgData(p.id) ? '' : ' disabled'}>${esc(p.name)}</button>`).join('');
     const rows = ids.map((id, k) => {
@@ -6105,7 +6125,7 @@
       const sub = [n ? (chart ? 'Yardage chart' : plural(n, 'club')) : 'No range shots yet: types in shots at the range', idx !== null ? `Index ${bkIdx(idx)}` : '', who && who.hand === 'L' ? 'Left-handed' : ''].filter(Boolean).join(' · ');
       return `<li><span class="tg-nm">${esc(nm)}<span class="sub">${esc(sub)}</span></span>
         <span class="bk-step"><button type="button" class="bk-sb" data-action="tg-str" data-v="${esc(id)}" data-d="-1" aria-label="${esc(nm)}’s strokes: one fewer"${strokes[k] > 0 ? '' : ' disabled'}>−</button>
-        <output aria-label="${esc(nm)}’s strokes">${strokes[k]}</output><button type="button" class="bk-sb" data-action="tg-str" data-v="${esc(id)}" data-d="1" aria-label="${esc(nm)}’s strokes: one more"${strokes[k] < 54 ? '' : ' disabled'}>+</button></span></li>`;
+        <output aria-label="${esc(nm)}’s strokes">${strokes[k]}</output><button type="button" class="bk-sb" data-action="tg-str" data-v="${esc(id)}" data-d="1" aria-label="${esc(nm)}’s strokes: one more"${strokes[k] < most ? '' : ' disabled'}>+</button></span></li>`;
     }).join('');
     return `<h2>Play together</h2>
       <div class="card tg-setup">
@@ -6117,7 +6137,8 @@
           <div class="chips" role="group" aria-labelledby="tgGameL">${TG_GAMES.map(([v, l]) => `<button type="button" class="chip" data-action="tg-game" data-v="${v}" aria-pressed="${v === game}">${l}</button>`).join('')}</div>
           <p class="hint">${game === 'skins' ? 'Each hole is worth a skin, won by the one lowest score. A tie carries it on to the next hole.' : 'The fewest strokes wins, after taking off the strokes each player gets.'}</p></div>
         ${ids.length ? `<div class="field"><span class="label">Strokes each player gets</span><ul class="plain tg-list">${rows}</ul>
-          <p class="hint">They come off the hardest holes first, by the scorecard’s handicap row. Once everyone has a handicap index (Rounds tab), they start at the difference.</p></div>` : ''}
+          <p class="hint">They come off the hardest holes first, by the scorecard’s handicap row, and go up and down with the number of holes (half over nine). Once everyone has a handicap index (Rounds tab), they start at the difference.</p>
+          ${byHand ? `<div class="row-actions"><button type="button" class="btn small ghost" data-action="tg-str-reset">${tgAllIndexed(ids) ? 'Back to the handicap indexes' : 'Back to no strokes'}</button></div>` : ''}</div>` : ''}
         <p class="hint">On every hole: closest to the pin on the par 3s (tee shots on the green) and the longest drive on the par 4s and 5s (in the fairway).</p>
         <div class="row-actions"><button type="button" class="btn block primary" data-action="tg-start"${ids.length >= 2 ? '' : ' disabled'}>${icon('flag')}<span>Tee off together</span></button></div>
         ${ids.length >= 2 ? '' : '<p class="hint">Pick two or more players.</p>'}
@@ -6206,15 +6227,16 @@
   }
   function renderTogether(el, t, m) {
     gmStop();
+    tgFetchAll();   // the other players' newest shots, when the page opens straight into the game
     if (m.over) { el.innerHTML = tgOverHtml(m, tgSum(m)); return; }
-    if (!COURSES.loaded(m.course)) { gmLoadCourse(el, m.course); return; }
+    if (!COURSES.loaded(m.course)) { gmLoadCourse(el, m.course, 'tg-continue'); return; }
     const cur = tgCurrent(m), sum = tgSum(m);
     m.players.forEach((p) => { p.round.idx = m.hole; });
     if (!cur) { el.innerHTML = tgHoleHtml(m, sum); return; }
     if (m.ready !== cur.id) { el.innerHTML = tgPassHtml(m, cur, sum); return; }
     const who = tgWho(cur);
     if (!who) {
-      el.innerHTML = `<div class="card"><p class="note">${esc(cur.name)}’s shots aren’t on this phone. Connect to the internet, then try again.</p>
+      el.innerHTML = `<div class="card" id="tgMissing"><p class="note">${esc(cur.name)}’s shots aren’t on this phone. Connect to the internet, then try again.</p>
         <div class="row-actions"><button class="btn" data-action="tg-retry">Try again</button><button class="btn ghost" data-action="tg-quit">End game</button></div></div>`;
       return;
     }
@@ -8166,9 +8188,17 @@
     'tg-str'(b) {
       const t = tgState(), ids = tgPicked(t), id = b.dataset.v, k = ids.indexOf(id);
       if (k < 0) return;
-      const set = gmSettings(gmState(), gmPools()), now = tgStrokes(t, ids, gmHolesOf(set, gmCourse(set.course)).length)[k];
-      const strokes = Object.assign({}, t.last && t.last.strokes, { [id]: gmClamp(now + Number(b.dataset.d), 0, 54) });
-      t.last = Object.assign({}, t.last, { strokes });
+      const set = gmSettings(gmState(), gmPools()), holes = gmHolesOf(set, gmCourse(set.course)).length, now = tgStrokes(t, ids, holes)[k];
+      const next = gmClamp(now + Number(b.dataset.d), 0, Math.round(TG_MAX_STROKES * holes / 18));
+      const strokes18 = Object.assign({}, tgSet18(t), { [id]: Math.min(TG_MAX_STROKES, Math.round(next * 18 / holes)) });
+      t.last = Object.assign({}, t.last, { strokes18 });
+      delete t.last.strokes;   // the old numbers, set before they counted for 18 holes
+      tgStore(t);
+      tgRefresh();
+    },
+    'tg-str-reset'() {
+      const t = tgState();
+      if (t.last) { t.last = Object.assign({}, t.last); delete t.last.strokes18; delete t.last.strokes; }
       tgStore(t);
       tgRefresh();
     },
@@ -8178,7 +8208,7 @@
       if (!cur) return;
       m.ready = cur.id;
       tgStore(t);
-      ui.game.card = false;
+      Object.assign(ui.game, { card: false, tg: true });
       renderGame();
       gmScrollTop();
     },
@@ -8193,7 +8223,7 @@
         m.ready = null;
       }
       tgStore(t);
-      ui.game.card = false;
+      Object.assign(ui.game, { card: false, tg: true });   // the results show even after a reload
       renderGame();
       if (m.over) window.scrollTo(0, 0); else gmScrollTop();
     },
@@ -8213,7 +8243,7 @@
       renderGame();
       window.scrollTo(0, 0);
     },
-    'gm-new'() { ui.game.setup = true; gmStop(); renderGame(); window.scrollTo(0, 0); },
+    'gm-new'() { Object.assign(ui.game, { setup: true, tg: null }); gmStop(); renderGame(); window.scrollTo(0, 0); },
     'gm-erase'() {
       if (!window.confirm(`Erase all of ${playerName()}’s rounds on this phone? The round in progress and every past round are deleted.`)) return;
       const st = gmState();
@@ -8348,7 +8378,7 @@
         if (m) m.ready = null;
         gmStore(t);
         gmStop();
-        ui.game.card = false;
+        Object.assign(ui.game, { card: false, tg: true });
         renderGame();
         gmScrollTop();
         return;
@@ -8356,7 +8386,7 @@
       const r = gm.round;
       if (r.idx < r.cards.length - 1) r.idx++;
       gmStore(gm.st);
-      ui.game.card = false;
+      Object.assign(ui.game, { card: false, tg: false });   // a finished round alone shows its summary, not a game together
       renderGame();
       gmScrollTop();
     },
