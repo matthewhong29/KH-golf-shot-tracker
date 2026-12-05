@@ -186,8 +186,8 @@ section('stats');
   eq(days(C.recentSessions([mk('2026-11-01', 50), mk('2026-11-29', 400)])), ['2026-11-29'], 'one session of 400: just that one');
   const ranges = { id: '2026-11-20-rapsodo', date: '2026-11-20', device: 'Rapsodo', summary: { '7i': { carry_yds: { min: 120, max: 140 } } } };
   eq(days(C.recentSessions([mk('2026-11-01', 100), ranges, mk('2026-11-29', 100)])), ['2026-11-01', '2026-11-29'], 'a session with ranges only isn’t in it');
-  eq(days(C.recentSessions(fileData.sessions.filter((s) => (s.date || '') <= '2026-11-29'))), ['2026-11-12', '2026-11-22', '2026-11-25', '2026-11-29'],
-    'Dad through Nov 29: Nov 12 to Nov 29, 239 shots (Nov 10 would make 314)');
+  eq(days(C.recentSessions(fileData.sessions.filter((s) => (s.date || '') <= '2026-11-29'))), ['2026-11-10', '2026-11-12', '2026-11-22', '2026-11-29'],
+    'Dad through Nov 29: Nov 10 to Nov 29, 271 shots (196 without Nov 10 is farther from 250; Nov 1 would make 319)');
 
   // the game: a club hit lately plays those shots; one he hasn't hit lately still plays, from all of them
   const old = mk('2026-10-01', 300, '7i', 120);
