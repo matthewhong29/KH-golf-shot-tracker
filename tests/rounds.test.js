@@ -360,6 +360,45 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
   const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'app.js'), 'utf8');
   const gps = app.slice(app.indexOf('// ----- GPS on the hole page'), app.indexOf('// ----- How far each club goes on the course'));
   ok(gps.length > 1000 && !/saveJSON|localStorage|sessionStorage|bkStore/.test(gps), 'the GPS part of the page never stores the phone’s position');
-  ok(/BK\.setSec\(c, \{ yds: d, gps: 1 \}\); else c\.tee = Object\.assign\(\{\}, c\.tee, \{ yds: d, gps: 1 \}\);/.test(app), 'a shot measured with GPS saves its yards and nothing else');
+  ok(/BK\.setSec\(c, \{ yds: d, gps: 1 \}\); else c\.tee = Object\.assign\(\{\}, c\.tee, \{ yds: d, gps: 1 \}, tc \? \{ club: tc\.c \} : \{\}\);/.test(app), 'a shot measured with GPS saves its yards (and a drive its club), never where he was');
   ok(/c\.tee && c\.tee\.gps \? undefined : yds/.test(app), 'a tap on the fairway drawing keeps a drive’s GPS yards');
+}
+
+section('Rounds: review fixes (the index’s caps, paired nines, saved rounds, GPS)');
+{
+  const B = require('../js/book.js');
+  const spread = (over, n) => Array.from({ length: n }, (x, i) => 4 + Math.min(2, Math.floor(over / n) + (i < over % n ? 1 : 0)));
+  const day = (d) => new Date(Date.UTC(2025, 0, 1) + d * 864e5).toISOString().slice(0, 10);
+  let k = 0;
+  const round = (scores, o) => Object.assign({ v: 2, id: 'rv-' + String(++k).padStart(3, '0'), date: day(k), name: 'Test', rating: 72, slope: 113, done: true,
+    cards: scores.map((sc, i) => ({ n: i + 1, par: 4, putts: 2, score: sc })) }, o || {});
+  // the low index counts the one he carried into the year: 20 rounds at 10, 20 at 20 (held to
+  // 15.0 by the hard cap), a break of more than a year, then a round at 20
+  const tens = Array.from({ length: 20 }, (x, i) => round(spread(10, 18), { date: day(i) }));
+  const twenties = Array.from({ length: 20 }, (x, i) => round(spread(20, 18), { date: day(20 + i) }));
+  let H = B.handicap(tens.concat(twenties));
+  eq([H.index, H.cap], [13, { kind: 'hard', low: 8, raw: 20 }], 'a climb to 20.0 within a year is held to 5 above his lowest (8.0, after his first 3 rounds) by the hard cap, and says so');
+  H = B.handicap(tens.concat(twenties, [round(spread(20, 18), { date: day(440) })]));
+  eq([H.index, H.cap], [18, { kind: 'soft', low: 13, raw: 20 }], 'after a break of more than a year, the 13.0 he carried in is still his lowest of the year before: the soft cap holds 20.0 to 18.0 (not 20.0)');
+  eq(B.handicap(tens).cap, null, 'no cap, nothing said');
+  // a nine waiting for its pair is capped with the index of its own day: before he had one, par + 5
+  const first = round([10, 4, 4, 4, 4, 4, 4, 4, 4], { date: day(1) });
+  const three = [20, 24, 22].map((o, i) => round(spread(o, 18), { date: day(2 + i) }));
+  H = B.handicap([first].concat(three, [round(spread(9, 9), { date: day(5) })]));
+  const pair = H.scores.find((x) => x.ids.length === 2);
+  eq([pair.parts[0].ch, pair.parts[1].ch, pair.capped.map((q) => [q.n, q.max])], [null, 9, [[1, 9]]], 'the first nine, played before he had an index, counts its 10 as 9 (par + 5), not 7');
+  // a saved round keeps every field but the page's own state
+  eq(B.cleanRound({ v: 2, id: 'r', date: '2026-12-01', cards: [], idx: 3, done: true, reopened: true, wx: { wind: 'strong', rain: null }, note: 'windy', _tmp: 1 }),
+    { v: 2, id: 'r', date: '2026-12-01', cards: [], wx: { wind: 'strong' }, note: 'windy' }, 'a field added later survives a save (not just the ones listed)');
+  const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'app.js'), 'utf8');
+  ok(/if \(ui\.book\.setup\) \{ bkGpsStop\(\);/.test(app) && /if \(r\) \{ bkGpsStop\(\); el\.innerHTML = bkSummaryHtml\(r\)/.test(app), 'GPS stops on the setup and on a round’s card, not just off the tab');
+  ok(/function bkGpsFresh\(\) \{ const f = bkG\.fix; return f && Date\.now\(\) - f\.at <= BK_GPS_STALE \? f : null; \}/.test(app)
+    && (app.match(/bkGpsFresh\(\)/g) || []).length >= 5 && !/BK_GPS_ROUGH/.test(app), 'the yards, a mark and a measured shot use only a fresh fix (under 10 s old)');
+  ok(/'bk-gps-save'\(b\) \{[\s\S]{0,300}if \(!f \|\| f\.acc > BK_GPS_GOOD\)/.test(app), 'a measured shot needs a close fix, as a mark does');
+  ok(/if \(e && e\.code === 1\) \{ bkG\.denied = true;/.test(app) && /bkG\.watch != null \|\| !bkGpsOk\(\) \|\| bkG\.denied/.test(app) && /'bk-gps-retry'\(\)/.test(app), 'location turned off: GPS waits for Try again instead of asking on every tap');
+  ok(/bkG\.failed = r\.course; bkGpsPaint\(\);/.test(app) && /addEventListener\('online', \(\) => \{ if \(bkG\.failed\)/.test(app), 'a map that didn’t load says so, and is tried again back online');
+  ok(/tc \? \{ club: tc\.c \} : \{\}/.test(app) && /Save as the drive\$\{tc \? ` \(\$\{tc\.c\}\)` : ''\}/.test(app), 'a measured drive is saved with the club named on its button, so it shows in Your clubs on the course');
+  ok(/Math\.min\(C\.isNum\(t\.yds\) \? t\.yds : 230, F\.yds\)/.test(app), 'a drive past the drawing’s 320 yds sits at its top');
+  ok(/p\.chart \? '<span class="bk-cy-c">chart<\/span>' : ''/.test(app), 'Range says when the number is the yardage chart’s');
+  ok(/held to \$\{bkIdx\(H\.index\)\} by the \$\{H\.cap\.kind\} cap/.test(app), 'a capped index says what it would have been and why');
 }

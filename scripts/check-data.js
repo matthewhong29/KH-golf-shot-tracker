@@ -219,6 +219,22 @@ function checkPlayerFile(file, playerId) {
       });
     }
   }
+  // A session that repeats another's shots is probably one range session added twice under two
+  // dates (a past session's stats screens look like a new session's): most of its shots match the
+  // other's, club by club, in carry, total, ball speed, launch and landing.
+  {
+    const sig = (x) => [x.club, x.carry_yds, x.total_yds, x.ball_speed_mph, x.launch_deg, x.landing_deg];
+    const full = (x) => x && sig(x).slice(1).filter((v) => typeof v === 'number').length >= 3;
+    const list = (data.sessions || []).filter((s) => s && Array.isArray(s.shots));
+    list.forEach((b, j) => list.slice(0, j).forEach((a) => {
+      const pool = new Map();
+      a.shots.filter(full).forEach((x) => { const k = JSON.stringify(sig(x)); pool.set(k, (pool.get(k) || 0) + 1); });
+      const mine = b.shots.filter(full);
+      let same = 0;
+      mine.forEach((x) => { const k = JSON.stringify(sig(x)), n = pool.get(k) || 0; if (n) { same++; pool.set(k, n - 1); } });
+      if (mine.length >= 10 && same >= 0.8 * mine.length) warnings.push(`session ${b.id}: ${same} of its ${mine.length} shots match session ${a.id}'s in carry, total, ball speed, launch and landing; check it isn't the same range session added twice`);
+    }));
+  }
   // combine (optional): the combine's targets, when Matthew sets them ({ targets: [yds], driver: yds
   // or null }); without it, the first combine's are the plan. Every combine should use the plan's
   // targets, or its score won't compare.
@@ -230,9 +246,10 @@ function checkPlayerFile(file, playerId) {
     if (cb && cb.driver != null && !(typeof cb.driver === 'number' && cb.driver >= 50 && cb.driver <= 400)) errors.push('combine: "driver" must be a yardage (50 to 400) or null');
   }
   {
+    // the plan the page scores against (GolfCore.combinePlan): the drive from the first combine with one
     const all = GolfCore.combines(data.sessions || []);
-    const plan = data.combine && Array.isArray(data.combine.targets) ? { targets: data.combine.targets, driver: data.combine.driver }
-      : all.length ? { targets: all[0].targets.filter((t) => !t.driver).map((t) => t.yds), driver: (all[0].targets.find((t) => t.driver) || {}).yds } : null;
+    const cp = GolfCore.combinePlan({}, data.sessions || [], data.combine && Array.isArray(data.combine.targets) ? data.combine : null);
+    const plan = { targets: cp.targets.map((t) => t.yds), driver: cp.driver ? cp.driver.yds : null };
     all.forEach((c) => {
       const off = c.targets.filter((t) => (t.driver ? t.yds !== plan.driver : plan.targets.indexOf(t.yds) < 0)).map((t) => (t.driver ? 'a drive to ' : '') + t.yds);
       if (off.length) warnings.push(`session ${c.session.id}: combine target${off.length > 1 ? 's' : ''} ${off.join(', ')} aren't the plan's (${plan.targets.join(', ')}${plan.driver ? ', driver ' + plan.driver : ''}), so its score won't compare`);

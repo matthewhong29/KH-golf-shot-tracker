@@ -273,3 +273,36 @@ section('Practice: the combine (the same targets every time, scored 0 to 100)');
   const check = require('fs').readFileSync(require('path').join(__dirname, '..', 'scripts', 'check-data.js'), 'utf8');
   ok(/"target_yds" must be the combine target/.test(check) && /so its score won't compare/.test(check), 'the data check takes a target in yards, and warns about targets that aren’t the plan’s');
 }
+
+section('Practice: a combine keeps its targets while it’s hit, and combines compare on the targets both had');
+{
+  let k = 0;
+  const ball = (club, t, carry, off) => ({ id: 'k-' + (++k), time: '10:00', club, carry_yds: carry, total_yds: carry + 3, ball_speed_mph: 80, launch_deg: 20, apex_ft: 60, landing_deg: 42, hang_time_s: null, curve_ft: 0, offline_ft: off, target_yds: t });
+  const day = (d, shots) => ({ id: d + '-toptracer', date: d, device: 'Toptracer', shots });
+  const dadPlays = { SW: 64, PW: 86, '9i': 96, '7i': 111, '5hy': 134 };
+  const start = C.combinePlan(dadPlays, [], null);
+  const one = day('2026-12-05', [ball('SW', 65, 63, 6)]);
+  const p1 = C.combinePlan({ SW: 60, PW: 86, '9i': 96, '7i': 111, '5hy': 134 }, [one], null, start);
+  eq([p1.from, p1.targets.map((t) => t.yds), p1.targets[4].club], ['first', [65, 85, 95, 110, 135], '5hy'],
+    'one ball in, the first combine keeps all five targets it started with (not just 65), even when that ball moves his numbers');
+  eq(C.combinePlan(dadPlays, [day('2026-12-05', [ball('SW', 60, 63, 6)])], null, start).targets.map((t) => t.yds), [60], 'a first combine hit to other targets keeps its own');
+  eq(C.combinePlan(dadPlays, [one], null, null).targets.map((t) => t.yds), [65], 'with no start, its own targets');
+  eq(C.combinePlan(Object.assign({ Driver: 212 }, dadPlays), [one], null, start).driver, { yds: 210, club: 'Driver' }, 'no drives in a combine yet: his driver’s number now, once it has one');
+  // two combines with different balls: compared on the targets both had
+  const full = day('2026-12-01', [85, 85, 85, 110, 110, 110].map((t, i) => ball(t === 85 ? 'PW' : '7i', t, t + (i % 3) * 4 - 4, 0)));
+  const part = day('2026-12-08', [85, 85, 85].map((t, i) => ball('PW', t, t + i * 2 - 2, 0)));
+  const sh = C.combineShared(C.combineScore(full), C.combineScore(part));
+  eq([sh.same, sh.n, sh.a.balls, sh.b.balls, sh.a.score], [false, 1, 3, 3, 87], 'compared on the one target both had, 3 balls each (at 85 yds: 81, 100 and 81 points, 87)');
+  eq(C.combineShared(C.combineScore(full), C.combineScore(day('2026-12-09', [ball('9i', 95, 95, 0)]))), null, 'no target in common, no comparison');
+  eq(C.combineShared(C.combineScore(full), C.combineScore(full)).same, true, 'the same targets');
+  // the wedge matrix takes wedges only
+  const M = C.wedgeMatrix([day('2026-12-05', [Object.assign(ball('8i', null, 120, 0), { partial: true, swing: '9:00' }), Object.assign(ball('SW', null, 50, 0), { partial: true, swing: '9:00' })])], 3);
+  eq(Object.keys(M), ['SW'], 'an 8 iron at 9:00 isn’t a wedge swing, so it isn’t in the matrix (or the Rounds tab’s suggestions)');
+  const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'app.js'), 'utf8');
+  ok(/'entry-other-club'\(el\) \{[\s\S]{0,400}C\.SWING_LENGTHS\.indexOf\(ui\.entry\.swing\) >= 0 && ui\.entry\.club && !C\.WEDGES\.test\(ui\.entry\.club\)/.test(app), 'picking another club clears a wedge swing, as a club chip does');
+  ok(/'open-session'\(b\) \{[^\n]*freshEntry\(\)/.test(app) && /freshEntry\(\);\n    resetImport\(\);/.test(app), 'opening or making a session starts the swing and the combine target fresh');
+  ok(/start = C\.combinePlan\(combinePlays\(practiceClubs\(before\), before\), \[\], null\)/.test(app), 'the page works out the targets the first combine started with from the sessions before it');
+  ok(/const sh = C\.combineShared\(prev, last\), ch = sh \? C\.combineChange\(sh\.a, sh\.b\) : null/.test(app), 'the latest combine is set against the last one on the targets both had');
+  const check = require('fs').readFileSync(require('path').join(__dirname, '..', 'scripts', 'check-data.js'), 'utf8');
+  ok(/GolfCore\.combinePlan\(\{\}, data\.sessions/.test(check), 'the data check scores against the page’s plan (the drive from the first combine with one)');
+}

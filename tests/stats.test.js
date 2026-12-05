@@ -260,3 +260,33 @@ section('stats');
   const check = require('fs').readFileSync(require('path').join(__dirname, '..', 'scripts', 'check-data.js'), 'utf8');
   ok(/"temp_f" must be the temperature in °F/.test(check), 'the data check takes a temperature in °F');
 }
+
+section('Stats: solid contact from the shots it can judge; launch past its window; sessions on one day');
+{
+  const e = { shots: [{ carry_yds: 100 }, { launch_deg: 20 }, { total_yds: 150 }, { total_yds: 150 }], mis: [] };
+  eq([C.judged(e), C.solidCount(e), C.solidPct(e)], [2, 2, 100], 'a shot with only a total can’t be judged: 2 of 2, not 4 of 4');
+  eq([C.solidPct({ shots: [{ total_yds: 150 }], mis: [] }), C.judgeable({ carry_yds: 0 }), C.judgeable({ total_yds: 140 })], [null, true, false], 'nothing to judge, no rate');
+  const m2 = global.T.loadPlayer ? null : null;
+  const fs = require('fs'), path = require('path');
+  const m2data = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'matthew_golf_data.json'), 'utf8'));
+  const aug5 = m2data.sessions.find((s) => s.id === '2026-08-05-rapsodo-7i'), a5 = C.clubData([aug5])['7i'];
+  eq([a5.shots.length, C.judged(a5), C.solidPct(a5)], [6, 0, null], 'M2’s Aug 5 7 iron gave only totals, so its solid contact is unknown (not 100%)');
+  const tr = C.trendOver(C.progressFor(m2data.sessions, '7i', null).rows, 'solid_pct');
+  ok(tr.left.some((x) => x.session.id === '2026-08-05-rapsodo-7i' && x.why === 'blind'), 'and the trend leaves it off, saying why');
+  // launch: right past the window, from above it to below
+  const shot = (launch, w) => ({ club: 'PW', carry_yds: 110 + w, total_yds: 115, ball_speed_mph: 85, launch_deg: launch + w / 10, apex_ft: 70, landing_deg: 48, hang_time_s: null, curve_ft: 0, offline_ft: 0 });
+  const sess = (date, launch) => ({ id: date + '-toptracer', date, device: 'Toptracer Range', shot_level_data: true,
+    shots: [0, 2, -2, 1, -1, 3, -3, 0].map((w, i) => Object.assign({ id: `${date}-${i}`, time: '12:0' + i }, shot(launch, w))) });
+  const T = C.trendOver(C.progressFor([sess('2026-11-01', 31), sess('2026-11-15', 25)], 'PW', null).rows, 'launch_deg', { window: [26, 30] });
+  eq([T.crossed, T.dir, T.level], ['down', 'same', 0], 'PW launch 31° to 25° with a 26–30° window: overshot, not flat');
+  const T2 = C.trendOver(C.progressFor([sess('2026-11-01', 32), sess('2026-11-15', 31)], 'PW', null).rows, 'launch_deg', { window: [26, 30] });
+  eq(T2.crossed, null, 'staying above it isn’t overshooting');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
+  ok(/const word = T\.crossed \? 'Overshot'/.test(app), 'the badge says Overshot');
+  ok(/const shownLine = \(T, key\) => \(key === C\.SOLID_METRIC\.key \? clipLine\(T\.line, 0, 100\) : T\.line\)/.test(app) && (app.match(/shownLine\(T, /g) || []).length === 2,
+    'solid contact’s trend line is kept between 0 and 100% on both charts');
+  ok(/plural\(T\.points\.length, 'session'\)\}, 1 day/.test(app) && /all on \$\{esc\(whenOf\(T\.points\[0\]\.session\)\)\}/.test(app), 'two sessions on one day aren’t “1 session”');
+  ok(/C\.dayOf\(s\.date\) != null && \(shotCount\(s\) \|\| C\.hasSummary\(s\)\)/.test(app), 'a session with no shots yet isn’t a range day on the practice log');
+  ok(/const clubs = hit\.filter\(\(c\) => metricsOf\(PF\[c\]\)\.length\)/.test(app), 'Progress lists only clubs with something to follow (not one hit only with half swings)');
+  ok(/unit === 'yds' && m\[1\] === '1' \? 'yd' : unit/.test(app) && /t === '1' \? 'yd' : 'yds'/.test(app), '“1 yd”, not “1 yds”');
+}

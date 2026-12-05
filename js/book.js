@@ -398,17 +398,20 @@
   // Every score, oldest first, each with the index before it (which sets its caps), its
   // differential and the index after it; and the index now with the scores it's from.
   // → { index, scores: [{ date, ids, parts, gross, adjusted, rating, slope, diff, esr, before, after, capped }],
-  //     used, n, of, adj, waiting: a 9-hole part with no pair yet, holes: the holes that count, need: holes to go }
+  //     used, n, of, adj, cap: { kind: 'soft' | 'hard', low (his lowest index of the year before), raw
+  //     (the index without the cap) } or null, waiting: a 9-hole part with no pair yet, holes: the
+  //     holes that count, need: holes to go }
   function handicap(rounds) {
     var parts = (rounds || []).map(hcpPart).filter(Boolean).sort(function (a, b) { return byDateId(a.round, b.round); });
     var scores = [], wait = null, index = null, hist = [];
     parts.forEach(function (p) {
       var ps = p.holes === 18 ? [p] : wait ? [wait, p] : null;
-      if (!ps) { wait = p; return; }
+      // a nine waiting for its pair is capped with the index in effect the day it was played
+      if (!ps) { wait = Object.assign({}, p, { index: index }); return; }
       if (p.holes === 9) wait = null;
       var before = index, sc = { date: p.round.date, ids: ps.map(function (x) { return x.round.id; }), before: before, gross: 0, adjusted: 0, rating: 0, capped: [], esr: 0, exceptional: 0 };
       sc.parts = ps.map(function (x) {
-        var ch = courseHandicap(before, x.slope, x.rating, x.par, x.holes), a = adjustedScore(x.cards, ch);
+        var ch = courseHandicap(x.index !== undefined ? x.index : before, x.slope, x.rating, x.par, x.holes), a = adjustedScore(x.cards, ch);
         sc.gross += a.gross; sc.adjusted += a.adjusted; sc.rating += x.rating;
         a.capped.forEach(function (q) { sc.capped.push(Object.assign({ id: x.round.id }, q)); });
         return { id: x.round.id, date: x.round.date, holes: x.holes, nine: x.nine, ch: ch, gross: a.gross, adjusted: a.adjusted, par: x.par };
@@ -422,21 +425,25 @@
         if (e) { sc.exceptional = e; scores.slice(-HCP.last).forEach(function (x) { x.esr += e; }); }
       }
       var h = hcpIndex(scores), v = h ? h.v : null, d = dayNum(sc.date);
-      // the caps, from 20 scores: against his lowest index of the 365 days before this score
+      // the caps, from 20 scores: against his lowest index of the 365 days before this score,
+      // the one he carried into them included (an index stays in effect until it's revised)
       if (v !== null && scores.length >= HCP.last) {
-        var lows = hist.filter(function (x) { return x.day >= d - 365 && x.day < d; }).map(function (x) { return x.v; });
+        var inYear = hist.filter(function (x) { return x.day >= d - 365 && x.day < d; }), carried = hist.filter(function (x) { return x.day < d - 365; }).pop();
+        var lows = inYear.concat(carried ? [carried] : []).map(function (x) { return x.v; });
         if (lows.length) {
-          var lo = Math.min.apply(null, lows);
+          var lo = Math.min.apply(null, lows), raw = v;
           if (tenths(v - lo) > 30) { v = tenth(lo + 3 + (v - lo - 3) / 2); sc.cap = 'soft'; }
           if (tenths(v - lo) > 50) { v = tenth(lo + 5); sc.cap = 'hard'; }
+          if (sc.cap) { sc.low = lo; sc.raw = raw; }
         }
       }
       sc.after = v;
       if (v !== null) hist.push({ day: d, v: v });
       index = v;
     });
-    var h = hcpIndex(scores), holes = scores.length * 18 + (wait ? 9 : 0);
+    var h = hcpIndex(scores), holes = scores.length * 18 + (wait ? 9 : 0), last = scores[scores.length - 1];
     return { index: index, scores: scores, used: h ? h.used : [], n: h ? h.n : 0, of: h ? h.of : scores.length, adj: h ? h.adj : 0,
+      cap: last && last.cap ? { kind: last.cap, low: last.low, raw: last.raw } : null,
       waiting: wait ? { id: wait.round.id, nine: wait.nine, date: wait.round.date } : null, holes: holes, need: index === null ? Math.max(0, HCP.holes - holes) : 0 };
   }
 
@@ -548,7 +555,9 @@
   // A round as it's saved there: the round and its cards, without the page's own state (the
   // hole he's on, whether it's open) and without empty values (null, false, '', {}). Numbers
   // stay, 0 included: 0 putts is a hole-out.
+  // Its fields in this order, then any others it has (a field added later is kept, never dropped).
   var ROUND_KEYS = ['v', 'id', 'date', 'course', 'name', 'tee', 'teeName', 'rating', 'slope', 'updated', 'cards'];
+  var ROUND_STATE = ['idx', 'done', 'reopened'];
   function compact(o) {
     var out = {};
     Object.keys(o).forEach(function (k) {
@@ -562,10 +571,12 @@
   }
   function cleanRound(r) {
     var out = {};
-    ROUND_KEYS.forEach(function (k) {
+    r = r || {};
+    ROUND_KEYS.concat(Object.keys(r).filter(function (k) { return ROUND_KEYS.indexOf(k) < 0 && ROUND_STATE.indexOf(k) < 0 && k.charAt(0) !== '_'; })).forEach(function (k) {
       var v = r[k];
       if (k === 'cards') v = (Array.isArray(v) ? v : []).map(function (c) { return compact(c || {}); });
-      if (v == null || v === '') return;
+      else if (v && typeof v === 'object' && !Array.isArray(v)) { v = compact(v); if (!Object.keys(v).length) return; }
+      if (v == null || v === '' || v === false) return;
       out[k] = v;
     });
     return out;
