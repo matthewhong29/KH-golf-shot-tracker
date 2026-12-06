@@ -485,6 +485,14 @@ const TIPS = require('../js/tips.js');
   const pm = C.practiceSwings(marked);
   eq([pm.get(marked[82]), C.mishits(marked).some((m) => m.shot === marked[82]), C.clubData([{ shots: marked }]).PW.easy.length], ['partial', false, 6], 'partial: true is a half swing, never a mis-hit');
   eq(C.practiceText(pm), '5 warm-up swings to start (PW, 44–50 yds) and 1 half swing or drill ball (PW, 41 yds): left out of the numbers, and not counted as mis-hits.', 'both kinds, named');
+  // M3's Dec 6: his first ball (a 53-yd PW) looks fat only once the two soft balls after it are out (0.6 of the
+  // PW's top quarter is 52.95 yds with them and 53.25 without), and the mis-hits are judged without them
+  const d6 = C.sessionShots(bro.sessions.find((x) => x.id === '2026-12-06-toptracer')), w6 = C.practiceSwings(d6);
+  eq([...w6].map(([x, why]) => x.id.slice(-3) + ' ' + why).sort(), ['001 warm-up', '003 warm-up', '005 warm-up'], 'M3’s Dec 6 warm-up: his first ball too, judged against the full swings as the mis-hits are');
+  eq([C.mishits(d6).some((m) => m.shot === d6[0]), C.clubData([{ id: 'd6', shots: d6 }]).PW.mis.length], [false, 0], 'so it isn’t a fat mis-hit in his first minute');
+  eq(C.practiceText(w6), '3 warm-up swings to start (PW, 44–53 yds): left out of the numbers, and not counted as mis-hits.', 'all three in the highlights');
+  const late = d6.map((x) => (x.id.endsWith('-012') ? Object.assign({}, x, { carry_yds: 53 }) : x));
+  eq([C.practiceSwings(late).size, C.mishits(late).some((m) => m.shot.id.endsWith('-012'))], [3, true], 'a ball as short after his first few minutes (his 12th, at 11:02) is still a mis-hit');
 }
 // index.html asks for each script by a hash of its contents, so phones never mix new and old files.
 {

@@ -290,6 +290,9 @@
   // normal height, like a soft half swing) with a wedge or a short iron, among the first
   // 10 balls of a range session (20 or more, with times) and within 5 minutes of its first
   // shot. A thin or topped one there is still a mis-hit, and so is any fat shot later on.
+  // Fat is judged against the full swings, as the mis-hits are: taking the warm-up out makes
+  // its club's usual carry a little longer, which can show another early ball as fat (M3's
+  // first ball on Dec 6), so it looks again until nothing changes.
   // shots: one session's shots. → Map(shot → 'partial' | 'warm-up').
   var WARMUP = { balls: 10, minutes: 5, minSession: 20, clubs: /^(LW|SW|GW|AW|PW|[89]i|\d{2}°)$/ };
   // ----- The wedge matrix: each wedge's carry at three swing lengths, beside its full swing -----
@@ -498,7 +501,12 @@
     if (!order.length) return out;
     var first = order[0].t;
     var early = new Set(order.slice(0, WARMUP.balls).filter(function (o) { return o.t - first <= WARMUP.minutes; }).map(function (o) { return o.s; }));
-    rawMishits(rest).forEach(function (m) { if (early.has(m.shot) && misKind(m) === 'fat' && WARMUP.clubs.test(String(m.shot.club))) out.set(m.shot, 'warm-up'); });
+    for (var found = true; found;) {
+      found = false;
+      rawMishits(rest.filter(function (s) { return !out.has(s); })).forEach(function (m) {
+        if (early.has(m.shot) && misKind(m) === 'fat' && WARMUP.clubs.test(String(m.shot.club))) { out.set(m.shot, 'warm-up'); found = true; }
+      });
+    }
     return out;
   }
   function fullSwings(shots) { var easy = practiceSwings(shots); return (shots || []).filter(function (s) { return s && !easy.has(s); }); }
