@@ -77,7 +77,15 @@
     "lofts_source": "Lynx’s published Black Cat specs: 3 iron 20°, 4 iron 24°, 5 iron 27°, 6 iron 30°, 7 iron 33°, PW 45°, with the 8 and 9 iron (37°, 41°) filled in between; an older set may be a degree or so different. Callaway Edge driver 10.5°. The Edge 5 hybrid’s loft wasn’t found, so it uses the general 5-hybrid target until it’s added."
   },
   "baseline_session_id": "2026-08-rapsodo",
-  "personal_goals": [],
+  "personal_goals": [
+    {
+      "id": "goal-2026-12-20-1jn3",
+      "text": "Test",
+      "source": "me",
+      "added": "2026-12-20",
+      "done": false
+    }
+  ],
   "sessions": [
     {
       "id": "2026-08-rapsodo",
