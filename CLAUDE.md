@@ -1,6 +1,6 @@
 # The H Golf Shot Tracker
 
-A phone-first web page, The H Golf Shot Tracker, that tracks golf shots for Matthew's family (Dad, Matthew and his brother; it began as Dad's and now has all three). The repository keeps its old name, KH-golf-shot-tracker. GitHub Pages serves it from `main`. The page reads the data files every time it loads, so updating a file updates the site.
+A phone-first web page, The H Golf Shot Tracker, that tracks golf shots for Matthew's family (Dad, Matthew and his brother; it began as Dad's and now has all three). The repository keeps its old name, KH-golf-shot-tracker. GitHub Pages serves it from `main`. The page reads the data files every time it loads, and again when it comes back on screen and every two minutes while it's open, so updating a file updates the site, even on a page left open.
 
 ## Players and data files
 

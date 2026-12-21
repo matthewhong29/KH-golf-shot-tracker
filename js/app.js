@@ -42,6 +42,7 @@
   let askedFor = urlPlayer();
   let playerId = C.resolvePlayer(players, urlPlayer(), lastPlayer());
   let bundle = null;            // this player's data file
+  let bundleSha = null;         // its sha on GitHub, when it came from there (to see if it's changed)
   let bundleStatus = 'loading'; // loading | fresh | offline (an older copy) | missing (no copy)
   let bundleError = null;       // why the newest copy didn't load: { kind: 'offline' | 'http' | 'bad', status }
   let local = null;             // this player's edits on this device
@@ -139,6 +140,7 @@
   function saveLocal() { if (!saveJSON(key('local'), local)) toast('Couldn’t save on this device. Export a backup from Data & backup.'); }
   function loadPlayerState() {
     bundle = loadJSON(key('bundle'));
+    bundleSha = null;
     bundleStatus = 'loading';
     local = loadLocal();
     data = merge();
@@ -209,18 +211,26 @@
   // stop a shot in flight on the Game tab, or clear a number being typed).
   function refreshGoals() { const spot = focusSpot(document.activeElement); data = merge(); renderGoals(); keepFocus(spot); }
   // New data that arrives while he's typing a number or in the middle of a swing waits until
-  // he's done, so it never clears what he typed or resets the meter mid-swing.
-  let refreshTimer = 0;
+  // he's done, so it never clears what he typed or resets the meter mid-swing. goalsOnly: only
+  // the goals changed, so only the goals bar is drawn again (unless a full redraw is waiting).
+  let refreshTimer = 0, refreshAll = false;
   function userBusy() {
     const a = document.activeElement;
     if (a && (/^(TEXTAREA|SELECT)$/.test(a.tagName) || (a.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|range)$/.test(a.type)))) return true;
     return !!gm && (gm.busy || gmSwinging() || (!!gmMo && !!gmMo.phase && gmMo.phase !== 'idle'));
   }
-  function refreshWhenFree() {
+  function refreshWhenFree(goalsOnly) {
+    if (!goalsOnly) refreshAll = true;
     clearInterval(refreshTimer); refreshTimer = 0;
-    if (!userBusy()) { refresh(); return; }
+    const go = () => { const all = refreshAll; refreshAll = false; if (all) refresh(); else { refreshGoals(); renderBanner(); } };
+    if (!userBusy()) { go(); return; }
     renderBanner();
-    refreshTimer = setInterval(() => { if (!userBusy()) { clearInterval(refreshTimer); refreshTimer = 0; refresh(); } }, 700);
+    refreshTimer = setInterval(() => { if (!userBusy()) { clearInterval(refreshTimer); refreshTimer = 0; go(); } }, 700);
+  }
+  // Whether two copies of a data file differ only in their goals.
+  function onlyGoalsDiffer(a, b) {
+    if (!a || !b) return false;
+    return JSON.stringify(Object.assign({}, a, { personal_goals: null })) === JSON.stringify(Object.assign({}, b, { personal_goals: null }));
   }
   function stripUI(s) { const o = Object.assign({}, s); delete o._source; return o; }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -1163,6 +1173,10 @@
     const active = goals.filter((g) => !g.done), done = goals.filter((g) => g.done);
     const title = `<h3 class="gb-title"><span class="gb-ico">${icon('target')}</span>${esc(playerName())}’s goals</h3>`;
     if (ui.goalsEdit) {
+      // A goal half typed stays, with the cursor, when the bar is drawn again (a save finishing,
+      // or goals arriving from another phone).
+      const old = $('#goalText'), typed = old ? old.value : '', spot = old && old === document.activeElement ? focusSpot(old) : null;
+      const caret = spot ? [old.selectionStart, old.selectionEnd] : null;
       const row = (g) => `<li class="${g.done ? 'done' : ''}"><div class="gb-body"><span class="gb-text">${esc(g.text)}</span>${goalBadge(g)}</div>
         <button class="btn small ghost" data-action="goal-done" data-id="${esc(g.id)}">${g.done ? 'Undo' : 'Done'}</button>
         <button class="btn small danger" data-action="goal-remove" data-id="${esc(g.id)}" aria-label="Remove “${esc(g.text)}”">Remove</button></li>`;
@@ -1183,6 +1197,10 @@
         <p class="hint">${ghReady() ? 'Goals save straight to GitHub, so they show on every phone.'
           : 'Goals added here are saved on this phone. To keep them on every phone, add a GitHub key once in Sessions → Data &amp; backup.'}</p>
       </div>`;
+      const input = $('#goalText');
+      if (input && typed) input.value = typed;
+      keepFocus(spot);
+      if (input && caret && document.activeElement === input) { try { input.setSelectionRange(caret[0], caret[1]); } catch (e) { /* not a text box */ } }
       return;
     }
     if (!goals.length) {
@@ -1211,6 +1229,7 @@
     const input = $('#goalText');
     const text = input ? input.value.trim().replace(/\s+/g, ' ') : '';
     if (!text) { toast('Type a goal first'); if (input) input.focus(); return; }
+    input.value = ''; // it's added: the bar is drawn again without it
     const g = { id: 'goal-' + todayISO() + '-' + Math.random().toString(36).slice(2, 6), text, source: ui.goalSrc === 'coach' ? 'coach' : 'me', added: todayISO(), done: false };
     local.goals.added.push(g);
     saveLocal(); refreshGoals();
@@ -1328,19 +1347,19 @@
     const snap = clone(myLocal.goals);
     ghBusy = true; ghError = ''; renderGoals();
     try {
-      let saved = null;
+      let saved = null, sha = null;
       for (let attempt = 0; attempt < 3 && !saved; attempt++) {
         const f = await ghGetFile(file);
         const obj = JSON.parse(f.text);
         const next = C.applyGoals(obj, snap);
-        if (!next) { saved = obj; break; }
+        if (!next) { saved = obj; sha = f.sha; break; }
         try {
-          await ghRequest('PUT', `contents/${file}`, {
+          const put = await ghRequest('PUT', `contents/${file}`, {
             message: `Update ${who}’s goals from the tracker`,
             content: b64encode(JSON.stringify(next, null, 2) + (f.text.endsWith('\n') ? '\n' : '')),
             sha: f.sha, branch: github.branch
           });
-          saved = next;
+          saved = next; sha = put && put.content ? put.content.sha : null;
         } catch (e) { if (e.status !== 409 && e.status !== 422) throw e; }
       }
       if (!saved) throw Object.assign(new Error('conflict'), { status: 409 });
@@ -1351,7 +1370,7 @@
       g.removed = g.removed.filter((id) => snap.removed.indexOf(id) < 0);
       saveJSON(myKey, myLocal);
       saveJSON(myBundleKey, saved);
-      if (pid === playerId) { bundle = saved; refreshWhenFree(); }
+      if (pid === playerId) { bundle = saved; bundleSha = sha; refreshWhenFree(); }
       toast('Saved to GitHub. It will show on every phone.');
     } catch (e) {
       ghError = ghErrorText(e);
@@ -1393,19 +1412,19 @@
     const sent = box.puts.map((r) => ({ id: r.id, updated: r.updated || '' }));
     ghBusy = true; rkBusy = true; rkError = ''; bkSyncNote();
     try {
-      let saved = null;
+      let saved = null, sha = null;
       for (let attempt = 0; attempt < 3 && !saved; attempt++) {
         const f = await ghGetFile(file);
         const obj = JSON.parse(f.text);
         const next = BK.applyRounds(obj, box.puts, box.dels);
-        if (!next) { saved = obj; break; }
+        if (!next) { saved = obj; sha = f.sha; break; }
         try {
-          await ghRequest('PUT', `contents/${file}`, {
+          const put = await ghRequest('PUT', `contents/${file}`, {
             message: bkCommitMsg(who, box, obj),
             content: b64encode(JSON.stringify(next, null, 2) + (f.text.endsWith('\n') ? '\n' : '')),
             sha: f.sha, branch: github.branch
           });
-          saved = next;
+          saved = next; sha = put && put.content ? put.content.sha : null;
         } catch (e) { if (e.status !== 409 && e.status !== 422) throw e; }
       }
       if (!saved) throw Object.assign(new Error('conflict'), { status: 409 });
@@ -1419,7 +1438,7 @@
         saveJSON(myKey, st);
       }
       saveJSON(myBundleKey, saved);
-      if (pid === playerId) bundle = saved;
+      if (pid === playerId) { bundle = saved; bundleSha = sha; }
       if (loud) toast(box.puts.length ? `Saved to GitHub. ${box.puts.length > 1 ? 'The rounds' : 'The round'} will show on every phone.` : 'Deleted on every phone.');
     } catch (e) {
       rkError = ghErrorText(e);
@@ -8923,8 +8942,9 @@
     window.scrollTo(0, 0);
   });
 
-  // Back in signal (after a round out of range): goals and rounds made meanwhile go up.
-  window.addEventListener('online', () => { ghError = ''; rkError = ''; if (bundleStatus === 'offline' || bundleStatus === 'missing') fetchBundle(); syncGoals(); syncRounds(false); });
+  // Back in signal (after a round out of range): goals and rounds made meanwhile go up, and
+  // anything changed on another phone meanwhile comes down.
+  window.addEventListener('online', () => { ghError = ''; rkError = ''; if (bundleStatus === 'offline' || bundleStatus === 'missing') fetchBundle(); else recheck(0); syncGoals(); syncRounds(false); });
 
   // A replay pauses while the page is in the background, and picks up when it's back;
   // a swing on the game's meter starts over.
@@ -8953,8 +8973,11 @@
   // ---------------------------------------------------------------------------
   // Start: draw from cached copies right away, then refresh from the files.
   // ---------------------------------------------------------------------------
-  function fetchBundle() {
+  let lastFetch = 0, fetching = null;
+  // quiet: a re-check (below); if it doesn't get through, the page stays as it was.
+  function fetchBundle(quiet) {
     const id = playerId, file = playerInfo().file;
+    lastFetch = Date.now();
     // With a GitHub key, read the newest file straight from the repo, so a goal saved on
     // another phone shows up without waiting for the site to rebuild.
     const failed = (kind, status) => Object.assign(new Error(kind), { kind, status });
@@ -8963,8 +8986,9 @@
       const copy = !!r.headers.get('X-Offline-Copy'); // the service worker's copy: no signal
       return r.text().then((t) => { let d; try { d = JSON.parse(t); } catch (e) { throw failed('bad'); } return copy ? { offlineCopy: d } : d; });
     }, () => { throw failed('offline'); });
-    const load = ghReady() ? ghGetFile(file).then((f) => JSON.parse(f.text)).catch(fromPages) : fromPages();
-    load
+    let sha = null;
+    const load = ghReady() ? ghGetFile(file).then((f) => { const d = JSON.parse(f.text); sha = f.sha; return d; }).catch(fromPages) : fromPages();
+    const p = load
       .then((d) => {
         if (id !== playerId) return;
         if (d && d.offlineCopy) {
@@ -8972,24 +8996,56 @@
           throw failed('offline');
         }
         if (!d || !Array.isArray(d.sessions)) throw failed('bad');
-        const changed = JSON.stringify(d) !== JSON.stringify(bundle);
+        const changed = JSON.stringify(d) !== JSON.stringify(bundle), goalsOnly = changed && onlyGoalsDiffer(d, bundle);
         bundle = d;
+        bundleSha = sha;
         bundleStatus = 'fresh';
         bundleError = null;
         saveJSON(key('bundle'), d);
         if (gmApplyReset() && ui.tab === 'game') refreshWhenFree();
-        if (changed || !data.sessions.length) refreshWhenFree(); else renderBanner();
+        // Only the goals changed (say, on another phone): only the goals bar is drawn again.
+        if (changed || !data.sessions.length) refreshWhenFree(goalsOnly && data.sessions.length > 0); else renderBanner();
         syncGoals(); // upload goal changes made earlier on this phone, if it has a key
         syncRounds(false); // and rounds finished or deleted here (it waits its turn after the goals)
       })
       .catch((e) => {
-        if (id !== playerId) return;
+        if (id !== playerId || (quiet && bundleStatus !== 'missing')) return;
         bundleError = { kind: e && e.kind ? e.kind : 'bad', status: e && e.status };
         if (navigator.onLine === false) bundleError = { kind: 'offline' };
         bundleStatus = bundle ? 'offline' : 'missing';
         refreshWhenFree();
-      });
+      })
+      .then(() => { if (fetching === p) fetching = null; });
+    fetching = p;
+    return p;
   }
+  // A page left open (a tab on a computer, the app on a phone's home screen) looks at the file
+  // again when it comes back on screen, and every couple of minutes while it's showing, so a goal
+  // changed on another phone or computer shows up here without closing and opening the page.
+  // With a key, a look at the folder's list first (each file's sha, a few KB): the whole file is
+  // read only when it's changed. Without one, the site answers "not modified" when it hasn't.
+  const RECHECK_SOON = 30000, RECHECK_EVERY = 120000;
+  function recheck(age) {
+    // (a look still going after a minute is taken as stuck, say by the phone sleeping mid-look)
+    if (document.hidden || navigator.onLine === false || Date.now() - lastFetch < Math.max(age, fetching ? 60000 : 0)) return;
+    const file = playerInfo().file;
+    if (!ghReady() || !bundleSha || bundleStatus !== 'fresh') { fetchBundle(true); return; }
+    const id = playerId, sha = bundleSha, dir = file.indexOf('/') > 0 ? file.slice(0, file.lastIndexOf('/')) : '';
+    lastFetch = Date.now();
+    const p = ghRequest('GET', `contents/${dir}?ref=${encodeURIComponent(github.branch)}&t=${Date.now()}`)
+      .then((list) => {
+        if (fetching === p) fetching = null;
+        if (id !== playerId) return;
+        const f = Array.isArray(list) ? list.find((x) => x && x.path === file) : null;
+        if (f && f.sha === sha && bundleSha === sha) { syncGoals(); syncRounds(false); return; }
+        fetchBundle(true);
+      }, () => { if (fetching === p) fetching = null; if (id === playerId) fetchBundle(true); });
+    fetching = p;
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) recheck(RECHECK_SOON); });
+  window.addEventListener('pageshow', (e) => { if (e.persisted) recheck(RECHECK_SOON); });
+  window.addEventListener('focus', () => recheck(RECHECK_SOON));
+  setInterval(() => { if (!userBusy()) recheck(RECHECK_EVERY); }, RECHECK_SOON);
   function fetchPlayers() {
     fetch(REGISTRY_URL, { cache: 'no-cache' })
       .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })

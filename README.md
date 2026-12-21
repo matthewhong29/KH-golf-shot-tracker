@@ -25,7 +25,7 @@ Shots can also be typed or pasted into the page itself (see [Pasting rows](#past
 
 The player buttons at the top (Dad | M2 | M3) switch everything below them. The tab is kept in the address (`?player=dad#rounds`) and the page title, so a link or a reload opens on it, and Back closes a session's details.
 
-Under them, **goals** stay pinned on every tab as a constant reminder: personal goals and goals from a coach, each labelled "From coach" or "My goal". Tap ✓ when one is achieved and it moves to a Done list; **Edit** adds, finishes or removes goals. The first three open goals show, with "Show all" for the rest. Goals added on a phone save straight to the player's data file when the phone has a GitHub key (see "Saving goals and rounds to GitHub"); without one they stay on that phone.
+Under them, **goals** stay pinned on every tab as a constant reminder: personal goals and goals from a coach, each labelled "From coach" or "My goal". Tap ✓ when one is achieved and it moves to a Done list; **Edit** adds, finishes or removes goals. The first three open goals show, with "Show all" for the rest. Goals added on a phone save straight to the player's data file when the phone has a GitHub key (see "Saving goals and rounds to GitHub"); without one they stay on that phone. Every phone and computer picks up a change when the page opens, when it comes back on screen, and every two minutes while it's open.
 
 The six tabs are:
 
@@ -102,7 +102,7 @@ To add another player, add an entry to `data/players.json` (and to `DEFAULT_PLAY
 
 ## Data and local edits
 
-Each player's data file is the shared copy. On load, the app draws from the last downloaded copy, then fetches a fresh one. A service worker (`sw.js`) keeps the page, its scripts, the data files it has read and the courses played, so the page also opens with no signal at the range or on the course; the banner then says so in plain words ("No signal: M3's shots aren't on this phone yet", or that the site answered with an error or a damaged file, with Try again). The page asks the browser to keep its storage (`navigator.storage.persist()`) when a key is saved and when a phone holds goals, sessions or rounds saved nowhere else.
+Each player's data file is the shared copy. On load, the app draws from the last downloaded copy, then fetches a fresh one, and it looks again whenever the page comes back on screen and every two minutes while it's showing (see "Saving goals and rounds to GitHub"). A service worker (`sw.js`) keeps the page, its scripts, the data files it has read and the courses played, so the page also opens with no signal at the range or on the course; the banner then says so in plain words ("No signal: M3's shots aren't on this phone yet", or that the site answered with an error or a damaged file, with Try again). The page asks the browser to keep its storage (`navigator.storage.persist()`) when a key is saved and when a phone holds goals, sessions or rounds saved nowhere else.
 
 Anything added or changed in the app is saved in that browser's localStorage, separately for each player (`golfTracker.v3.<player id>.*`):
 
@@ -412,12 +412,12 @@ Goals added in the page, and rounds kept on the Rounds tab, save on that phone. 
 1. On GitHub, open Settings → Developer settings → **Fine-grained tokens** → Generate new token (https://github.com/settings/personal-access-tokens/new).
 2. Name it "Shot tracker" and set an expiration. Under **Repository access**, choose **Only select repositories → KH-golf-shot-tracker**.
 3. Under **Permissions**, click **+ Add permissions**, tick **Contents**, and change it from Read-only to **Read and write**. GitHub adds Metadata (read-only) automatically; leave it.
-4. Generate it and copy it right away (GitHub shows it only once). Paste it into the page on each phone; never into the repo or a chat.
+4. Generate it and copy it right away (GitHub shows it only once). Paste it into the page on each phone and computer that changes goals or keeps rounds; never into the repo or a chat. On an iPhone, the page added to the home screen keeps its own storage, apart from Safari, so paste it in the home-screen app.
 
 With a key, every goal change (add, ✓ done, undo, remove) is committed to that player's data file as "Update Dad’s goals from the tracker". Only `personal_goals` changes; the file keeps its formatting.
-- **Other phones:** phones with a key read the newest file straight from GitHub. Phones without one see the change once Pages rebuilds, about a minute later.
+- **Other phones and computers:** every one reads the file when the page opens, again whenever the page comes back on screen (back to its tab or app, the phone unlocked, its window clicked) and every two minutes while it's showing, so a page left open keeps up without a reload. Phones with a key read the newest file straight from GitHub: first the data folder's list (a few KB), and the whole file only when its sha has changed. Phones without one see the change once Pages rebuilds, about a minute later. When only the goals changed, only the goals card is drawn again; it waits while he's typing or swinging, and a goal half typed stays. A look that doesn't get through changes nothing on the page.
 - **Two phones at once:** if two phones save at the same moment, the second one re-reads the file and tries again.
-- **No connection or expired key:** if GitHub can't be reached or the key has expired, the change stays on the phone and uploads on the next save or reload. The goals box shows **Try again**.
+- **No connection or expired key:** if GitHub can't be reached or the key has expired, the change stays on the phone and uploads on the next save, reload or look at the file (the page back on screen, or the phone back online). The goals box shows **Try again**.
 - **Checking the key:** before saving a key, the page checks it can write, by asking GitHub to store a small blob (Contents: write, no commit). A read-only key isn't saved, and the card says what to change on GitHub.
 - **Big files:** past 1 MB GitHub stops sending a file's contents inline, so the page then fetches it raw and keeps its sha for the save.
 
