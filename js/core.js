@@ -756,6 +756,43 @@
     return out;
   }
 
+  // Setting up another phone or computer with the GitHub key: the setup link carries the key in
+  // the address's # part (#ghkey=…), which a browser never sends to the site. A GitHub key is
+  // letters, digits and underscores (github_pat_… or ghp_…).
+  var SETUP_KEY = /^[A-Za-z0-9_]{20,255}$/;
+  function setupLink(base, token) {
+    return String(base).replace(/#.*$/, '') + '#ghkey=' + encodeURIComponent(token);
+  }
+  // The key in an address's # part: null when there's none, else { key, rest }: key is '' when
+  // it isn't a GitHub key (a link cut short, say), and rest is what's left of the # part.
+  function setupKeyFrom(hash) {
+    var key = null;
+    var rest = String(hash || '').replace(/^#/, '').split('&').filter(function (p) {
+      var m = /^ghkey=(.*)$/.exec(p);
+      if (!m) return true;
+      var k = '';
+      try { k = decodeURIComponent(m[1]).trim(); } catch (e) { k = ''; }
+      key = SETUP_KEY.test(k) ? k : '';
+      return false;
+    }).filter(Boolean).join('&');
+    return key === null ? null : { key: key, rest: rest };
+  }
+  // A QR code's dark modules as one SVG path, a run of them along a row at a time, with a quiet
+  // margin of `margin` modules round it: isDark(row, col) and n modules a side, from the QR library.
+  function qrPath(isDark, n, margin) {
+    var d = [];
+    for (var r = 0; r < n; r++) {
+      for (var c = 0; c < n; c++) {
+        if (!isDark(r, c)) continue;
+        var run = 1;
+        while (c + run < n && isDark(r, c + run)) run++;
+        d.push('M' + (c + margin) + ' ' + (r + margin) + 'h' + run + 'v1h-' + run + 'z');
+        c += run - 1;
+      }
+    }
+    return d.join('');
+  }
+
   // ---------------------------------------------------------------------------
   // This device's changes to the sessions in the data file
   // ---------------------------------------------------------------------------
@@ -2144,7 +2181,7 @@
     practiceSwings: practiceSwings, fullSwings: fullSwings, SWING_LENGTHS: SWING_LENGTHS, WEDGES: WEDGES, wedgeMatrix: wedgeMatrix, swingFor: swingFor, COMBINE: COMBINE, combinePoints: combinePoints, combineScore: combineScore, combines: combines, combinePlan: combinePlan, combineText: combineText, combineChange: combineChange, combineShared: combineShared, TEMP: TEMP, tempEffect: tempEffect, tempText: tempText, tempGap: tempGap, bestRun: bestRun, runText: runText, RUN_MIN: RUN_MIN, weekStreak: weekStreak, dateApprox: dateApprox, sessionPractice: sessionPractice, practiceText: practiceText, WARMUP: WARMUP,
     solidCount: solidCount, solidPct: solidPct, judgeable: judgeable, judged: judged, SOLID_METRIC: SOLID_METRIC, latestShotSession: latestShotSession,
     needsWork: needsWork, NEEDS_WORK: NEEDS_WORK, clubGoals: clubGoals, GOALS: GOALS, LAUNCH_WINDOWS: LAUNCH_WINDOWS,
-    mergeGoals: mergeGoals, applyGoals: applyGoals,
+    mergeGoals: mergeGoals, applyGoals: applyGoals, setupLink: setupLink, setupKeyFrom: setupKeyFrom, qrPath: qrPath, SETUP_KEY: SETUP_KEY,
     sameShot: sameShot, nextShotId: nextShotId, applyEdits: applyEdits, sessionDiff: sessionDiff, emptyEdit: emptyEdit, reconcileLocal: reconcileLocal, mergeLocalSessions: mergeLocalSessions,
     bestStrikes: bestStrikes, strikeReference: strikeReference, pureSpeed: pureSpeed, slowSpeed: slowSpeed, pinFor: pinFor, pinBasis: pinBasis, bestShots: bestShots, checkShot: checkShot,
     launchWindow: launchWindow, launchFocus: launchFocus, clubLoft: clubLoft, clubSpec: clubSpec, clubKind: clubKind, LAUNCH_PER_LOFT: LAUNCH_PER_LOFT,

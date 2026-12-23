@@ -15,6 +15,17 @@
   // Where goals are saved when a phone has a GitHub key (players.json "github" overrides this).
   const DEFAULT_GITHUB = { repo: 'matthewhong29/KH-golf-shot-tracker', branch: 'main' };
   function validGithub(g) { return g && /^[\w.-]+\/[\w.-]+$/.test(g.repo || '') ? { repo: g.repo, branch: g.branch || 'main' } : null; }
+  // A setup link from another phone or computer (Data & backup → Set up another phone or
+  // computer) carries the GitHub key in the address's # part, which never goes to the site. It's
+  // taken out of the address at once, before anything else reads it, and saved only when he taps
+  // Save, after the same checks as a pasted key. null: no key came; '': the link was cut short.
+  let setupKey = takeSetupKey();
+  function takeSetupKey() {
+    const got = C.setupKeyFrom(window.location.hash);
+    if (!got) return null;
+    try { history.replaceState(history.state, '', window.location.pathname + window.location.search + (got.rest ? '#' + got.rest : '')); } catch (e) { /* sandboxed */ }
+    return got.key;
+  }
 
   // ---------------------------------------------------------------------------
   // Players and per-player state
@@ -81,6 +92,7 @@
       checkAt: typed || !prev ? Date.now() : Number(prev.checkAt) || 0 });
   }
   const ui = freshUI();
+  if (setupKey !== null) Object.assign(ui, { tab: 'sessions', sessionsView: 'data' });
 
   function freshUI() {
     return Object.assign({
@@ -1112,6 +1124,7 @@
     // the phone's motion is only read on the Game tab
     if (gmMo && ui.tab !== 'game') gmMotionStop();
     if (ui.tab !== 'rounds') bkGpsStop();
+    if (ui.tab !== 'sessions') leaveData();
     renderHeader();
     renderGoals();
     renderBanner();
@@ -6383,6 +6396,7 @@
   function renderSessions() {
     const el = $('#view-sessions');
     if (ui.sessionsView === 'data') { renderData(el); return; }
+    leaveData();
     if (ui.sessionId) {
       const s = getSession(ui.sessionId);
       if (s) { renderSessionDetail(el, s); return; }
@@ -6798,7 +6812,84 @@
     const goals = lg.added.length + Object.keys(lg.edits).length + lg.removed.length;
     return { added, edited, hidden: local.hidden.length, other, goals, total: added + edited + local.hidden.length + other + goals };
   }
+  // Data & backup's GitHub card: whether this phone has the key; with it, a setup code for
+  // another phone or computer (sharing); without it, or when a setup link brought one in
+  // (setupKey), the key box, filled in from the link.
+  function ghCardHtml() {
+    const name = esc(github.repo.split('/')[1]);
+    const cut = setupKey === '' ? '<p class="gh-setup warn" role="status">That setup link was cut short, so there’s no key in it. Make a new code on the other phone and scan it again.</p>' : '';
+    if (ghReady() && !setupKey) {
+      return `${cut}<p class="note"><strong>✓ This phone saves goals and rounds to GitHub</strong> (${esc(github.repo)}). Goals added, finished or removed here, and rounds finished here, show on every phone.</p>
+        ${ui.ghCopyHint ? `<div class="gh-setup"><p><strong>Use the tracker from your home screen?</strong> It keeps its own storage, apart from Safari, so it needs the key too. Copy it, then open the tracker from your home screen and paste it in Data &amp; backup there.</p>
+          <div class="row-actions"><button class="btn small" data-action="gh-copy-key">Copy the key</button></div></div>` : ''}
+        ${sharing() ? shareHtml() : `<div class="row-actions"><button class="btn small" data-action="gh-share">Set up another phone or computer</button>
+          <button class="btn small danger" data-action="gh-disconnect">Remove the key from this phone</button></div>`}`;
+    }
+    const steps = `<p class="note">Right now, goals and rounds added on this phone stay on this phone. Add a GitHub key once and they save straight to the repo, so they show on every phone.</p>
+      <p class="note">Another phone or computer that has the key can set this one up: in its Data &amp; backup, tap <strong>Set up another phone or computer</strong> and scan the code with this phone’s camera. Or make a key:</p>
+      <ol class="gh-steps">
+        <li>On GitHub, open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Settings → Fine-grained tokens → Generate new token</a>.</li>
+        <li>Name it “Shot tracker”, set an expiration, and under <strong>Repository access</strong> pick <strong>Only select repositories → ${name}</strong>.</li>
+        <li>Under <strong>Permissions</strong>, tap <strong>+ Add permissions</strong>, tick <strong>Contents</strong>, then change it from Read-only to <strong>Read and write</strong>. GitHub adds Metadata (read-only) by itself; leave it.</li>
+        <li>Tap <strong>Generate token</strong> and copy it right away (GitHub shows it only once). Paste it here on each phone.</li>
+      </ol>`;
+    return `${cut}${setupKey ? `<p class="gh-setup ok" role="status"><strong>The key from the setup code is filled in below.</strong> ${ghReady() ? 'This phone has a key already; saving this one replaces it.' : 'Tap Save to keep it on this phone.'}</p>` : steps}
+      <div class="field"><label for="ghTokenInput">GitHub key</label><input id="ghTokenInput" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…"></div>
+      <button class="btn block" data-action="gh-connect">Save key on this phone</button>
+      <p class="gh-msg" id="ghKeyMsg" role="alert" hidden></p>
+      ${setupKey ? '<div class="row-actions"><button class="btn small ghost" data-action="gh-setup-skip">Don’t save it</button></div>' : ''}
+      <p class="hint">The key stays in this phone’s browser and is never added to the site or the repo. It can only change files in ${name}, and you can delete it on GitHub any time.</p>`;
+  }
+  // The setup code: a QR code of the setup link (C.setupLink), drawn here from the QR library in
+  // vendor/qrcode, which loads the first time it's needed. It hides itself after 3 minutes, when
+  // the page goes to the background, and when he leaves Data & backup.
+  const SHARE_MS = 3 * 60 * 1000;
+  let shareUntil = 0, shareTimer = 0, qrLoad = null;
+  function sharing() { return shareUntil > Date.now() && ghReady(); }
+  function shareLink() { return C.setupLink(window.location.origin + window.location.pathname, ghToken()); }
+  function hideShare() {
+    if (!shareUntil) return;
+    shareUntil = 0; clearTimeout(shareTimer);
+    if (ui.tab === 'sessions' && ui.sessionsView === 'data') renderGhCard();
+  }
+  function loadQr() {
+    if (typeof window.qrcode === 'function') return Promise.resolve();
+    if (!qrLoad) {
+      qrLoad = new Promise((ok, fail) => {
+        const s = document.createElement('script');
+        s.src = 'vendor/qrcode/qrcode.js';
+        s.onload = () => (typeof window.qrcode === 'function' ? ok() : fail(new Error('qr')));
+        s.onerror = () => { qrLoad = null; s.remove(); fail(new Error('qr')); };
+        document.head.appendChild(s);
+      });
+    }
+    return qrLoad;
+  }
+  function qrSvg(text) {
+    const q = window.qrcode(0, 'M'); // error correction M: it still reads with a little glare on the screen
+    q.addData(text, 'Byte');
+    q.make();
+    const n = q.getModuleCount(), size = n + 8; // with the quiet margin of 4 modules a QR code needs
+    return `<svg class="qr-code" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><rect class="qr-bg" width="${size}" height="${size}"/><path class="qr-ink" d="${C.qrPath(q.isDark, n, 4)}"/></svg>`;
+  }
+  function shareHtml() {
+    const code = typeof window.qrcode === 'function' ? qrSvg(shareLink()) : '<p class="note">Making the code…</p>';
+    return `<div class="gh-share" id="ghShare">
+        <h4 class="gh-share-title">Set up another phone or computer</h4>
+        <div class="qr-box" role="img" aria-label="Setup code with this phone’s GitHub key">${code}</div>
+        <ol class="gh-steps">
+          <li>On the other phone, open the camera and point it at this code.</li>
+          <li>Tap the link it shows. The tracker opens there with the key filled in.</li>
+          <li>Tap <strong>Save key on this phone</strong>.</li>
+        </ol>
+        <p class="gh-setup warn">Anyone who scans or photographs this code can save to the repo, so show it only to your family’s phones. It hides by itself after 3 minutes.</p>
+        <div class="row-actions"><button class="btn small" data-action="gh-share-hide">Hide the code</button>
+          <button class="btn small ghost" data-action="gh-share-copy">Copy the link for a computer</button></div>
+        <p class="hint">For a computer, copy the link and open it there: a Mac signed in to the same Apple ID can paste what an iPhone copied. Don’t text or email it.</p>
+      </div>`;
+  }
   function renderData(el) {
+    if (setupKey && setupKey === ghToken()) { setupKey = null; toast('This phone already has this key.'); }
     const c = localCounts();
     const file = playerInfo().file;
     const status = fileStatusWords();
@@ -6819,19 +6910,7 @@
           <select id="baseSel" data-change="baseline"><option value="">First session for each club</option>${data.sessions.slice().reverse().map((s) => `<option value="${esc(s.id)}"${s.id === data.baseline_session_id ? ' selected' : ''}>${esc(sessName(s))}</option>`).join('')}</select></div>` : '<p class="empty">No sessions yet.</p>'}
         <p class="hint">Progress compares each club with this session. A club it doesn’t include uses its own first session.</p></div>
       <div class="card" id="ghCard"><h3 class="card-title">Save goals and rounds to GitHub</h3>
-        ${ghReady() ? `<p class="note"><strong>✓ This phone saves goals and rounds to GitHub</strong> (${esc(github.repo)}). Goals added, finished or removed here, and rounds finished here, show on every phone.</p>
-          <div class="row-actions"><button class="btn small danger" data-action="gh-disconnect">Remove the key from this phone</button></div>`
-        : `<p class="note">Right now, goals and rounds added on this phone stay on this phone. Add a GitHub key once and they save straight to the repo, so they show on every phone.</p>
-          <ol class="gh-steps">
-            <li>On GitHub, open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Settings → Fine-grained tokens → Generate new token</a>.</li>
-            <li>Name it “Shot tracker”, set an expiration, and under <strong>Repository access</strong> pick <strong>Only select repositories → ${esc(github.repo.split('/')[1])}</strong>.</li>
-            <li>Under <strong>Permissions</strong>, tap <strong>+ Add permissions</strong>, tick <strong>Contents</strong>, then change it from Read-only to <strong>Read and write</strong>. GitHub adds Metadata (read-only) by itself; leave it.</li>
-            <li>Tap <strong>Generate token</strong> and copy it right away (GitHub shows it only once). Paste it here on each phone.</li>
-          </ol>
-          <div class="field"><label for="ghTokenInput">GitHub key</label><input id="ghTokenInput" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…"></div>
-          <button class="btn block" data-action="gh-connect">Save key on this phone</button>
-          <p class="gh-msg" id="ghKeyMsg" role="alert" hidden></p>
-          <p class="hint">The key stays in this phone’s browser and is never added to the site or the repo. It can only change files in ${esc(github.repo.split('/')[1])}, and you can delete it on GitHub any time.</p>`}
+        ${ghCardHtml()}
       </div>
       <div class="card"><h3 class="card-title">Backup</h3>
         <p class="note">${esc(status)} <code>${esc(file)}</code>${bundle && bundleStatus !== 'missing' ? ` (${plural(fileSessions().length, 'session')})` : ''}.</p>
@@ -6844,7 +6923,28 @@
         </div>
         <p class="hint">Sessions added or edited here are saved in this browser only. To share them, export the JSON and replace <code>${esc(file)}</code> in the repo; every device then picks them up. Import merges sessions by id.</p>
       </div>`;
+    ghCardFill();
   }
+  // The GitHub card alone, drawn again (the rest of Data & backup, like a name being typed, stays).
+  function renderGhCard() {
+    const card = $('#ghCard');
+    if (!card) return;
+    card.innerHTML = '<h3 class="card-title">Save goals and rounds to GitHub</h3>' + ghCardHtml();
+    ghCardFill();
+  }
+  // The key from a setup link goes into the box as its value (never into the page's markup), and
+  // the QR library loads the first time the code is shown.
+  function ghCardFill() {
+    const box = $('#ghTokenInput');
+    if (box && setupKey) box.value = setupKey;
+    if (sharing() && typeof window.qrcode !== 'function') {
+      // once it's loaded, only the code is drawn in (the focus stays on Hide the code)
+      loadQr().then(() => { const qr = $('#ghShare .qr-box'); if (qr && sharing()) qr.innerHTML = qrSvg(shareLink()); },
+        () => { toast('The code didn’t load. Check the signal and try again.'); hideShare(); });
+    }
+  }
+  // Leaving Data & backup: the setup code hides, and a note about a cut-short link goes.
+  function leaveData() { shareUntil = 0; clearTimeout(shareTimer); ui.ghCopyHint = false; if (setupKey === '') setupKey = null; }
   // The data file as it should be now: everything the file has, in its order (a yardage chart,
   // swing notes and reviews, a rounds reset, anything added later), with what the page keeps
   // (the player, clubs, baseline, goals and sessions) brought up to date. So the copy can
@@ -8534,6 +8634,10 @@
         try { localStorage.setItem(GH_TOKEN, token); } catch (e) { throw new Error('storage'); }
         keepStorage();
         ghError = '';
+        // From a setup link in iPhone Safari: the app on the home screen keeps its own storage,
+        // so the card says how to give it the key too.
+        ui.ghCopyHint = !!setupKey && navigator.standalone === false && navigator.maxTouchPoints > 0;
+        setupKey = null;
         toast('Key saved. Goals and rounds on this phone now save to GitHub.');
         renderSessions(); renderGoals();
         syncGoals();
@@ -8548,9 +8652,26 @@
     'gh-disconnect'() {
       if (!confirm('Remove the GitHub key from this phone? Goals and rounds added here will stay on this phone until a key is added again.')) return;
       try { localStorage.removeItem(GH_TOKEN); } catch (e) { /* ignore */ }
+      leaveData();
       toast('Key removed from this phone');
       renderSessions(); renderGoals();
     },
+    'gh-share'() {
+      shareUntil = Date.now() + SHARE_MS;
+      clearTimeout(shareTimer); shareTimer = setTimeout(hideShare, SHARE_MS);
+      renderGhCard();
+      const hide = $('#ghShare [data-action="gh-share-hide"]'); if (hide) hide.focus({ preventScroll: true });
+      const p = $('#ghShare'); if (p) p.scrollIntoView({ block: 'nearest', behavior: REDUCED ? 'auto' : 'smooth' });
+    },
+    'gh-share-hide'() { hideShare(); const b = $('#ghCard [data-action="gh-share"]'); if (b) b.focus({ preventScroll: true }); },
+    async 'gh-share-copy'() {
+      if (!sharing()) return;
+      try { await navigator.clipboard.writeText(shareLink()); toast('Link copied. Open it on the computer; don’t text or email it.'); } catch (e) { toast('This browser won’t copy it. Scan the code instead.'); }
+    },
+    async 'gh-copy-key'() {
+      try { await navigator.clipboard.writeText(ghToken()); toast('Key copied. Open the tracker from your home screen and paste it in Data & backup.'); } catch (e) { toast('This browser won’t copy it.'); }
+    },
+    'gh-setup-skip'() { setupKey = null; renderGhCard(); toast('The key from the setup code wasn’t saved.'); },
     'goal-done'(b) { setGoalDone(b.dataset.id); },
     'goal-remove'(b) { removeGoal(b.dataset.id); },
     'practice-view'(b) {
@@ -8929,6 +9050,7 @@
   // Back and Forward (and a typed #tab): the address says whose page and which tab, and the
   // entry's state which session's details are open.
   window.addEventListener('popstate', () => {
+    if (C.setupKeyFrom(window.location.hash)) return; // a setup link: the hashchange below takes it
     const want = urlPlayer();
     if (want && want !== playerId && players.some((p) => p.id === want)) { switchPlayer(want); return; }
     const tab = hashTab() || ui.tab, sid = pushedSession();
@@ -9042,7 +9164,16 @@
       }, () => { if (fetching === p) fetching = null; if (id === playerId) fetchBundle(true); });
     fetching = p;
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) recheck(RECHECK_SOON); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) recheck(RECHECK_SOON); else hideShare(); });
+  // A setup link opened in a tab that already shows the tracker changes only the # part.
+  window.addEventListener('hashchange', () => {
+    const k = takeSetupKey();
+    if (k === null) return;
+    setupKey = k;
+    Object.assign(ui, { tab: 'sessions', sessionsView: 'data', sessionId: null, goalsEdit: false });
+    render();
+    const c = $('#ghCard'); if (c) c.scrollIntoView({ block: 'start' });
+  });
   window.addEventListener('pageshow', (e) => { if (e.persisted) recheck(RECHECK_SOON); });
   window.addEventListener('focus', () => recheck(RECHECK_SOON));
   setInterval(() => { if (!userBusy()) recheck(RECHECK_EVERY); }, RECHECK_SOON);
@@ -9080,6 +9211,7 @@
     window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* private mode, or blocked */ }); });
   }
   render();
+  if (setupKey !== null) { const c = $('#ghCard'); if (c) c.scrollIntoView({ block: 'start' }); }
   fetchBundle();
   setTimeout(gmPrefetch, 1500);
   fetchPlayers();

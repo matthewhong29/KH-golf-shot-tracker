@@ -113,7 +113,7 @@ ok(!/behavior: 'smooth'/.test(app) && (app.match(/behavior: REDUCED \? 'auto' : 
 // the goals bar is drawn again when only the goals changed, and a look that fails changes nothing.
 // (Checked in a browser too: a goal added in the served file shows after a focus, and so on.)
 {
-  ok(/document\.addEventListener\('visibilitychange', \(\) => \{ if \(!document\.hidden\) recheck\(RECHECK_SOON\); \}\);/.test(app)
+  ok(/document\.addEventListener\('visibilitychange', \(\) => \{ if \(!document\.hidden\) recheck\(RECHECK_SOON\); else hideShare\(\); \}\);/.test(app)
     && /window\.addEventListener\('pageshow', \(e\) => \{ if \(e\.persisted\) recheck\(RECHECK_SOON\); \}\);/.test(app)
     && /window\.addEventListener\('focus', \(\) => recheck\(RECHECK_SOON\)\);/.test(app)
     && /setInterval\(\(\) => \{ if \(!userBusy\(\)\) recheck\(RECHECK_EVERY\); \}, RECHECK_SOON\);/.test(app)
@@ -148,6 +148,58 @@ ok(/if \(typeof j\.content !== 'string' \|\| !j\.content \|\| j\.encoding === 'n
   const connect = (app.match(/async 'gh-connect'\(b\) \{[\s\S]*?\n {4}\},/) || [''])[0];
   ok(/await ghGetFile\(playerInfo\(\)\.file, token\);[^\n]*\n\s*await ghCanWrite\(token\);[^\n]*\n\s*try \{ localStorage\.setItem\(GH_TOKEN, token\);/.test(connect), 'gh-connect reads the file, then checks it can write, before saving the key');
   ok(/ghRequest\('POST', 'git\/blobs', \{ content: [^}]*encoding: 'utf-8' \}, token\)/.test(app) && /can read the repo but can’t save to it/.test(app) && /id="ghKeyMsg" role="alert"/.test(app), 'the write check is a blob (no commit), and a read-only key gets a clear note in the card');
+}
+
+// Setting up another phone or computer: a phone with the key shows a setup code (a QR code of a link
+// with the key in its # part, which never goes to the site). The phone that scans it opens with the
+// key filled in, out of the address at once, and saves it only when he taps Save, after the same
+// checks as a pasted key. The code hides itself (3 minutes, the page in the background, leaving
+// Data & backup). (A browser check decoded the code from a screenshot and saved the key on a
+// second phone, with GitHub answered by the test.)
+{
+  const key = 'github_pat_11TESTONLY0000000000AB_' + 'x'.repeat(31) + 'Y7'.repeat(13) + 'zq'; // a fine-grained key's 93 characters, made up
+  const link = C.setupLink('https://example.github.io/KH-golf-shot-tracker/?player=dad#rounds', key);
+  eq(link, 'https://example.github.io/KH-golf-shot-tracker/?player=dad#ghkey=' + key, 'the setup link: the page’s address with the key in the # part (anything after # replaced)');
+  eq(C.setupKeyFrom(new URL(link).hash), { key, rest: '' }, 'the key comes back out of the # part');
+  eq(C.setupKeyFrom('#rounds&ghkey=' + key), { key, rest: 'rounds' }, 'with what else the # part held left as it was');
+  eq(C.setupKeyFrom('#ghkey=github_pat_11AB'), { key: '', rest: '' }, 'a link cut short gives no key ("")');
+  eq(C.setupKeyFrom('#ghkey=%E0%A4%A'), { key: '', rest: '' }, 'nor does a broken one');
+  eq(C.setupKeyFrom('#ghkey=' + key + '%22%3E%3Cscript%3E'), { key: '', rest: '' }, 'a key is only letters, digits and underscores');
+  eq([C.setupKeyFrom('#stats'), C.setupKeyFrom(''), C.setupKeyFrom(null)], [null, null, null], 'no ghkey in the # part: null');
+
+  // the library, unchanged, and the code drawn square for square from it
+  const qrcode = require('../vendor/qrcode/qrcode.js');
+  const lib = fs.readFileSync(path.join(root, 'vendor', 'qrcode', 'qrcode.js'));
+  eq(require('crypto').createHash('sha256').update(lib).digest('hex'), '79ec86f82856005b1c887905cfccfcfbec3821ca61c7fd5a952faa5f778f791c', 'vendor/qrcode/qrcode.js is qrcode-generator 2.0.4’s dist/qrcode.js, unchanged');
+  ok(/Copyright \(c\) 2009 Kazuhiko Arase/.test(fs.readFileSync(path.join(root, 'vendor', 'qrcode', 'LICENSE'), 'utf8')) && /Licensed under the MIT license/.test(String(lib)), 'with its MIT licence');
+  const q = qrcode(0, 'M');
+  q.addData('https://matthewhong29.github.io/KH-golf-shot-tracker/#ghkey=' + key, 'Byte');
+  q.make();
+  const n = q.getModuleCount();
+  eq(n, 53, 'a setup link makes a 53-module code (version 9, error correction M)');
+  const drawn = Array.from({ length: n }, () => Array(n).fill(false));
+  const d = C.qrPath(q.isDark, n, 4);
+  for (const m of d.matchAll(/M(\d+) (\d+)h(\d+)v1h-\3z/g)) for (let i = 0; i < +m[3]; i++) drawn[+m[2] - 4][+m[1] - 4 + i] = true;
+  let same = d.replace(/M\d+ \d+h(\d+)v1h-\1z/g, '') === '';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (drawn[r][c] !== q.isDark(r, c)) same = false;
+  ok(same, 'qrPath draws exactly the code’s dark modules, a run along a row at a time, inside a margin of 4');
+
+  // the page
+  ok(app.indexOf('let setupKey = takeSetupKey();') >= 0 && app.indexOf('let setupKey = takeSetupKey();') < app.indexOf('const ui = freshUI();')
+    && /history\.replaceState\(history\.state, '', window\.location\.pathname \+ window\.location\.search \+ \(got\.rest \? '#' \+ got\.rest : ''\)\)/.test(app),
+    'the key is taken out of the address before anything else reads it');
+  ok(/if \(setupKey !== null\) Object\.assign\(ui, \{ tab: 'sessions', sessionsView: 'data' \}\);/.test(app) && /window\.addEventListener\('hashchange', \(\) => \{\s*const k = takeSetupKey\(\);/.test(app),
+    'a setup link opens Data & backup, also in a tab that was already open');
+  ok(/addEventListener\('popstate', \(\) => \{\s*if \(C\.setupKeyFrom\(window\.location\.hash\)\) return;/.test(app), 'the back-button handler leaves a setup link to the hashchange (it would rewrite the address first)');
+  ok(/if \(box && setupKey\) box\.value = setupKey;/.test(app) && !/\$\{(esc\()?setupKey\)?\}/.test(app), 'the key goes into the box as its value, never into the page’s markup');
+  ok(/'gh-setup-skip'\(\) \{ setupKey = null;/.test(app) && /if \(setupKey && setupKey === ghToken\(\)\) \{ setupKey = null; toast\('This phone already has this key\.'\); \}/.test(app),
+    'saved only by tapping Save (Don’t save it drops it; the same key is just noted)');
+  ok(/s\.src = 'vendor\/qrcode\/qrcode\.js';/.test(app) && !/vendor\/qrcode/.test(html), 'the QR library loads only when the code is shown, never with the page');
+  ok(/const SHARE_MS = 3 \* 60 \* 1000;/.test(app) && /shareTimer = setTimeout\(hideShare, SHARE_MS\)/.test(app) && /else hideShare\(\); \}\);/.test(app)
+    && /if \(ui\.tab !== 'sessions'\) leaveData\(\);/.test(app) && /renderData\(el\); return; \}\s*leaveData\(\);/.test(app),
+    'the code hides after 3 minutes, with the page in the background, and on leaving Data & backup');
+  ok(/ui\.ghCopyHint = !!setupKey && navigator\.standalone === false && navigator\.maxTouchPoints > 0;/.test(app), 'a key saved from a setup link in iPhone Safari says how to give the home-screen app the key too');
+  ok(/\.qr-bg\{fill:var\(--surface\)\}/.test(css) && /\.qr-ink\{fill:var\(--ink\)\}/.test(css) && /role="img" aria-label="Setup code with this phone’s GitHub key"/.test(app), 'the code is drawn in the tokens’ white and ink, and is labelled for screen readers');
 }
 
 // Persistent storage (a Safari tab can lose a site's data after 7 days without a visit): asked for
