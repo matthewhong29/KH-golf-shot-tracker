@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks the page against the design's rules in a browser: every player and every tab, at 320 and
-// 390 px (a phone) and 1280 px (a computer), with a range plan walked through, a hole of a round, a
-// game together and shots from photos. It fails on errors in the console, sideways scrolling,
+// 390 px (a phone) and 1280 px (a computer), with the goals card and its edit form, a session's page,
+// a range plan walked through, a hole of a round, a game together and shots from photos. It fails on errors in the console, sideways scrolling,
 // visible text under 16px (chart labels included), tap targets under 44px tall or 24px wide (inline
 // links in a sentence excepted), and text under WCAG AA contrast (4.5:1, or 3:1 for large text;
 // switched-off buttons excepted). Needs Playwright (preinstalled in Claude's cloud sessions).
@@ -24,6 +24,9 @@ const PLAN = { id: 'plan-made-up', date: '2026-12-20', steps: [
   { kind: 'full', club: '5hy', balls: 4, from: '11:53:30', to: '11:55:50' }, { kind: 'drill', club: '7i', balls: 3, drill: 'hands:0', partial: true, from: '11:55:50', to: '12:00:20' },
   { kind: 'target', club: '7i', balls: 3, target_yds: 145, from: '12:00:20', to: '12:02:50' }, { kind: 'wedge', club: 'SW', balls: 2, partial: true, swing: '7:30', from: '12:02:50', to: '12:04:40' },
   { kind: 'wedge', club: 'SW', balls: 1, partial: true, swing: '9:00', from: '12:04:40', to: '12:06:10' }, { kind: 'wedge', club: 'SW', balls: 2, partial: true, swing: '10:30', from: '12:06:10', to: '12:09:50' }] };
+// Goals only this browser has: one every player has reached, one that follows a trend, one that needs
+// a round, and one that's only a reminder.
+const GOALS = ['Hit it 60 yards', 'Increase club speed and distance', 'Break 100', 'Keep your head still'].map((text, i) => ({ id: `goal-check-${i}`, text, source: i % 2 ? 'coach' : 'me', added: '2026-01-01', done: false }));
 const BLOCKED = /fonts\.googleapis\.com|fonts\.gstatic\.com|i\.ytimg\.com|youtube/;
 
 // Runs in the page: what breaks the rules on screen now.
@@ -123,7 +126,7 @@ function audit(W) {
         await ctx.route(/api\.github\.com/, (r) => r.abort()); // never the real GitHub (there's no key here anyway)
         // the first player has a range plan that fits the made-up photos, for their review
         const plans = pid === PLAYERS[0] ? [PLAN] : [];
-        await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [`golfTracker.v3.${pid}.local`, JSON.stringify({ sessions: [], plans })]);
+        await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [`golfTracker.v3.${pid}.local`, JSON.stringify({ sessions: [], plans, goals: { added: GOALS, edits: {}, removed: [] } })]);
         const page = await ctx.newPage();
         const click = (q) => page.evaluate((x) => { const b = document.querySelector(x); if (b && !b.disabled) b.click(); return !!b && !b.disabled; }, q);
         let tab = 'load';
@@ -139,6 +142,36 @@ function audit(W) {
           if (tab === 'game' && await page.evaluate(() => { const b = document.querySelector('[data-action="gp-open"]'); if (b) b.click(); return !!b; })) await page.waitForTimeout(900);
           await page.evaluate(() => window.scrollTo(0, 0));
           await check(page, w, `${pid} ${tab} @${w}`);
+          // the goals card: every goal, the edit form as he types, an idea picked, a goal the tracker is
+          // told to leave alone, and where a goal's number comes from
+          if (tab === 'stats') {
+            const has = (q) => page.evaluate((x) => { const e = document.querySelector(x); return e ? e.textContent.trim() : ''; }, q), bad = (what) => add('console errors', what, `${pid} goals @${w}`);
+            const type = (t) => page.evaluate((v) => { const e = document.querySelector('#goalText'); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }, t);
+            await click('[data-action="goals-all"]');
+            await check(page, w, `${pid} goals @${w}`);
+            if (!/^Reached: /.test(await has('.gb-item.reached .gb-track'))) bad('no goal shows as reached');
+            await click('[data-action="goals-edit"]');
+            await type('Keep your weight forward');
+            if (!/can’t measure/.test(await has('#goalHint'))) bad('a goal that can’t be measured doesn’t say so');
+            await click('[data-action="goal-idea"]');
+            if (!/can check this one: /.test(await has('#goalHint'))) bad('an idea isn’t one the tracker can check');
+            await check(page, w, `${pid} goals (editing) @${w}`);
+            await click('[data-change="goal-check"][data-id="goal-check-0"]');
+            const off = await page.evaluate((k) => (JSON.parse(localStorage.getItem(k)).goals.edits['goal-check-0'] || {}).check, `golfTracker.v3.${pid}.local`);
+            await click('[data-action="goals-close"]');
+            if (off !== false || await page.$('[data-action="goal-open"][data-id="goal-check-0"]')) bad('a goal he turned the check off for is still checked');
+            await click('[data-action="goal-open"][data-id="goal-check-1"]');
+            await page.waitForTimeout(300);
+            const at = await page.evaluate(() => { const e = document.querySelector('#progAllCard'); return e && document.querySelector('nav.tabs button[aria-current="page"]').dataset.tab === 'progress' ? Math.round(e.getBoundingClientRect().top) : null; });
+            if (at == null || at < -4 || at > 200) bad(`a goal’s line doesn’t open the clubs’ trends (${at})`);
+          }
+          // the latest session's own page
+          if (tab === 'sessions' && await click('[data-action="open-session"]')) {
+            await page.waitForTimeout(200);
+            await check(page, w, `${pid} sessions (a session) @${w}`);
+            await click('[data-action="close-session"]');
+            await page.waitForTimeout(300);
+          }
           // the range plan: setting one up, each kind of step, the question at the end, and it finished
           if (tab === 'tips') {
             if (await click('[data-action="pl-open"]')) {

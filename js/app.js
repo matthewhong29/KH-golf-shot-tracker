@@ -4,6 +4,7 @@
   const C = window.GolfCore;
   const TIPS = window.GolfTips || {};
   const PLAN = window.GolfPlan || null;
+  const GG = window.GolfGoals || null;
   const LS = 'golfTracker.v3';
   const REGISTRY_URL = 'data/players.json';
   const OPTIONAL_KEYS = ['club_speed_mph', 'smash_factor', 'spin_rpm'];
@@ -1201,6 +1202,44 @@
   }
   // ----- Goals pinned above every tab: personal goals and goals from a coach -----
   const GOALS_SHOWN = 3;
+  // Goals that check themselves (js/goals.js): what each one measures, and how it's going. Worked
+  // out once for the same data, rounds and day, because the bar is drawn again on every render.
+  let goalMemo = { data: null, sig: '', me: null, out: {} };
+  function goalMe() {
+    const rounds = logRounds(), sig = todayISO() + rounds.map((r) => '|' + r.id + (r.updated || '')).join('');
+    if (goalMemo.data !== data || goalMemo.sig !== sig) {
+      goalMemo = { data, sig, out: {}, me: { sessions: data.sessions, names: plClub, rounds: () => rounds, hcp: () => tgIndex(playerId), today: todayISO() } };
+    }
+    return goalMemo;
+  }
+  // A goal's measure, or null: nothing in its words the tracker can check, or he's turned that off.
+  function goalMeasure(g) { return GG && g ? GG.read(g.text) : null; }
+  function goalResult(g) {
+    // before his file has loaded there's nothing to measure, which isn't the same as no shots
+    if (!GG || !bundle || g.done || g.check === false) return null;
+    const memo = goalMe(), k = g.text + '|' + (g.added || '');
+    if (!(k in memo.out)) {
+      const m = goalMeasure(g);
+      try { memo.out[k] = m ? GG.check(g, m, memo.me) : null; } catch (e) { memo.out[k] = null; }
+    }
+    return memo.out[k];
+  }
+  // A line with its dates kept whole ("Dec 6" never splits across lines).
+  function keepDates(t) { return esc(t).replace(/\b([A-Z][a-z]{2}) (\d{1,2})\b/g, '$1\u00a0$2'); }
+  // Under a goal the tracker can check: a bar to its number, and a line that opens where it comes from.
+  function goalTrack(g) {
+    const r = goalResult(g);
+    if (!r) return '';
+    const reached = r.state === 'done', inner = `${r.frac == null ? '' : `<span class="meter" aria-hidden="true"><span style="width:${r.frac > 0 ? Math.max(4, Math.round(r.frac * 100)) : 0}%"></span></span>`}
+      <span class="gb-line"><span>${reached ? '<strong>Reached:</strong> ' : ''}${keepDates(r.line)}${reached ? '. Tap ✓ to tick it off.' : ''}</span>${r.go ? icon('chevron') : ''}</span>`;
+    return r.go ? `<button type="button" class="gb-track" data-action="goal-open" data-id="${esc(g.id)}">${inner}</button>` : `<div class="gb-track">${inner}</div>`;
+  }
+  // What the tracker makes of a goal as he types it.
+  function goalHint(text) {
+    if (!GG || text.trim().length < 4) return '';
+    const m = GG.read(text);
+    return m ? `<strong>The tracker can check this one:</strong> ${esc(GG.what(m, plClub))}.` : 'The tracker can’t measure this one, so it stays here as a reminder.';
+  }
   function goalBadge(g) { return `<span class="gb-src ${g.source === 'coach' ? 'coach' : 'me'}">${g.source === 'coach' ? 'From coach' : 'My goal'}</span>`; }
   function renderGoals() {
     const el = $('#goalsBar');
@@ -1213,19 +1252,27 @@
       // or goals arriving from another phone).
       const old = $('#goalText'), typed = old ? old.value : '', spot = old && old === document.activeElement ? focusSpot(old) : null;
       const caret = spot ? [old.selectionStart, old.selectionEnd] : null;
-      const row = (g) => `<li class="${g.done ? 'done' : ''}"><div class="gb-body"><span class="gb-text">${esc(g.text)}</span>${goalBadge(g)}</div>
-        <button class="btn small ghost" data-action="goal-done" data-id="${esc(g.id)}">${g.done ? 'Undo' : 'Done'}</button>
-        <button class="btn small danger" data-action="goal-remove" data-id="${esc(g.id)}" aria-label="Remove “${esc(g.text)}”">Remove</button></li>`;
+      const row = (g) => {
+        const m = g.done ? null : goalMeasure(g);
+        return `<li class="${g.done ? 'done' : ''}"><div class="gb-body"><span class="gb-text">${esc(g.text)}</span>${goalBadge(g)}</div>
+        <div class="gb-acts"><button class="btn small ghost" data-action="goal-done" data-id="${esc(g.id)}">${g.done ? 'Undo' : 'Done'}</button>
+        <button class="btn small danger" data-action="goal-remove" data-id="${esc(g.id)}" aria-label="Remove “${esc(g.text)}”">Remove</button></div>
+        ${m ? `<label class="gm-check gb-use"><input type="checkbox" data-change="goal-check" data-id="${esc(g.id)}"${g.check === false ? '' : ' checked'}><span>Let the tracker check it<small>${esc(cap(GG.what(m, plClub)))}.</small></span></label>` : ''}</li>`;
+      };
+      const ideas = GG && bundle ? GG.ideas(goalMe().me, active) : [];
       el.innerHTML = `<div class="gb">
         <div class="gb-head">${title}<button class="btn small" data-action="goals-close">Finish</button></div>
         <div class="gb-add">
           <label for="goalText">New goal</label>
-          <input id="goalText" type="text" maxlength="140" placeholder="e.g. Hold your finish for 3 seconds" enterkeyhint="done">
+          <input id="goalText" type="text" maxlength="140" placeholder="e.g. Hold your finish for 3 seconds" enterkeyhint="done" data-input="goal-text" aria-describedby="goalHint">
+          <p class="gb-hint" id="goalHint" role="status"></p>
           <div class="seg" role="group" aria-label="Who set this goal">
             <button type="button" data-action="goal-src" data-src="coach" aria-pressed="${ui.goalSrc === 'coach'}">From coach</button>
             <button type="button" data-action="goal-src" data-src="me" aria-pressed="${ui.goalSrc !== 'coach'}">My goal</button>
           </div>
           <button class="btn" data-action="goal-add">Add goal</button>
+          ${ideas.length ? `<span class="label" id="goalIdeasL">Next steps the tracker can check</span>
+          <div class="chips gb-ideas" role="group" aria-labelledby="goalIdeasL">${ideas.map((t) => `<button type="button" class="chip" data-action="goal-idea" data-text="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
         </div>
         ${active.length ? `<h4 class="gb-sub">On the list</h4><ul class="gb-edit-list">${active.map(row).join('')}</ul>` : ''}
         ${done.length ? `<h4 class="gb-sub">Done</h4><ul class="gb-edit-list">${done.map(row).join('')}</ul>` : ''}
@@ -1234,7 +1281,7 @@
           : 'Goals added here are saved on this phone. To keep them on every phone, add a GitHub key once in Sessions → Data &amp; backup.'}</p>
       </div>`;
       const input = $('#goalText');
-      if (input && typed) input.value = typed;
+      if (input && typed) { input.value = typed; $('#goalHint').innerHTML = goalHint(typed); }
       keepFocus(spot);
       if (input && caret && document.activeElement === input) { try { input.setSelectionRange(caret[0], caret[1]); } catch (e) { /* not a text box */ } }
       return;
@@ -1253,9 +1300,9 @@
     const shown = ui.goalsAll ? active : active.slice(0, GOALS_SHOWN);
     el.innerHTML = `<div class="gb">
       <div class="gb-head">${title}<button class="btn small ghost" data-action="goals-edit">Edit</button></div>
-      ${active.length ? `<ul class="gb-list">${shown.map((g) => `<li class="gb-item">
+      ${active.length ? `<ul class="gb-list">${shown.map((g) => `<li class="gb-item${(goalResult(g) || {}).state === 'done' ? ' reached' : ''}">
           <button class="gb-check" data-action="goal-done" data-id="${esc(g.id)}" aria-label="Mark done: ${esc(g.text)}"><span aria-hidden="true">✓</span></button>
-          <div class="gb-body"><span class="gb-text">${esc(g.text)}</span>${goalBadge(g)}</div></li>`).join('')}</ul>`
+          <div class="gb-body"><span class="gb-text">${esc(g.text)}</span>${goalBadge(g)}${goalTrack(g)}</div></li>`).join('')}</ul>`
         : `<p class="gb-alldone">Every goal is done. Nice work! Tap Edit to add the next one.</p>`}
       ${active.length > GOALS_SHOWN ? `<button class="gb-more" data-action="goals-all">${ui.goalsAll ? 'Show fewer' : `Show all ${active.length} goals`}</button>` : ''}
       ${goalSyncNote()}
@@ -1266,10 +1313,11 @@
     const text = input ? input.value.trim().replace(/\s+/g, ' ') : '';
     if (!text) { toast('Type a goal first'); if (input) input.focus(); return; }
     input.value = ''; // it's added: the bar is drawn again without it
+    const m = goalMeasure({ text });
     const g = { id: 'goal-' + todayISO() + '-' + Math.random().toString(36).slice(2, 6), text, source: ui.goalSrc === 'coach' ? 'coach' : 'me', added: todayISO(), done: false };
     local.goals.added.push(g);
     saveLocal(); refreshGoals();
-    toast('Goal added');
+    toast(m ? 'Goal added. The tracker will check it for you.' : 'Goal added');
     const again = $('#goalText'); if (again) again.focus();
     syncGoals();
   }
@@ -1280,6 +1328,29 @@
     saveLocal(); refreshGoals();
     toast(g.done ? 'Back on the list' : 'Nice work! Goal done');
     syncGoals();
+  }
+  // Whether the tracker measures a goal it could: his choice, saved with the goal.
+  function setGoalCheck(id, on) {
+    if (!(data.goals || []).some((x) => x.id === id)) return;
+    local.goals.edits[id] = Object.assign({}, local.goals.edits[id], { check: !!on });
+    saveLocal(); refreshGoals();
+    syncGoals();
+  }
+  // Where a goal's number comes from: its session in Stats, its club in Progress, the practice log,
+  // the combine or the Rounds tab.
+  function openGoal(id) {
+    const g = (data.goals || []).find((x) => x.id === id), go = (g && goalResult(g) || {}).go;
+    if (!go) return;
+    ui.openTip = null; hideTip(); ui.tab = go.tab;
+    if (go.session) ui.scope = go.session;
+    if (go.club) { if (go.tab === 'stats') ui.statClub = go.club; else ui.progClub = go.club; }
+    if (go.metric) ui.progMetric = go.metric;
+    if (go.at === 'combine') ui.practiceView = 'range';
+    if (go.tab === 'rounds') Object.assign(ui.book, { open: null, setup: false, home: true }); // his rounds, not the hole he's on
+    render();
+    const at = go.tab === 'stats' && go.club ? '#clubSection' : go.at === 'log' ? '#logSection' : go.at === 'all' ? '#progAllCard' : go.at === 'combine' ? '#combineCard' : go.tab === 'progress' ? '#progTrendCard' : '';
+    const sec = (at && $(at)) || $('#view-' + go.tab);
+    if (sec) sec.scrollIntoView({ block: 'start' });
   }
   function removeGoal(id) {
     const g = (data.goals || []).find((x) => x.id === id);
@@ -1918,7 +1989,15 @@
         <div class="row-actions"><button class="btn small ghost" data-action="goto-notes" data-id="${esc(s.id)}">Edit notes</button></div>` : ''}
       ${dn.length || dq.length ? `<details class="more data-notes"><summary>Data notes (${dn.length + dq.length})</summary>${listHtml(dn)}${dataQualityHtml()}</details>` : ''}`;
   }
-  // The session at a glance: big numbers, then what needs work, then the highlights.
+  // The records a session set, against every session before it (GolfGoals.newBests): in its summary,
+  // and on its own page, which is what shows right after its photos are added.
+  const PB_SHOWN = 6;
+  function newBestsHtml(s) {
+    const list = GG && s ? GG.newBests(data.sessions, s.id) : [];
+    const more = list.length - PB_SHOWN;
+    return list.length ? `<h4 class="sum-h">New personal bests</h4><ul class="pb">${list.slice(0, PB_SHOWN).map((b) => { const w = GG.bestWords(b, plClub); return `<li>${icon('trend')}<span><strong>${esc(w.head)}:</strong> ${esc(w.text)}<small>${keepDates(w.was)}</small></span></li>`; }).join('')}</ul>${more > 0 ? `<p class="hint">And ${more} more: Progress has all your personal bests.</p>` : ''}` : '';
+  }
+  // The session at a glance: big numbers, any new records, then what needs work, then the highlights.
   function sessionSummary(sc, hl, work) {
     const isAll = sc.id === 'all', shots = [], mis = new Set(), odd = new Set(), balls = [];
     sc.sessions.forEach((s) => {
@@ -1954,6 +2033,7 @@
     return `<div class="card summary">
       <div class="sum-hero"><div class="card-head"><span class="head-ico">${icon(isAll ? 'stack' : 'calendar')}</span><div><h3 class="card-title">${isAll ? 'All sessions' : 'Session summary'}</h3>${sub ? `<p class="sum-sub">${esc(sub)}</p>` : ''}</div></div>
       ${tiles.length ? `<div class="kpis four">${tiles.join('')}</div>` : ''}</div>
+      ${isAll ? '' : newBestsHtml(sc.session)}
       ${workBox(work)}
       ${items.length ? `<h4 class="sum-h">Highlights</h4><ul class="hl">${items.map((h) => `<li>${esc(h.text)}</li>`).join('')}</ul>` : ''}
       ${isAll || !sc.session ? '' : sessionNotesHtml(sc.session)}
@@ -2636,7 +2716,7 @@
     const rows = list.filter((x) => x.T.points.length);
     if (!rows.length) return '';
     const noVerdict = !C.TREND[m.key];
-    return `<div class="card"><h3 class="card-title">Every club: ${esc(overWhat(m))}</h3>
+    return `<div class="card" id="progAllCard"><h3 class="card-title">Every club: ${esc(overWhat(m))}</h3>
       <p class="hint" style="margin-top:0">Each club’s last ${C.TREND_SPAN} sessions with ${C.PROGRESS_MIN} or more shots, oldest to newest, and the line that fits them.${noVerdict ? ' Higher isn’t always better here, so there’s no verdict.' : ''} Tap a club to see it below.</p>
       <ul class="tr-list">${rows.map(({ club: c, T }) => {
         const last = T.points[T.points.length - 1], chg = T.line ? overChange(m, T.change) : '';
@@ -2736,7 +2816,7 @@
     // a club hit only with half swings (the wedge matrix's) has nothing to follow here
     const clubs = hit.filter((c) => metricsOf(PF[c]).length);
     if (!clubs.length) {
-      el.innerHTML = `<div class="card"><p class="note">Progress follows your full swings, and so far your sessions have only half swings (the wedge swings are in Practice’s wedge matrix). It shows up after a session of full swings.</p></div>${progLogHtml()}`;
+      el.innerHTML = `<div class="card"><p class="note">Progress follows your full swings, and so far your sessions have only half swings (the wedge swings are in Practice’s wedge matrix). It shows up after a session of full swings.</p></div>${progBestsHtml()}${progLogHtml()}`;
       return;
     }
     if (clubs.indexOf(ui.progClub) < 0) ui.progClub = clubs.find((c) => PF[c].rows.length >= 2) || clubs[0];
@@ -2780,6 +2860,7 @@
       ${P.rows.length < 2 || !pk
         ? `<div class="card"><p class="note">${P.rows.length < 2 ? `Only one session with the ${esc(club)} so far.` : `Only one session with ${C.PROGRESS_MIN} or more shots of the ${esc(club)} so far.`} Progress shows up after the next one.</p></div>`
         : `<h2>Since ${esc(C.fmtDate(pk.row.session.date))}</h2><div class="card">${progTable(PC, pk.word)}</div>`}
+      ${progBestsHtml()}
       ${progLogHtml()}
     `;
     // measure every chart first, then draw them, so the page is laid out once
@@ -2789,7 +2870,29 @@
     sparks.forEach(({ s, w: sw }) => { const x = allT.find((a) => a.club === s.dataset.club); if (x && sw > 0) s.innerHTML = sparkSvg(x.T, m.key, sw, 44); });
     drawProgress($('#progChart'), P, m.key, w.p);
   }
-  // ----- Progress: the practice log (range days on a calendar, weeks in a row, the best run) -----
+  // ----- Progress: his personal bests, over every session (js/goals.js) -----
+  function progBestsHtml() {
+    const B = GG ? GG.bests(data.sessions) : null;
+    if (!B) return '';
+    const when = (x) => whenOf(x.session);
+    const tiles = [
+      B.run ? kpi({ label: 'Longest run', value: String(B.run.v), unit: 'in a row', sub: `Solid and on line, ${when(B.run)}` }) : '',
+      B.line ? kpi({ label: 'Straightest day', value: C.roundHalfEven(B.line.v, 0) + '%', sub: `${B.line.n} of ${B.line.of} on line, ${when(B.line)}` }) : '',
+      B.solid ? kpi({ label: 'Best contact', value: C.roundHalfEven(B.solid.v, 0) + '%', sub: `${B.solid.n} of ${B.solid.of} solid, ${when(B.solid)}` }) : '',
+      B.combine ? kpi({ label: 'Best combine', value: String(B.combine.v), unit: 'of 100', sub: when(B.combine) }) : ''
+    ].filter(Boolean);
+    const clubs = C.sortClubs(Object.keys(B.clubs).filter((c) => B.clubs[c].carry || B.clubs[c].speed));
+    if (!tiles.length && !clubs.length) return '';
+    const cell = (b) => (b ? `<td><span class="v">${C.roundHalfEven(b.v, 0)}</span><span class="r">${esc(when(b))}</span></td>` : '<td>—</td>');
+    return `<h2 id="bestSection">Personal bests</h2>
+      <div class="card">
+        ${tiles.length ? `<div class="kpis four pb-kpis">${tiles.join('')}</div>` : ''}
+        ${clubs.length ? `<div class="table-wrap"><table class="matrix pb-t"><thead><tr><th scope="col">Club</th><th scope="col">Longest carry<span class="u">yds</span></th><th scope="col">Fastest ball<span class="u">mph</span></th></tr></thead>
+          <tbody>${clubs.map((c) => `<tr><th scope="row" title="${esc(C.clubName(c, data.clubs))}">${esc(c)}</th>${cell(B.clubs[c].carry)}${cell(B.clubs[c].speed)}</tr>`).join('')}</tbody></table></div>` : ''}
+        <p class="hint">From solid, full swings: likely mis-hits, outliers and half swings don’t count. Straightest day and best contact need a day of ${GG.BEST_DAY} full swings or more.</p>
+      </div>`;
+  }
+  // ----- Progress: the practice log (range days on a calendar, weeks in a row) -----
   const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const LOG_OPEN = 2; // months shown; the rest are under "Earlier months"
   // Finished rounds from the Rounds tab's stat book, for the calendar.
@@ -2802,7 +2905,7 @@
     if (!sessions.length) return '';
     const exact = sessions.filter((s) => !dateApprox(s)), rounds = logRounds();
     const balls = (list) => list.reduce((a, s) => a + shotCount(s), 0);
-    const st = C.weekStreak(sessions, today), run = C.bestRun(sessions.filter((s) => shotCount(s)));
+    const st = C.weekStreak(sessions, today);
     const last30 = exact.filter((s) => { const d = C.dayOf(s.date); return d <= t0 && d > t0 - 30; });
     const latest = sessions.slice().sort(C.compareSessions)[sessions.length - 1], first = sessions.slice().sort(C.compareSessions)[0];
     const short = (iso) => C.fmtDate(iso, { short: true }).replace(' ', '\u00a0'), when = (x) => whenOf(x).replace(' ', '\u00a0');
@@ -2812,7 +2915,6 @@
     const tiles = [
       kpi({ label: 'Last 30 days', value: String(last30.length), unit: last30.length === 1 ? 'session' : 'sessions', sub: last30.length ? `${plural(balls(last30), 'shot')} recorded` : `Last one: ${when(latest)}` }),
       kpi({ label: 'Weeks in a row', value: String(st.current), unit: st.current === 1 ? 'week' : 'weeks', sub: weeksSub }),
-      run ? kpi({ label: 'Best run', value: String(run.n), unit: 'in a row', sub: `Solid and on line, ${short(run.session.date)}` }) : '',
       kpi({ label: 'All time', value: String(sessions.length), unit: sessions.length === 1 ? 'session' : 'sessions', sub: `${plural(balls(sessions), 'shot')} since ${when(first)}` })
     ].filter(Boolean);
     // what happened each day, and which months to draw: this one, and any with a session or a round
@@ -3304,7 +3406,7 @@
     const planList = `<ol class="cb-plan">${plan.targets.map((t) => `<li><span class="cb-t">${t.yds} yds</span>${t.club ? `<span class="cb-c">${esc(C.clubName(t.club, data.clubs))}</span>` : ''}</li>`).join('')}${plan.driver ? `<li><span class="cb-t">Driver</span><span class="cb-c">${plan.driver.yds} yds or more, on line</span></li>` : ''}</ol>`;
     const how = `<p class="hint">${C.COMBINE.balls} balls at each target, shortest first${plan.driver ? ', then 3 drives' : ''}: ${nBalls} balls. Each ball scores up to 100: 100 on the target, down to 0 at a miss of a quarter of its distance (${Math.round(z * (plan.targets[0] ? plan.targets[0].yds : 100))} yds at ${plan.targets[0] ? plan.targets[0].yds : 100}), long, short, left or right.${plan.driver ? ' A drive only loses points for falling short of its number or missing the line.' : ''} Your score is the average of every ball, mis-hits and all, and it’s only ever compared with your own.${!plan.driver && ((data.equipment && data.equipment.bag && data.equipment.bag.Driver) || (data.clubs || {}).Driver) ? ' Your driver has no range numbers yet, so there’s no drive in it; once it has, 3 drives join the end.' : ''} ${plan.from === 'yardages' ? 'These targets come from your typical carries now; your first combine keeps them, so every combine after it compares.' : plan.from === 'first' ? `These are your first combine’s targets (${esc(short(plan.session.date))}), kept so every combine compares.` : 'These are the targets set in your data file.'} ${PLAN ? 'It’s at the end of your range plan, at the top of this page, which marks each ball’s target when you add the photos. Or hit' : 'Hit'} them in order, then ${esc(sendTo('photos'))} and say it was the combine, or pick each ball’s target when you add it on the Sessions tab.</p>`;
     if (!list.length) {
-      return `<div class="card cb"><div class="card-head"><span class="head-ico">${icon('target')}</span><h3 class="card-title">Combine</h3></div>
+      return `<div class="card cb" id="combineCard"><div class="card-head"><span class="head-ico">${icon('target')}</span><h3 class="card-title">Combine</h3></div>
         <p class="note">A test you can repeat: the same targets every time, scored out of 100, so you can see your distance control and aim improve.</p>
         <h4 class="cc-sub">Your targets</h4>${planList}${how}</div>`;
     }
@@ -3323,7 +3425,7 @@
     // combines that weren't hit to the plan's targets (another target, or one left out)
     const key = (t) => (t.driver ? 'D' : 'T') + t.yds, want = plan.targets.map((t) => 'T' + t.yds).concat(plan.driver ? ['D' + plan.driver.yds] : []);
     const odd = list.filter((c) => { const k = c.targets.map(key); return k.length !== want.length || k.some((x) => want.indexOf(x) < 0); });
-    return `<div class="card cb"><div class="card-head"><span class="head-ico">${icon('target')}</span><h3 class="card-title">Combine</h3></div>
+    return `<div class="card cb" id="combineCard"><div class="card-head"><span class="head-ico">${icon('target')}</span><h3 class="card-title">Combine</h3></div>
       <div class="kpis">${tiles.join('')}</div>
       <h4 class="cc-sub">${esc(short(last.session.date))}, target by target</h4>
       <div class="table-wrap"><table class="matrix cb-tab"><thead><tr><th scope="col">Target</th><th scope="col">Club</th><th scope="col">Balls</th><th scope="col">Score</th></tr></thead><tbody>${rows}</tbody></table></div>
@@ -6871,7 +6973,7 @@
     const n = shotCount(s);
     const dnotes = dataNotes(s);
     const notMeasured = Array.isArray(s.metrics_not_available) ? s.metrics_not_available.map((k) => keyName(k).toLowerCase()) : [];
-    const coaching = C.asList(s.coaching_notes);
+    const coaching = C.asList(s.coaching_notes), newBests = newBestsHtml(s);
     if (!ui.addMode) ui.addMode = n ? 'enter' : 'paste';
     el.innerHTML = `
       <button class="back" data-action="close-session">${icon('chevron')}All sessions</button>
@@ -6884,6 +6986,7 @@
         ${s._source === 'local' ? '<div class="edited"><span class="badge">Added on this device</span></div>' : ''}
         ${s._source === 'file' ? '' : `<p class="se-sync" id="seSync" role="status">${sessionSyncHtml(s)}</p>`}
       </div>
+      ${newBests ? `<div class="card pb-card">${newBests}</div>` : ''}
       <div class="card">
         <div class="row-between"><h3>Coaching notes</h3>${ui.editNotes ? '' : '<button class="btn small ghost" data-action="edit-notes">Edit</button>'}</div>
         ${ui.editNotes
@@ -9508,6 +9611,9 @@
     },
     'gh-setup-skip'() { setupKey = null; renderGhCard(); toast('The key from the setup code wasn’t saved.'); },
     'goal-done'(b) { setGoalDone(b.dataset.id); },
+    'goal-open'(b) { openGoal(b.dataset.id); },
+    // an idea fills in the box, so he can change its number before adding it
+    'goal-idea'(b) { const t = $('#goalText'); if (t) { t.value = b.dataset.text; $('#goalHint').innerHTML = goalHint(t.value); } },
     'goal-remove'(b) { removeGoal(b.dataset.id); },
     'practice-view'(b) {
       ui.practiceView = b.dataset.view; ui.openTip = null; hideTip(); savePractice(); renderTips();
@@ -9770,6 +9876,7 @@
     }
   };
   const changes = {
+    'goal-check'(el) { setGoalCheck(el.dataset.id, el.checked); },
     'bk-date'(el) { ui.book.set = Object.assign(ui.book.set || {}, { date: el.value }); },
     scope(el) { ui.scope = el.value; renderStats(); },
     'lz-cmp'(el) {
@@ -9834,6 +9941,7 @@
   };
   let pasteTimer;
   const inputs = {
+    'goal-text'(el) { const h = $('#goalHint'), t = goalHint(el.value); if (h && h.innerHTML !== t) h.innerHTML = t; },
     // the numbers typed into Check a shot are kept as he types (no redraw), so a reload keeps them
     check() { readCheckInputs(); ui.check.checked = false; savePractice(true); },
     'bk-name'(el) { ui.book.set = Object.assign(ui.book.set || {}, { name: el.value }); },

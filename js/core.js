@@ -718,8 +718,9 @@
 
   // Personal and coach goals: the shared list from the data file
   // (`personal_goals`), plus changes made on this device:
-  // { added: [goal], edits: { id: { done, text } }, removed: [id] }.
-  // A goal is { id, text, source: 'coach' | 'me', added: 'YYYY-MM-DD', done }.
+  // { added: [goal], edits: { id: { done, text, check } }, removed: [id] }.
+  // A goal is { id, text, source: 'coach' | 'me', added: 'YYYY-MM-DD', done }, and check: false
+  // when he's told the tracker not to measure it (js/goals.js).
   function mergeGoals(fileGoals, localGoals) {
     var lg = localGoals || {};
     var removed = lg.removed || [], edits = lg.edits || {};
@@ -727,11 +728,12 @@
     (Array.isArray(fileGoals) ? fileGoals : []).concat(Array.isArray(lg.added) ? lg.added : []).forEach(function (g) {
       if (!g || typeof g !== 'object' || !g.id || !g.text || seen[g.id] || removed.indexOf(g.id) >= 0) return;
       seen[g.id] = true;
-      var e = edits[g.id] || {};
-      out.push({
+      var e = edits[g.id] || {}, goal = {
         id: g.id, text: e.text || g.text, source: /coach/i.test(String(g.source || '')) ? 'coach' : 'me',
         added: g.added || null, done: e.done != null ? !!e.done : !!g.done
-      });
+      };
+      if ((e.check != null ? e.check : g.check) === false) goal.check = false;
+      out.push(goal);
     });
     return out;
   }
@@ -742,9 +744,7 @@
   function applyGoals(fileObj, localGoals) {
     if (!fileObj || typeof fileObj !== 'object') return null;
     var before = Array.isArray(fileObj.personal_goals) ? fileObj.personal_goals : [];
-    var merged = mergeGoals(before, localGoals).map(function (g) {
-      return { id: g.id, text: g.text, source: g.source, added: g.added, done: g.done };
-    });
+    var merged = mergeGoals(before, localGoals);
     if (JSON.stringify(merged) === JSON.stringify(before)) return null;
     var out = {}, placed = false;
     Object.keys(fileObj).forEach(function (k) {

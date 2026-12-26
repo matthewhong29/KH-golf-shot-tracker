@@ -150,7 +150,8 @@ function checkPlayerFile(file, playerId) {
     errors.push(`baseline_session_id "${data.baseline_session_id}" doesn't match any session`);
   }
 
-  // personal_goals: [{ id, text, source: "coach" | "me", added: "YYYY-MM-DD", done: false }]
+  // personal_goals: [{ id, text, source: "coach" | "me", added: "YYYY-MM-DD", done: false }], and
+  // check: false on one the tracker shouldn't measure (js/goals.js)
   let goals = 0;
   if (data.personal_goals != null) {
     if (!Array.isArray(data.personal_goals)) {
@@ -168,6 +169,7 @@ function checkPlayerFile(file, playerId) {
         if (g.source !== 'coach' && g.source !== 'me') errors.push(`${w}: "source" must be "coach" or "me"`);
         if (g.added != null && !/^\d{4}-\d{2}-\d{2}$/.test(g.added)) errors.push(`${w}: "added" must be YYYY-MM-DD`);
         if (g.done != null && typeof g.done !== 'boolean') errors.push(`${w}: "done" must be true or false`);
+        if (g.check != null && typeof g.check !== 'boolean') errors.push(`${w}: "check" must be true or false`);
       });
       goals = data.personal_goals.length;
     }

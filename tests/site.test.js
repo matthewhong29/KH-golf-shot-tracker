@@ -129,7 +129,7 @@ ok(!/behavior: 'smooth'/.test(app) && (app.match(/behavior: REDUCED \? 'auto' : 
     && /if \(all\) refresh\(\); else \{ refreshGoals\(\); renderBanner\(\); \}/.test(app) && /if \(!goalsOnly\) refreshAll = true;/.test(app),
     'only the goals bar is drawn again when only the goals changed, unless a full redraw is already waiting');
   ok(/if \(id !== playerId \|\| \(quiet && bundleStatus !== 'missing'\)\) return;/.test(app) && /fetchBundle\(true\)/.test(app), 'a look that doesn’t get through leaves the page as it was');
-  ok(/if \(input && typed\) input\.value = typed;/.test(app) && /input\.value = ''; \/\/ it's added/.test(app), 'a goal half typed survives the goals bar being drawn again, and adding it empties the box');
+  ok(/if \(input && typed\) \{ input\.value = typed; \$\('#goalHint'\)\.innerHTML = goalHint\(typed\); \}/.test(app) && /input\.value = ''; \/\/ it's added/.test(app), 'a goal half typed survives the goals bar being drawn again, and adding it empties the box');
 }
 
 // The goals bar never invites a first goal before the file has said whether there are any: a
