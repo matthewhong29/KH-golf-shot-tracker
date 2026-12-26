@@ -450,6 +450,10 @@ eq(bro.rounds_reset, '2026-11-25', 'M3’s rounds before Nov 26 (Matthew’s tes
   const nine = C.clubData([m2.sessions.find((s) => s.id === '2026-08-d-9i-12-shots')])['9i'];
   const car = C.summarize(nine.solid, 'carry_yds');
   eq([nine.mis.map((m) => m.id.slice(-3)), C.roundHalfEven(car.avg, 1), car.min, car.max], [['008'], 122.1, 109.4, 136.7], 'M2’s 9 iron: shot 8 (5.4° launch) is the thin mis-hit, and the rest average 122.1 yds (109.4–136.7), as his file says');
+  // Each shot's club speed, ball speed, launch and smash, from Matthew's notes of the same chat.
+  eq([['club_speed_mph', 1], ['ball_speed_mph', 2], ['launch_deg', 0], ['smash_factor', 2]].map(([k, dec]) => { const st = C.metricStat(nine, k); return [st.n, C.roundHalfEven(st.avg, dec), !!st.summaryOnly]; }),
+    [[11, 77.5, false], [11, 91.75, false], [11, 23, false], [11, 1.18, false]], 'and each of the 12 has its own club speed, ball speed, launch and smash, which average what his file had for the session');
+  ok(nine.shots.length === 12 && nine.shots.every((x) => Math.abs(x.ball_speed_mph / x.club_speed_mph - x.smash_factor) < 0.0015), 'every smash is that shot’s ball speed over its club speed');
   const seven = C.clubData([m2.sessions.find((s) => s.id === '2026-08-05-rapsodo-7i')])['7i'], bs = C.metricStat(seven, 'ball_speed_mph');
   eq([bs.summaryOnly, bs.min, bs.max, C.metricStat(seven, 'landing_deg').max, C.metricStat(seven, 'total_yds').n], [true, 107, 109, 34, 4], 'M2’s Aug 5 7 iron: ball speed and landing from the session’s ranges, totals from its shots');
   ok(m2.sessions.every((s) => s.shots.every((x) => !('descent_deg' in x))) && m2.sessions.some((s) => s.estimated), 'M2: descent became landing_deg; the estimated blocks are kept beside the shots, not in them');

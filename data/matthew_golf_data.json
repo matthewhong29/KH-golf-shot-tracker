@@ -27,6 +27,7 @@
   "data_quality": [
     "The May 2026 sessions were read straight from screenshots of the Toptracer Range app’s Game details screens, sent Nov 25, 2026: every row and every number on them.",
     "The August 2026 sessions were transcribed from Claude’s written readouts of screenshots in past chats. The screenshots themselves are not saved in chat text, so many per-shot fields are null.",
+    "Added in Dec 2026 from Matthew’s saved notes of one of those chats: each of the 12 9 irons’ club speed, ball speed, launch and smash factor, and the 7 iron’s hang time at Topgolf.",
     "Fields under 'estimated' were inferred by Claude from other numbers, not measured by a device.",
     "The August sessions’ dates are approximate; most of that data came from one chat last active Aug 16, 2026.",
     "Device rule from Matthew, for the August sessions: sessions with Rapsodo-only metrics (club speed, smash factor, launch direction, shot type) are Rapsodo; sessions without them are Toptracer at Topgolf."
@@ -3043,7 +3044,9 @@
       "coaching_notes": [],
       "estimated": {
         "club_speed_mph": 79.5,
-        "smash_factor": "1.34-1.35"
+        "smash_factor": "1.34-1.35",
+        "carry_yds": "150-155",
+        "total_yds": "158-163"
       },
       "shots": [
         {
@@ -3075,11 +3078,14 @@
       "shot_level_data": "partial",
       "notes": [
         "Shot data: best ball speed only.",
+        "The estimated carry and total assume a 13–14° launch and about 2,300–2,500 rpm of spin.",
         "Transcribed from Claude’s written readouts of screenshots in past chats, so many per-shot numbers are missing."
       ],
       "coaching_notes": [],
       "estimated": {
-        "club_speed_mph": "104-106"
+        "club_speed_mph": "104-106",
+        "carry_yds": "248-253",
+        "total_yds": "265-272"
       },
       "shots": [
         {
@@ -3142,27 +3148,10 @@
       "device": "Rapsodo MLM2PRO (free tier)",
       "shot_level_data": "partial",
       "notes": [
-        "Shot data: partial: carry for every shot, other metrics only as groups.",
-        "Transcribed from Claude’s written readouts of screenshots in past chats, so many per-shot numbers are missing."
+        "Shot data: carry, club speed, ball speed, launch and smash factor for every shot.",
+        "Transcribed from Claude’s written readouts of a screenshot in a past chat, so total, apex and left or right are missing."
       ],
       "coaching_notes": [],
-      "summary": {
-        "9i": {
-          "club_speed_mph": {
-            "avg": 77.5
-          },
-          "ball_speed_mph": {
-            "avg": 91.75
-          },
-          "smash_factor": {
-            "avg": 1.18
-          },
-          "launch_deg": {
-            "avg": 23
-          }
-        }
-      },
-      "summary_note": "The summary is the session’s averages without shot 8 (a thin mis-hit); carry comes from the shots.",
       "group_details": [
         {
           "shots": [
@@ -3170,63 +3159,20 @@
             9,
             11
           ],
-          "label": "best strikes",
-          "smash_factor": {
-            "min": 1.2,
-            "max": 1.27
-          },
-          "launch_deg": {
-            "min": 22.8,
-            "max": 25.3
-          },
-          "ball_speed_mph": {
-            "min": 95.4,
-            "max": 99.6
-          }
-        },
-        {
-          "shots": [
-            2,
-            9,
-            10,
-            11
-          ],
-          "launch_deg": {
-            "min": 22,
-            "max": 28
-          }
+          "label": "best strikes"
         },
         {
           "shots": [
             6,
             7
           ],
-          "launch_deg": {
-            "min": 18,
-            "max": 19
-          },
           "note": "low launch with low smash: thin/delofted"
         },
         {
           "shots": [
-            6,
             7,
             12
           ],
-          "smash_factor": {
-            "min": 1.11,
-            "max": 1.15
-          }
-        },
-        {
-          "shots": [
-            7,
-            12
-          ],
-          "smash_factor": {
-            "min": 1.11,
-            "max": 1.12
-          },
           "carry_note": "the weaker clean strikes"
         }
       ],
@@ -3237,15 +3183,15 @@
           "club": "9i",
           "carry_yds": 120.4,
           "total_yds": null,
-          "ball_speed_mph": null,
-          "launch_deg": null,
+          "ball_speed_mph": 90.2,
+          "launch_deg": 24.2,
           "apex_ft": null,
           "landing_deg": null,
           "hang_time_s": null,
           "curve_ft": null,
           "offline_ft": null,
-          "club_speed_mph": null,
-          "smash_factor": null,
+          "club_speed_mph": 76.2,
+          "smash_factor": 1.184,
           "launch_dir_deg": null,
           "shot_type": null,
           "shot_number": 1
@@ -3256,15 +3202,15 @@
           "club": "9i",
           "carry_yds": 136.7,
           "total_yds": null,
-          "ball_speed_mph": null,
-          "launch_deg": null,
+          "ball_speed_mph": 99.6,
+          "launch_deg": 22.8,
           "apex_ft": null,
           "landing_deg": null,
           "hang_time_s": null,
           "curve_ft": null,
           "offline_ft": null,
-          "club_speed_mph": null,
-          "smash_factor": null,
+          "club_speed_mph": 78.5,
+          "smash_factor": 1.269,
           "launch_dir_deg": null,
           "shot_type": null,
           "shot_number": 2
@@ -3275,15 +3221,15 @@
           "club": "9i",
           "carry_yds": 127.2,
           "total_yds": null,
-          "ball_speed_mph": null,
-          "launch_deg": null,
+          "ball_speed_mph": 94.3,
+          "launch_deg": 25.1,
           "apex_ft": null,
           "landing_deg": null,
           "hang_time_s": null,
           "curve_ft": null,
           "offline_ft": null,
-          "club_speed_mph": null,
-          "smash_factor": null,
+          "club_speed_mph": 77.4,
+          "smash_factor": 1.218,
           "launch_dir_deg": null,
           "shot_type": null,
           "shot_number": 3
@@ -3294,15 +3240,15 @@
           "club": "9i",
           "carry_yds": 125.0,
           "total_yds": null,
-          "ball_speed_mph": null,
-          "launch_deg": null,
+          "ball_speed_mph": 93.2,
+          "launch_deg": 23.5,
           "apex_ft": null,
           "landing_deg": null,
           "hang_time_s": null,
           "curve_ft": null,
           "offline_ft": null,
-          "club_speed_mph": null,
-          "smash_factor": null,
+          "club_speed_mph": 77.4,
+          "smash_factor": 1.204,
           "launch_dir_deg": null,
           "shot_type": null,
           "shot_number": 4
@@ -3313,15 +3259,15 @@
           "club": "9i",
           "carry_yds": 116.1,
           "total_yds": null,
-          "ball_speed_mph": null,
-          "launch_deg": null,
+          "ball_speed_mph": 88.2,
+          "launch_deg": 23.7,
           "apex_ft": null,
           "landing_deg": null,
           "hang_time_s": null,
           "curve_ft": null,
           "offline_ft": null,
-          "club_speed_mph": null,
-          "smash_factor": null,
+          "club_speed_mph": 76.8,
+          "smash_factor": 1.148,
           "launch_dir_deg": null,
           "shot_type": null,
           "shot_number": 5
@@ -3332,15 +3278,15 @@
           "club": "9i",
           "carry_yds": 114.3,
           "total_yds": null,
-          "ball_speed_mph": null,
-          "launch_deg": null,
+          "ball_speed_mph": 88.8,
+          "launch_deg": 18.4,
           "apex_ft": null,
           "landing_deg": null,
           "hang_time_s": null,
           "curve_ft": null,
           "offline_ft": null,
-          "club_speed_mph": null,
-          "smash_factor": null,
+          "club_speed_mph": 77.4,
+          "smash_factor": 1.147,
           "launch_dir_deg": null,
           "shot_type": null,
           "shot_number": 6
@@ -3351,15 +3297,15 @@
           "club": "9i",
           "carry_yds": 111.3,
           "total_yds": null,
-          "ball_speed_mph": null,
-          "launch_deg": null,
+          "ball_speed_mph": 86.8,
+          "launch_deg": 19.5,
           "apex_ft": null,
           "landing_deg": null,
           "hang_time_s": null,
           "curve_ft": null,
           "offline_ft": null,
-          "club_speed_mph": null,
-          "smash_factor": null,
+          "club_speed_mph": 77.4,
+          "smash_factor": 1.121,
           "launch_dir_deg": null,
           "shot_type": null,
           "shot_number": 7
@@ -3370,15 +3316,15 @@
           "club": "9i",
           "carry_yds": 68.1,
           "total_yds": null,
-          "ball_speed_mph": null,
+          "ball_speed_mph": 85.1,
           "launch_deg": 5.4,
           "apex_ft": null,
           "landing_deg": null,
           "hang_time_s": null,
           "curve_ft": null,
           "offline_ft": null,
-          "club_speed_mph": null,
-          "smash_factor": null,
+          "club_speed_mph": 78.5,
+          "smash_factor": 1.084,
           "launch_dir_deg": null,
           "shot_type": null,
           "shot_number": 8,
@@ -3390,18 +3336,19 @@
           "club": "9i",
           "carry_yds": 128.6,
           "total_yds": null,
-          "ball_speed_mph": null,
-          "launch_deg": null,
+          "ball_speed_mph": 95.6,
+          "launch_deg": 19.4,
           "apex_ft": null,
           "landing_deg": null,
           "hang_time_s": null,
           "curve_ft": null,
           "offline_ft": null,
-          "club_speed_mph": null,
-          "smash_factor": null,
+          "club_speed_mph": 78.5,
+          "smash_factor": 1.217,
           "launch_dir_deg": null,
           "shot_type": null,
-          "shot_number": 9
+          "shot_number": 9,
+          "note": "launch: 19.4° in your notes; an older summary of these shots had it at 22.8° or more"
         },
         {
           "id": "2026-08-d-9i-12-shots-010",
@@ -3409,15 +3356,15 @@
           "club": "9i",
           "carry_yds": 125.0,
           "total_yds": null,
-          "ball_speed_mph": null,
-          "launch_deg": null,
+          "ball_speed_mph": 92.8,
+          "launch_deg": 28.0,
           "apex_ft": null,
           "landing_deg": null,
           "hang_time_s": null,
           "curve_ft": null,
           "offline_ft": null,
-          "club_speed_mph": null,
-          "smash_factor": null,
+          "club_speed_mph": 77.9,
+          "smash_factor": 1.191,
           "launch_dir_deg": null,
           "shot_type": null,
           "shot_number": 10
@@ -3428,15 +3375,15 @@
           "club": "9i",
           "carry_yds": 128.9,
           "total_yds": null,
-          "ball_speed_mph": null,
-          "launch_deg": null,
+          "ball_speed_mph": 95.4,
+          "launch_deg": 25.3,
           "apex_ft": null,
           "landing_deg": null,
           "hang_time_s": null,
           "curve_ft": null,
           "offline_ft": null,
-          "club_speed_mph": null,
-          "smash_factor": null,
+          "club_speed_mph": 79.0,
+          "smash_factor": 1.207,
           "launch_dir_deg": null,
           "shot_type": null,
           "shot_number": 11
@@ -3447,15 +3394,15 @@
           "club": "9i",
           "carry_yds": 109.4,
           "total_yds": null,
-          "ball_speed_mph": null,
-          "launch_deg": null,
+          "ball_speed_mph": 84.3,
+          "launch_deg": 25.1,
           "apex_ft": null,
           "landing_deg": null,
           "hang_time_s": null,
           "curve_ft": null,
           "offline_ft": null,
-          "club_speed_mph": null,
-          "smash_factor": null,
+          "club_speed_mph": 76.2,
+          "smash_factor": 1.106,
           "launch_dir_deg": null,
           "shot_type": null,
           "shot_number": 12
@@ -3470,6 +3417,7 @@
       "shot_level_data": "partial",
       "notes": [
         "Shot data: one shot.",
+        "Topgolf’s numbers tend to run a little long, so Claude put the real carry nearer 150–155 yds.",
         "Transcribed from Claude’s written readouts of screenshots in past chats, so many per-shot numbers are missing."
       ],
       "coaching_notes": [],
@@ -3484,7 +3432,7 @@
           "launch_deg": null,
           "apex_ft": 91.2,
           "landing_deg": null,
-          "hang_time_s": null,
+          "hang_time_s": 5.8,
           "curve_ft": null,
           "offline_ft": null,
           "club_speed_mph": null,
@@ -3510,8 +3458,23 @@
     },
     {
       "date": "2026-08",
+      "source": "likely cause",
+      "note": "Hands too far ahead, weight onto the front side too early, and the ball too far back."
+    },
+    {
+      "date": "2026-08",
       "source": "fix",
       "note": "Moving the ball forward and shifting weight raised the 7i apex to ~85 ft."
+    },
+    {
+      "date": "2026-08",
+      "source": "fix",
+      "note": "The ball moved about one ball width forward, for the irons and the 3 wood."
+    },
+    {
+      "date": "2026-08",
+      "source": "drills used",
+      "note": "Headcover or towel drill (a shallower swing), a tee in front of the ball (ball first), the step drill (weight shift timing), and a low tee for the 3 wood (sweep it)."
     },
     {
       "date": "2026-08",
@@ -3522,6 +3485,21 @@
       "date": "2026-08",
       "source": "slow-motion video IMG_0353.mov, no ball",
       "note": "Lead leg braced with trail heel up, head stable through impact, trail arm connected, full rotated finish."
+    },
+    {
+      "date": "2026-08",
+      "source": "9i Rapsodo data",
+      "note": "Carry ran from 109 to 137 yds at nearly the same club speed (76 to 79 mph), so the difference was the strike, not the speed."
+    },
+    {
+      "date": "2026-08",
+      "source": "9i Rapsodo data",
+      "note": "Shots 6 and 7 launched low with a low smash factor: the old steep strike still turned up now and then."
+    },
+    {
+      "date": "2026-08",
+      "source": "7i and 9i data",
+      "note": "Club speed ran higher than the usual table for a 100 mph driver swing: about 79.5 mph with the 7 iron (worked out) against 75, and 77.5 with the 9 iron against 69."
     }
   ]
 }
