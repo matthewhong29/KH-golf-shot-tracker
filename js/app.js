@@ -111,7 +111,7 @@
       game: { setup: false, card: false, dir: null, tg: null },
       plan: { open: false, hole: 1, club: null, off: 0 },
       trip: { open: going, done: null, ending: false },
-      book: { setup: false, open: null, set: null, home: false, kept: null, gps: false },
+      book: { setup: false, open: null, set: null, home: false, kept: null, gps: false, yards: false },
       goalsEdit: false, goalsAll: false, goalSrc: 'me', practiceClub: null, check: {}, practiceView: 'range', rvFrame: {}, rvMarks: true,
       sessionsView: 'list', sessionId: null, newSession: false, addMode: null, editNotes: false,
       entry: { club: null, other: false, swing: '', target: null, dir: { curve_ft: null, offline_ft: null } },
@@ -194,12 +194,13 @@
     if (gmMo) gmMotionStop();
     bkGpsStop();
     bkG.mark = null;
-    const tab = ui.tab;
+    const tab = ui.tab, yards = ui.book.yards;
     playerId = id;
     try { localStorage.setItem(LS + '.lastPlayer', id); } catch (e) { /* ignore */ }
     setURL();
     loadPlayerState();
     Object.assign(ui, freshUI(), { tab }, pic ? { sessionsView: 'photos' } : {});
+    ui.book.yards = yards;
     if (pic) Object.assign(pic, { club: null, plan: null });
     render();
     if (!pic || tab !== 'sessions') window.scrollTo(0, 0);
@@ -358,7 +359,12 @@
     pause: '<path d="M9 5.5v13M15 5.5v13"/>',
     replay: '<path d="M4.6 13a7.5 7.5 0 1 0 2.1-6.4"/><path d="M4.5 4.2v4.6h4.6"/>',
     run: '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>',
-    screen: '<rect x="3" y="4.5" width="18" height="12" rx="2.2"/><path d="M8.5 20h7M12 16.5V20"/>'
+    screen: '<rect x="3" y="4.5" width="18" height="12" rx="2.2"/><path d="M8.5 20h7M12 16.5V20"/>',
+    wind: '<path d="M3 9h9.6a2.7 2.7 0 1 0-2.7-2.7"/><path d="M3 13h14.6a2.9 2.9 0 1 1-2.9 2.9"/><path d="M3 17h6.2a2.1 2.1 0 1 1-2.1 2.1"/>',
+    calm: '<circle cx="12" cy="12" r="5.5"/>',
+    into: '<path d="M12 4v16"/><path d="M6.5 14.5 12 20l5.5-5.5"/>',
+    behind: '<path d="M12 20V4"/><path d="M6.5 9.5 12 4l5.5 5.5"/>',
+    across: '<path d="M4 12h16"/><path d="M14.5 6.5 20 12l-5.5 5.5"/>'
   };
   function icon(name, cls) {
     return `<svg class="ico${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
@@ -1165,7 +1171,7 @@
     stats: ['Stats', 'Every number from the range screens, club by club.'],
     progress: ['Progress', 'How each club has changed since the baseline.'],
     tips: ['Practice', 'What to aim for at the range, swing reviews and drills.'],
-    rounds: ['Rounds', 'Your stat book on the course: where each shot went, and where the strokes go.'],
+    rounds: ['Rounds', 'Your stat book on the course, and how far everyone hits each club, wind and all.'],
     game: ['Game', 'Play a real course with your own range shots.'],
     sessions: ['Sessions', 'Every range session, and the numbers behind it.']
   };
@@ -1346,7 +1352,7 @@
     if (go.club) { if (go.tab === 'stats') ui.statClub = go.club; else ui.progClub = go.club; }
     if (go.metric) ui.progMetric = go.metric;
     if (go.at === 'combine') ui.practiceView = 'range';
-    if (go.tab === 'rounds') Object.assign(ui.book, { open: null, setup: false, home: true }); // his rounds, not the hole he's on
+    if (go.tab === 'rounds') Object.assign(ui.book, { open: null, setup: false, home: true, yards: false }); // his rounds, not the hole he's on
     render();
     const at = go.tab === 'stats' && go.club ? '#clubSection' : go.at === 'log' ? '#logSection' : go.at === 'all' ? '#progAllCard' : go.at === 'combine' ? '#combineCard' : go.tab === 'progress' ? '#progTrendCard' : '';
     const sec = (at && $(at)) || $('#view-' + go.tab);
@@ -3040,9 +3046,10 @@
   // session with no carry (a ball-speed-only screen) doesn't push out one that has them. Mis-hits
   // and outliers are judged within each session.
   const PRACTICE_POOL = 3;
-  // sessions: data.sessions, or the ones before a day (the combine's targets as they were then)
-  function practiceClubs(sessions) {
-    sessions = sessions || data.sessions;
+  // sessions: data.sessions, or the ones before a day (the combine's targets as they were then).
+  // who: another player's data (tgData's), for everyone's yardages on the Rounds tab.
+  function practiceClubs(sessions, who) {
+    sessions = sessions || (who || data).sessions;
     const out = {}, newest = {}, recent = {}, recentAny = {};
     const keep = (o, c, s) => { const r = o[c] || (o[c] = []); if (r.length < PRACTICE_POOL) r.push(s); };
     sessions.slice().sort(C.compareSessions).reverse().forEach((s) => {
@@ -3057,7 +3064,7 @@
       });
     });
     Object.keys(newest).forEach((c) => { if (!out[c]) out[c] = newest[c]; if (!recent[c]) recent[c] = recentAny[c]; });
-    const stand = chartStandIns(sessions);
+    const stand = chartStandIns(sessions, who);
     Object.keys(out).forEach((c) => {
       const pooled = C.clubData(recent[c])[c], carries = pooled.solid.map((x) => x.carry_yds).filter(C.isNum);
       const typical = carries.length ? C.roundHalfEven(C.median(carries), 0) : null, chart = stand[c] || null;
@@ -3069,10 +3076,10 @@
   }
   // The clubs a yardage chart (M2's) stands in for, as the Game plays it (GolfGame.playPools): each
   // club on it until a range session from the chart's date on has the club. { club: its chart numbers }
-  function chartStandIns(sessions) {
-    const ch = data.yardageChart, out = {};
+  function chartStandIns(sessions, who) {
+    const d = who || data, ch = d.yardageChart, out = {};
     if (!ch) return out;
-    const since = GM ? GM.clubPools((sessions || data.sessions).filter((x) => (x.date || '') >= ch.date), data.equipment) : {};
+    const since = GM ? GM.clubPools((sessions || d.sessions).filter((x) => (x.date || '') >= ch.date), d.equipment) : {};
     Object.keys(ch.clubs).forEach((c) => { if (!since[c]) out[c] = ch.clubs[c]; });
     return out;
   }
@@ -3757,6 +3764,7 @@
         <div class="card"><div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title">Your yardages</h3></div>
           <p class="note">How far each club usually carries: the middle of your solid shots, the number to play on the course. The bar’s lighter end runs on to how far a pure strike goes, with its number. Tap a club for its numbers.${charted.length ? ` Your yardage chart’s number leads for ${charted.length === clubs.length ? 'every club' : plural(charted.length, 'club')} until a range session from ${esc(C.fmtDate(data.yardageChart.date, { short: true }))} on has it, as in the game; your earlier range numbers are under it.` : ''}</p>
           <ul class="yard-list">${rows}</ul>
+          <button type="button" class="link-btn wy-go" data-action="wy-open">Everyone’s yardages, and what the wind does to them</button>
           <p class="hint">A pure strike is one of your best-struck shots: the top quarter by ball speed, launched at a normal height. Each club uses its last ${PRACTICE_POOL} sessions, so these grow as you improve, and one bad day doesn’t move them.${clubs.some(isOld) ? ' Numbers in grey are more than 6 weeks old: hit those clubs again to bring them up to date.' : ''}</p></div>
         ${chartCard()}
         ${wedgeCard(pc)}
@@ -8095,6 +8103,7 @@
       if (r) { bkGpsStop(); el.innerHTML = bkSummaryHtml(r); return; }
       ui.book.open = null;
     }
+    if (ui.book.yards) { bkGpsStop(); el.innerHTML = wyHtml(cur); return; }
     if (cur && !ui.book.home) {
       el.innerHTML = bkHoleHtml(cur); bkThumb(cur); bkClubsInView();
       if (ui.book.gps) { bkGpsStart(); bkGpsPaint(); } else bkGpsStop();
@@ -8145,8 +8154,8 @@
         <p>${done.length ? 'Mark each hole as you go, and see where the strokes went.' : 'Mark each hole as you play: where the drive finished, the approach’s yardage and whether it found the green, then the chips and the putts. After the round it shows where the strokes went.'}</p>
         <button class="btn block primary" data-action="bk-new">${icon('flag')}<span>Start a round</span></button>
       </div>`;
-    if (!done.length) return (cur ? bkCurHtml(cur) : '') + hero + `<p class="hint bk-keep" id="bkSync">${bkSyncHtml(s, null)}</p>`;
-    return `${cur ? bkCurHtml(cur) : ''}${hero}
+    if (!done.length) return wyTabsHtml() + (cur ? bkCurHtml(cur) : '') + hero + `<p class="hint bk-keep" id="bkSync">${bkSyncHtml(s, null)}</p>`;
+    return `${wyTabsHtml()}${cur ? bkCurHtml(cur) : ''}${hero}
       <h2>Where your strokes go</h2>
       ${bkStrokesHtml(S, recent.length > 1 ? `Your last ${recent.length} rounds` : 'Your round')}
       ${bkKpisHtml(S)}
@@ -8220,6 +8229,163 @@
         ${bands.length ? `<h3 class="card-title">Greens hit, by the approach’s yardage</h3><ul class="bk-band">${bands.map((b) => `<li><span>${esc(b.label)}</span><span>${b.on} of ${b.n}</span><span class="bk-band-p">${BK.pct(b.on, b.n)}%</span></li>`).join('')}</ul>` : ''}
         ${putts.length ? `<h3 class="card-title">First putts holed, by length</h3><ul class="bk-band">${putts.map((b) => `<li><span>${esc(b.label)}</span><span>${b.made} of ${b.n}</span><span class="bk-band-p">${BK.pct(b.made, b.n)}%</span></li>`).join('')}</ul>` : ''}
       </div>` : ''}`;
+  }
+
+  // ----- Yardages: how far everyone hits each club, and what a wind does to it -----
+  // Each player's number to play for every club (Practice's "Your yardages") and how far it rolls,
+  // then the same in the wind he picks. The range has no wind gauge, so GolfWind (js/wind.js) works
+  // the wind out: the club's own shot flown again by the ball's physics with the wind blowing.
+  const WIND = window.GolfWind;
+  const WY_DIRS = [['calm', 'Calm', 'Calm: no wind'], ['into', 'Into', 'Into you'], ['behind', 'Behind', 'Behind you'], ['across', 'Across', 'Across you']];
+  const WY_MPH = [5, 10, 15, 20, 25];
+  const WY_KEEP_MS = 6 * 3600 * 1000;
+  // What was picked, kept on this phone for every player's page: the wind for 6 hours (a round's
+  // worth, so an old wind isn't still blowing next time), and whose clubs to show.
+  let wyMem = null;
+  function wyState() {
+    const w = wyMem || loadJSON(LS + '.wind') || {}, now = WIND && Date.now() - (Number(w.at) || 0) < WY_KEEP_MS;
+    return { dir: now && WY_DIRS.some((d) => d[0] === w.dir) ? w.dir : 'calm', mph: WY_MPH.indexOf(w.mph) >= 0 ? w.mph : 10, who: players.some((p) => p.id === w.who) ? w.who : 'all' };
+  }
+  function wySet(change) { wyMem = Object.assign(wyState(), change, { at: Date.now() }); saveJSON(LS + '.wind', wyMem); }
+  // A player's clubs, from his data (tgData's): { club: { carry, roll, flight, chart, n, last } }.
+  // carry is the number to play, roll how far it usually runs on (from the same shots), flight what
+  // GolfWind needs to blow it about, n the solid shots it's from, last its newest session's date.
+  const wyMemo = new WeakMap();
+  function wyClubs(d) {
+    if (!d) return null;
+    const hit = wyMemo.get(d);
+    if (hit) return hit;
+    const out = {}, pc = practiceClubs(null, d), stand = chartStandIns(null, d), ch = (d.yardageChart && d.yardageChart.clubs) || {};
+    const put = (c, x, n) => { out[c] = Object.assign(x, { flight: WIND ? WIND.match(Object.assign({ club: c, carry: x.carry }, n)) : null }); };
+    Object.keys(pc).forEach((c) => {
+      const sel = pc[c];
+      if (sel.chart || !(sel.typical > 0)) return;
+      const mid = (f) => { const xs = sel.pooled.solid.map(f).filter(C.isNum); return xs.length ? C.median(xs) : null; };
+      put(c, { carry: sel.typical, roll: mid((x) => (C.isNum(x.total_yds) && C.isNum(x.carry_yds) ? x.total_yds - x.carry_yds : null)), chart: false, n: sel.carries, last: sel.sessions.reduce((m, x) => (String(x.date || '') > m ? String(x.date || '') : m), '') },
+        { ball: mid((x) => x.ball_speed_mph), launch: mid((x) => x.launch_deg), apex: mid((x) => x.apex_ft) });
+    });
+    Object.keys(ch).forEach((c) => {
+      const carry = C.chartMid(ch[c].carry_yds), total = C.chartMid(ch[c].total_yds);
+      if ((out[c] && !stand[c]) || !(carry > 0)) return;
+      put(c, { carry, roll: C.isNum(total) ? Math.max(0, total - carry) : null, chart: true, n: 0, last: d.yardageChart.date }, { ball: C.chartMid(ch[c].ball_speed_mph) });
+    });
+    wyMemo.set(d, out);
+    return out;
+  }
+  function wyOpen() {
+    Object.assign(ui.book, { yards: true, open: null, setup: false });
+    if (ui.tab !== 'rounds') { ui.tab = 'rounds'; ui.openTip = null; hideTip(); render(); } else renderRounds();
+    const t = $('#view-rounds');
+    if (t && (t.getBoundingClientRect().top < 0 || bkCur(bkState()))) bkScroll();
+    // the others' files, when this phone hasn't loaded them since the page opened
+    players.forEach((p) => tgFetch(p.id, () => { if (ui.tab === 'rounds' && ui.book.yards) renderRounds(); }));
+  }
+  // The tab's two pages: the stat book, and everyone's yardages.
+  function wyTabsHtml() {
+    return `<div class="pv two wy-tabs" role="group" aria-label="Rounds pages">
+        <button type="button" data-action="wy-close" aria-pressed="${!ui.book.yards}">Stat book</button>
+        <button type="button" data-action="wy-open" aria-pressed="${!!ui.book.yards}">Yardages &amp; wind</button></div>`;
+  }
+  function wyHtml(cur) {
+    const w = wyState(), hole = cur && !ui.book.home ? cur.cards[bkClamp(cur.idx | 0, 0, cur.cards.length - 1)].n : null;
+    const course = cur && cur.course && COURSES ? COURSES.get(cur.course) : null, more = bkAir(cur), wind = WIND ? WIND.windOf(w.dir, w.mph, WIND.thinAt(course ? course.altitudeFt : 0)) : null;
+    const all = players.map((p) => {
+      const d = tgData(p.id), clubs = wyClubs(d), now = {};
+      if (clubs) Object.keys(clubs).forEach((c) => { const x = clubs[c]; now[c] = WIND ? WIND.play(x, wind, more) : { carry: Math.round(x.carry), roll: C.isNum(x.roll) ? Math.round(x.roll) : null, total: C.isNum(x.roll) ? Math.round(x.carry) + Math.round(x.roll) : null }; });
+      return { id: p.id, name: p.name, d, clubs, now };
+    });
+    const one = w.who === 'all' ? null : all.find((p) => p.id === w.who), shown = one ? [one] : all;
+    const windy = w.dir !== 'calm';
+    return `${hole ? `<button class="back" data-action="wy-close">${icon('chevron')}Hole ${hole}</button>` : wyTabsHtml()}
+      <div class="wy">
+        ${WIND ? `<div class="card wy-wind">
+          <div class="card-head"><span class="head-ico">${icon('wind')}</span><h3 class="card-title">The wind</h3></div>
+          <div class="pv four wy-dir" role="group" aria-label="Which way the wind is blowing">${WY_DIRS.map(([v, l, full]) => `<button type="button" data-action="wy-dir" data-v="${v}" aria-pressed="${w.dir === v}" aria-label="${full}">${icon(v)}<span>${l}</span></button>`).join('')}</div>
+          ${windy ? `<div class="wy-sp" role="group" aria-labelledby="wySpL"><span class="label" id="wySpL">How strong (mph)</span><div class="chips wy-mph">${WY_MPH.map((v) => `<button type="button" class="chip" data-action="wy-mph" data-v="${v}" aria-pressed="${w.mph === v}">${v}</button>`).join('')}</div></div>` : ''}
+          <p class="wy-say" aria-live="polite">${wySay(w, one || all.find((p) => p.id === playerId))}</p>
+        </div>` : ''}
+        <div class="card wy-yards">
+          <div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title">${w.dir === 'into' ? `Into ${w.mph} mph` : windy ? `${w.mph} mph ${w.dir}` : 'How far each club goes'}</h3></div>
+          <div class="pv wy-who" style="--n:${players.length + 1}" role="group" aria-label="Whose clubs">${[{ id: 'all', name: 'All' }].concat(players).map((p) => `<button type="button" data-action="wy-who" data-v="${esc(p.id)}" aria-pressed="${w.who === p.id}"${p.id === 'all' ? ' aria-label="All players"' : ''}>${esc(p.name)}</button>`).join('')}</div>
+          ${more > 1.005 ? `<p class="note">For ${esc(course.name)}: up in its thin air the ball carries about ${Math.round((more - 1) * 100)}% farther than at the range, so that’s in every number here.</p>` : ''}
+          <p class="wy-key">${wyKey(w, !one)}</p>
+          ${wyTableHtml(w, shown, !one)}
+          ${wyNotesHtml(shown, !one)}
+        </div>
+      </div>`;
+  }
+  // Over the table: what its numbers are.
+  function wyKey(w, every) {
+    const under = w.dir === 'calm' ? '' : ', and under it what the wind costs or adds';
+    if (every) return `${w.dir === 'across' ? 'Carry in yards, and how far the wind pushes it sideways (↔)' : `Carry in yards${under}`}. Tap a name for the roll and the total.`;
+    return w.dir === 'across' ? 'Yards. Push is how far the wind moves the ball sideways; it hardly changes the carry.' : w.dir === 'calm' ? 'Yards in the air, the roll after it lands, and both together.' : 'Yards, and under each what the wind costs or adds.';
+  }
+  // The number, and under it what the wind changed: “140” over “−13”.
+  function wyNum(v, d) {
+    if (v === null || v === undefined) return '<span class="wy-none">–</span>';
+    return `<span class="v">${v}</span>${d === null || d === undefined ? '' : `<span class="wy-d">${d ? (d > 0 ? '+' : '−') + Math.abs(d) : '0'}</span>`}`;
+  }
+  // Everyone: a column each with the carry. One player: his carry, roll and total (in a crosswind,
+  // the carry, the total and how far it's pushed). Longest club first, as in the stat book.
+  function wyTableHtml(w, shown, every) {
+    const have = C.sortClubs([...new Set([].concat(...shown.map((p) => Object.keys(p.clubs || {}))))]).reverse(), windy = w.dir !== 'calm', across = w.dir === 'across';
+    if (!have.length) return `<p class="empty">${shown.some((p) => !p.d) ? 'These numbers load the first time this phone has a signal.' : 'No range sessions yet: the yardages come from them.'}</p>`;
+    const cols = every ? shown.map((p) => p.name) : across ? ['Carry', 'Total', 'Push'] : ['Carry', 'Roll', 'Total'];
+    const cell = (html, cls) => `<td${cls ? ` class="${cls}"` : ''}>${html}</td>`, me = (p) => (every && p.id === playerId ? 'me' : ''); // his own column, tinted
+    const rows = have.map((c) => {
+      const tds = every ? shown.map((p) => {
+        const x = p.now[c], own = p.clubs && p.clubs[c];
+        if (!x) return cell(wyNum(null), me(p));
+        return cell(across ? `${wyNum(x.carry)}<span class="wy-d"><span aria-hidden="true">↔ </span>${x.side}<span class="sr"> yds sideways</span></span>` : wyNum(x.carry, windy ? x.dCarry : null), [me(p), wyOld(own) ? 'wy-old' : ''].filter(Boolean).join(' '));
+      }) : (() => {
+        const x = shown[0].now[c], old = wyOld(shown[0].clubs[c]) ? 'wy-old' : '';
+        const f = (v, d) => cell(wyNum(v, windy && !across ? d : null), old);
+        return across ? [f(x.carry), f(x.total), f(x.side)] : [f(x.carry, x.dCarry), f(x.roll, x.dRoll), f(x.total, x.dTotal)];
+      })();
+      return `<tr><th scope="row">${esc(c)}</th>${tds.join('')}</tr>`;
+    }).join('');
+    return `<div class="table-wrap"><table class="matrix wy-t"><caption class="sr">${every ? 'Carry in yards, by club and player' : `${esc(shown[0].name)}’s clubs, in yards`}</caption><thead><tr><th scope="col">Club</th>${cols.map((h, i) => `<th scope="col"${me(shown[i] || shown[0]) ? ' class="me"' : ''}>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+  function wyOld(x) { return !!x && !x.chart && daysSince(x.last) > OLD_DAYS; }
+  // Under the table: where the numbers come from, and any to be careful with.
+  function wyNotesHtml(shown, every) {
+    const out = [], whose = (p) => (p.id === playerId ? 'Your' : `${esc(p.name)}’s`);
+    if (shown.some((p) => p.clubs && Object.keys(p.clubs).some((c) => !p.clubs[c].chart))) out.push(`From the range: the middle of the solid shots with each club over its last ${PRACTICE_POOL} sessions, the same numbers as in Practice${every ? '' : ', and how far those ran on along the range’s flat ground'}.`);
+    shown.filter((p) => p.clubs).forEach((p) => {
+      const cs = Object.keys(p.clubs), charted = cs.filter((c) => p.clubs[c].chart), few = C.sortClubs(cs.filter((c) => !p.clubs[c].chart && p.clubs[c].n < FEW_CARRIES)).reverse();
+      if (charted.length) out.push(`${whose(p)} ${charted.length === cs.length ? 'numbers are' : `${esc(C.sortClubs(charted).reverse().join(', '))} ${charted.length === 1 ? 'number is' : 'numbers are'}`} from ${p.id === playerId ? 'your' : 'a'} yardage chart (${esc(C.fmtDate(p.d.yardageChart.date, { short: true }))}), until a range session has the club.`);
+      if (few.length) out.push(`${whose(p)} ${few.map((c) => `${esc(c)} is from ${p.clubs[c].n === 1 ? 'just 1 shot' : `only ${p.clubs[c].n} shots`}`).join(', and ')} so far.`);
+    });
+    if (every && shown.some((p) => !p.d)) out.push(`${esc(andList(shown.filter((p) => !p.d).map((p) => p.name)))}’s numbers load the first time this phone has a signal.`);
+    if (shown.some((p) => p.clubs && Object.keys(p.clubs).some((c) => wyOld(p.clubs[c])))) out.push('Numbers in grey are more than 6 weeks old.');
+    return `${out.map((t) => `<p class="hint">${t}</p>`).join('')}
+      ${WIND ? `<details class="more"><summary>How the wind is worked out</summary>
+        <p class="hint">The range screens don’t measure wind, so this part is worked out, not measured. Each club’s usual shot (its ball speed, launch, height and carry) is flown again by the ball’s physics, with the wind blowing. Into the wind the ball climbs, drops steeply and stops sooner. With it behind, the ball comes in flatter and runs on. The wind in your face costs more carry than the same wind behind gives back, and more of a tailwind’s help is roll.</p>
+        <p class="hint">It’s checked against TrackMan’s tour averages and published wind tests: a tour player’s 7 iron loses about 17 yds of carry into 10 mph and gains about 13 with it. The roll is learned from the family’s own Toptracer shots.</p>
+        <p class="hint">Use it as a guide. A forecast’s wind is for open ground, so it blows less among trees and more up high, and it gusts. Firm ground gives more roll than this, and soft ground hardly any.</p></details>` : ''}`;
+  }
+  // The wind in words, on one club he knows: “Into 10 mph, your 7 iron carries 140, not 153…”, and
+  // the club that now goes as far as that one usually does.
+  function wySay(w, p) {
+    if (w.dir === 'calm') return 'Pick which way it’s blowing to see what it does to every club.';
+    const clubs = (p && p.clubs) || {}, c = ['7i', '8i', '6i', '9i', 'PW', '5hy', '4hy', '5i', '4i'].find((k) => clubs[k]) || Object.keys(clubs)[0];
+    if (!c) return 'It changes the numbers below.';
+    const x = p.now[c], was = x.carry - x.dCarry, mine = p.id === playerId, name = (k) => { const n = C.clubName(k, p.d.clubs); return esc(n.charAt(0).toLowerCase() + n.slice(1)); };
+    const whose = mine ? 'your' : `${esc(p.name)}’s`;
+    if (w.dir === 'across') return `${w.mph} mph across pushes ${whose} ${name(c)} about <strong>${plural(x.side, 'yd')} sideways</strong>, so aim that far into the wind. It carries ${x.dCarry ? `${x.carry}, not ${was}` : `its usual ${x.carry}`}.`;
+    const lead = w.dir === 'into' ? `Into ${w.mph} mph` : `With ${w.mph} mph behind${mine ? ' you' : ''}`;
+    if (!x.dCarry && !x.dRoll) return `${lead}, ${whose} ${name(c)} goes about as far as ever.`;
+    const roll = x.roll === null ? '' : x.dRoll ? `, and rolls ${x.roll}, not ${x.roll - x.dRoll}` : `, and rolls the same ${x.roll}`;
+    const d = x.dTotal === null ? x.dCarry : x.dTotal, out = x.dCarry ? `carries ${x.carry}, not ${was}` : `still carries ${x.carry}`;
+    const swap = wySwap(p, c, was);
+    return `${lead}, ${whose} ${name(c)} ${out}${roll}: <strong>${plural(Math.abs(d), 'yd')} ${d < 0 ? 'shorter' : 'longer'}</strong>${x.dTotal === null ? '' : ' in all'}.${swap ? ` To carry the usual ${was}, it’s now ${mine ? 'your' : 'the'} ${name(swap)}.` : ''}`;
+  }
+  // The club whose carry in this wind is nearest a yardage, when it isn't the usual club for it.
+  function wySwap(p, c, yds) {
+    let best = c;
+    const off = (k) => Math.abs(p.now[k].carry - yds);
+    Object.keys(p.now).forEach((k) => { if (off(k) < off(best)) best = k; });
+    return best !== c && off(best) <= 8 ? best : null;
   }
 
   // ----- Copies: the rounds in a saved copy of the data file, and back in from one -----
@@ -8483,7 +8649,8 @@
     const i = bkClamp(r.idx | 0, 0, r.cards.length - 1), c = r.cards[i], course = r.course && COURSES ? COURSES.get(r.course) : null, def = course ? course.holes[c.n - 1] : null;
     const doneCards = r.cards.filter((x) => BK.holeParts(x).done), over = doneCards.reduce((t, x) => t + BK.scoreOf(x) - x.par, 0);
     const prev = r.cards[i - 1], next = r.cards[i + 1], day = dateParts(r.date);
-    return `<button class="back" data-action="bk-home">${icon('chevron')}Rounds</button>
+    return `<div class="bk-top"><button class="back" data-action="bk-home">${icon('chevron')}Rounds</button>
+        <button class="back bk-yards" data-action="wy-open">${icon('wind')}Yardages</button></div>
       ${bkAskHtml(r)}
       ${r.reopened ? `<div class="bk-banner" role="status"><span>Changing your ${day ? `${day.mon} ${day.day} ` : ''}round</span><button class="btn small primary" data-action="bk-done">${icon('check')}<span>Done</span></button></div>` : ''}
       <div class="bk-rh">
@@ -8978,6 +9145,11 @@
     'bk-kept'() { const r = bkCur(bkState()); ui.book.kept = r ? r.id : null; renderRounds(); },
     'bk-home'() { ui.book.home = true; renderRounds(); window.scrollTo(0, 0); },
     'bk-resume'() { ui.book.home = false; ui.book.open = null; renderRounds(); bkScroll(); },
+    'wy-open'() { wyOpen(); },
+    'wy-close'() { ui.book.yards = false; renderRounds(); if (bkCur(bkState()) && !ui.book.home) bkScroll(); },
+    'wy-dir'(b) { wySet({ dir: b.dataset.v }); renderRounds(); },
+    'wy-mph'(b) { wySet({ mph: +b.dataset.v }); renderRounds(); },
+    'wy-who'(b) { wySet({ who: b.dataset.v }); renderRounds(); },
     'bk-new'() { ui.book.setup = true; ui.book.set = { date: todayISO() }; ui.book.open = null; renderRounds(); window.scrollTo(0, 0); },
     'bk-cancel'() { ui.book.setup = false; ui.book.set = null; renderRounds(); window.scrollTo(0, 0); },
     'bk-set'(b) {
@@ -9140,7 +9312,7 @@
     'bk-open'(b) { ui.book.open = b.dataset.id; renderRounds(); window.scrollTo(0, 0); },
     // the practice log's calendar: a range day opens that session in Stats, a round its card in Rounds
     'prog-day'(b) { ui.scope = b.dataset.id; ui.tab = 'stats'; ui.openTip = null; hideTip(); render(); window.scrollTo(0, 0); },
-    'prog-round'(b) { Object.assign(ui.book, { open: b.dataset.id, home: false }); ui.tab = 'rounds'; ui.openTip = null; hideTip(); render(); window.scrollTo(0, 0); },
+    'prog-round'(b) { Object.assign(ui.book, { open: b.dataset.id, home: false, yards: false }); ui.tab = 'rounds'; ui.openTip = null; hideTip(); render(); window.scrollTo(0, 0); },
     'bk-back'() { ui.book.open = null; renderRounds(); if (bkCur(bkState())) bkScroll(); else window.scrollTo(0, 0); },
     'bk-edit'(b) {
       const s = bkState(), r = bkRound(s, b.dataset.id);

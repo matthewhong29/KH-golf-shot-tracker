@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Checks the page against the design's rules in a browser: every player and every tab, at 320 and
 // 390 px (a phone) and 1280 px (a computer), with the goals card and its edit form, a session's page,
-// a range plan walked through, a hole of a round, a game together and shots from photos. It fails on errors in the console, sideways scrolling,
+// a range plan walked through, everyone's yardages in the wind, a hole of a round, a game together and
+// shots from photos. It fails on errors in the console, sideways scrolling,
 // visible text under 16px (chart labels included), tap targets under 44px tall or 24px wide (inline
 // links in a sentence excepted), and text under WCAG AA contrast (4.5:1, or 3:1 for large text;
 // switched-off buttons excepted). Needs Playwright (preinstalled in Claude's cloud sessions).
@@ -16,6 +17,7 @@ const ROOT = path.join(__dirname, '..');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`;
 const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return i > 0 && process.argv[i + 1] ? process.argv[i + 1].split(',') : def; };
+const FAMILY = require('../data/players.json').players, PLAYERS_ALL = FAMILY.map((p) => p.id);
 const PLAYERS = arg('players', ['dad', 'matthew', 'brother']);
 const TABS = arg('tabs', ['stats', 'progress', 'tips', 'rounds', 'game', 'sessions']);
 const WIDTHS = arg('widths', ['320', '390', '1280']).map(Number);
@@ -127,6 +129,22 @@ function audit(W) {
         // the first player has a range plan that fits the made-up photos, for their review
         const plans = pid === PLAYERS[0] ? [PLAN] : [];
         await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [`golfTracker.v3.${pid}.local`, JSON.stringify({ sessions: [], plans, goals: { added: GOALS, edits: {}, removed: [] } })]);
+        // the yardages on a phone that couldn't load the others' files: his own, and who's missing by name
+        if (TABS.includes('rounds')) {
+          const others = FAMILY.filter((p) => p.id !== pid), names = others.map((p) => p.name), where = `${pid} rounds (yardages, no signal) @${w}`;
+          const first = await ctx.newPage();
+          first.on('pageerror', (e) => add('console errors', e.message.split('\n')[0], where));
+          await first.route((u) => others.some((p) => u.pathname.endsWith('/' + p.file)), (r) => r.abort());
+          await first.goto(`${BASE}?player=${pid}#rounds`, { waitUntil: 'load' });
+          await first.waitForSelector('[data-action="wy-open"]', { timeout: 10000 });
+          await first.waitForTimeout(500);
+          await first.evaluate(() => document.querySelector('[data-action="wy-open"]').click());
+          await first.waitForTimeout(400);
+          const text = await first.evaluate(() => (document.querySelector('.wy-yards') || { innerText: '' }).innerText);
+          if (!text.includes(`${names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' : ''}${names[names.length - 1]}’s numbers load the first time this phone has a signal.`)) add('console errors', 'with no signal, the yardages don’t say whose numbers are missing', where);
+          await check(first, w, where);
+          await first.close();
+        }
         const page = await ctx.newPage();
         const click = (q) => page.evaluate((x) => { const b = document.querySelector(x); if (b && !b.disabled) b.click(); return !!b && !b.disabled; }, q);
         let tab = 'load';
@@ -242,6 +260,37 @@ function audit(W) {
               await check(page, w, `${pid} sessions (photos: a shot) @${w}`);
             } else add('console errors', 'the photos weren’t read', `${pid} sessions @${w}`);
           }
+          // the Rounds tab's other page, everyone's yardages: this player's are Practice's, the others'
+          // files load, and a wind changes them all by what it says under each
+          if (tab === 'rounds') {
+            const say = (what) => add('console errors', what, `${pid} rounds (yardages) @${w}`);
+            const wind = async (dir, mph, who) => { await click(`[data-action="wy-who"][data-v="${who}"]`); await click(`[data-action="wy-dir"][data-v="${dir}"]`); if (mph) await click(`[data-action="wy-mph"][data-v="${mph}"]`); await page.waitForTimeout(120); };
+            const table = () => page.evaluate(() => Array.from(document.querySelectorAll('.wy-t tbody tr')).map((r) => ({ club: r.querySelector('th').textContent, cells: Array.from(r.querySelectorAll('td')).map((c) => ({ v: c.querySelector('.v') ? +c.querySelector('.v').textContent : null, d: c.querySelector('.wy-d') ? +c.querySelector('.wy-d').textContent.replace('−', '-').replace(/[^-\d]/g, '') : null })) })));
+            await page.evaluate(() => document.querySelector('nav.tabs button[data-tab="tips"]').click());
+            await page.waitForTimeout(300);
+            const practice = await page.evaluate(() => Object.fromEntries(Array.from(document.querySelectorAll('.yard-row')).map((r) => [r.dataset.club, r.querySelector('.yr-carry').textContent.match(/\d+/g).slice(0, 2).map(Number)])));
+            await click('.wy-go');
+            await page.waitForTimeout(700);
+            await wind('calm', 0, 'all');
+            const calm = await table(), at = PLAYERS_ALL.indexOf(pid);
+            await check(page, w, `${pid} rounds (yardages) @${w}`);
+            if (!calm.length || !calm[0].cells.every((x, i) => calm.some((r) => r.cells[i].v > 0))) say('a player has no yardages');
+            // a yardage chart's range (248–253) is played at its middle
+            if (!Object.keys(practice).length || !Object.keys(practice).every((c) => { const r = calm.find((x) => x.club === c), p = practice[c]; return r && r.cells[at].v >= p[0] && r.cells[at].v <= (p.length > 1 && p[1] > p[0] ? p[1] : p[0]); })) say('the yardages aren’t Practice’s');
+            await wind('into', 10, 'all');
+            const into = await table();
+            await check(page, w, `${pid} rounds (yardages, into the wind) @${w}`);
+            if (!into.every((r, i) => r.cells.every((x, j) => (x.v === null ? calm[i].cells[j].v === null : x.d < 0 && x.v - x.d === calm[i].cells[j].v)))) say('a wind in the face didn’t shorten every club by what it says');
+            await wind('behind', 5, pid);
+            if (!(await table()).every((r) => r.cells[0].d >= 0 && r.cells[1].d > 0 && r.cells[2].v === r.cells[0].v + r.cells[1].v && r.cells[2].d === r.cells[0].d + r.cells[1].d)) say('a wind behind didn’t lengthen every club, or its numbers don’t add up');
+            await page.evaluate(() => { document.querySelector('.wy details').open = true; });
+            await check(page, w, `${pid} rounds (yardages, one player) @${w}`);
+            await wind('across', 20, pid);
+            await check(page, w, `${pid} rounds (yardages, a crosswind) @${w}`);
+            if (!(await table()).every((r) => r.cells[2].v > 0)) say('a crosswind didn’t push every club');
+            await wind('calm', 0, 'all');
+            await click('[data-action="wy-close"]');
+          }
           // the Rounds tab with a round started at Harding Park: a hole's page, with GPS on (this
           // browser shares no location, so it says how to allow it)
           if (tab === 'rounds' && await page.evaluate(() => { const b = document.querySelector('[data-action="bk-new"]'); if (b) b.click(); return !!b; })) {
@@ -250,6 +299,14 @@ function audit(W) {
             for (const sel of steps) { await page.evaluate((q) => { const b = document.querySelector(q); if (b) b.click(); }, sel); await page.waitForTimeout(sel === steps[1] ? 900 : 300); }
             await page.evaluate(() => window.scrollTo(0, 0));
             await check(page, w, `${pid} rounds (a hole) @${w}`);
+            // the yardages from a hole, and back to it
+            await click('.bk-yards');
+            await page.waitForTimeout(150);
+            if (!(await page.$('.wy-t')) || (await page.textContent('#view-rounds .back')).trim() !== 'Hole 1') add('console errors', 'the yardages didn’t open from a hole', `${pid} rounds @${w}`);
+            await check(page, w, `${pid} rounds (yardages from a hole) @${w}`);
+            await click('#view-rounds .back');
+            await page.waitForTimeout(150);
+            if (!(await page.$('.bk-page'))) add('console errors', 'the yardages didn’t go back to the hole', `${pid} rounds @${w}`);
           }
         }
         await ctx.close();
