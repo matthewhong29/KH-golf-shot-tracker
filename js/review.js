@@ -74,8 +74,10 @@
   }
   // The markup for one frame: an SVG of the shapes, plus number pins and labels for the page to place
   // (in percent of the frame, so they stay a readable size on any screen; at: which way from the point).
+  // u: how many of the frame's pixels a line's width goes by, for a picture that's zoomed (the swing
+  // videos); a 360-pixel frame's otherwise.
   function markup(frame) {
-    var w = frame.w, h = frame.h, u = w / 360, marks = frame.marks || [], pins = [];
+    var w = frame.w, h = frame.h, u = frame.u || w / 360, marks = frame.marks || [], pins = [];
     var body = marks.map(function (m) {
       var kind = KINDS[m.kind] ? m.kind : 'ref';
       var s = shape(m, u);

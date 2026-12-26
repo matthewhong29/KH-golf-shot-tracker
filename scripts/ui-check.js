@@ -2,8 +2,8 @@
 // Checks the page against the design's rules in a browser: every player and every tab, at 320 and
 // 390 px (a phone) and 1280 px (a computer), with the goals card and its edit form, every club's shot
 // shape, a session's page,
-// a range plan walked through, everyone's yardages in the wind, a hole of a round, a game together and
-// shots from photos. It fails on errors in the console, sideways scrolling,
+// a range plan walked through, a swing video opened, drawn on, kept and compared, everyone's yardages in
+// the wind, a hole of a round, a game together and shots from photos. It fails on errors in the console, sideways scrolling,
 // visible text under 16px (chart labels included), tap targets under 44px tall or 24px wide (inline
 // links in a sentence excepted), and text under WCAG AA contrast (4.5:1, or 3:1 for large text;
 // switched-off buttons excepted). Needs Playwright (preinstalled in Claude's cloud sessions).
@@ -34,7 +34,7 @@ const BLOCKED = /fonts\.googleapis\.com|fonts\.gstatic\.com|i\.ytimg\.com|youtub
 
 // Runs in the page: what breaks the rules on screen now.
 function audit(W) {
-  const out = { scroll: 0, overflow: [], small: [], taps: [], contrast: [] };
+  const out = { scroll: 0, overflow: [], off: [], small: [], taps: [], contrast: [] };
   const shown = (el) => {
     if (!el.getClientRects().length || el.closest('[hidden]')) return false;
     const s = getComputedStyle(el), b = el.getBoundingClientRect();
@@ -61,6 +61,7 @@ function audit(W) {
       const p = el.parentElement && el.parentElement.getBoundingClientRect();
       if (p && (p.right > W + 1 || p.left < -1) && el.parentElement !== document.body) continue; // the outermost only
       out.overflow.push(`${name(el)} (${Math.round(b.left)}–${Math.round(b.right)}px)`);
+      if (el.closest('.fv')) out.off.push([name(el), `${Math.round(b.left)}–${Math.round(b.right)}px`]); // (a window over the page never scrolls it)
     }
   }
   for (const el of all) {
@@ -116,6 +117,7 @@ function audit(W) {
   async function check(page, w, where) {
     const r = await page.evaluate(audit, w);
     if (r.scroll > 1) add('sideways scroll', `the page is ${r.scroll}px wider than the screen${r.overflow.length ? ': ' + r.overflow.slice(0, 2).join(', ') : ''}`, where);
+    r.off.forEach((x) => add('off the edge of the screen', x[0], where, x[1]));
     r.small.forEach((x) => add('text under 16px', x[0], where, x[1]));
     r.taps.forEach((x) => add('tap targets under 44px', x[0], where, x[1]));
     r.contrast.forEach((x) => add('contrast under AA', x[0], where, x[1]));
@@ -241,6 +243,61 @@ function audit(W) {
               await check(page, w, `${pid} tips (range plan: finished) @${w}`);
               await click('[data-action="pl-close"]');
             } else add('console errors', 'there’s no range plan to open', `${pid} tips @${w}`);
+          }
+          // the swings: the card, and (the first player) the made-up video opened, its tempo, the lines,
+          // each sheet, two swings kept from it and put side by side, and a video that won't open
+          if (tab === 'tips') {
+            const where = (what) => `${pid} tips (swing${what ? ': ' + what : ''}) @${w}`, look = async (what, ms = 200) => { await page.waitForTimeout(ms); await check(page, w, where(what)); }, bad = (what) => add('console errors', what, where(''));
+            const act = (name, v) => click(`#fv [data-action="${name}"]${v === undefined ? '' : `[data-v="${v}"]`}`), film = path.join(ROOT, 'tests', 'fixtures', 'swing.mp4');
+            await click('[data-action="practice-view"][data-view="swing"]');
+            await look('');
+            if (pid === PLAYERS[0] && await page.$('#fvFile')) {
+              const ready = () => page.waitForFunction(() => { const s = document.querySelector('#fvSay'); return s && document.querySelector('.fv.ready') && !/Listening|Looking for/.test(s.textContent); }, null, { timeout: 15000 });
+              const mark = async (k, frame) => { await ready(); await page.evaluate((n) => { const d = n - document.querySelector('#fvBar').getAttribute('aria-valuenow'); for (let i = 0; i < Math.abs(d); i++) document.querySelector(`#fv [data-action="fv-step"][data-v="${d < 0 ? -1 : 1}"]`).click(); }, frame); await act('fv-mom', k); };
+              const keep = async (club) => { await click('#fvKeepBtn'); await page.selectOption('#fvClub', club); await act('fv-save'); await page.waitForFunction(() => /Kept/.test(document.querySelector('#fvKeepBtn').textContent), null, { timeout: 8000 }); };
+              // and on a phone turned on its side
+              const turned = async (what) => { if (w !== 390) return; await page.setViewportSize({ width: 844, height: 390 }); await page.waitForTimeout(300); await check(page, 844, `${where(what)}, turned on its side`); await page.setViewportSize({ width: w, height: 844 }); await page.waitForTimeout(150); };
+              const shut = async () => { await act('fv-close'); await page.waitForSelector('#fv', { state: 'detached', timeout: 5000 }); };
+              try {
+                await page.setInputFiles('#fvFile', film);
+                await ready();
+                await look('a video opened');
+                for (const [k, f] of [['hit', 65], ['top', 57], ['start', 33]]) await mark(k, f);
+                await look('its tempo'); await turned('its tempo');
+                if ((await page.textContent('.fv-tempo strong')) !== '3 to 1') bad('the made-up swing’s tempo isn’t 3 to 1');
+                await act('fv-sheet', 'tempo'); await look('the tempo sheet'); await click('.fv-sheet .fv-x');
+                await act('fv-mode', 'lines'); await look('lines');
+                await act('fv-sheet', 'check'); await look('what to check');
+                await act('fv-check', 'hips'); await look('a check’s lines'); await act('fv-cap');
+                await act('fv-tool', 'angle');
+                const v = await page.locator('#fvView').boundingBox(), at = [v.x + v.width / 2, v.y + v.height / 2];
+                await page.mouse.move(at[0], at[1] + 40); await page.mouse.down(); await page.mouse.move(at[0] + 60, at[1] - 10, { steps: 4 }); await page.mouse.up();
+                await look('an angle'); await turned('an angle');
+                if (!(await page.$('.fv-deg'))) bad('an angle drawn doesn’t say its degrees');
+                await click('#fvKeepBtn'); await look('keeping it'); await click('.fv-sheet .fv-x');
+                await act('fv-mode', 'time');
+                await keep('PW');
+                await act('fv-sheet', 'tempo'); await act('fv-another');
+                for (const [k, f] of [['hit', 200], ['top', 190], ['start', 162]]) await mark(k, f);
+                await act('fv-close'); await look('leaving without keeping it');
+                await click('.fv-sheet .fv-x');
+                await keep('7i');
+                await shut();
+                await look('two kept');
+                await click('[data-action="duo-open"]');
+                await page.waitForFunction(() => document.querySelectorAll('#fv .fv-wait').length === 2 && [...document.querySelectorAll('#fv .fv-wait')].every((x) => x.hidden), null, { timeout: 15000 });
+                await look('side by side', 400); await turned('side by side');
+                await act('duo-how', 'real'); await look('side by side, at real speed');
+                await act('duo-pic'); await page.waitForSelector('.fv-made', { timeout: 20000 }); await look('the picture');
+                await click('.fv-sheet .fv-x'); await shut();
+                await page.setInputFiles('#fvFile', { name: 'IMG_1.MOV', mimeType: 'video/quicktime', buffer: Buffer.from('not a film') });
+                await page.waitForSelector('.fv.dead', { timeout: 8000 });
+                await look('one that won’t open');
+                await shut();
+              } catch (e) { bad(`the swing video: ${e.message.split('\n')[0]}`); await page.evaluate(() => { const f = document.querySelector('#fv [data-action="fv-close"]'); if (f) f.click(); }); await page.waitForTimeout(300); await click('#fv [data-action="fv-drop"]'); }
+            }
+            await click('[data-action="practice-view"][data-view="range"]');
+            await page.waitForTimeout(150);
           }
           // a game together on one hole (a par 3): whose turn it is, the hole, its scores and the game over
           if (tab === 'game') {
