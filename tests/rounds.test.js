@@ -321,7 +321,7 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
       c.name + ': the card’s handicap row, every number from 1 to 18 once, odd on the front and even on the back');
   });
   const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'app.js'), 'utf8');
-  ok(/hcp: h\.hcp \}\)\);/.test(app) && /rating: rate\.rating, slope: rate\.slope/.test(app), 'a round on a listed course starts with its handicap row, and with the rating and slope from the setup');
+  ok(/BK\.courseHoles\(course, tee, s\.rounds, want\)/.test(app) && B.courseHoles(require('../js/courses.js').get('harding-park'), 'white', [])[0].hcp === 13 && /rating: rate\.rating, slope: rate\.slope/.test(app), 'a round on a listed course starts with its handicap row, and with the rating and slope from the setup');
 }
 
 // ----- The courses' ratings: the USGA's numbers on the course list, and each nine's own -----
@@ -329,8 +329,8 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
   section('Rounds: the courses’ course ratings and slopes (the USGA’s), and each nine’s own');
   const GC = require('../js/courses.js'), HP = GC.get('harding-park'), blue = HP.tees.find((t) => t.id === 'blue'), white = HP.tees.find((t) => t.id === 'white');
   const nums = (t) => [t.id, t.rating, t.slope, t.nines.front.rating, t.nines.front.slope, t.nines.back.rating, t.nines.back.slope];
-  eq(HP.tees.map(nums), [['blue', 73.5, 131, 36.6, 131, 36.9, 131], ['white', 71.2, 127, 35.6, 126, 35.6, 128]],
-    'Harding Park: the USGA’s men’s numbers for the Blue and White tees, for the 18 holes and each nine (as Matthew sent them on Dec 5, 2026)');
+  eq(HP.tees.map(nums), [['blue', 73.5, 131, 36.6, 131, 36.9, 131], ['white', 71.2, 127, 35.6, 126, 35.6, 128], ['red', 67.7, 122, 34.2, 123, 33.5, 121], ['gold', 65.5, 116, 32.8, 116, 32.7, 116]],
+    'Harding Park: the USGA’s men’s numbers for every set of tees, for the 18 holes and each nine (as Matthew sent them on Dec 5, 2026)');
   GC.list.forEach((c) => c.tees.filter((t) => t.rating != null || t.slope != null || t.nines != null).forEach((t) => {
     ok(B.okRating(t.rating) && B.okSlope(t.slope) && (!t.nines || B.ninesAddUp(t.rating, t.slope, t.nines)),
       `${c.name}, ${t.name} tees: a rating and slope that make sense, and nines that add up to them (the ratings to the rating, the slopes’ average to the slope)`);
@@ -487,4 +487,50 @@ section('Rounds: review fixes (the index’s caps, paired nines, saved rounds, G
   ok(/Math\.min\(C\.isNum\(t\.yds\) \? t\.yds : 230, F\.yds\)/.test(app), 'a drive past the drawing’s 320 yds sits at its top');
   ok(/p\.chart \? '<span class="bk-cy-c">chart<\/span>' : ''/.test(app), 'Range says when the number is the yardage chart’s');
   ok(/held to \$\{bkIdx\(H\.index\)\} by the \$\{H\.cap\.kind\} cap/.test(app), 'a capped index says what it would have been and why');
+}
+
+// ----- The courses with only a scorecard, for the stat book -----
+{
+  section('Rounds: Sharp Park, Lincoln Park, Poplar Creek and Crystal Springs, from their scorecards');
+  const GC = require('../js/courses.js'), sum = (xs) => xs.reduce((a, v) => a + v, 0);
+  // what each card says its nines and its total are, for every set of tees, and its par
+  const SAYS = {
+    'sharp-park': [72, { Blue: [3083, 3307, 6390], White: [2955, 3170, 6125], Red: [2743, 2900, 5643], Gold: [2484, 2603, 5087] }],
+    'lincoln-park': [68, { Blue: [2507, 2639, 5146], White: [2390, 2558, 4948], Red: [2279, 2453, 4732] }],
+    'poplar-creek': [70, { Black: [2988, 3081, 6069], Gold: [2749, 2825, 5574], Silver: [2577, 2579, 5156], Yellow: [2348, 2345, 4693] }],
+    'crystal-springs': [72, { Blue: [3396, 3154, 6550], White: [3203, 2980, 6183], Gold: [2948, 2718, 5666], Red: [2802, 2494, 5296] }]
+  };
+  eq(GC.cards.map((c) => c.id), Object.keys(SAYS), 'four courses with a scorecard and no map');
+  GC.cards.forEach((c) => {
+    const [par, tees] = SAYS[c.id], out = {};
+    c.tees.forEach((t) => { const y = c.holes.map((h) => h.yds[t.id]); out[t.name] = [sum(y.slice(0, 9)), sum(y.slice(9)), t.yds]; });
+    eq([GC.par(c), out], [par, tees], `${c.name}: par ${par}, and every set of tees adds up to the card’s nines and total`);
+    eq([c.holes.map((h) => h.n), c.holes.map((h) => h.hcp).sort((a, b) => a - b), c.holes.every((h) => h.par >= 3 && h.par <= 5)], [Array.from({ length: 18 }, (x, i) => i + 1), Array.from({ length: 18 }, (x, i) => i + 1), true],
+      `${c.name}: holes 1 to 18, a handicap row that uses 1 to 18 once each, and pars of 3 to 5`);
+    ok(c.holes.every((h) => c.tees.every((t) => h.yds[t.id] >= 70 && h.yds[t.id] <= 600)) && c.tees.every((t, i) => !i || t.yds < c.tees[i - 1].yds), `${c.name}: every hole 70 to 600 yds, the longest tees first`);
+    ok(c.by && c.place && c.sources.length >= 2 && c.sources.every((x) => x.title && /^https:\/\//.test(x.url)), `${c.name}: says whose card it is, and lists its sources`);
+    eq(c.tees.filter((t) => t.rating != null || t.slope != null || t.nines).length, 0, `${c.name}: no course rating or slope (those come only from the USGA’s database)`);
+  });
+  eq([GC.get('sharp-park'), GC.list.length, GC.card('sharp-park').name, GC.card('harding-park') === GC.get('harding-park'), GC.card('nowhere')], [null, 2, 'Sharp Park', true, null],
+    'the game sees only the courses with a map; the stat book finds either kind');
+
+  // a round there starts with the card's numbers, and with what he changed on his last one
+  const SP = GC.card('sharp-park');
+  const start = (tee, rounds, want) => B.courseHoles(SP, tee, rounds, want);
+  eq([start('white', []).map((h) => h.yds), start('white', [], (n) => n >= 17)], [SP.holes.map((h) => h.yds.white), [{ n: 17, par: 4, yds: 319, hcp: 15 }, { n: 18, par: 5, yds: 483, hcp: 13 }]], 'a first round: the card’s numbers, on the holes he’s playing');
+  const mk = (date, tee, change) => { const r = B.newRound({ date, seq: 1, salt: 'aaaa', course: 'sharp-park', name: 'Sharp Park', tee, holes: start(tee, []) }); change && change((n) => r.cards[n - 1]); return r; };
+  const def = (n, tee) => { const h = SP.holes[n - 1]; return { par: h.par, yds: h.yds[tee], hcp: h.hcp }; };
+  const w1 = mk('2026-12-01', 'white', (c) => { c(1).yds = 345; B.fixHole(c(1), def(1, 'white')); B.setPar(c(9), 4); c(9).hcp = 12; B.fixHole(c(9), def(9, 'white')); });
+  eq([w1.cards[0].fix, w1.cards[8].fix, 'fix' in w1.cards[1]], [['yds'], ['par', 'hcp'], false], 'a hole remembers which of its numbers he changed');
+  const w2 = start('white', [w1]), b2 = start('blue', [w1]);
+  eq([w2[0], w2[8], w2[1]], [{ n: 1, par: 4, yds: 345, hcp: 6, fix: ['yds'] }, { n: 9, par: 4, yds: 455, hcp: 12, fix: ['par', 'hcp'] }, { n: 2, par: 4, yds: 319, hcp: 16 }], 'his next round from the same tees starts with them');
+  eq([b2[0], b2[8]], [{ n: 1, par: 4, yds: 362, hcp: 6 }, { n: 9, par: 4, yds: 471, hcp: 12, fix: ['par', 'hcp'] }], 'from other tees, his par and handicap but the card’s yardage');
+  const nr = B.newRound({ date: '2026-12-08', course: 'sharp-park', name: 'Sharp Park', tee: 'white', holes: w2 });
+  nr.cards[0].yds = 353; B.fixHole(nr.cards[0], def(1, 'white'));
+  eq([nr.cards[8].fix, 'fix' in nr.cards[0], start('white', [w1, nr])[0]], [['par', 'hcp'], false, { n: 1, par: 4, yds: 353, hcp: 6 }], 'the new round keeps them; changed back to the card’s, it follows the card again');
+  const w = [], bad = Object.assign({}, nr, { cards: [Object.assign({}, nr.cards[0], { fix: ['length'] })] });
+  eq([B.check(nr, w), w, B.check(bad).length, B.cleanRound(nr).cards[8].fix], [[], [], 1, ['par', 'hcp']], 'the data file keeps them, and the check knows them');
+  const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'app.js'), 'utf8');
+  ok(/COURSES\.list\.concat\(COURSES\.cards\)/.test(app) && /holes = BK\.courseHoles\(course, tee, s\.rounds, want\);/.test(app) && (app.match(/bkFixed\(c, r\)/g) || []).length >= 4,
+    'the setup lists both kinds of course, and a change to a hole’s par, yardage or handicap is remembered');
 }

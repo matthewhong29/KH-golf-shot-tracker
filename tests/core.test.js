@@ -849,24 +849,35 @@ eq(HP.holes.map((h) => h.par), [4, 4, 3, 5, 4, 4, 4, 3, 5, 5, 3, 5, 4, 4, 4, 4, 
 eq([CO.par(HP), CO.par(HP, [1, 2, 3, 4, 5, 6, 7, 8, 9]), CO.par(HP, [10, 11, 12, 13, 14, 15, 16, 17, 18])], [72, 36, 36], 'par 72: 36 out, 36 in');
 eq(HP.holes.map((h) => h.yds.blue), [395, 430, 165, 580, 395, 440, 335, 200, 495, 550, 185, 480, 405, 440, 405, 330, 175, 440], 'Blue yardages (Offcourse)');
 eq(HP.holes.map((h) => h.yds.white), [375, 400, 155, 540, 365, 390, 325, 190, 475, 530, 155, 450, 375, 410, 375, 310, 165, 420], 'White yardages (GolfPass)');
+eq(HP.holes.map((h) => h.yds.red), [345, 360, 135, 500, 335, 350, 305, 170, 455, 500, 125, 410, 365, 370, 345, 280, 125, 400], 'Red yardages (GolfPass and Greenskeeper.org)');
+eq(HP.holes.map((h) => h.yds.gold), [305, 320, 125, 460, 305, 310, 275, 150, 425, 470, 105, 380, 335, 350, 325, 250, 105, 380], 'Gold yardages (Greenskeeper.org)');
+eq(HP.tees.map((t) => t.yds), [6845, 6405, 5875, 5375], 'four sets of tees, the longest first');
 HP.tees.forEach((t) => eq(HP.holes.reduce((s, h) => s + h.yds[t.id], 0), t.yds, `${t.name} tees add up to ${t.yds}`));
-ok(HP.holes.every((h) => h.yds.blue >= h.yds.white), 'every Blue tee is behind the White one');
+ok(HP.holes.every((h) => h.yds.blue >= h.yds.white && h.yds.white >= h.yds.red && h.yds.red >= h.yds.gold), 'every Blue tee is behind the White one, White behind Red and Red behind Gold');
 ok(HP.sources.length >= 2 && HP.sources.every((s) => /^https:\/\//.test(s.url) && s.title), 'sources listed');
 ok(HP.holes.every((h) => h.note && h.note.length <= 140), 'every hole has a short note');
 
 section('Game: the holes on the ground (OpenStreetMap)');
 const MAP = HP.map;
 ok(MAP && MAP.boundary.length > 20 && MAP.greens.length > 18 && MAP.trees.length > 500, 'the course map is loaded: the boundary, the golf features and the trees');
+// How far a tee is from its green the way the hole is played: along the line of play, or from a
+// tee well beside it straight to where a 200-yd drive comes down on the line, then along it.
+const teeYds = (H) => {
+  const st = GG.toHole(H, H.start.x, H.start.z), s1 = Math.min(H.L, st.s + 200);
+  return Math.abs(st.lat) > 14 ? GG.dist(H.start, H.at(s1)) + H.L - s1 : st.g;
+};
 const offCard = [];
 let badTee = 0, badGreen = 0, badPin = 0;
 HP.holes.forEach((h) => HP.tees.forEach((t) => {
-  const H = GG.buildHole(HP, h.n, t.id), st = GG.toHole(H, H.start.x, H.start.z), pin = GG.pinFor(H, 99);
-  if (Math.abs(st.g - h.yds[t.id]) > 12) offCard.push(`${h.n} ${t.id}: ${Math.round(st.g)}`);
+  const H = GG.buildHole(HP, h.n, t.id), pin = GG.pinFor(H, 99);
+  if (Math.abs(teeYds(H) - h.yds[t.id]) > 12) offCard.push(`${h.n} ${t.id}: ${Math.round(teeYds(H))}`);
   if (GG.lieAt(H, H.start.x, H.start.z) !== 'fairway') badTee++;
   if (GG.lieAt(H, H.green.x, H.green.z) !== 'green') badGreen++;
   if (GG.lieAt(H, pin.x, pin.z) !== 'green') badPin++;
 }));
-eq([offCard, badTee, badGreen, badPin], [[], 0, 0, 0], 'every tee is within 12 yds of its scorecard yardage along the line of play and stands on a tee box; every green and pin is on its green');
+eq([offCard, badTee, badGreen, badPin], [[], 0, 0, 0], 'every tee is within 12 yds of its scorecard yardage as the hole is played and stands on a tee box; every green and pin is on its green');
+ok(HP.holes.every((h) => ['red', 'gold'].every((t) => MAP.holes[h.n].tees[t].box != null)), 'every Red and Gold tee stands on a tee box the map has');
+eq([MAP.holes[18].tees.red.box, MAP.holes[18].tees.gold.box], [39, 38], '18: Red and Gold on the boxes up the peninsula (at their yardage on the line, Gold would stand in the lake)');
 const usedGreens = new Set();
 let sharedGreens = 0;
 HP.holes.forEach((h) => { const gi = MAP.holes[h.n].green; if (gi != null) { if (usedGreens.has(gi)) sharedGreens++; usedGreens.add(gi); } });
@@ -980,15 +991,26 @@ ok(CO.list.every((c) => CO.FILES[c.id] && CO.FILES[c.id].length === 2 && CO.FILE
 eq([CO.list.map((c) => c.id), EW.holes.map((h) => h.n)], [['harding-park', 'edgewood-tahoe'], Array.from({ length: 18 }, (_, i) => i + 1)], 'two courses; Edgewood’s holes 1–18 in order');
 eq(EW.holes.map((h) => h.par), [4, 4, 5, 5, 3, 4, 3, 4, 4, 4, 4, 3, 4, 4, 4, 5, 3, 5], 'pars from the scorecard (OSM has the 17th, a par 3, as a par 4)');
 eq([CO.par(EW), CO.par(EW, [1, 2, 3, 4, 5, 6, 7, 8, 9])], [72, 36], 'par 72: 36 out, 36 in');
+eq(EW.holes.map((h) => h.yds.red), [343, 322, 413, 378, 107, 309, 112, 325, 342, 353, 259, 127, 315, 334, 309, 451, 107, 437], 'Edgewood: Red yardages (GolfPass and Greenskeeper.org)');
 EW.tees.forEach((t) => eq(EW.holes.reduce((a, h) => a + h.yds[t.id], 0), t.yds, `Edgewood: ${t.name} tees add up to ${t.yds}`));
-ok(EW.holes.every((h) => h.yds.blue >= h.yds.white && h.note && h.note.length <= 150) && EW.sources.every((x) => /^https:\/\//.test(x.url) && x.title), 'every Blue tee behind the White, a short note on every hole, sources listed');
+ok(EW.holes.every((h) => h.yds.blue >= h.yds.white && h.yds.white >= h.yds.red && h.note && h.note.length <= 150) && EW.sources.every((x) => /^https:\/\//.test(x.url) && x.title), 'every Blue tee behind the White, every White behind the Red, a short note on every hole, sources listed');
 const ewBad = [];
 EW.holes.forEach((h) => EW.tees.forEach((t) => {
-  const H = GG.buildHole(EW, h.n, t.id), st = GG.toHole(H, H.start.x, H.start.z), pin = GG.pinFor(H, 99);
-  if (Math.abs(st.g - h.yds[t.id]) > 12) ewBad.push(`${h.n} ${t.id} at ${Math.round(st.g)}`);
+  const H = GG.buildHole(EW, h.n, t.id), pin = GG.pinFor(H, 99);
+  if (Math.abs(teeYds(H) - h.yds[t.id]) > 12) ewBad.push(`${h.n} ${t.id} at ${Math.round(teeYds(H))}`);
   if (GG.lieAt(H, H.start.x, H.start.z) !== 'fairway' || GG.lieAt(H, H.green.x, H.green.z) !== 'green' || GG.lieAt(H, pin.x, pin.z) !== 'green') ewBad.push(`${h.n} ${t.id}: tee, green or pin`);
 }));
 eq(ewBad, [], 'Edgewood: every tee within 12 yds of its yardage on a tee box, every green and pin on its green');
+// The trees' places are made up, so none may stand in the way of a straight tee shot, from any tees.
+const inTheWay = [];
+[HP, EW].forEach((c) => c.tees.forEach((t) => c.holes.filter((h) => h.par > 3).forEach((h) => {
+  const H = GG.buildHole(c, h.n, t.id);
+  [110, 140, 170, 200].forEach((d) => {
+    const shot = { club: '7i', carry_yds: d * 0.94, total_yds: d, offline_ft: 0, landing_deg: 42, launch_deg: 18 };
+    if (GG.playShot(H, { x: H.start.x, z: H.start.z, lie: 'tee' }, GG.planAim(H, d * (H.air || 1), 0), shot, { rnd: () => 0.5 }).result === 'tree') inTheWay.push(`${c.name} ${h.n} ${t.id}, ${d} yds`);
+  });
+})));
+eq(inTheWay, [], 'no tree in the way of a straight tee shot of 110 to 200 yds, from any tees on either course');
 const ewG = new Set(EW.holes.map((h) => EM.holes[h.n].green));
 eq([ewG.size, ewG.has(null), EM.treeKind, EM.ponds.length > 0, EM.fairwaysBuilt.length], [18, false, 'pine', true, 2], 'each hole its own mapped green; pines; ponds; fairways built for the two holes OSM has none for');
 // Lake Tahoe down the west side, past the beach: water beyond the boundary there, out of bounds elsewhere.

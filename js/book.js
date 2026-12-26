@@ -53,12 +53,13 @@
   function idSalt() { return (Math.random().toString(36) + '0000').slice(2, 6); }
   // o.rating and o.slope: the tees' course rating and slope for 18 holes, from the scorecard, for
   // the handicap (both or neither); o.nines: each nine's own ({ front, back }, each { rating,
-  // slope }), kept only with them; each hole's hcp: its line on the card's handicap row.
+  // slope }), kept only with them; each hole's hcp: its line on the card's handicap row, and fix:
+  // its numbers he changed from the course list's (see fixHole).
   function newRound(o) {
     var d = o.date || '';
     var r = {
       v: 2, id: 'r-' + d.replace(/-/g, '') + '-' + (o.seq || 1) + '-' + (o.salt || idSalt()), date: d, course: o.course || null, name: o.name || 'A course', tee: o.tee || null, teeName: o.teeName || '',
-      cards: (o.holes || []).map(function (h) { var c = { n: h.n, par: h.par, yds: isNum(h.yds) ? h.yds : null }; if (okHcp(h.hcp)) c.hcp = h.hcp; return c; }), idx: 0, done: false
+      cards: (o.holes || []).map(function (h) { var c = { n: h.n, par: h.par, yds: isNum(h.yds) ? h.yds : null }; if (okHcp(h.hcp)) c.hcp = h.hcp; if (Array.isArray(h.fix) && h.fix.length) c.fix = h.fix.slice(); return c; }), idx: 0, done: false
     };
     if (okRating(o.rating) && okSlope(o.slope)) { r.rating = o.rating; r.slope = o.slope; var nn = ninesOf(o.nines); if (nn) r.nines = nn; }
     return r;
@@ -128,6 +129,36 @@
     c.par = par;
     c.extra = Math.max(n0(c.extra), 3 - par);
     return c;
+  }
+
+  // A course from the list (js/courses.js) whose card in his hand says something else: he changes
+  // the hole's par, yardage or handicap, and c.fix says which of them are his (def: the listed
+  // hole, { par, yds, hcp }), so his next round there starts with them. Changed back, it's the
+  // list's again, and follows the list if the list is put right later.
+  var FIX = ['par', 'yds', 'hcp'];
+  function fixHole(c, def) {
+    var f = FIX.filter(function (k) { return (c[k] == null ? null : c[k]) !== (def[k] == null ? null : def[k]); });
+    if (f.length) c.fix = f; else delete c.fix;
+    return c;
+  }
+  // The holes of a listed course to start a round on (want(n) picks them), from its scorecard,
+  // with what he changed on his last round there with that hole: a par or a handicap from any
+  // tees, a yardage from the same ones. → [{ n, par, yds, hcp, fix? }]
+  function courseHoles(course, tee, rounds, want) {
+    var past = (rounds || []).filter(function (r) { return r && r.course === course.id && Array.isArray(r.cards); }).sort(function (a, b) { return byDateId(b, a); });
+    return course.holes.filter(function (h) { return !want || want(h.n); }).map(function (h) {
+      var def = { par: h.par, yds: isNum(h.yds[tee]) ? h.yds[tee] : null, hcp: h.hcp }, out = { n: h.n, par: def.par, yds: def.yds, hcp: def.hcp };
+      FIX.forEach(function (k) {
+        for (var i = 0; i < past.length; i++) {
+          if (k === 'yds' && past[i].tee !== tee) continue;
+          var c = past[i].cards.filter(function (x) { return x && x.n === h.n; })[0];
+          if (!c) continue;
+          if (Array.isArray(c.fix) && c.fix.indexOf(k) >= 0) out[k] = c[k] == null ? null : c[k];
+          return;
+        }
+      });
+      return fixHole(out, def);
+    });
   }
 
   // The approach's yardage: what he set, or else what the card works out: the hole's yardage on
@@ -583,6 +614,7 @@
       if (c.score != null && !(Number.isInteger(c.score) && c.score >= 1 && c.score <= 20)) errs.push(w + 'score should be 1 to 20');
       if (c.extra != null && !(Number.isInteger(c.extra) && c.extra >= 3 - c.par && c.extra <= 9)) errs.push(w + 'extra full shots should be ' + (3 - c.par) + ' to 9');
       if (c.hcp != null && !okHcp(c.hcp)) errs.push(w + 'hcp (the card’s handicap row) should be 1 to 18');
+      if (c.fix != null && !(Array.isArray(c.fix) && c.fix.length && c.fix.every(function (k) { return FIX.indexOf(k) >= 0; }))) errs.push(w + 'fix lists the numbers he changed from the course list’s: par, yds or hcp');
       var p = holeParts(c);
       if (p.done && p.full < 1) errs.push(w + 'the score is less than the putts, chips, bunker shots and penalties marked');
       if (c.tee && c.tee.to && !/^(fairway|left|right|short)$/.test(c.tee.to)) errs.push(w + 'the drive went ' + c.tee.to + '?');
@@ -722,7 +754,7 @@
     return out;
   }
 
-  return { FAIRWAY: FAIRWAY, MISS: MISS, SIDE_AT: SIDE_AT, PART_NAMES: PART_NAMES, driveZone: driveZone, greenZone: greenZone, missParts: missParts, newRound: newRound,
+  return { FAIRWAY: FAIRWAY, MISS: MISS, SIDE_AT: SIDE_AT, PART_NAMES: PART_NAMES, driveZone: driveZone, greenZone: greenZone, missParts: missParts, newRound: newRound, fixHole: fixHole, courseHoles: courseHoles,
     autoScore: autoScore, scoreOf: scoreOf, appYds: appYds, teePen: teePen, setTeePen: setTeePen, setSec: setSec, setPar: setPar, holeParts: holeParts, stats: stats, weakness: weakness, callouts: callouts, check: check, pct: pct,
     cleanRound: cleanRound, okRound: okRound, mergeRounds: mergeRounds, applyRounds: applyRounds,
     HCP: HCP, HCP_TABLE: HCP_TABLE, okRating: okRating, okSlope: okSlope, okHcp: okHcp, okNine: okNine, ninesAddUp: ninesAddUp, teeRate: teeRate, nineRate: nineRate,

@@ -388,6 +388,12 @@ function audit(W) {
             await click('#view-rounds .back');
             await page.waitForTimeout(150);
             if (!(await page.$('.bk-page'))) add('console errors', 'the yardages didn’t go back to the hole', `${pid} rounds @${w}`);
+            // a course with only a scorecard: the setup, and a hole with its numbers open to change
+            for (const sel of ['[data-action="bk-home"]', '[data-action="bk-new"]', '[data-action="bk-set"][data-k="course"][data-v="sharp-park"]']) { await click(sel); await page.waitForTimeout(150); }
+            await check(page, w, `${pid} rounds (setup at Sharp Park) @${w}`);
+            for (const sel of ['[data-action="bk-start"]', '[data-action="bk-fix"]']) { await click(sel); await page.waitForTimeout(150); }
+            if (!(await page.$('.bk-fix [data-input="bk-hyds"]'))) add('console errors', 'a hole’s numbers didn’t open to change', `${pid} rounds @${w}`);
+            await check(page, w, `${pid} rounds (a hole’s numbers) @${w}`);
           }
         }
         await ctx.close();

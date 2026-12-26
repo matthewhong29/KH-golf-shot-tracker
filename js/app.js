@@ -112,7 +112,7 @@
       game: { setup: false, card: false, dir: null, tg: null },
       plan: { open: false, hole: 1, club: null, off: 0 },
       trip: { open: going, done: null, ending: false },
-      book: { setup: false, open: null, set: null, home: false, kept: null, gps: false, yards: false },
+      book: { setup: false, open: null, set: null, home: false, kept: null, gps: false, yards: false, fix: false },
       goalsEdit: false, goalsAll: false, goalSrc: 'me', practiceClub: null, check: {}, practiceView: 'range', rvFrame: {}, rvMarks: true,
       sessionsView: 'list', sessionId: null, newSession: false, addMode: null, editNotes: false,
       entry: { club: null, other: false, swing: '', target: null, dir: { curve_ft: null, offline_ft: null } },
@@ -9771,16 +9771,19 @@
   // ----- The handicap: the tees' rating and slope, and an index from his rounds (BK.handicap) -----
   function bkIdx(v) { return v < 0 ? '+' + (-v).toFixed(1) : v.toFixed(1); }
   function bkMonDay(iso) { const p = dateParts(iso); return p ? `${p.mon} ${p.day}` : iso; }
+  // A course on the list: one on the game's map, or one with only its scorecard (COURSES.card).
+  function bkCourse(id) { return id && COURSES ? COURSES.card(id) : null; }
   // A listed course's tees with their rating and slope (the USGA's men's numbers, in
   // js/courses.js), or null when they have none.
   function bkTeeRate(courseId, tee) {
-    const c = courseId && COURSES ? COURSES.get(courseId) : null, t = c ? c.tees.find((x) => x.id === tee) : null;
+    const c = bkCourse(courseId), t = c ? c.tees.find((x) => x.id === tee) : null;
     return t && BK.okRating(t.rating) && BK.okSlope(t.slope) ? t : null;
   }
   // Those tees' numbers when a rating and slope are the same (with each nine's own): BK.teeRate.
   function bkCardRate(courseId, tee, rating, slope) { return BK.teeRate(bkTeeRate(courseId, tee), rating, slope); }
-  // The tees picked in the setup, or the course's first when it hasn't those.
-  function bkTeeOf(course, tee) { return course.tees.some((t) => t.id === tee) ? tee : course.tees[0].id; }
+  // The tees picked in the setup, or when the course hasn't those, its White ones, or its second
+  // longest.
+  function bkTeeOf(course, tee) { return ([tee, 'white'].map((x) => course.tees.find((t) => t.id === x)).find(Boolean) || course.tees[1] || course.tees[0]).id; }
   // The rating and slope to start a round with: his last round on the same course and tees (a
   // course typed in: the same name), else the scorecard's in js/courses.js when it has them.
   function bkRateFrom(s, courseId, tee, name) {
@@ -9913,11 +9916,17 @@
   }
 
   // ----- Starting a round -----
-  // The setup's choices: the last round's course, tees and holes, then any picked just now.
+  // The setup's choices: the last round's course, tees and holes, then any picked just now. A
+  // course picked just now starts with the tees he last played there.
   function bkSet(s) {
-    const last = s.last || {}, out = { course: COURSES && COURSES.list.length ? COURSES.list[0].id : '', tee: 'white', holes: 'all', name: '', date: todayISO() };
+    const last = s.last || {}, now = ui.book.set || {}, out = { course: COURSES && COURSES.list.length ? COURSES.list[0].id : '', tee: 'white', holes: 'all', name: '', date: todayISO() };
     ['course', 'tee', 'holes', 'name'].forEach((k) => { if (typeof last[k] === 'string') out[k] = last[k]; });
-    return Object.assign(out, ui.book.set || {});
+    Object.assign(out, now);
+    if (now.course && !now.tee) {
+      const there = s.rounds.filter((r) => r.course === out.course && r.tee).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1))[0];
+      if (there) out.tee = there.tee;
+    }
+    return out;
   }
   // Courses he's typed in (not on the list), each with his latest round there, newest first.
   function bkTyped(s) {
@@ -9927,8 +9936,7 @@
     return out;
   }
   function bkSetupHtml(s) {
-    const set = bkSet(s), list = COURSES ? COURSES.list : [], course = set.course ? list.find((c) => c.id === set.course) : null;
-    const tee = course ? (course.tees.some((t) => t.id === set.tee) ? set.tee : course.tees[0].id) : null;
+    const set = bkSet(s), list = COURSES ? COURSES.list.concat(COURSES.cards) : [], course = bkCourse(set.course), tee = course ? bkTeeOf(course, set.tee) : null;
     const go = bkCur(s);
     return `<button class="back" data-action="bk-cancel">${icon('chevron')}Rounds</button>
       <h2 style="margin-top:6px">Start a round</h2>
@@ -9937,7 +9945,7 @@
         <div class="field"><span class="label" id="bkCourseL">Course</span><div class="chips" role="group" aria-labelledby="bkCourseL">
           ${list.map((c) => bkChip('course', c.id, esc(c.name), set.course)).join('')}${bkChip('course', '', 'Another course', course ? 'x' : '')}</div></div>
         ${course ? `<div class="field"><span class="label" id="bkTeeL">Tees</span><div class="chips" role="group" aria-labelledby="bkTeeL">${course.tees.map((x) => bkChip('tee', x.id, `${esc(x.name)} · ${x.yds.toLocaleString('en-US')} yds`, tee)).join('')}</div>
-          <p class="hint">Pars and yardages from the course’s scorecard.</p></div>`
+          <p class="hint">${course.by ? `${esc(course.place)}, par ${COURSES.par(course)}. Pars and yardages from <a href="${esc(course.sources[0].url)}" target="_blank" rel="noopener">${esc(course.by)}’s scorecard</a>: if the card you’re handed says something else, change it on the hole’s page.` : 'Pars and yardages from the course’s scorecard.'}</p></div>`
         : `${bkTyped(s).length ? `<div class="field"><span class="label" id="bkMineL">Courses you’ve played</span><div class="chips" role="group" aria-labelledby="bkMineL">${bkTyped(s).slice(0, 6).map((r) => `<button type="button" class="chip" data-action="bk-set" data-k="name" data-v="${esc(r.name)}" aria-pressed="${r.name.trim().toLowerCase() === String(set.name || '').trim().toLowerCase()}">${esc(r.name)}</button>`).join('')}</div></div>` : ''}
           <div class="field"><label for="bkName">Course name</label><input id="bkName" type="text" autocomplete="off" data-input="bk-name" value="${esc(set.name || '')}" placeholder="Where you’re playing"></div>
           <p class="hint">${bkTyped(s).length ? 'A course you’ve played before keeps its pars and yardages from your last round there. A new one starts' : 'Every hole starts'} as a par 4: set each one’s par, and its yardage and handicap (Hcp) if you like, on its page.</p>`}
@@ -9948,14 +9956,14 @@
       </div>`;
   }
   function bkStart() {
-    const s = bkState(), set = bkSet(s), course = set.course && COURSES ? COURSES.get(set.course) : null;
+    const s = bkState(), set = bkSet(s), course = bkCourse(set.course);
     let holes, name, tee = null, teeName = '';
     const want = (n) => (set.holes === 'front' ? n <= 9 : set.holes === 'back' ? n >= 10 : true);
     if (course) {
-      tee = course.tees.some((t) => t.id === set.tee) ? set.tee : course.tees[0].id;
+      tee = bkTeeOf(course, set.tee);
       teeName = course.tees.find((t) => t.id === tee).name;
       name = course.name;
-      holes = course.holes.filter((h) => want(h.n)).map((h) => ({ n: h.n, par: h.par, yds: h.yds[tee] || null, hcp: h.hcp }));
+      holes = BK.courseHoles(course, tee, s.rounds, want);
     } else {
       name = String(set.name || '').trim();
       if (!name) { toast('Type the course’s name'); const i = $('#bkName'); if (i) i.focus(); return; }
@@ -9984,6 +9992,7 @@
     ui.book.setup = false;
     ui.book.set = null;
     ui.book.home = false;
+    ui.book.fix = false;
     renderRounds();
     bkScroll();
   }
@@ -10017,9 +10026,7 @@
         </header>
         ${def && def.note ? `<p class="bk-hnote">${esc(def.note)}</p>` : ''}
         ${bkGpsHtml(r, c)}
-        ${course ? '' : `<div class="bk-setpar"><div class="chips bk-pars" role="group" aria-label="Par">${[3, 4, 5].map((p) => bkPick('bk-par', p, 'Par ' + p, c.par === p)).join('')}</div>
-          <label class="bk-hyds"><input type="number" inputmode="numeric" min="50" max="700" value="${C.isNum(c.yds) ? c.yds : ''}" placeholder="Yardage" data-input="bk-hyds" aria-label="The hole’s yardage"><span>yds</span></label>
-          <label class="bk-hyds bk-hhcp"><span>Hcp</span><input type="number" inputmode="numeric" min="1" max="18" value="${BK.okHcp(c.hcp) ? c.hcp : ''}" placeholder="–" data-input="bk-hhcp" aria-label="The hole’s handicap on the scorecard (1 is the hardest)"></label></div>`}
+        ${course ? '' : bkSetParHtml(c, bkCourse(r.course))}
         ${c.par >= 4 ? bkTeeHtml(r, c) : ''}
         ${c.par === 5 ? bkSecHtml(c) : ''}
         ${bkAppHtml(c, r)}
@@ -10037,6 +10044,24 @@
       </article>
       <div class="row-actions bk-end"><button class="btn small ${r.reopened ? 'primary' : 'ghost'}" data-action="bk-quit">${r.reopened ? `${icon('check')}<span>Done changing holes</span>` : 'End the round here'}</button></div>`;
   }
+  // The hole's par, yardage and handicap to set: there from the start on a course he typed in, and
+  // behind a button on a listed one without a map, for a hole that's different on the card in his
+  // hand (his next round there starts with it: BK.fixHole).
+  function bkSetParHtml(c, listed) {
+    const fields = `<div class="bk-setpar"><div class="chips bk-pars" role="group" aria-label="Par">${[3, 4, 5].map((p) => bkPick('bk-par', p, 'Par ' + p, c.par === p)).join('')}</div>
+          <label class="bk-hyds"><input type="number" inputmode="numeric" min="50" max="700" value="${C.isNum(c.yds) ? c.yds : ''}" placeholder="Yardage" data-input="bk-hyds" aria-label="The hole’s yardage"><span>yds</span></label>
+          <label class="bk-hyds bk-hhcp"><span>Hcp</span><input type="number" inputmode="numeric" min="1" max="18" value="${BK.okHcp(c.hcp) ? c.hcp : ''}" placeholder="–" data-input="bk-hhcp" aria-label="The hole’s handicap on the scorecard (1 is the hardest)"></label></div>`;
+    if (!listed) return fields;
+    const open = !!ui.book.fix;
+    return `<div class="bk-fix"><button type="button" class="btn small ghost" data-action="bk-fix" aria-expanded="${open}">${open ? `${icon('check')}<span>Done with the numbers</span>` : c.fix ? 'Your numbers for this hole' : 'Different on your card?'}</button>
+          ${open ? `<p class="bk-hint">From ${esc(listed.by)}’s scorecard. Change what your card says differently: your next round here starts with it.</p>${fields}` : ''}</div>`;
+  }
+  // The listed hole a card's numbers come from, for the round's tees (none on a typed-in course).
+  function bkListedHole(r, n) {
+    const course = bkCourse(r.course), h = course ? course.holes.find((x) => x.n === n) : null;
+    return h ? { par: h.par, yds: C.isNum(h.yds[r.tee]) ? h.yds[r.tee] : null, hcp: h.hcp } : null;
+  }
+  function bkFixed(c, r) { const def = bkListedHole(r, c.n); if (def) BK.fixHole(c, def); }
   function bkTeeHtml(r, c) {
     const t = c.tee || {}, clubs = bkClubs(), club = t.club || '', pen = BK.teePen(c) ? t.pen : null, sug = club ? null : bkTeeClub(r, c);
     const res = bkShotRes(t);
@@ -10501,6 +10526,7 @@
       const set = Object.assign(ui.book.set || {}, { [b.dataset.k]: b.dataset.v });
       // another course or tees: their own rating and slope (his last round's there)
       if (b.dataset.k !== 'holes') { delete set.rating; delete set.slope; delete set.rated; }
+      if (b.dataset.k === 'course') delete set.tee;   // back to the tees he last played there
       ui.book.set = set;
       renderRounds();
     },
@@ -10647,7 +10673,8 @@
         if (f === 'chips' || f === 'sand') c.set = Object.assign({}, c.set, { [f]: 1 });
       });
     },
-    'bk-par'(b) { bkEdit((c) => BK.setPar(c, +b.dataset.v)); },
+    'bk-par'(b) { bkEdit((c, r) => { BK.setPar(c, +b.dataset.v); bkFixed(c, r); }); },
+    'bk-fix'() { ui.book.fix = !ui.book.fix; renderRounds(); },
     'bk-hole'(b) { bkGo(+b.dataset.i); },
     'bk-go'(b) { bkGo(+b.dataset.i); },
     'bk-finish'() { bkFinish(false); },
@@ -11583,12 +11610,12 @@
     'bk-note'(el) { const s2 = bkState(), r = bkCur(s2); if (!r) return; r.cards[r.idx].note = el.value.slice(0, 500); bkMark(s2, r); bkStore(s2); },
     // typed yardages are kept as he types, with no redraw (see bkKeep)
     'bk-ayds'(el) { const v = parseInt(el.value, 10); bkKeep((c) => { c.app = Object.assign({}, c.app, { yds: C.isNum(v) && v >= 0 && v <= 700 ? v : null }); }); },
-    'bk-hyds'(el) { const v = parseInt(el.value, 10); bkKeep((c) => { c.yds = C.isNum(v) && v >= 50 && v <= 700 ? v : null; }); },
-    'bk-hhcp'(el) { const v = parseInt(el.value, 10); bkKeep((c) => { if (BK.okHcp(v)) c.hcp = v; else delete c.hcp; }); },
+    'bk-hyds'(el) { const v = parseInt(el.value, 10); bkKeep((c, r) => { c.yds = C.isNum(v) && v >= 50 && v <= 700 ? v : null; bkFixed(c, r); }); },
+    'bk-hhcp'(el) { const v = parseInt(el.value, 10); bkKeep((c, r) => { if (BK.okHcp(v)) c.hcp = v; else delete c.hcp; bkFixed(c, r); }); },
     // the setup's rating and slope: kept as typed, and the course handicap under them brought up to date
     'bk-rate'() {
       const set = ui.book.set = Object.assign(ui.book.set || {}, { rating: ($('#bkRating') || {}).value || '', slope: ($('#bkSlope') || {}).value || '', rated: true });
-      const s2 = bkState(), st = bkSet(s2), course = st.course && COURSES ? COURSES.list.find((c) => c.id === st.course) : null, h = $('#bkRateH');
+      const s2 = bkState(), st = bkSet(s2), course = bkCourse(st.course), h = $('#bkRateH');
       if (h) h.textContent = bkChText(s2, st, course, set.rating, set.slope);
     },
     'paste-text'(el) {

@@ -18,8 +18,8 @@ only OpenStreetMap's data was taken from it.
 What it does, besides converting: matches OSM's hole lines to the course's 18 holes,
 puts each set of tees on the real tee box closest to its scorecard yardage, draws the lake
 beyond the lake side of the boundary, places the trees between the holes (seeded, so the
-same every time), builds the fairways OSM has none for, and fills the gaps each course's
-hooks below describe. Needs numpy.
+same every time; none in the way of a forward tee), builds the fairways OSM has none for, and
+fills the gaps each course's hooks below describe. Needs numpy.
 
 DIR (optional): the ground's heights, as AWS Terrain Tiles (the public elevation-tiles-prod
 bucket: https://elevation-tiles-prod.s3.amazonaws.com/terrarium/15/X/Y.png, zoom 15,
@@ -39,11 +39,16 @@ COURSES = {
         # Harding's holes among OSM's hole lines (the others are the Fleming nine: 2,133 yds, par 30).
         'lines': {1: 0, 2: 2, 3: 4, 4: 6, 5: 8, 6: 10, 7: 12, 8: 14, 9: 16, 10: 18, 11: 19, 12: 20, 13: 21, 14: 22, 15: 23, 16: 24, 17: 25},
         'yds': {'blue': [395, 430, 165, 580, 395, 440, 335, 200, 495, 550, 185, 480, 405, 440, 405, 330, 175, 440],
-                'white': [375, 400, 155, 540, 365, 390, 325, 190, 475, 530, 155, 450, 375, 410, 375, 310, 165, 420]},
+                'white': [375, 400, 155, 540, 365, 390, 325, 190, 475, 530, 155, 450, 375, 410, 375, 310, 165, 420],
+                'red': [345, 360, 135, 500, 335, 350, 305, 170, 455, 500, 125, 410, 365, 370, 345, 280, 125, 400],
+                'gold': [305, 320, 125, 460, 305, 310, 275, 150, 425, 470, 105, 380, 335, 350, 325, 250, 105, 380]},
         # How far to the side of the line of play a tee box may sit: 14 yds, but the 18th's forward
         # tees stand on the peninsula well to the side of the back tee's line (the White tee box is
         # about 32 yds off it).
         'tee_off': {18: 40},
+        # The same for the forward tees (Red and Gold): 26 yds, but the 5th's, 9th's and 18th's
+        # stand farther to the side.
+        'fwd_off': {5: 60, 9: 45, 18: 80},
         # Lake Merced: beyond the boundary from the south tip (vertex 34) clockwise round the
         # west end to the 18th green (vertex 12). Its far side is drawn 450 yds out, from a
         # simplified copy of the shore so the outline never crosses itself. Its surface: the
@@ -59,8 +64,10 @@ COURSES = {
         'name': 'Edgewood Tahoe', 'key': 'edgewood-tahoe-resort-golf', 'way': '63521167',
         'lines': 'ref',   # OSM's 18 hole lines are the course's, each with its number
         'yds': {'blue': [402, 393, 575, 520, 188, 398, 161, 430, 417, 413, 372, 187, 425, 406, 394, 547, 175, 501],
-                'white': [370, 362, 532, 488, 152, 368, 149, 382, 380, 383, 328, 167, 387, 388, 341, 533, 140, 489]},
+                'white': [370, 362, 532, 488, 152, 368, 149, 382, 380, 383, 328, 167, 387, 388, 341, 533, 140, 489],
+                'red': [343, 322, 413, 378, 107, 309, 112, 325, 342, 353, 259, 127, 315, 334, 309, 451, 107, 437]},
         'tee_off': {},
+        'fwd_off': {11: 45},   # the 11th's forward tee stands beside the pond, 39 yds left of the line
         # Lake Tahoe: beyond the boundary from vertex 10 to vertex 20, down the west side by the
         # 16th green, the 17th and the 18th, where the USGS heights 15-30 yds out are the lake's
         # surface (6,225.6 ft) all the way along, past a strip of beach. Its far side is drawn
@@ -371,19 +378,29 @@ def along(p, pts):
 # How far to the side of the line of play a tee box may sit: 14 yds, or as the course's
 # settings say (tee_off).
 TEE_OFF = CFG['tee_off']
+# The forward tees (Red and Gold) stand farther up, often well to the side of the line, so
+# theirs are measured the way the hole is played from them: straight to where a 200-yd drive
+# comes down on the line, then along it. A box may sit 26 yds to the side, or as the course's
+# settings say (fwd_off).
+FORWARD = ('red', 'gold'); FWD_OFF = CFG['fwd_off']
+def played(c, pts, g):
+    left = max(0, g - 200)
+    return dist(c, line_at(pts, plen(pts) - left)[0]) + left
 for n in range(1, 19):
     h = holes[n]; pts = h['line']; h['tees'] = {}
-    cand = []
+    back, fwd = [], []
     for k, c in enumerate(tcent):
         g, off = along(c, pts)
-        if off < TEE_OFF.get(n, 14) and g > plen(pts) - 140: cand.append((k, g, off))
-    for tee in ['blue', 'white']:
-        want = YDS[tee][n - 1]
+        if off < TEE_OFF.get(n, 14) and g > plen(pts) - 140: back.append((k, g, off))
+        if off < FWD_OFF.get(n, 26) and g > max(40, plen(pts) - 220): fwd.append((k, played(c, pts, g), off))
+    for tee in YDS:
+        want = YDS[tee][n - 1]; cand = fwd if tee in FORWARD else back
         # Closest to the card; between boxes within 2 yds of each other on that, the one
-        # further back for Blue and further forward for White.
+        # further back for Blue and further forward for the others.
         best = None
         if cand:
-            err = lambda x: abs(x[1] + x[2] * 0.3 - want)
+            # (a back tee off to the side plays a little longer; a forward one's distance has that in it)
+            err = (lambda x: abs(x[1] - want) + x[2] * 0.05) if tee in FORWARD else (lambda x: abs(x[1] + x[2] * 0.3 - want))
             low = min(err(x) for x in cand)
             near_best = [x for x in cand if err(x) <= low + 2]
             best = max(near_best, key=lambda x: x[1]) if tee == 'blue' else min(near_best, key=lambda x: x[1])
@@ -467,6 +484,19 @@ def harding_cypress():
     report.append(f"4: the cypress at the corner stands at {round(big[0], 1)}, {round(big[1], 1)}")
 HOOKS['harding-park']['trees'] = harding_cypress
 hook('trees')
+# The trees' places are made up, so none stands in the way of a forward tee beside the line:
+# the ones between it and where its drives come down (110 to 200 yds out, on the line) make
+# way, 8 yds either side.
+for n in range(1, 19):
+    pts = holes[n]['line']
+    for tee in FORWARD:
+        t = holes[n]['tees'].get(tee)
+        if not t or t['box'] is None: continue
+        c = tcent[t['box']]; g, off = along(c, pts)
+        if off <= 14: continue
+        ways = [line_at(pts, plen(pts) - g + d)[0] for d in (110, 140, 170, 200) if d < g] or [pts[-1]]
+        keep = [x for x in trees if all(segd((x[0], x[1]), c, w) > x[3] + 8 for w in ways)]
+        if len(keep) < len(trees): report.append(f'{n} {tee}: {len(trees) - len(keep)} trees make way for the tee shot'); trees = keep
 # Fairways OSM doesn't have. Seven of Harding's holes have no fairway mapped (2, 4, 5, 7,
 # 9, 13 and 15), so the whole hole would play as rough. Each gets one shaped like the
 # course's mapped ones, which run from 120-170 yds off the back tee to the green, 23-40 yds
@@ -615,7 +645,8 @@ NOTES = {
 // Built by hand from OSM where it has a gap (each one is marked in the data):
 // - Hole 18 has no line of play in OSM: it runs from its back tee box (the championship
 //   tee, 466 yds), across the inlet of Lake Merced, then up the middle of its fairway to
-//   its green: a long, gentle dogleg left. Its Blue and White tees stand on the boxes beside.
+//   its green: a long, gentle dogleg left. The other tees stand on the boxes beside it: Red and
+//   Gold well up the peninsula, across from the inlet.
 // - OSM's line of play for the 16th runs down the right edge of its fairway, so it follows
 //   the middle of the fairway instead.
 // - The 9th green isn't mapped: one is built round the end of its line, between its front
@@ -623,7 +654,8 @@ NOTES = {
 // - Lake Merced lies beyond the boundary from the south tip round the west end to the
 //   18th green (lakeFrom → lakeTo, boundary vertices); its far side is drawn 450 yds out.
 //   The rest of the boundary is the property line: out of bounds.
-// - The trees are placed in the ground between the holes (OSM doesn't map them one by one).
+// - The trees are placed in the ground between the holes (OSM doesn't map them one by one),
+//   none of them in the way of a tee shot.
 // - Holes 2, 4, 5, 7, 9, 13 and 15 have no fairway in OSM: each has one built down its
 //   line of play, shaped like the course's mapped ones (fairwaysBuilt lists them).
 // - Hole 13: OSM's straight line runs over the fairway bunker in the landing area; the
@@ -649,7 +681,7 @@ NOTES = {
 //   property line: out of bounds.
 // - The ponds and Edgewood Creek are OSM's water: penalty areas.
 // - The trees are placed in the ground between the holes (OSM doesn't map them one by one):
-//   tall pines (treeKind).
+//   tall pines (treeKind), none of them in the way of a tee shot.
 // - Holes 4 and 14 have no fairway in OSM: each has one built down its line of play, shaped
 //   like the course's mapped ones (fairwaysBuilt lists them).
 // - Each set of tees stands on the real tee box closest to its scorecard yardage.
