@@ -35,6 +35,7 @@ The six tabs are:
   - **Shot replay:** watch each shot fly on a course, drawn from its numbers (see "Shot replay" below). Pick a club or all of them and a camera: **Tee box**, **Side** or **Green**. Step through the shots, **Play all** to run the session in order, and change the speed (1×, 2×, 4×). **Best 10** shows each club's best shots flying together, a picture of his ideal flight, with their average carry, total, height and landing angle. Under the picture: the carry, total, distance to the pin and peak height.
   - Club by club, one club at a time: tiles for its average carry, pure-strike carry, solid contact and average miss, its "Needs work" notes, **Goals** for the range (a focus, a distance zone around its typical carry, on-line target, launch window and solid contact, each marked "On target" or "Keep working", with a link to the matching drills), then every number in plain words. A table comparing all clubs is folded underneath.
   - **Carry gapping**, in two views. **Landing areas** (first): every club seen from above, carry up the page and left or right across, to the same scale, with its solid shots as dots and a dashed oval round their average where about 2 of every 3 land: 1.5 standard deviations each way, the same oval the game draws on the map (`GolfCore.landingArea`; mis-hits and outliers are left out, as in the averages, and a club with under 5 such shots gets dots and no oval). Each club's name and average carry sit in a column beside its oval. A tap on an oval gives where most of its shots land ("104–122 yds, 12 L to 9 R") and how many are inside; the same numbers are in a table underneath. Shots with no left or right number (like M2's Aug Rapsodo 9 irons) can't go on the map, and the card says so. **Compare with** puts an older session's ovals under them (or everything before the first session shown), dotted grey, with an arrow from where each club landed then to where it lands now; the tap and the table add the change ("Vs. Nov 10: 7 yds longer, moved 4 yds right, 3 yds narrower", `GolfCore.landingChange`). The club chips show one club at a time, or all of them. **Carry by club**: a row a club, with every shot, the shortest to longest solid shot, the average and the gap to the next club.
+  - **Shot shape**: why the ball finishes where it does. Every solid shot is split in two, the line it starts on and how it curves (see "How numbers are worked out"). **All clubs** puts each club on one chart, an upright mark where it starts, a bar for the curve and a dot where it finishes, with the pattern through the bag and the club that finishes farthest off line in words. **One club** says what it does on average ("starts 6 yds right and curves 7 yds back to the left, so it finishes 1 yd left"), draws its flights from above, counts how many shots went each way, and says which of the two sends it off line, with the drill for it, or that the shape works and is one to keep. The clubface and swing path that would do it are folded underneath. A club that needs work on its direction gets the same reason beside its "Needs work" note. A session whose shots don't have both numbers (like M2's Aug ones) says so and offers his other sessions. It's only here: the game doesn't name a shape before a shot.
   - Dispersion: offline vs. carry. All clubs show as one panel each on the same scale, or pick one club.
   - Average miss by club, each bar with a whisker for the middle 80% of its shots, so a club that misses both ways shows it.
   - The session's coaching notes, in the summary; its data caveats behind **Data notes (N)**.
@@ -73,6 +74,7 @@ js/drillart.js               drill animations (SVG, no DOM; the tests load it)
 js/review.js                 swing review markup and checks (no DOM; the tests and data check load it)
 js/flight.js                 shot replay: each shot's flight from its numbers, the cameras, the course, canvas drawing (the tests load it)
 js/book.js                   the Rounds tab's stat book: a real round's card, its numbers, where the strokes went and the handicap index (no DOM; the tests load it)
+js/shape.js                  Stats' shot shape: each solid shot split into its start line and its curve, what a club usually does, and which of the two costs it more (no DOM; the tests load it)
 js/wind.js                   the Rounds tab's wind: a club's shot flown again through a wind, and what it does to the carry, the roll and the line (no DOM; the tests load it)
 js/club.js                   the Game tab's swing clip: 3D clubs, the ball and the turf, the swing's arc and the strike (plain maths, so the tests load it), drawn with WebGL 2
 js/courses.js                the Game tab's courses: each one's scorecard and hole notes, and loading its map and heights when a round on it starts (the tests load it)
@@ -103,7 +105,7 @@ sw.js                        the service worker: keeps the page, its scripts, th
 scripts/ui-check.js          checks every player and tab at 320, 390 and 1280 px in a browser: console errors, sideways scroll, text under 16 px, small tap targets, contrast
 scripts/offline-check.js     checks the service worker in a browser: opening with no signal, and a new deploy taking over
 .github/workflows/check.yml  runs the data check and the tests on every push and pull request to main
-tests/*.test.js              each part's tests (stats, practice, plan, goals, rounds, wind, game, photo, site), loaded by tests/core.test.js
+tests/*.test.js              each part's tests (stats, shape, practice, plan, goals, rounds, wind, game, photo, site), loaded by tests/core.test.js
 tests/fixtures/              two made-up photos of a range screen (drawn by a program, with invented shots) and the shots in them
 CLAUDE.md                    how Claude adds shots from screen photos
 manifest.webmanifest         home-screen app name, colours and icons
@@ -269,6 +271,12 @@ Sessions → **Add shots from photos** (`js/photo.js`) reads photos of Toptracer
   - its average solid shot finishes 10 yds or more left or right of the target, a third of a 30-yard fairway;
   - its carry varies a lot: the standard deviation is over 15% of the average carry, with at least 4 solid shots;
   - fewer than half of its solid shots (at least 5) finish within 10 yds of the line, when the average miss alone doesn't show it, as with misses both ways ("only 6 of 30 finished within 10 yds of the line, missing both ways").
+- **Shot shape** (`js/shape.js`) splits each solid shot's finish, its offline, into where it started and how it curved, in yards:
+  - The **start** is where the ball would have finished with no curve at all, and the **curve** is how far the curve moved it from there, so the two add up to the finish for every shot. The start line comes from the screen's curve and offline by the replay's own sums, which the game uses too: the curve grows with the square of the distance, and the roll carries on 60% of the way the ball was heading as it landed. (Toptracer doesn't say how its offline counts the roll. On 726 of the family's solid Toptracer shots the best fit was 80%, and anything from 35% to 130% fits about as well, so 60% stands.)
+  - A start within 1.5° of the line, or 2.5 yds, is **near the line**, and a curve under 2.5% of the carry, or 2 yds, is **nearly straight** (`GolfGame.shapeSides`, which also names the game's shots). A club goes the way its average does, or **both ways** when more than half its shots leave the middle and the smaller side has at least 2 shots, a fifth of them all and 45% of the bigger side. The page then says the average hides the misses, if it does.
+  - The averages show in whole yards that add up: the finish is rounded as everywhere else, then the start or the curve, whichever leaves the smaller error.
+  - **What sends it off line:** each shot's miss, squared, is start × finish + curve × finish, so summed over the shots the two shares add up to the whole. Squaring makes the big misses count for more, and one number covers an average off line and a spread both ways. From 60% it's "mostly" that one; between, "about equally". It takes 10 or more shots: resampling the shots of every club that gets a fix, the answer swapped from one to the other less than 1 time in 10 at worst, and never for most of them. A club with 8 in 10 of its shots (5 or more) within 10 yds of the line has a shape worth keeping, and gets no fix.
+  - The advice is the ball-flight laws: a ball starts close to where the clubface points (Titleist puts the face at about 75% of it with a mid-iron and 85% with a driver) and curves when the face points somewhere else than the club is swinging. The drills are the gate for the start line, and for the curve Dad's Toe up to toe up and M3's gate, which has a step for a hook (`focusDrills`, kinds `start` and `curve`).
 - A **pure strike** is one of his best-struck shots with a club (`strikeReference`):
   - Take the club's solid shots.
   - Leave out any launched more than 4° below the club's launch window; those are usually thin, like a skulled wedge that flies low and long.
@@ -481,7 +489,7 @@ node tests/core.test.js
 node scripts/check-data.js
 node scripts/live-check.js     # the screen reader, end to end in a browser (needs Playwright)
 node scripts/photo-check.js    # adding shots from photos, and a range plan marking them, end to end, with made-up photos and a pretend GitHub
-node scripts/ui-check.js       # every player and tab, the goals and a session's page at 320, 390 and 1280 px: errors, overflow, text size, tap targets, contrast
+node scripts/ui-check.js       # every player and tab, the goals, each club's shot shape and a session's page at 320, 390 and 1280 px: errors, overflow, text size, tap targets, contrast
 node scripts/offline-check.js  # the service worker: offline opening and a new deploy
 ```
 
@@ -497,6 +505,7 @@ The tests check:
 - every average and range in the hand-checked tables: the brief's table against shots 001–036, and the full Nov 1 session, where the 5w uses only its 2 solid shots;
 - the mis-hit and outlier rules, solid-contact rates and the highlight text;
 - the progress baseline;
+- the shot shape: every shot the family has hit split into a start and a curve that add up to its offline, on the same start line as the game's; which way a club goes, and when it goes both ways; the names a right-hander and a left-hander use, the same as the game's; whole yards that always add up; every sentence it can say; which of the two costs more, and when there are too few shots to tell; and the pattern through the bag;
 - the tips callouts and content;
 - the player registry and data files;
 - the paste parser, against the Toptracer screenshot rows (both whitespace and tab-separated) and a Rapsodo CSV;

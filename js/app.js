@@ -5,6 +5,7 @@
   const TIPS = window.GolfTips || {};
   const PLAN = window.GolfPlan || null;
   const GG = window.GolfGoals || null;
+  const SHAPE = window.GolfShape || null;
   const LS = 'golfTracker.v3';
   const REGISTRY_URL = 'data/players.json';
   const OPTIONAL_KEYS = ['club_speed_mph', 'smash_factor', 'spin_rpm'];
@@ -106,7 +107,7 @@
   function freshUI() {
     const going = tripGoing();
     return Object.assign({
-      tab: going && !hashTab() ? 'tips' : savedTab(), scope: null, dispClub: 'All', progClub: null, progMetric: 'carry_yds', progCmp: 'auto', gapView: 'map', lzCmp: '', lzClub: 'All', statClub: null, openTip: null,
+      tab: going && !hashTab() ? 'tips' : savedTab(), scope: null, dispClub: 'All', progClub: null, progMetric: 'carry_yds', progCmp: 'auto', gapView: 'map', lzCmp: '', lzClub: 'All', statClub: null, shapeClub: 'All', openTip: null,
       rp: { club: 'All', idx: 0, speed: 1, view: 'tee', best: false },
       game: { setup: false, card: false, dir: null, tg: null },
       plan: { open: false, hole: 1, club: null, off: 0 },
@@ -1849,6 +1850,12 @@
     return `<div class="stat-row${flagged ? ' work' : ''}"><dt><span class="sl">${esc(label)}</span><span class="sd">${esc(desc)}</span>${flagged ? NW_PILL : ''}</dt>
       <dd><span class="sv">${esc(value)}</span>${sub ? `<span class="sv-sub">${esc(sub)}</span>` : ''}</dd></div>`;
   }
+  // Where a club's miss comes from (js/shape.js), after its "needs work" line: " It starts 4 yds left
+  // and curves 11 yds more to the left." Only when every shot behind that line has the numbers for it.
+  function missWhy(e, club, spread) {
+    const p = SHAPE ? SHAPE.ofClub(club, e.solid) : null, t = p && p.n === C.summarize(e.solid, 'offline_ft').n ? SHAPE.why(p, spread) : '';
+    return t ? ' ' + t : '';
+  }
   function clubCard(entries, club, scopeAll, sess) {
     const e = entries[club], other = otherClubs(sess, club), eq = other ? null : data.equipment;
     const flags = C.needsWork(e);
@@ -1918,7 +1925,7 @@
       ${clubHead(club, other, 'h3')}
       <p class="cc-shots">${esc(shotsLine)}${scopeAll && lastHitText(club) ? ` ${esc(lastHitText(club))}.` : ''}</p>
       ${tiles}
-      ${flags.length ? `<div class="work-box">${NW_PILL}<ul>${flags.map((f) => `<li>${esc(cap(f.text))}.</li>`).join('')}</ul></div>` : ''}
+      ${flags.length ? `<div class="work-box">${NW_PILL}<ul>${flags.map((f) => `<li>${esc(cap(f.text))}.${f.kind === 'direction' ? esc(missWhy(e, club, f.key === 'offline_spread')) : ''}</li>`).join('')}</ul></div>` : ''}
       ${goals}
       ${rows.length ? `<h4 class="cc-sub">The numbers</h4>
       <dl class="stat-list">${rows.join('')}</dl>
@@ -2424,8 +2431,9 @@
     // When each club was last hit, for "All sessions" (a club flagged from a session long ago says so).
     const lastHit = {};
     sc.sessions.slice().sort(C.compareSessions).forEach((x) => C.sessionShots(x).forEach((y) => { if (y.club) lastHit[y.club] = x; }));
-    statsCtx = { sc, entries, clubs, dispClubs, hasMis, hasOut, lastHit: sc.id === 'all' ? lastHit : null, usual: practiceClubs(), lzList: landingList(entries, clubs) };
+    statsCtx = { sc, entries, clubs, dispClubs, hasMis, hasOut, lastHit: sc.id === 'all' ? lastHit : null, usual: practiceClubs(), lzList: landingList(entries, clubs), shList: shapeList(entries, clubs) };
     statsCtx.lzCmp = lzThenFor(sc, statsCtx.lzList);
+    const shape = statsCtx.shList.length || shapeRecent().length ? `<h2>Shot shape</h2><div class="card" id="shapeCard">${shapeCardHtml()}</div>` : '';
     const disp = dispClubs.length ? `<h2>Dispersion</h2><div class="card" id="dispCard">${dispCardHtml()}</div>` : '';
 
     el.innerHTML = `
@@ -2442,12 +2450,14 @@
       </div>` : ''}
       <h2>Carry gapping</h2>
       <div class="card" id="gapCard">${gapCardHtml()}</div>
+      ${shape}
       ${disp}
       ${missRows.length >= 2 ? `<h2>Average miss by club</h2><div class="card"><div class="chart" id="missChart"></div><p class="hint">Bars: the average offline of solid shots${hasOut ? ' (outliers left out)' : ''}, in yards; to the right means right of the target line. The thin line through each bar spans the middle 80% of its shots, so a club that misses both ways shows it even when its average sits near the line.${missRows.some((r) => dirFlagged.has(r.club)) ? ` Clubs marked “needs work” ${[avgFlagged ? `average ${C.NEEDS_WORK.missYds} yds or more off line` : '', spreadFlagged ? 'finish fewer than half their shots within 10 yds of it' : ''].filter(Boolean).join(', or ')}.` : ''}</p></div>` : ''}
     `;
-    const cw = measureCharts({ gap: '#gapChart', disp: '#dispChart', facet: '#facets [data-facet]', miss: '#missChart', rp: '#replay .rp-stage' });
+    const cw = measureCharts({ gap: '#gapChart', shape: '#shapeChart', disp: '#dispChart', facet: '#facets [data-facet]', miss: '#missChart', rp: '#replay .rp-stage' });
     rpMount(replayItems, entries, cw.rp);
     drawGapChart(cw.gap);
+    drawShape(cw.shape);
     drawDispCharts(cw);
     if ($('#missChart')) drawMiss($('#missChart'), missRows, dirFlagged, cw.miss);
   }
@@ -2538,6 +2548,160 @@
           `<td><span class="v">${C.fmtRaw(s.carry_yds)}</span>${tag ? `<span class="n">${tag}</span>` : ''}</td><td><span class="v">${C.isNum(s.offline_ft) ? esc(C.fmtDir(s.offline_ft / 3, 1)) : '—'}</span></td></tr>`;
       });
     return `<div class="table-wrap"><table class="matrix disp-table"><thead><tr><th scope="col">Shot</th><th scope="col">Carry<span class="u">yds</span></th><th scope="col">Offline<span class="u">yds, L/R</span></th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+  }
+
+  // ----- Stats: shot shape (js/shape.js) -----
+  // A ball finishes off line because of the line it starts on, how it curves, or both. The card splits
+  // every solid shot into the two: all the clubs on one chart, or one club's flights seen from above,
+  // how its shots split and which of the two to work on.
+  function shapeList(entries, clubs) { return SHAPE ? clubs.map((c) => SHAPE.ofClub(c, entries[c].solid)).filter((p) => p && p.n >= SHAPE.SHOWN) : []; }
+  // The same from his recent sessions, for a session with too little of it (worked out once a render).
+  function shapeRecent() {
+    if (statsCtx.sc.id === 'all') return statsCtx.shList;
+    if (!statsCtx.shRecent) { const e = C.clubData(C.recentSessions(data.sessions)); statsCtx.shRecent = shapeList(e, C.sortClubs(Object.keys(e))); }
+    return statsCtx.shRecent;
+  }
+  // What the session menu calls them.
+  function recentWord() { return C.recentSessions(data.sessions).length < data.sessions.filter((s) => shotCount(s)).length ? 'recent' : 'all'; }
+  function shapeSingle() {
+    const L = statsCtx.shList;
+    if (ui.shapeClub !== 'All' && !L.some((p) => p.club === ui.shapeClub)) ui.shapeClub = 'All';
+    return L.length === 1 ? L[0] : L.find((p) => p.club === ui.shapeClub) || null;
+  }
+  function shapeHand() { return tgHand(playerId) === 'L' ? -1 : 1; }
+  function shapeCardHtml() {
+    const { shList: L, sc } = statsCtx, one = shapeSingle();
+    if (!L.length) {
+      return `<p class="note">${sc.session && C.sessionShots(sc.session).length ? 'This session’s shots don’t have both a curve and an offline number, so there’s no shape to show.' : 'This session has no shots to split.'} ${recentWord() === 'all' ? 'All your sessions together do' : 'Your recent sessions do'}.</p>
+        <button type="button" class="btn ghost small sh-go" data-action="shape-recent">Show ${recentWord()} sessions</button>`;
+    }
+    const chips = L.length > 1 ? `<div class="chips" role="group" aria-label="Club">${['All'].concat(L.map((p) => p.club)).map((c) => `<button type="button" class="chip" data-action="shape-club" data-club="${esc(c)}" aria-pressed="${c === (one ? one.club : 'All')}">${c === 'All' ? 'All clubs' : esc(c)}</button>`).join('')}</div>` : '';
+    return chips + (one ? shapeOneHtml(one) : shapeBagHtml(L));
+  }
+  // Every club: the pattern through the bag, then the chart.
+  function shapeBagHtml(L) {
+    const { entries, clubs } = statsCtx, say = SHAPE.bag(L, plClub, shapeHand());
+    const few = L.filter((p) => p.n < SHAPE.PATTERN).map((p) => `${p.club} (${p.n})`), off = clubs.filter((c) => entries[c].solid.length && !L.some((p) => p.club === c));
+    const notes = [
+      few.length ? `Only a few shots, so a rough idea: ${few.join(', ')}.` : '',
+      off.length ? `Not here, with under ${SHAPE.SHOWN} shots that have a curve and an offline number: ${off.join(', ')}.` : ''].filter(Boolean).join(' ');
+    return `<div class="sh-say">${say.map((t) => `<p>${esc(t)}</p>`).join('')}</div>
+      <div class="chart" id="shapeChart"></div>
+      <p class="hint">Averages of solid shots, in yards left or right of the target line. The upright mark is where the ball would finish with no curve, the bar is the curve, and the dot is where it finishes. Tap a club above to see its flights and what to work on.${notes ? ' ' + esc(notes) : ''}</p>`;
+  }
+  // One club: what it does on average, its flights, how the shots split, and what to work on.
+  function shapeOneHtml(p) {
+    const y = SHAPE.yards(p), h = shapeHand(), name = plClub(p.club), golf = SHAPE.golfName(p, h), t = SHAPE.title(p);
+    const cell = (v, l, cls) => `<span class="sh-n${cls || ''}"><b>${esc(C.fmtRawDir(v))}</b><span>${l}</span></span>`;
+    const adv = SHAPE.advice(p), dk = adv && adv.kind ? focusDrillKey({ kind: adv.kind }, p.club) : null, dd = dk ? drillFor(dk) : null, sw = SHAPE.swing(p, h);
+    const pct = p.share == null ? null : Math.round(p.share * 20) * 5;
+    // too few shots to say why: his other sessions may have more of the club
+    const more = adv || statsCtx.sc.id === 'all' ? null : shapeRecent().find((q) => q.club === p.club && q.n > p.n);
+    return `<div class="sh-one">
+      <div class="sh-top">
+        <h3 class="sh-title">${esc(cap(name))}: ${esc(t.charAt(0).toLowerCase() + t.slice(1))}</h3>
+        <p class="sh-sub">${esc([golf, plural(p.n, 'solid shot')].filter(Boolean).join(' · '))}</p>
+        <div class="sh-eq" aria-hidden="true">${cell(y.start, 'Starts')}<span class="sh-op">+</span>${cell(y.curve, 'Curves')}<span class="sh-op">=</span>${cell(y.finish, 'Finishes', ' end')}</div>
+        <p>${esc(SHAPE.sentence(p, name))}</p>
+      </div>
+      <div class="sh-pic"><div class="chart" id="shapeChart"></div>
+        <p class="hint">Seen from above and stretched sideways, in yards. Thin lines: each solid shot, to where it stopped. Bold: the average. Dashed: the average with no curve. Shaded: a 30-yard fairway.</p></div>
+      <div class="sh-rest">
+        <h4 class="cc-sub">Shot by shot</h4>
+        <div role="img" aria-label="${esc(shapeCounts(p))}">${shapeRow('Starts', p.starts)}${shapeRow('Curves', p.curves)}</div>
+        <p class="hint">L: left. R: right. Grey: near the line, or nearly straight.</p>
+        <h4 class="cc-sub">${adv && !adv.kind ? 'On line' : 'What sends it off line'}</h4>
+        ${adv && adv.kind && pct != null ? `<div class="sh-split" role="img" aria-label="About ${pct}% the start line and ${100 - pct}% the curve"><span class="sh-parts" aria-hidden="true"><span style="flex-grow:${pct}"></span><span class="k" style="flex-grow:${100 - pct}"></span></span><span class="sh-ends" aria-hidden="true"><span>Start line ${pct}%</span><span>Curve ${100 - pct}%</span></span></div>` : ''}
+        <p>${adv ? esc(adv.text) : `${SHAPE.CAUSE} or more solid shots will show whether the start line or the curve costs more. There are ${p.n} here.`}${dk === 'strike:1' && adv.kind === 'curve' ? ' The gate drill helps with that too: it has steps for a usual curve and for a hook.' : ''}</p>
+        ${dd ? `<button type="button" class="btn ghost small" data-action="goto-tip" data-goto="${esc(dk.split(':')[0])}" data-drill="${esc(dk)}">Drill: ${esc(fillText(dd.name))} →</button>` : ''}
+        ${more ? `<button type="button" class="btn ghost small" data-action="shape-recent">Show ${recentWord()} sessions (${plural(more.n, 'shot')})</button>` : ''}
+        ${sw ? `<details class="more"><summary>Clubface and swing path</summary><p>Worked out from where it starts and how it curves, not measured: ${esc(sw.text)}</p></details>` : ''}
+      </div>
+    </div>`;
+  }
+  // The counts as a bar, left to right, and in words for a screen reader.
+  function shapeRow(label, c) {
+    const seg = (k, s) => (c[k] ? `<span class="${k}" style="flex-grow:${c[k]}">${c[k]}${s}</span>` : '');
+    return `<div class="sh-row" aria-hidden="true"><span class="sh-k">${label}</span><span class="sh-track">${seg('left', ' L')}${seg('mid', '')}${seg('right', ' R')}</span></div>`;
+  }
+  function shapeCounts(p) {
+    return `Of ${plural(p.n, 'solid shot')}, ${p.starts.left} started left, ${p.starts.mid} near the line and ${p.starts.right} right; ${p.curves.left} curved left, ${p.curves.mid} flew nearly straight and ${p.curves.right} curved right.`;
+  }
+  function drawShape(width) {
+    const el = $('#shapeChart'), one = el && shapeSingle();
+    if (one) drawShapeOne(el, one, width); else if (el) drawShapeBag(el, statsCtx.shList, width);
+  }
+  // A chip draws only this card again (its details stay open or shut).
+  function renderShapeCard() {
+    const card = $('#shapeCard');
+    if (!card || !statsCtx) { renderStats(); return; }
+    const open = !!$('details.more[open]', card);
+    card.innerHTML = shapeCardHtml();
+    if (open) { const d = $('details.more', card); if (d) d.open = true; }
+    drawShape(measureCharts({ s: '#shapeChart' }).s);
+  }
+  // A row a club: an upright mark where it starts, a bar for the curve and a dot where it finishes,
+  // with the three numbers beside it, or above it on a phone.
+  function drawShapeBag(el, L, width) {
+    const W = chartWidth(width), narrow = W < 480, top = 34, axisH = 32, rowH = narrow ? 62 : 46;
+    // each number's right edge; only the finish when even they don't fit
+    const cols = [['Starts', 'start', 142], ['Curves', 'curve', 76], ['Finishes', 'finish', 0]].slice(W < 236 ? 2 : 0).map(([l, k, o]) => ({ l, k, x: W - 4 - o }));
+    const padL = narrow ? 14 : 66, padR = narrow ? 14 : 214, H = top + L.length * rowH + axisH;
+    const D = Math.max(5, ...L.map((p) => Math.max(Math.abs(p.start), Math.abs(p.finish)))) * 1.08, x = lin(-D, D, padL, W - padR), cx = x(0), g = [];
+    cols.forEach((c) => g.push(text('sub', c.x, 20, c.l, 'end')));
+    // the scale runs down the chart, or on a phone only through each row's marks, clear of its numbers
+    const rowC = (i) => top + i * rowH + (narrow ? rowH - 20 : rowH / 2);
+    const down = (cls, v) => { if (!narrow) g.push(line(cls, x(v), top, x(v), H - axisH)); else L.forEach((p, i) => g.push(line(cls, x(v), rowC(i) - 12, x(v), rowC(i) + 12))); };
+    ticksFor(-D, D, Math.min(5, tickN(W - padL - padR + 80))).ticks.filter((v) => Math.abs(v) <= D + 1e-6 && v !== 0).forEach((v) => { down('grid', v); g.push(text('tick', x(v), H - 10, C.fmtRawDir(v), 'middle')); });
+    down('axis', 0);
+    g.push(text('tick', cx, H - 10, '0', 'middle'));
+    L.forEach((p, i) => {
+      const y0 = top + i * rowH, cy = rowC(i), ty = narrow ? y0 + 24 : cy + 6, y = SHAPE.yards(p), xs = x(p.start), xf = x(p.finish);
+      const tip = tipAttr([`${p.club}: ${SHAPE.title(p).toLowerCase()}`, `Starts ${C.fmtRawDir(y.start)}, curves ${C.fmtRawDir(y.curve)}`, `Finishes ${dirU(y.finish, 'yds', 0)} · ${plural(p.n, 'solid shot')}`]);
+      g.push(narrow ? text('rowlbl', 4, ty, p.club) : text('rowlbl', padL - 14, ty, p.club, 'end'));
+      cols.forEach((c) => g.push(text(c.k === 'finish' ? 'val' : 'num', c.x, ty, C.fmtRawDir(y[c.k]), 'end')));
+      g.push(`<g class="pt" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}" ${barBox(Math.min(xs, xf) - 12, Math.max(xs, xf) + 12, y0 + 4, y0 + rowH - 4)}>` +
+        `${line('sh-curve', xs, cy, xf, cy)}${line('sh-start', xs, cy - 12, xs, cy + 12)}<circle class="dot" cx="${f1(xf)}" cy="${f1(cy)}" r="7"/></g>`);
+    });
+    el.innerHTML = svg(W, H, 'Where each club starts, how it curves and where it finishes, in yards left or right of the target line', g.join(''), 'Tap a row, or use the arrow keys, for its numbers.');
+  }
+  // One club's flights from above: each solid shot's, thin, to a dot where it stopped; the average,
+  // bold, to a cross; and the average's start line, dashed. Sideways is stretched to fill the chart.
+  function drawShapeOne(el, p, width) {
+    const W = chartWidth(width), padT = 12, padB = 34, padR = 12;
+    const far = Math.max(p.total, ...p.rows.map((r) => r.total)), yHi = far * 1.03, yt = ticksFor(0, yHi, 4).ticks.filter((v) => v > 0 && v < yHi * 0.97);
+    const padL = Math.ceil(Math.max(...yt.map((v) => textW(C.fmtRaw(v), 16, 450)), 0)) + 14, plotW = Math.max(40, W - padL - padR);
+    // the sideways extent: the fairway and every finish (a flight swings out to half its start line at most)
+    const xMax = Math.max(16, Math.abs(p.start), ...p.rows.map((r) => Math.max(Math.abs(r.finish), Math.abs(r.start) / 2))) * 1.06;
+    const plotH = Math.round(Math.max(260, Math.min(420, W * 1.1))), H = padT + plotH + padB, kx = plotW / (2 * xMax);
+    const sx = (v) => padL + (v + xMax) * kx, sy = (v) => padT + (yHi - v) / yHi * plotH, plotB = sy(0), g = [];
+    g.push(`<rect class="fair" x="${f1(sx(-15))}" y="${padT}" width="${f1(30 * kx)}" height="${f1(plotB - padT)}"/>`);
+    let xs = niceStep(2 * xMax, 4);
+    while (xs > xMax * 0.95 && xs > 1) xs /= String(xs)[0] === '5' ? 2.5 : 2;
+    while (xs * kx < textW(C.fmtRawDir(-xs), 16) + 10 && xs < xMax) xs *= 2;
+    for (let v = -Math.floor(xMax / xs) * xs; v <= xMax + 1e-6; v += xs) {
+      const r = Math.round(v * 1000) / 1000;
+      if (r !== 0) g.push(line('grid', sx(r), padT, sx(r), plotB));
+      g.push(text('tick', sx(r), plotB + 22, C.fmtRawDir(r), 'middle'));
+    }
+    yt.forEach((v) => g.push(line('grid', padL, sy(v), W - padR, sy(v)), text('tick', padL - 7, sy(v) + 5, C.fmtRaw(v), 'end')));
+    g.push(line('target', sx(0), padT, sx(0), plotB));
+    // A shot, flight and roll, as one smooth curve: it leaves along its start line and bends evenly
+    // to where it stopped, so the gap from the start line's end is its curve, as in the numbers.
+    const flight = (r) => `M${f1(sx(0))} ${f1(plotB)}Q${f1(sx(r.start / 2))} ${f1(sy(r.total / 2))} ${f1(sx(r.finish))} ${f1(sy(r.total))}`;
+    p.rows.forEach((r) => {
+      const y = SHAPE.yards(r), cx = sx(r.finish), cy = sy(r.total);
+      const tip = tipAttr([`Starts ${C.fmtRawDir(y.start)}, curves ${C.fmtRawDir(y.curve)}`, `Finishes ${dirU(y.finish, 'yds', 0)} · ${C.fmtRaw(r.shot.carry_yds)} yds carry`, [p.club, r.shot.time].filter(Boolean).join(' · ')]);
+      g.push(`<g class="pt sh-shot" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}" data-cx="${f1(cx)}" data-cy="${f1(cy)}" data-r="4.5"><path class="sh-fl" d="${flight(r)}"/><circle class="dot" cx="${f1(cx)}" cy="${f1(cy)}" r="4.5"/></g>`);
+    });
+    // the average, and its start line
+    const y = SHAPE.yards(p), ax = sx(p.finish), ay = sy(p.total), a = 9;
+    const tip = tipAttr([`Starts ${C.fmtRawDir(y.start)}, curves ${C.fmtRawDir(y.curve)}`, `Finishes ${dirU(y.finish, 'yds', 0)}: the average of ${plural(p.n, 'solid shot')}`]);
+    g.push(line('sh-line', sx(0), plotB, sx(p.start), ay));
+    g.push(`<path class="sh-avg" d="${flight(p)}"/>`);
+    g.push(`<g class="pt avgpt" tabindex="-1" role="img" data-tip="${tip}" aria-label="${tip}" data-cx="${f1(ax)}" data-cy="${f1(ay)}" data-r="${a}">` +
+      line('halo', ax - a, ay, ax + a, ay) + line('halo', ax, ay - a, ax, ay + a) + line('avg', ax - a, ay, ax + a, ay) + line('avg', ax, ay - a, ax, ay + a) + '</g>');
+    el.innerHTML = svg(W, H, `${C.clubName(p.club, data.clubs)}: every solid shot’s flight seen from above, and the average`, g.join(''));
   }
 
   // ----- Progress -----
@@ -9369,6 +9533,9 @@
     // a copy in the data file's format (rounds and all), which Import JSON takes back
     'bk-export'() { download(exportName('.json'), JSON.stringify(exportObject(), null, 2), 'application/json'); },
     'disp-club'(b) { ui.dispClub = b.dataset.club; renderDispCard(); },
+    'shape-club'(b) { ui.shapeClub = b.dataset.club; renderShapeCard(); },
+    // his recent sessions pooled, with the card he was looking at brought back into view
+    'shape-recent'() { ui.scope = 'all'; renderStats(); const c = $('#shapeCard'); if (c) c.scrollIntoView({ block: 'start' }); },
     'stat-club'(b) { ui.statClub = b.dataset.club; renderClubCard(); },
     // The replay updates in place, so a shot that's playing keeps playing.
     'rp-play'() { rpToggle(); },

@@ -444,6 +444,40 @@ ul.plain.pl-blocks li{padding:0}
 .chart .lz.sel .lz-fill{fill-opacity:.13}
 .chart svg:has(.lz.sel) .lz:not(.sel){opacity:.3}
 .seg.gap-view{display:flex;width:100%;margin-bottom:4px}
+/* shot shape: where a club starts, how it curves and where it finishes */
+.sh-say{margin-top:14px;font-weight:600}
+.sh-say p+p{margin-top:6px;font-weight:450;color:var(--ink-2)}
+.chart .num{fill:var(--ink-2);font-size:16px;font-weight:550}
+.chart .sh-curve{stroke:var(--g300);stroke-width:6}
+.chart .sh-start{stroke:var(--ink-2);stroke-width:3;stroke-linecap:round}
+.chart .sh-fl{fill:none;stroke:var(--mark);stroke-width:1.5;stroke-opacity:.34}
+.chart .sh-line{stroke:var(--ink-2);stroke-width:2;stroke-dasharray:6 5}
+.chart .sh-avg{fill:none;pointer-events:none;stroke:var(--ink);stroke-width:3.5;stroke-linecap:round}
+.chart .sh-shot.sel .sh-fl{stroke-opacity:1;stroke-width:2.5}
+.chart svg:has(.sh-shot.sel) .sh-shot:not(.sel){opacity:.35}
+.sh-one{display:grid;grid-template-columns:minmax(0,1fr);margin-top:18px;border-top:1px solid var(--line);padding-top:16px}
+.sh-one:first-child{margin-top:0;border-top:0;padding-top:0}
+.sh-title{font-size:1.3rem;font-weight:750}
+.sh-sub{font-size:17px;color:var(--ink-2);margin-top:2px}
+.sh-eq{display:flex;align-items:flex-start;justify-content:space-between;gap:6px;margin:14px 0;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--surface-2)}
+.sh-n{display:flex;flex-direction:column;align-items:center;min-width:0;font-size:16px;color:var(--ink-2)}
+.sh-n b{font-size:1.6rem;font-weight:800;line-height:1.2;letter-spacing:-.03em;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.sh-n.end b{color:var(--g700)}
+.sh-op{font-size:1.3rem;font-weight:600;line-height:1.5;color:var(--muted)}
+.sh-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-top:8px}
+.sh-k{flex:none;width:64px;font-weight:650;font-size:17px;white-space:nowrap}
+.sh-track,.sh-parts{display:flex;gap:2px;flex:1;border-radius:9px;overflow:hidden}
+.sh-track{min-width:132px}
+.sh-track span{flex:1 1 0;min-width:2.6em;padding:5px 2px;text-align:center;font-size:16px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.sh-track .left,.sh-track .right{background:var(--g700);color:#fff}
+.sh-track .mid{background:var(--soft-2);color:var(--ink)}
+.sh-split{margin:10px 0 12px}
+.sh-parts span{flex:1 1 0;height:14px;background:var(--ink-2)}
+.sh-parts .k{background:var(--g300)}
+.sh-ends{display:flex;justify-content:space-between;gap:12px;margin-top:6px;font-size:16px;font-weight:650;color:var(--ink-2)}
+.sh-rest .btn,.sh-go{margin-top:12px}
+@media (max-width:280px){.sh-eq{padding:12px 5px}.sh-op{display:none}}
+@media (min-width:720px){.sh-one{grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:26px;grid-template-rows:auto 1fr}.sh-pic{grid-column:2;grid-row:1/span 2}}
 .seg.gap-view button{flex:1 1 0;padding:8px 10px}
 .facets{display:grid;grid-template-columns:1fr;gap:18px;margin-top:14px}
 @media (min-width:600px){.facets{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -1672,21 +1706,22 @@ button.gb-track{cursor:pointer}
 <input type="file" id="importFile" accept="application/json,.json" hidden>
 <input type="file" id="picFile" accept="image/*" multiple hidden>
 
-<script src="js/core.js?v=0c6b9d9b"></script>
+<script src="js/core.js?v=109257b7"></script>
 <script src="js/tips.js?v=cebc9e18"></script>
 <script src="js/plan.js?v=3e1c04e4"></script>
 <script src="js/drillart.js?v=3969f498"></script>
 <script src="js/review.js?v=f031a108"></script>
-<script src="js/flight.js?v=2ad20c35"></script>
+<script src="js/flight.js?v=cf318dad"></script>
 <script src="js/courses.js?v=086b549b"></script>
-<script src="js/game.js?v=63c6b2b2"></script>
+<script src="js/game.js?v=8b26660d"></script>
 <script src="js/book.js?v=1148d4cf"></script>
 <script src="js/goals.js?v=460ce582"></script>
 <script src="js/wind.js?v=417ae426"></script>
+<script src="js/shape.js?v=ef3898dd"></script>
 <script src="js/club.js?v=ce5a3c40"></script>
 <script src="js/live.js?v=aa9bcfe3"></script>
 <script src="js/photo-net.js?v=9256c559"></script>
 <script src="js/photo.js?v=ccec2fee"></script>
-<script src="js/app.js?v=b94eed8e"></script>
+<script src="js/app.js?v=5e3cc796"></script>
 </body>
 </html>

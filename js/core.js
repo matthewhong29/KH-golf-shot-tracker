@@ -1274,6 +1274,9 @@
     switch (focus && focus.kind) {
       case 'contact': return long ? ['contact:3', 'strike:0'] : ['contact:0', 'strike:0'];
       case 'direction': return tee ? ['games:2', 'straight:2', 'strike:1'] : ['straight:2', 'strike:1'];
+      // Stats' shot shape: the line it starts on (the gate), and how much it curves (the face)
+      case 'start': return ['straight:2', 'strike:1'];
+      case 'curve': return ['straight:1', 'strike:1'];
       case 'launch': return focus.status === 'low' ? (long ? ['contact:3'] : ['contact:1', 'strike:0']) : ['hands:0', 'strike:2'];
       case 'distance': return (wedge ? ['speed:2', 'contact:2', 'strike:0'] : ['contact:2', 'strike:0']).concat(['plan:2', 'speed:1']);
       default: return [];

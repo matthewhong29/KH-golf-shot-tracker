@@ -1544,20 +1544,25 @@
     return null;
   }
 
-  // The shape of a shot in a golfer's words, for his hand: where it started (a pull
-  // starts to the left for a right-hander, a push to the right) and how it curved (a
-  // draw curves left for a right-hander and a big one is a hook; a fade curves right
-  // and a big one is a slice). start: ° right of the line; curve: yds right; h: 1 for a
-  // right-hander, −1 for a left-hander.
-  function shapeOf(start, curve, carry, h) {
-    var s = h * start, c = h * curve, side = carry * Math.tan(Math.abs(start) * RAD);
-    var st = Math.abs(s) >= 1.5 && side >= 2.5 ? (s < 0 ? 'Pull' : 'Push') : '';
-    var r = Math.abs(c) / Math.max(carry, 1);
-    var cv = r < 0.025 || Math.abs(c) < 2 ? '' : c < 0 ? (r > 0.07 ? 'hook' : 'draw') : (r > 0.07 ? 'slice' : 'fade');
+  // Which side a shot started on and which way it curved: −1 left, 1 right, 0 neither (a
+  // start within 1.5° or 2.5 yds is on line, a curve under 2.5% of the carry or 2 yds is
+  // straight), and whether the curve was a big one. start: ° right of the line; curve and
+  // carry in yds (curve + right). Stats' shot shape (js/shape.js) counts by the same rules.
+  function shapeSides(start, curve, carry) {
+    var side = carry * Math.tan(Math.abs(start) * RAD), r = Math.abs(curve) / Math.max(carry, 1);
+    return { start: Math.abs(start) >= 1.5 && side >= 2.5 ? (start < 0 ? -1 : 1) : 0, curve: r < 0.025 || Math.abs(curve) < 2 ? 0 : curve < 0 ? -1 : 1, big: r > 0.07 };
+  }
+  // The shape in a golfer's words, for his hand: where it started (a pull starts to the left
+  // for a right-hander, a push to the right) and how it curved (a draw curves left for a
+  // right-hander and a big one is a hook; a fade curves right and a big one is a slice).
+  // w: from shapeSides; h: 1 for a right-hander, −1 for a left-hander.
+  function shapeName(w, h) {
+    var st = !w.start ? '' : h * w.start < 0 ? 'Pull' : 'Push', cv = !w.curve ? '' : h * w.curve < 0 ? (w.big ? 'hook' : 'draw') : (w.big ? 'slice' : 'fade');
     if (!st && !cv) return 'Straight';
     if (!cv) return st;
     return st ? st + '-' + cv : cv.charAt(0).toUpperCase() + cv.slice(1);
   }
+  function shapeOf(start, curve, carry, h) { return shapeName(shapeSides(start, curve, carry), h); }
 
   // swingShot(pool, sw, opts) → the shot a swing on the pad hits, ready for playShot,
   // with a report of the swing. sw: from readSwing. opts: { lie, rnd, easy, hand ('L'
@@ -2286,7 +2291,7 @@
     rankShots: rankShots, clubPools: clubPools, chartPools: chartPools, playPools: playPools, clubList: clubList, planYds: planYds, planAim: planAim, planOff: planOff, planShots: planShots, PLAN_TROUBLE: PLAN_TROUBLE, RECENT_SOLID: RECENT_SOLID, planCarry: planCarry, planReach: planReach, totalOf: totalOf,
     METER: METER, timingOf: timingOf, meterBackTime: meterBackTime, meterDownSpeed: meterDownSpeed, timingWord: timingWord, pickShot: pickShot, dropPoint: dropPoint, LIE: LIE, adjustShot: adjustShot,
     LAW: LAW, clubLaw: clubLaw, facePathOf: facePathOf, swingProfile: swingProfile, SWIPE: SWIPE, tempoTarget: tempoTarget, powerOfDepth: powerOfDepth,
-    readSwing: readSwing, SWING: SWING, strikeOf: strikeOf, swingShot: swingShot, shapeOf: shapeOf, MIS_SHANK: MIS_SHANK,
+    readSwing: readSwing, SWING: SWING, strikeOf: strikeOf, swingShot: swingShot, shapeOf: shapeOf, shapeSides: shapeSides, shapeName: shapeName, MIS_SHANK: MIS_SHANK,
     PUTT_SWING: PUTT_SWING, puttLength: puttLength, puttDepth: puttDepth, puttSwing: puttSwing, shapeAllowance: shapeAllowance,
     LOFT: LOFT, loftOf: loftOf, lieSlope: lieSlope, slopeShot: slopeShot, slopeWords: slopeWords,
     SHOTS: SHOTS, shotTypes: shotTypes, shotFits: shotFits, clubForShot: clubForShot, shapeSetup: shapeSetup, shotReach: shotReach, typeFlight: typeFlight, typeShot: typeShot,

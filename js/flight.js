@@ -89,6 +89,8 @@
     // opts.start: the start line (yds sideways per yd ahead) when it's known, as when the
     // game moves where a ball stops (a roll down a slope) but not how it flew.
     var start = num(opts.start) != null ? opts.start : (oY - cY * (1 + 1.2 * R / C)) / (C + 0.6 * R);
+    // where it would have finished with no curve: the start line, run out the same way (yds)
+    var straight = start * (C + 0.6 * R);
     function lateral(s) { var r = s / C; return start * s + cY * r * r; }
 
     var V = num(shot.ball_speed_mph);
@@ -128,7 +130,7 @@
     var apexT = k ? -Math.log(1 - sA * ek / C) / k : H * sA / C;
 
     return {
-      club: club, carry: C, total: C + R, apex: A, launch: L, landing: D, hang: H, roll: R, rollT: rollT, apexT: apexT, start: start, curveY: cY,
+      club: club, carry: C, total: C + R, apex: A, launch: L, landing: D, hang: H, roll: R, rollT: rollT, apexT: apexT, start: start, straight: straight, curveY: cY,
       duration: H + rollT, land: land, rest: rest, apexPoint: { x: lateral(sA), y: A, z: sA },
       estimated: est, at: at, height: height, lateral: lateral, along: along, samples: samples
     };

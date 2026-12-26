@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Checks the page against the design's rules in a browser: every player and every tab, at 320 and
-// 390 px (a phone) and 1280 px (a computer), with the goals card and its edit form, a session's page,
+// 390 px (a phone) and 1280 px (a computer), with the goals card and its edit form, every club's shot
+// shape, a session's page,
 // a range plan walked through, everyone's yardages in the wind, a hole of a round, a game together and
 // shots from photos. It fails on errors in the console, sideways scrolling,
 // visible text under 16px (chart labels included), tap targets under 44px tall or 24px wide (inline
@@ -160,6 +161,29 @@ function audit(W) {
           if (tab === 'game' && await page.evaluate(() => { const b = document.querySelector('[data-action="gp-open"]'); if (b) b.click(); return !!b; })) await page.waitForTimeout(900);
           await page.evaluate(() => window.scrollTo(0, 0));
           await check(page, w, `${pid} ${tab} @${w}`);
+          // the shot shape: every club on one chart, then each on its own, where the start and the curve
+          // have to add up to the finish, the finish be the average miss, and every shot be counted
+          if (tab === 'stats') {
+            const where = `${pid} stats (shot shape) @${w}`, bad = (what) => add('console errors', what, where);
+            await page.evaluate(() => { const s = document.querySelector('#scope'); s.value = 'all'; s.dispatchEvent(new Event('change', { bubbles: true })); });
+            await page.waitForTimeout(250);
+            const clubs = await page.evaluate(() => Array.from(document.querySelectorAll('#shapeCard [data-action="shape-club"]'), (b) => b.dataset.club).filter((c) => c !== 'All'));
+            const rows = await page.evaluate(() => document.querySelectorAll('#shapeChart g.pt').length);
+            if (!clubs.length || rows !== clubs.length) bad(`${rows} rows for ${clubs.length} clubs`);
+            const miss = await page.evaluate(() => { const t = (c) => Array.from(document.querySelectorAll(`#missChart text.${c}`), (x) => x.textContent), n = t('val'); return Object.fromEntries(t('rowlbl').map((c, i) => [c, parseFloat(n[i]) * (/L$/.test(n[i]) ? -1 : 1)])); });
+            for (const c of clubs) {
+              await click(`#shapeCard [data-action="shape-club"][data-club="${c}"]`);
+              const one = await page.evaluate(() => {
+                const num = (t) => parseInt(t, 10) * (/L$/.test(t) ? -1 : 1), sum = (e) => Array.from(e.children).reduce((a, x) => a + parseInt(x.textContent, 10), 0);
+                return { eq: Array.from(document.querySelectorAll('.sh-eq b'), (b) => num(b.textContent)), n: +/(\d+) solid/.exec(document.querySelector('.sh-sub').textContent)[1],
+                  split: Array.from(document.querySelectorAll('.sh-track'), sum), dots: document.querySelectorAll('#shapeChart .sh-shot').length };
+              });
+              if (one.eq[0] + one.eq[1] !== one.eq[2]) bad(`${c}: ${one.eq.join(' and ')} don’t add up`);
+              if (!(Math.abs(one.eq[2] - miss[c]) <= 0.56)) bad(`${c} finishes ${one.eq[2]}, but its average miss is ${miss[c]}`);
+              if (one.split.some((k) => k !== one.n) || one.dots !== one.n) bad(`${c}: ${one.n} shots, split ${one.split.join(' and ')}, ${one.dots} drawn`);
+              if (c === clubs[0] || c === clubs[clubs.length - 1]) { await page.evaluate(() => { const d = document.querySelector('#shapeCard details.more'); if (d) d.open = true; }); await check(page, w, where); }
+            }
+          }
           // the goals card: every goal, the edit form as he types, an idea picked, a goal the tracker is
           // told to leave alone, and where a goal's number comes from
           if (tab === 'stats') {
