@@ -112,8 +112,9 @@
   // Goals changed on this device: new ones, edits (done/text) and removals of file goals.
   function emptyGoals() { return { added: [], edits: {}, removed: [] }; }
   // sessions: the ones added on this device, kept whole; edits: { session id: what this device
-  // changed in a session from the data file } (C.applyEdits shows it on top of the file's copy).
-  function emptyLocal() { return { sessions: [], edits: {}, hidden: [], player: null, baselineSessionId: null, goals: emptyGoals() }; }
+  // changed in a session from the data file } (C.applyEdits shows it on top of the file's copy);
+  // outbox: { session id: true }, the sessions waiting to go into the data file (syncSessions).
+  function emptyLocal() { return { sessions: [], edits: {}, hidden: [], player: null, baselineSessionId: null, goals: emptyGoals(), outbox: {} }; }
   // This device's edits, checked over, so a corrupt or hand-edited copy can't break the page.
   function loadLocal(k) {
     const d = loadJSON(k || key('local'));
@@ -134,6 +135,9 @@
       if (!C.emptyEdit(o)) l.edits[id] = o;
     });
     if (!Array.isArray(l.hidden)) l.hidden = [];
+    const box = obj(l.outbox) ? l.outbox : {};
+    l.outbox = {};
+    Object.keys(box).forEach((id) => { if (box[id] === true) l.outbox[id] = true; });
     if (!obj(l.player)) l.player = null;
     const g = obj(l.goals) ? l.goals : {};
     l.goals = { added: Array.isArray(g.added) ? g.added.filter(obj) : [], edits: obj(g.edits) ? g.edits : {}, removed: Array.isArray(g.removed) ? g.removed : [] };
@@ -181,9 +185,10 @@
     try { localStorage.setItem(LS + '.lastPlayer', id); } catch (e) { /* ignore */ }
     setURL();
     loadPlayerState();
-    Object.assign(ui, freshUI(), { tab });
+    Object.assign(ui, freshUI(), { tab }, pic ? { sessionsView: 'photos' } : {});
+    if (pic) pic.club = null;
     render();
-    window.scrollTo(0, 0);
+    if (!pic || tab !== 'sessions') window.scrollTo(0, 0);
     fetchBundle();
     setTimeout(gmPrefetch, 1500);
   }
@@ -295,6 +300,7 @@
   }
   function revertSession(id) {
     delete local.edits[id];
+    delete local.outbox[id];
     if (fileSession(id)) local.sessions = local.sessions.filter((x) => x.id !== id);
     saveLocal();
     refresh();
@@ -302,6 +308,7 @@
   function deleteSession(id) {
     local.sessions = local.sessions.filter((x) => x.id !== id);
     delete local.edits[id];
+    delete local.outbox[id];
     if (fileSession(id) && local.hidden.indexOf(id) < 0) local.hidden.push(id);
     saveLocal();
     refresh();
@@ -329,6 +336,7 @@
     play: '<rect x="2.5" y="5" width="19" height="14" rx="4"/><path d="M10 9.2v5.6l4.8-2.8z" fill="currentColor"/>',
     coach: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>',
     data: '<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+    camera: '<path d="M4 8h3.2l1.6-2.5h6.4L16.8 8H20a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 4 8z"/><circle cx="12" cy="13.5" r="3.6"/>',
     calendar: '<rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/>',
     stack: '<path d="M12 3 3 7.5l9 4.5 9-4.5z"/><path d="M3 12l9 4.5 9-4.5"/><path d="M3 16.5 12 21l9-4.5"/>',
     trend: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
@@ -1421,7 +1429,7 @@
     if (!loud && rkError && Date.now() - rkFailedAt < 60000) return;
     const pid = playerId, file = playerInfo().file, who = playerName(), myKey = key('book'), myBundleKey = key('bundle');
     const box = bkOutbox(bkState());
-    if (!box.puts.length && !box.dels.length) return;
+    if (!box.puts.length && !box.dels.length) { syncSessions(false); return; }
     const sent = box.puts.map((r) => ({ id: r.id, updated: r.updated || '' }));
     ghBusy = true; rkBusy = true; rkError = ''; bkSyncNote();
     try {
@@ -1462,7 +1470,94 @@
       rkBusy = false;
       if (pid === playerId) bkSyncNote();
     }
-    if (pid === playerId && !rkError) { syncGoals(); if (bkOutbox(bkState()).puts.length) syncRounds(false); }
+    if (pid === playerId && !rkError) { syncGoals(); if (bkOutbox(bkState()).puts.length) syncRounds(false); else syncSessions(false); }
+  }
+  // Write this phone's sessions that are waiting (local.outbox: from photos, or ones he tapped Save
+  // for every phone on) into the player's data file (C.putSessions: in time order, and a shot
+  // another phone added meanwhile isn't added twice). What was sent comes off this phone's list;
+  // a shot added during the save stays, and goes up next. loud, and a minute's wait after a
+  // failure, as for the rounds.
+  let seBusy = false, seError = '', seFailedAt = 0;
+  function sessionOutbox() { return Object.keys(local.outbox).filter((id) => ownSession(id) || (fileSession(id) && !C.emptyEdit(local.edits[id]))); }
+  function sessionCommitMsg(who, sent) {
+    const one = sent.length === 1 ? sent[0] : null, shots = one ? (one.session ? one.session.shots : one.edit.added || []) : [];
+    if (!one) return `Update ${who}’s sessions from the tracker`;
+    const clubs = C.sortClubs(Array.from(new Set(shots.map((x) => x.club)))).join(', ');
+    return shots.length ? `Add ${C.plural(shots.length, 'shot')} for ${who} from ${one.date}${clubs ? ` (${clubs})` : ''} from the tracker` : `Update ${who}’s ${one.date} session from the tracker`;
+  }
+  async function syncSessions(loud) {
+    if (!ghReady() || ghBusy) return;
+    if (!loud && seError && Date.now() - seFailedAt < 60000) return;
+    const pid = playerId, file = playerInfo().file, who = playerName(), myKey = key('local'), myBundleKey = key('bundle');
+    const sent = [];
+    sessionOutbox().forEach((id) => {
+      const s = getSession(id), own = ownSession(id), why = C.fileTrouble(own || s);
+      if (why) { delete local.outbox[id]; saveLocal(); if (loud) toast(`Saved on this phone only: ${why}`); return; }
+      sent.push(own ? { id, date: own.date, session: clone(stripUI(own)) } : { id, date: s && s.date, edit: clone(local.edits[id]) });
+    });
+    if (!sent.length) return;
+    ghBusy = true; seBusy = true; seError = ''; sessionSyncNote();
+    try {
+      let saved = null, sha = null;
+      for (let attempt = 0; attempt < 3 && !saved; attempt++) {
+        const f = await ghGetFile(file);
+        const obj = JSON.parse(f.text);
+        const next = C.putSessions(obj, sent);
+        if (!next) { saved = obj; sha = f.sha; break; }
+        try {
+          const put = await ghRequest('PUT', `contents/${file}`, {
+            message: sessionCommitMsg(who, sent),
+            content: b64encode(JSON.stringify(next, null, 2) + (f.text.endsWith('\n') ? '\n' : '')),
+            sha: f.sha, branch: github.branch
+          });
+          saved = next; sha = put && put.content ? put.content.sha : null;
+        } catch (e) { if (e.status !== 409 && e.status !== 422) throw e; }
+      }
+      if (!saved) throw Object.assign(new Error('conflict'), { status: 409 });
+      const L = pid === playerId ? local : loadLocal(myKey);
+      sent.forEach((q) => {
+        const own = L.sessions.find((x) => x.id === q.id), e = L.edits[q.id];
+        if (q.session && own) {
+          // the file has it now; shots added here during the save are kept as a change to it
+          const had = new Set(q.session.shots.map((x) => x.id)), late = own.shots.filter((x) => !had.has(x.id));
+          L.sessions = L.sessions.filter((x) => x !== own);
+          if (late.length) L.edits[q.id] = { added: late }; else delete L.outbox[q.id];
+        } else if (q.edit && e) {
+          const ids = new Set((q.edit.added || []).map((x) => x.id)), gone = q.edit.gone || [];
+          const left = {};
+          if (Array.isArray(e.notes) && JSON.stringify(e.notes) !== JSON.stringify(q.edit.notes)) left.notes = e.notes;
+          const added = (e.added || []).filter((x) => !ids.has(x.id)), more = (e.gone || []).filter((id) => gone.indexOf(id) < 0);
+          if (added.length) left.added = added;
+          if (more.length) left.gone = more;
+          if (C.emptyEdit(left)) { delete L.edits[q.id]; delete L.outbox[q.id]; } else L.edits[q.id] = left;
+        } else delete L.outbox[q.id];
+      });
+      saveJSON(myKey, L);
+      saveJSON(myBundleKey, saved);
+      if (pid === playerId) { bundle = saved; bundleSha = sha; refreshWhenFree(); }
+      if (loud) toast('Saved to GitHub. It will show on every phone.');
+    } catch (e) {
+      seError = ghErrorText(e);
+      seFailedAt = Date.now();
+      if (loud) toast('Saved on this phone. ' + seError);
+    } finally {
+      ghBusy = false;
+      seBusy = false;
+      if (pid === playerId) sessionSyncNote();
+    }
+    if (pid === playerId && !seError) { syncGoals(); syncRounds(false); if (sessionOutbox().length) syncSessions(false); }
+  }
+  // Where an open session is saved, under its heading: nothing to say for one in the file.
+  function sessionSyncHtml(s) {
+    if (!s || s._source === 'file') return '';
+    if (!ghReady()) return 'Saved on this phone only. <button type="button" class="link-btn" data-action="open-gh">Save for every phone</button>';
+    if (!local.outbox[s.id]) return `<button type="button" class="btn small" data-action="session-share">Save for every phone</button>`;
+    if (seBusy) return 'Saving to GitHub…';
+    return `<span class="warn">Not on other phones yet.${seError ? ' ' + esc(seError) : ''}</span> <button type="button" class="link-btn" data-action="session-sync">Try again</button>`;
+  }
+  function sessionSyncNote() {
+    const el = $('#seSync');
+    if (el && ui.tab === 'sessions' && ui.sessionId) el.innerHTML = sessionSyncHtml(getSession(ui.sessionId));
   }
   // Where the rounds are saved: for the tab (r = null), or for one round's summary.
   function bkSyncHtml(s, r) {
@@ -1482,7 +1577,7 @@
 
   // Status line under the goals: where the latest change is saved.
   function goalSyncNote() {
-    if (ghBusy) return '<p class="gb-sync">Saving to GitHub…</p>';
+    if (ghBusy && pendingGoals()) return '<p class="gb-sync">Saving to GitHub…</p>';
     if (!pendingGoals()) return ghReady() && (data.goals || []).length ? '<p class="gb-sync ok">✓ Saved for every phone</p>' : '';
     if (!ghReady()) return '<p class="gb-sync">Saved on this phone only. <button class="link-btn" data-action="open-gh">Save for every phone</button></p>';
     return `<p class="gb-sync warn">Not on other phones yet. ${esc(ghError)} <button class="link-btn" data-action="gh-retry">Try again</button></p>`;
@@ -1549,8 +1644,8 @@
         <p><button type="button" class="btn small ghost" data-action="reload-data">Try again</button></p></div>`;
     }
     return `<div class="card empty-card">${EMPTY_ART}<h3>No sessions yet</h3>
-      <p>After a range session, ${sendTo('screen photos')}.</p>
-      <p class="hint">${onSessionsTab ? 'Or tap “+ New session” to add shots yourself.' : 'You can also add shots yourself on the Sessions tab.'}</p></div>`;
+      <p>${!PHOTO ? `After a range session, ${sendTo('screen photos')}.` : onSessionsTab ? `After a range session, tap “Add shots from photos” above, or ${sendTo('photos')}.` : `After a range session, add your photos of the screen on the Sessions tab, or ${sendTo('photos')}.`}</p>
+      <p class="hint">${onSessionsTab ? 'You can also tap “+ New session” and type the shots in.' : 'You can type shots in there too.'}</p></div>`;
   }
 
   // ----- Stats -----
@@ -6397,13 +6492,15 @@
     const el = $('#view-sessions');
     if (ui.sessionsView === 'data') { renderData(el); return; }
     leaveData();
+    if (ui.sessionsView === 'photos') { renderPhotos(el); return; }
     if (ui.sessionId) {
       const s = getSession(ui.sessionId);
       if (s) { renderSessionDetail(el, s); return; }
       ui.sessionId = null;
     }
     el.innerHTML = `
-      <div class="row-between"><h2>Sessions</h2>${ui.newSession ? '' : '<button class="btn small" data-action="new-session">+ New session</button>'}</div>
+      <div class="row-between"><h2>Sessions</h2>${ui.newSession ? '' : '<button class="btn small ghost" data-action="new-session">+ New session</button>'}</div>
+      ${PHOTO ? `<button class="setting-row pic-start" data-action="${pic ? 'pic-back' : 'pic-pick'}"><span class="head-ico">${icon('camera')}</span><span class="set-text"><span class="set-title">${pic ? 'Back to your photos' : 'Add shots from photos'}</span><span class="set-desc">${pic ? (pic.busy ? 'Still reading them' : 'Their shots aren’t saved yet') : 'Of Toptracer’s All shots list, read on this device'}</span></span>${icon('chevron', 'chev')}</button>` : ''}
       <button class="setting-row data-link" data-action="open-data"><span class="head-ico">${icon('data')}</span><span class="set-text"><span class="set-title">Data &amp; backup</span><span class="set-desc">Player, baseline, GitHub key and backups</span></span>${icon('chevron', 'chev')}</button>
       ${ui.newSession ? newSessionForm() : ''}
       ${data.sessions.length ? `<div class="session-list">${data.sessions.slice().reverse().map(sessionCard).join('')}</div>` : emptyState(true)}
@@ -6413,8 +6510,9 @@
     const n = shotCount(s);
     const clubs = C.sortClubs(Object.keys(C.clubData([s])));
     const badges = [];
-    if (s._source === 'edited') badges.push('Edited on this device');
-    if (s._source === 'local') badges.push('Added on this device');
+    if (local.outbox[s.id] && s._source !== 'file') badges.push('Not on other phones yet');
+    else if (s._source === 'edited') badges.push('Edited on this device');
+    else if (s._source === 'local') badges.push('Added on this device');
     if (C.isSummaryOnly(s)) badges.push('Ranges only');
     if (s.id === data.baseline_session_id) badges.push('Baseline');
     const twin = /#\d+$/.exec(sessTag(s)); // two sessions alike in date, device and clubs
@@ -6497,6 +6595,7 @@
         ${s.date_note ? `<p class="hint" style="margin-top:0">${esc(s.date_note)}</p>` : ''}
         ${s._source === 'edited' ? `<div class="edited"><span class="badge">Edited on this device</span><button class="btn small ghost" data-action="revert-session">Revert to file version</button></div>${editWords(s.id) ? `<p class="hint" style="margin-top:6px">Changed here: ${esc(editWords(s.id))}. Anything fixed in the data file still shows.</p>` : ''}` : ''}
         ${s._source === 'local' ? '<div class="edited"><span class="badge">Added on this device</span></div>' : ''}
+        ${s._source === 'file' ? '' : `<p class="se-sync" id="seSync" role="status">${sessionSyncHtml(s)}</p>`}
       </div>
       <div class="card">
         <div class="row-between"><h3>Coaching notes</h3>${ui.editNotes ? '' : '<button class="btn small ghost" data-action="edit-notes">Edit</button>'}</div>
@@ -6803,6 +6902,372 @@
     toast(`Added ${plural(rows.length, 'shot')}`);
   }
 
+  // ----- Shots from photos: js/photo.js reads Toptracer's All shots list from photos of the
+  // range's screen, here on the phone. The photos aren't uploaded or kept, only their numbers. -----
+  // pic: the photos being read, until their shots are saved. pages: [{ n (its number), state
+  // ('wait', 'ok', 'none': no list in it, 'bad': wouldn't open), rows (as read), flat (the list
+  // flattened, for the crops), k0 (the flat picture's first row), thumb, taken }]; date, bay, temp:
+  // the session's; open: the shot being fixed; all: every shot listed, not just the first few; fix: the shot whose numbers looked odd, being put right; other: the question whose number he's typing; club:
+  // the club being changed. A row's key is "page:row".
+  const PHOTO = window.GolfPhoto || null;
+  const PIC_Z = 1.75;   // the flattened list's pixels for each of the reader's
+  const PIC_MAX = 40;   // photos at once
+  const PIC_FEW = 5;    // shots listed until he asks for the rest
+  let pic = null, picRun = 0;
+  function picPick(date) {
+    if (!PHOTO) { toast('The photo reader didn’t load. Reload the page and try again.'); return; }
+    if (pic && date) pic.hint = date;
+    picPick.date = date || '';
+    $('#picFile').click();
+  }
+  function picAdd(files) {
+    const ok = files.filter((f) => /^image\//.test(f.type) || /\.(jpe?g|png|heic|heif|webp)$/i.test(f.name || '')).slice(0, PIC_MAX);
+    if (!ok.length) { toast('Pick photos of the range’s screen'); return; }
+    if (!pic) pic = { pages: [], busy: false, list: null, date: '', byHand: false, hint: picPick.date || '', bay: '', temp: '', open: null, all: false, fix: null, other: null, club: null };
+    ok.forEach((f) => pic.pages.push({ n: pic.pages.length + 1, file: f, state: 'wait', rows: [] }));
+    Object.assign(pic, { open: null, fix: null, other: null, club: null });
+    Object.assign(ui, { tab: 'sessions', sessionsView: 'photos', sessionId: null, newSession: false });
+    if (!pic.busy) picRead();
+    render();
+    window.scrollTo(0, 0);
+  }
+  // The photo's pixels, at the size the reader was taught on (turned the right way up).
+  async function picPixels(file) {
+    const url = URL.createObjectURL(file), im = new Image();
+    try {
+      im.src = url;
+      await im.decode();
+      const k = Math.min(1, 2000 / Math.max(im.naturalWidth, im.naturalHeight)), w = Math.round(im.naturalWidth * k), h = Math.round(im.naturalHeight * k);
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const x = c.getContext('2d', { willReadFrequently: true });
+      x.imageSmoothingQuality = 'high';
+      x.drawImage(im, 0, 0, w, h);
+      const d = x.getImageData(0, 0, w, h);
+      const t = document.createElement('canvas');
+      t.width = 240; t.height = Math.round(240 * h / w);
+      t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
+      const thumb = t.toDataURL('image/jpeg', 0.7);
+      c.width = c.height = t.width = t.height = 0; // phones are short of canvas memory
+      return { w, h, data: d.data, thumb };
+    } finally { URL.revokeObjectURL(url); }
+  }
+  // The list's rows laid flat, for the crops beside each number.
+  function picFlat(img, table, rows) {
+    const k0 = Math.min(...rows.map((r) => r.k)), n = Math.max(...rows.map((r) => r.k)) - k0 + 1;
+    const w = Math.round(PHOTO.PX * PIC_Z), h = Math.round(PHOTO.PY * PIC_Z * n), px = PHOTO.patch(img, table.H, 0.5, k0 + n / 2, w, h, PIC_Z);
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const x = c.getContext('2d'), d = x.createImageData(w, h);
+    for (let i = 0, o = 0; i < px.length; i += 3, o += 4) { d.data[o] = px[i]; d.data[o + 1] = px[i + 1]; d.data[o + 2] = px[i + 2]; d.data[o + 3] = 255; }
+    x.putImageData(d, 0, 0);
+    return { k0, flat: c };
+  }
+  // Reads the waiting photos one by one, a row at a time with a breath between, so the page
+  // stays live and shows how far it's got.
+  async function picRead() {
+    const run = ++picRun, breath = () => new Promise((r) => setTimeout(r, 0));
+    pic.busy = true;
+    for (let i = 0; pic && i < pic.pages.length; i++) {
+      const pg = pic.pages[i];
+      if (pg.state !== 'wait') continue;
+      pic.at = { i, part: 0 }; picProgress();
+      await breath();
+      try {
+        pg.taken = PHOTO.takenAt(new Uint8Array(await pg.file.arrayBuffer()));
+        const img = await picPixels(pg.file);
+        pg.thumb = img.thumb;
+        await breath();
+        const table = PHOTO.findTable(img), tries = PHOTO.rowsToTry(table);
+        for (let j = 0; j < tries.length; j++) {
+          await breath();
+          if (run !== picRun) return;
+          const r = PHOTO.readRow(img, table, tries[j]);
+          if (r) { r.page = i; pg.rows.push(r); }
+          pic.at.part = (j + 1) / tries.length; picProgress();
+        }
+        pg.state = table && table.off ? table.off : !pg.rows.length ? 'none' : PHOTO.tenColumns(pg.rows) ? 'ok' : 'other';
+        if (pg.state === 'ok') Object.assign(pg, picFlat(img, table, pg.rows)); else pg.rows = [];
+      } catch (e) { pg.state = 'bad'; pg.rows = []; }
+      pg.file = null;
+      if (run !== picRun) return;
+    }
+    if (!pic) return;
+    pic.busy = false;
+    if (ui.tab === 'sessions' && ui.sessionsView === 'photos') { renderSessions(); window.scrollTo(0, 0); }
+  }
+  function picStop() { picRun++; pic = null; }
+  function picProgress() {
+    const bar = $('#picBar'), t = $('#picNow');
+    if (!bar || !pic || !pic.at) return;
+    const n = pic.pages.length, shots = pic.pages.reduce((a, p) => a + p.rows.length, 0);
+    bar.style.width = `${Math.round(100 * (pic.at.i + pic.at.part) / n)}%`;
+    t.textContent = `Reading photo ${pic.at.i + 1} of ${n}${shots ? ` · ${plural(shots, 'shot')} so far` : ''}`;
+  }
+
+  // The day the photos were taken, when they all say the same one and it fits the times on the
+  // screen (a photo of the screen comes after its last shot).
+  function picDays() {
+    const by = new Map();
+    pic.pages.forEach((p) => { if (p.state === 'ok' && p.taken) by.set(p.taken.date, (by.get(p.taken.date) || []).concat(p.n)); });
+    return by;
+  }
+  function picDay() {
+    const days = picDays();
+    if (days.size !== 1) return '';
+    const fits = pic.pages.every((p) => !p.taken || !p.rows.length || p.rows.every((r) => r.cells[0].p < PHOTO.SURE || r.cells[0].v <= C.normTime(p.taken.time) || C.normTime(p.taken.time) < '04:00'));
+    return fits ? days.keys().next().value : '';
+  }
+  // Everything on the screen now: the rows joined and settled, what's being asked, and the
+  // session they'd go to.
+  function picLook() {
+    const known = {};
+    Object.keys(data.clubs || {}).concat(Object.keys((data.equipment && data.equipment.bag) || {})).forEach((c) => { known[c] = true; });
+    const list = pic.list = PHOTO.readList(pic.pages, known);
+    list.rows.forEach((r) => { const f = r.from[0]; r.key = f.page + ':' + f.k; r.out = PHOTO.leftOut(r); });
+    const keep = list.rows.filter((r) => !r.out), asks = [];
+    keep.forEach((r) => {
+      const odd = r.cells.some((c) => c.why === 'odd' || c.why === 'short');
+      if (odd || r.wasOdd || pic.fix === r.key) asks.push({ r, col: -1, done: !odd && pic.fix !== r.key });
+      r.cells.forEach((c, i) => { if (c.asked || (!c.ok && c.why !== 'odd' && c.why !== 'short')) asks.push({ r, col: i, done: !!c.ok }); });
+    });
+    if (!pic.byHand) pic.date = picDay() || pic.hint;
+    const shots = PHOTO.toShots(keep), target = pic.date ? data.sessions.find((s) => s.date === pic.date && C.shortDevice(s.device) === 'Toptracer' && s.shots) || null : null;
+    const fresh = target ? C.newRows(C.sessionShots(target), shots) : shots;
+    return { list, keep, asks, open: asks.filter((a) => !a.done).length, shots, target, fresh };
+  }
+  // The same shots already saved, under another day or for someone else.
+  function picTwins(v) {
+    const out = [];
+    players.forEach((p) => {
+      const b = p.id === playerId ? data : loadJSON(LS + '.' + p.id + '.bundle');
+      const list = (b && Array.isArray(b.sessions) ? b.sessions : []).filter((s) => s && !(p.id === playerId && v.target && s.id === v.target.id));
+      C.twinSessions(list, v.shots).slice(0, 1).forEach((t) => out.push(`${p.id === playerId ? (t.s.date === pic.date ? 'Another session' : `The ${C.fmtDate(t.s.date, { short: true })} session`) : `${p.name}’s ${C.fmtDate(t.s.date, { short: true })} session`} already has ${t.same} of these ${v.shots.length} shots, so check ${p.id === playerId ? 'the day' : 'whose they are'}.`));
+    });
+    return out;
+  }
+
+  // A value in words: "11:57 AM", "3w", "161", "35 ft left".
+  function picSay(col, v) {
+    const c = PHOTO.COLS[col];
+    if (v == null) return 'blank';
+    if (c.kind === 'time') return C.clockTime(v);
+    if (c.kind === 'side') return v === 0 ? '0' : `${Math.abs(v)} ft ${v < 0 ? 'left' : 'right'}`;
+    return String(v);
+  }
+  const PIC_UNITS = { carry_yds: 'yds', total_yds: 'yds', ball_speed_mph: 'mph', launch_deg: '°', apex_ft: 'ft', landing_deg: '°', curve_ft: 'ft', offline_ft: 'ft' };
+  function picLabel(col) { const c = PHOTO.COLS[col], u = PIC_UNITS[c.key]; return c.label + (u ? ` (${u})` : ''); }
+  function picShot(r) { const v = (i) => r.cells[i].v; return `${C.clockTime(v(0)) || 'No time'} · ${v(1)}`; }
+  // A shot's numbers in words, each kept whole where the line wraps.
+  function picNums(r) {
+    const s = {}, lr = (v) => (v ? `${Math.abs(v)} ${v < 0 ? 'L' : 'R'}` : '0');
+    PHOTO.COLS.forEach((c, i) => { s[c.key] = r.cells[i].v; });
+    return [C.isNum(s.carry_yds) ? `${s.carry_yds} carry` : '', C.isNum(s.total_yds) ? `${s.total_yds} total` : '', C.isNum(s.ball_speed_mph) ? `${s.ball_speed_mph} mph` : '',
+      C.isNum(s.launch_deg) ? `${s.launch_deg}° launch` : '', C.isNum(s.apex_ft) ? `${s.apex_ft} ft apex` : '', C.isNum(s.landing_deg) ? `${s.landing_deg}° land` : '',
+      C.isNum(s.curve_ft) ? `curve ${lr(s.curve_ft)}` : '', C.isNum(s.offline_ft) ? `offline ${lr(s.offline_ft)}` : ''].filter(Boolean);
+  }
+  // The bit of the photo a number was read from (drawn by picCrops). wide: with some of the cells
+  // either side of it.
+  function picCrop(r, col, wide) {
+    return `<canvas class="pic-crop${wide ? ' wide' : ''}" data-crop="${r.key}" data-col="${col}"${wide ? ' data-wide="1"' : ''} role="img" aria-label="${esc(PHOTO.COLS[col].label)} in the photo"></canvas>`;
+  }
+  function picCrops(root) {
+    $$('canvas[data-crop]', root).forEach((c) => {
+      const [p, k] = c.dataset.crop.split(':').map(Number), pg = pic.pages[p], col = PHOTO.COLS[+c.dataset.col];
+      if (!pg || !pg.flat) return;
+      const w = (c.dataset.wide ? 200 : PHOTO.CW) * PIC_Z, h = PHOTO.PY * PIC_Z, x = Math.max(0, Math.min(pg.flat.width - w, col.x * PHOTO.PX * PIC_Z - w / 2));
+      c.width = Math.round(w); c.height = Math.round(h);
+      const g = c.getContext('2d');
+      g.drawImage(pg.flat, x, (k - pg.k0) * h, w, h, 0, 0, c.width, c.height);
+      if (c.dataset.wide) { // the number asked about, its neighbours dimmed
+        const cx = col.x * PHOTO.PX * PIC_Z - x, half = PHOTO.CW * PIC_Z / 2;
+        const a = Math.max(3, cx - half), b = Math.min(c.width - 3, cx + half);
+        g.fillStyle = 'rgba(255,255,255,.68)';
+        g.fillRect(0, 0, a, c.height); g.fillRect(b, 0, c.width, c.height);
+        g.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--g600').trim() || '#0b7a4b';
+        g.lineWidth = 5;
+        g.strokeRect(a, 3, b - a, c.height - 6);
+      }
+    });
+  }
+  // A number to put right: its box, with left and right for curve and offline. empty: start with
+  // nothing in it.
+  function picField(r, col, pre, empty) {
+    const c = PHOTO.COLS[col], v = empty && c.kind !== 'club' ? null : r.cells[col].v, id = `${pre}_${r.key.replace(':', '_')}_${col}`, at0 = `data-change="pic-cell" data-key="${r.key}" data-col="${col}"`;
+    if (c.kind === 'time') return `<input id="${id}" type="time" value="${esc(v || '')}" ${at0}>`;
+    if (c.kind === 'club') {
+      const clubs = C.sortClubs(Array.from(new Set(Object.keys(data.clubs || {}).concat(C.STANDARD_CLUBS, [v]))));
+      return `<select id="${id}" ${at0}>${clubs.map((x) => `<option value="${esc(x)}"${x === v ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
+    }
+    const num = `<input id="${id}" type="number" inputmode="numeric" min="0" max="${c.hi}" step="1" value="${v == null ? '' : Math.abs(v)}" ${at0}>`;
+    if (c.kind !== 'side') return num;
+    const side = (d, t) => `<button type="button" class="chip" data-action="pic-side" data-key="${r.key}" data-col="${col}" data-side="${d}" aria-pressed="${v != null && v !== 0 && (v < 0 ? 'L' : 'R') === d}" aria-label="${esc(c.label)} ${t}">${d}</button>`;
+    return `<div class="lr">${side('L', 'left')}${num}${side('R', 'right')}</div>`;
+  }
+  // Every number on a row, each under its bit of the photo.
+  function picTiles(r, edit, pre) {
+    return `<div class="pic-tiles${edit ? ' edit' : ''}">${PHOTO.COLS.map((c, i) => (edit || (i > 1 && i < 8) ? `<div class="pic-tile${c.kind === 'side' ? ' side' : ''}${r.cells[i].ok || edit ? '' : ' odd'}">
+      <${edit ? `label for="${pre}_${r.key.replace(':', '_')}_${i}"` : 'span class="label"'}>${esc(picLabel(i))}</${edit ? 'label' : 'span'}>${picCrop(r, i)}${edit ? picField(r, i, pre) : `<span class="pic-v">${esc(picSay(i, r.cells[i].v))}</span>`}</div>` : '')).join('')}</div>`;
+  }
+  // One thing to check: a number the reader wasn't sure of, with its best guesses to tap, or a
+  // shot whose numbers don't usually go together.
+  function picAsk(a) {
+    const r = a.r, key = `${r.key}:${a.col}`;
+    if (a.done) {
+      return `<div class="pic-ask done">${icon('check')}<span>${esc(picShot(r))}: ${a.col < 0 ? 'the numbers match the photo' : `${esc(PHOTO.COLS[a.col].label.toLowerCase())} ${esc(picSay(a.col, r.cells[a.col].v))}`}</span><button type="button" class="link-btn" data-action="pic-again" data-key="${r.key}" data-col="${a.col}">Change</button></div>`;
+    }
+    if (a.col < 0) {
+      const fix = pic.fix === r.key;
+      return `<div class="pic-ask"><h4>${esc(picShot(r))}</h4><p class="note">${fix ? 'Put right any number that doesn’t match the photo.' : 'These numbers don’t usually go together (a topped or skied ball can do it). Do they match the photo?'}</p>${picTiles(r, fix, 'pa')}
+        <div class="row-actions"><button type="button" class="btn small" data-action="pic-match" data-key="${r.key}">${fix ? 'Done' : 'They match'}</button>${fix ? '' : `<button type="button" class="btn small ghost" data-action="pic-fix" data-key="${r.key}">Fix a number</button>`}</div></div>`;
+    }
+    // its best guesses to tap, unless it could hardly see the number (a wrong guess is easy to tap):
+    // then the box to type in is open from the start
+    const c = r.cells[a.col], col = PHOTO.COLS[a.col], seen = [], blind = c.why === 'digit' || c.p < 0.05;
+    if (!blind) [c].concat((c.alts || []).filter((o) => o.p > 0.01)).forEach((o) => { if (seen.length < 4 && !seen.some((s) => s === o.v)) seen.push(o.v); });
+    const other = blind || pic.other === key;
+    return `<div class="pic-ask"><h4>${esc(picShot(r))}</h4><p class="note">${c.why === 'order' ? 'This time doesn’t fit with the shots around it. What does the photo say?' : c.why === 'arrow' ? `The arrow isn’t clear. Which way does <strong>${esc(col.label)}</strong> go?` : `${c.why === 'digit' ? 'Glare may be hiding part of this one. ' : ''}What does <strong>${esc(col.label)}</strong> say?`}</p>${picCrop(r, a.col, true)}
+      ${blind ? '' : `<div class="chips" role="group" aria-label="${esc(col.label)}">${seen.map((v) => `<button type="button" class="chip" data-action="pic-say" data-key="${r.key}" data-col="${a.col}" data-v="${esc(v)}">${esc(picSay(a.col, v))}</button>`).join('')}
+        <button type="button" class="chip" data-action="pic-other" data-key="${r.key}" data-col="${a.col}" aria-expanded="${other}">Something else</button></div>`}
+      ${other ? `<div class="pic-other"><label for="pq_${r.key.replace(':', '_')}_${a.col}">${esc(picLabel(a.col))}</label>${picField(r, a.col, 'pq', blind)}
+        <div class="row-actions"><button type="button" class="btn small" data-action="pic-typed" data-key="${r.key}" data-col="${a.col}">That’s it</button>${col.kind === 'num' && a.col > 2 || col.kind === 'side' ? `<button type="button" class="btn small ghost" data-action="pic-blank" data-key="${r.key}" data-col="${a.col}">Can’t tell, leave it blank</button>` : ''}
+          <button type="button" class="btn small ghost" data-action="pic-out" data-key="${r.key}">Leave this shot out</button></div></div>` : ''}</div>`;
+  }
+  // What to know about the photos: rows two of them share, ones cut off, joins where a shot could
+  // be missing, photos that didn't read, and ones that look like someone else's.
+  function picNotes(v) {
+    const L = v.list, warn = [], info = [], num = (ns) => `photo${ns.length > 1 ? 's' : ''} ${joinAnd(ns.map(String))}`;
+    const [none, left, right, other, bad] = ['none', 'left', 'right', 'other', 'bad'].map((s) => pic.pages.filter((p) => p.state === s).map((p) => p.n)), cap = (t) => t[0].toUpperCase() + t.slice(1);
+    [[left, 'left'], [right, 'right']].forEach(([ns, side]) => { if (ns.length) warn.push(`${cap(num(ns))} cut${ns.length > 1 ? '' : 's'} off the ${side} side of the list. The reader needs every column in the picture, from Time to Offline.`); });
+    if (other.length) warn.push(`Most of ${num(other)} can’t be read. The columns may not be the ten the reader knows (${joinAnd(PHOTO.COLS.map((c) => c.label))}), or there’s too much glare.`);
+    if (none.length) warn.push(`No shot list found in ${num(none)}. The reader knows Toptracer’s All shots list, with all ten columns in the photo.`);
+    if (bad.length) warn.push(`${cap(num(bad))} wouldn’t open here${/heic|heif/i.test(navigator.userAgent) ? '' : ' (this browser may not read iPhone HEIC photos; Safari does)'}.`);
+    L.mixed.forEach((m) => warn.push(`Photos ${m.map((i) => pic.pages[i].n).sort((a, b) => a - b).join(' and ')} cover the same minutes with different shots, so they may be two people’s. Take out the ones that aren’t ${playerName()}’s.`));
+    const days = picDays();
+    if (days.size > 1) warn.push(`These photos are from ${days.size} days: ${joinAnd(Array.from(days, ([d, ns]) => `${num(ns)} from ${C.fmtDate(d, { short: true })}`))}. Add one day at a time.`);
+    if (L.repeats) info.push(`${plural(L.repeats, 'shot')} in two photos ${L.repeats === 1 ? 'was' : 'were'} counted once.`);
+    const cut = L.rows.filter((r) => r.cut && r.out);
+    if (cut.length) info.push(`${cut.length === 1 ? `A shot cut off at the edge of a photo is left out (${picShot(cut[0])}).` : `${cut.length} shots cut off at the edge of a photo are left out (${joinAnd(cut.map((r) => picShot(r)))}).`} You can put ${cut.length === 1 ? 'it' : 'them'} back in Every shot.`);
+    if (L.gaps.length) info.push(`${L.gaps.length === 1 ? 'One join between photos has' : `${L.gaps.length} joins between photos have`} no shot in common (${joinAnd(L.gaps.map(PHOTO.gapText))}), so one could be missing there.`);
+    return { warn, info };
+  }
+
+  function renderPhotos(el) {
+    if (!pic) { ui.sessionsView = 'list'; renderSessions(); return; }
+    const back = `<button class="back" data-action="pic-close">${icon('chevron')}All sessions</button><h2>Shots from photos</h2>`;
+    if (pic.busy) {
+      el.innerHTML = `${back}<div class="card"><h3 id="picNow" role="status">Reading the photos</h3><div class="pic-bar"><i id="picBar"></i></div>
+        <p class="note">It’s all done on this device: the photos aren’t uploaded or kept, only their numbers.</p>
+        <div class="row-actions"><button class="btn small ghost" data-action="pic-close">Cancel</button></div></div>`;
+      picProgress();
+      return;
+    }
+    const v = picLook(), notes = picNotes(v), n = v.keep.length, name = esc(playerName());
+    const thumbs = `<div class="pic-photos">${pic.pages.map((p) => `<div class="pic-photo">${p.thumb ? `<img src="${p.thumb}" alt="Photo ${p.n}">` : `<span class="pic-nothumb">${icon('alert')}</span>`}<span class="pic-n">${p.n}</span>
+      <span class="pic-got${p.state === 'ok' ? '' : ' warn'}">${p.state === 'ok' ? plural(p.rows.length, 'shot') : p.state === 'none' ? 'No list' : p.state === 'bad' ? 'Didn’t open' : p.state === 'other' ? 'Can’t read it' : 'Cut off'}</span><button type="button" class="link-btn" data-action="pic-drop" data-n="${p.n}" aria-label="Take out photo ${p.n}">Take out</button></div>`).join('')}</div>`;
+    const more = '<button class="btn small ghost" data-action="pic-pick">Add more photos</button>';
+    const warn = notes.warn.length ? `<ul class="plain pic-warn">${notes.warn.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+    if (!v.list.rows.length) {
+      el.innerHTML = `${back}<div class="card"><h3>No shots found</h3>${warn}${thumbs}
+        <p class="note" style="margin-top:14px">Take the photo straight on, close enough that the list fills it, with every column from Time to Offline showing. Or ${sendTo('photos')}, or type the shots in with “+ New session”.</p>
+        <div class="row-actions">${more}</div></div>`;
+      return;
+    }
+    const times = v.shots.map((x) => x.time).filter(Boolean), by = {};
+    v.keep.forEach((r) => { const c = r.cells[1].v; by[c] = (by[c] || 0) + 1; });
+    const clubs = C.sortClubs(Object.keys(by)), had = v.shots.length - v.fresh.length;
+    const twins = picTwins(v);
+    const where = !pic.date ? '' : v.target ? `<p class="note">${name} has a session that day already (${plural(shotCount(v.target), 'shot')}), so these go into it.${had ? ` ${had === v.shots.length ? 'All' : had} of them ${had === 1 ? 'is' : 'are'} there already.` : ''}</p>` : '';
+    const todo = v.asks.filter((a) => !a.done), done = v.asks.filter((a) => a.done);
+    const save = !v.fresh.length ? '' : todo.length ? `Check ${plural(todo.length, 'thing')} first` : !pic.date ? 'Pick the day first' : `Add ${plural(v.fresh.length, 'shot')} to ${name}’s`;
+    el.innerHTML = `${back}
+      <div class="card"><h3>${plural(n, 'shot')} read</h3>
+        <p class="note">From ${plural(pic.pages.filter((p) => p.state === 'ok').length, 'photo')}${times.length ? `, ${C.clockTime(times[0])} to ${C.clockTime(times[times.length - 1])}` : ''}. Tap a club to change it for all its shots.</p>
+        <div class="chips pic-clubs">${clubs.map((c) => `<button type="button" class="chip" data-action="pic-club" data-club="${esc(c)}" aria-expanded="${pic.club === c}">${esc(c)} <span class="pic-ct">${by[c]}</span></button>`).join('')}</div>
+        ${pic.club && by[pic.club] ? `<div class="field pic-reclub"><label for="picReclub">The ${plural(by[pic.club], 'shot')} read as ${esc(pic.club)} ${by[pic.club] === 1 ? 'was' : 'were'} hit with</label><select id="picReclub" data-change="pic-reclub">${C.sortClubs(Array.from(new Set(C.STANDARD_CLUBS.concat(Object.keys(data.clubs || {}), [pic.club])))).map((x) => `<option value="${esc(x)}"${x === pic.club ? ' selected' : ''}>${esc(C.clubName(x))} (${esc(x)})</option>`).join('')}</select></div>` : ''}
+        ${warn}${notes.info.length ? listHtml(notes.info) : ''}
+        <details class="more pic-more"${notes.warn.length ? ' open' : ''}><summary>The photos</summary>${thumbs}<div class="row-actions">${more}</div></details>
+      </div>
+      <div class="card"><h3>Whose and when</h3>
+        <div class="chips" role="group" aria-label="Whose shots" style="margin:12px 0 16px">${players.map((p) => `<button type="button" class="chip" data-action="pic-who" data-id="${esc(p.id)}" aria-pressed="${p.id === playerId}">${esc(p.name)}</button>`).join('')}</div>
+        <div class="field"><label for="picDate">Day at the range</label><input id="picDate" type="date" max="${todayISO()}" value="${esc(pic.date)}" data-change="pic-date"></div>
+        <p class="hint" style="margin:-6px 0 14px">${pic.byHand || (pic.date && pic.date === pic.hint && !picDay()) ? 'The screen shows times but no date, so make sure it’s right.' : pic.date ? 'From the photos.' : 'The screen shows no date and these photos don’t say either, so pick the day.'}</p>
+        ${where}${twins.length ? `<ul class="plain pic-warn">${twins.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+        ${v.target ? '' : `<div class="grid2"><div class="field"><label for="picBay">Location or bay</label><input id="picBay" type="text" placeholder="optional" value="${esc(pic.bay)}" data-change="pic-bay"></div>
+        <div class="field"><label for="picTemp">Temp (°F)</label><input id="picTemp" type="number" inputmode="numeric" min="-20" max="120" step="1" placeholder="optional" value="${esc(pic.temp)}" data-change="pic-temp"></div></div>`}
+      </div>
+      ${v.asks.length ? `<div class="card" id="picAsks"><h3>${todo.length ? `Check ${plural(todo.length, 'thing')}` : 'All checked'}</h3>${todo.length ? '<p class="note">The reader wasn’t sure of these. The rest it’s confident about.</p>' : ''}${todo.map(picAsk).join('')}${done.map(picAsk).join('')}</div>` : ''}
+      <div class="card pic-save">${v.fresh.length ? `<button class="btn primary block" data-action="pic-save"${todo.length || !pic.date ? ' disabled' : ''}>${save}</button>
+        <p class="hint">${ghReady() ? 'They’ll show on every phone.' : 'They’ll be saved on this phone only. To save them for every phone, add the GitHub key in Data &amp; backup.'}</p>` : `<p class="note">${name}’s ${esc(C.fmtDate(pic.date))} session already has every one of these shots, so there’s nothing to add.</p>`}</div>
+      <div class="card"><h3>Every shot</h3><p class="note">Newest first, like the screen. Tap one to check it against the photo or fix it.</p>${picRows(v.list.rows)}</div>`;
+    picCrops(el);
+  }
+  // The first few shots, and the rest when he asks (a day at the range can be 95 of them).
+  function picRows(rows) {
+    const all = pic.all || rows.length <= PIC_FEW + 3;
+    return `${(all ? rows : rows.slice(0, PIC_FEW)).map(picRowHtml).join('')}${all ? '' : `<button type="button" class="btn small ghost block pic-rest" data-action="pic-all">Show all ${rows.length} shots</button>`}`;
+  }
+  function picRowHtml(r) {
+    const open = pic.open === r.key, nums = picNums(r);
+    return `<div class="pic-row${r.out ? ' out' : ''}" id="pr_${r.key.replace(':', '_')}"><button type="button" class="pic-rowbtn" data-action="pic-open" data-key="${r.key}" aria-expanded="${open}"><span class="pic-main">${esc(picShot(r))}<span>${esc(nums.slice(0, 2).join(' · '))}</span></span><span class="pic-sub">${r.out ? `<span class="pic-tag">${r.cut && r.off !== true ? 'Cut off in the photo, left out' : 'Left out'}</span>` : nums.slice(2).map((t, i, a) => `<span class="nowrap">${esc(t)}${i < a.length - 1 ? ' ·' : ''}</span>`).join(' ')}</span>${icon('chevron', 'chev')}</button>
+      ${open ? `${picTiles(r, true, 'pf')}<div class="row-actions"><button type="button" class="btn small" data-action="pic-done">Done</button><button type="button" class="btn small ghost" data-action="${r.out ? 'pic-in' : 'pic-out'}" data-key="${r.key}">${r.out ? 'Put this shot back' : 'Leave this shot out'}</button></div>` : ''}</div>`;
+  }
+  // His answer for a number, kept with the photos' own rows so it survives adding more photos.
+  function picSet(key, col, v, asked) {
+    const r = pic.list && pic.list.rows.find((x) => x.key === key);
+    if (!r) return;
+    r.from.concat([r]).forEach((x) => Object.assign(x.cells[col], { v, t: '', p: 1, mine: true, ok: true, why: '' }, asked ? { asked: true } : {}));
+  }
+  // An answer taken back: the number is asked again, with his answer among the choices.
+  function picMark2(key, col) {
+    const r = pic.list && pic.list.rows.find((x) => x.key === key);
+    if (r) r.from.forEach((x) => Object.assign(x.cells[col], { p: 0.5, mine: false, ok: false, why: 'unclear', alts: (x.cells[col].alts || []).concat([{ v: x.cells[col].v, t: '', p: 0.5 }]) }));
+  }
+  function picMark(key, o) {
+    const r = pic.list && pic.list.rows.find((x) => x.key === key);
+    if (r) r.from.concat([r]).forEach((x) => Object.assign(x, o));
+  }
+  // The number in a box: undefined when it isn't one the column could show.
+  function picTyped(el) {
+    const col = PHOTO.COLS[+el.dataset.col], raw = String(el.value).trim();
+    if (col.kind === 'time') return C.normTime(raw) || undefined;
+    if (col.kind === 'club') return raw || undefined;
+    if (raw === '') return col.key === 'carry_yds' ? undefined : null;
+    const n = Math.round(parseFloat(raw));
+    if (!isFinite(n) || n < 0 || n > col.hi) return undefined;
+    if (col.kind !== 'side' || !n) return n;
+    const box = el.closest('.lr'), left = box && box.querySelector('[data-side="L"][aria-pressed="true"]'), right = box && box.querySelector('[data-side="R"][aria-pressed="true"]');
+    return left ? -n : right ? n : undefined;
+  }
+  function picSave() {
+    const v = picLook();
+    if (!v.fresh.length || v.open || !pic.date) { renderSessions(); return; }
+    let id;
+    if (v.target) { id = v.target.id; addShots(id, v.fresh); } else {
+      const base = `${pic.date}-toptracer`;
+      let k = 2;
+      id = base;
+      while (getSession(id) || local.hidden.indexOf(id) >= 0 || fileSession(id)) id = `${base}-${k++}`;
+      const s = { id, date: pic.date, date_note: `${pic.byHand ? 'Date picked on the phone' : 'Date from the photos'}; times are the range screen’s local times.`, device: 'Toptracer Range' };
+      sessionPlace(s, pic.bay, pic.temp);
+      Object.assign(s, { shot_level_data: true, metrics_not_available: ['club_speed_mph', 'smash_factor', 'spin_rpm'], notes: PHOTO.sessionNotes(v.list, pic.pages.filter((p) => p.state === 'ok').length), coaching_notes: [], shots: [] });
+      v.fresh.forEach((x) => s.shots.push(finalizeShot(s, x)));
+      local.sessions.push(s);
+    }
+    const n = v.fresh.length;
+    picStop();
+    Object.assign(ui, { sessionsView: 'list', sessionId: id, editNotes: false, addMode: 'enter' });
+    freshEntry();
+    resetImport();
+    if (ghReady()) local.outbox[id] = true;
+    saveLocal();
+    refresh();
+    pushSession(id);
+    window.scrollTo(0, 0);
+    toast(ghReady() ? `${plural(n, 'shot')} added. Saving for every phone…` : `${plural(n, 'shot')} added on this phone`);
+    syncSessions(true);
+  }
+
   // ----- Data & backup (inside Sessions) -----
   function localCounts() {
     const added = local.sessions.filter((s) => !fileSession(s.id)).length;
@@ -6819,13 +7284,13 @@
     const name = esc(github.repo.split('/')[1]);
     const cut = setupKey === '' ? '<p class="gh-setup warn" role="status">That setup link was cut short, so there’s no key in it. Make a new code on the other phone and scan it again.</p>' : '';
     if (ghReady() && !setupKey) {
-      return `${cut}<p class="note"><strong>✓ This phone saves goals and rounds to GitHub</strong> (${esc(github.repo)}). Goals added, finished or removed here, and rounds finished here, show on every phone.</p>
+      return `${cut}<p class="note"><strong>✓ This phone saves goals, rounds and range sessions to GitHub</strong> (${esc(github.repo)}). Goals added, finished or removed here, rounds finished here and shots added from photos show on every phone. For a session you typed in, tap “Save for every phone” on it.</p>
         ${ui.ghCopyHint ? `<div class="gh-setup"><p><strong>Use the tracker from your home screen?</strong> It keeps its own storage, apart from Safari, so it needs the key too. Copy it, then open the tracker from your home screen and paste it in Data &amp; backup there.</p>
           <div class="row-actions"><button class="btn small" data-action="gh-copy-key">Copy the key</button></div></div>` : ''}
         ${sharing() ? shareHtml() : `<div class="row-actions"><button class="btn small" data-action="gh-share">Set up another phone or computer</button>
           <button class="btn small danger" data-action="gh-disconnect">Remove the key from this phone</button></div>`}`;
     }
-    const steps = `<p class="note">Right now, goals and rounds added on this phone stay on this phone. Add a GitHub key once and they save straight to the repo, so they show on every phone.</p>
+    const steps = `<p class="note">Right now, goals, rounds and shots added on this phone stay on this phone. Add a GitHub key once and they save straight to the repo, so they show on every phone.</p>
       <p class="note">Another phone or computer that has the key can set this one up: in its Data &amp; backup, tap <strong>Set up another phone or computer</strong> and scan the code with this phone’s camera. Or make a key:</p>
       <ol class="gh-steps">
         <li>On GitHub, open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Settings → Fine-grained tokens → Generate new token</a>.</li>
@@ -6909,7 +7374,7 @@
         ${data.sessions.length ? `<div class="field"><label for="baseSel">Baseline session</label>
           <select id="baseSel" data-change="baseline"><option value="">First session for each club</option>${data.sessions.slice().reverse().map((s) => `<option value="${esc(s.id)}"${s.id === data.baseline_session_id ? ' selected' : ''}>${esc(sessName(s))}</option>`).join('')}</select></div>` : '<p class="empty">No sessions yet.</p>'}
         <p class="hint">Progress compares each club with this session. A club it doesn’t include uses its own first session.</p></div>
-      <div class="card" id="ghCard"><h3 class="card-title">Save goals and rounds to GitHub</h3>
+      <div class="card" id="ghCard"><h3 class="card-title">Save to GitHub</h3>
         ${ghCardHtml()}
       </div>
       <div class="card"><h3 class="card-title">Backup</h3>
@@ -6929,7 +7394,7 @@
   function renderGhCard() {
     const card = $('#ghCard');
     if (!card) return;
-    card.innerHTML = '<h3 class="card-title">Save goals and rounds to GitHub</h3>' + ghCardHtml();
+    card.innerHTML = '<h3 class="card-title">Save to GitHub</h3>' + ghCardHtml();
     ghCardFill();
   }
   // The key from a setup link goes into the box as its value (never into the page's markup), and
@@ -8719,6 +9184,65 @@
       drawGapChart(measureCharts({ g: '#gapChart' }).g);
     },
     'goto-notes'(b) { Object.assign(ui, { tab: 'sessions', sessionsView: 'list', sessionId: b.dataset.id, editNotes: true, addMode: null }); render(); window.scrollTo(0, 0); },
+    'pic-pick'(b) { picPick(b && b.dataset ? b.dataset.date : ''); },
+    'pic-back'() { ui.sessionsView = 'photos'; ui.sessionId = null; renderSessions(); window.scrollTo(0, 0); },
+    'pic-close'() {
+      if (pic && !pic.busy && pic.list && pic.list.rows.length && !confirm('Leave without adding these shots?')) return;
+      picStop();
+      ui.sessionsView = 'list'; renderSessions(); window.scrollTo(0, 0);
+    },
+    'pic-drop'(b) {
+      const gone = +b.dataset.n - 1;
+      pic.pages.splice(gone, 1);
+      pic.pages.forEach((p, i) => { p.n = i + 1; p.rows.forEach((r) => { r.page = i; }); });
+      Object.assign(pic, { open: null, fix: null, other: null });
+      if (!pic.pages.length) { picStop(); ui.sessionsView = 'list'; }
+      renderSessions();
+    },
+    'pic-who'(b) { if (b.dataset.id !== playerId) switchPlayer(b.dataset.id); },
+    'pic-club'(b) { pic.club = pic.club === b.dataset.club ? null : b.dataset.club; renderSessions(); },
+    'pic-all'() { pic.all = true; renderSessions(); },
+    'pic-open'(b) { pic.open = pic.open === b.dataset.key ? null : b.dataset.key; renderSessions(); },
+    'pic-fix'(b) { pic.fix = b.dataset.key; renderSessions(); },
+    'pic-done'() { pic.open = null; renderSessions(); },
+    'pic-out'(b) { picMark(b.dataset.key, { off: true }); Object.assign(pic, { open: null, fix: null, other: null }); renderSessions(); toast('Left out. It’s still in Every shot.'); },
+    'pic-in'(b) { picMark(b.dataset.key, { off: false }); renderSessions(); },
+    'pic-match'(b) { picMark(b.dataset.key, { sure: true, wasOdd: true }); pic.fix = null; renderSessions(); },
+    'pic-say'(b) {
+      const col = +b.dataset.col, kind = PHOTO.COLS[col].kind;
+      picSet(b.dataset.key, col, kind === 'time' || kind === 'club' ? b.dataset.v : +b.dataset.v, true);
+      pic.other = null;
+      renderSessions();
+    },
+    'pic-other'(b) {
+      const k = `${b.dataset.key}:${b.dataset.col}`;
+      pic.other = pic.other === k ? null : k;
+      renderSessions();
+      const f = pic.other && $(`#pq_${b.dataset.key.replace(':', '_')}_${b.dataset.col}`);
+      if (f) f.focus();
+    },
+    'pic-typed'(b) {
+      const f = $(`#pq_${b.dataset.key.replace(':', '_')}_${b.dataset.col}`), v = f ? picTyped(f) : undefined;
+      if (v === undefined) { toast(PHOTO.COLS[+b.dataset.col].kind === 'side' && f && f.value ? 'Tap L or R too' : 'Type what the photo says'); return; }
+      picSet(b.dataset.key, +b.dataset.col, v, true);
+      pic.other = null;
+      renderSessions();
+    },
+    'pic-blank'(b) { picSet(b.dataset.key, +b.dataset.col, null, true); pic.other = null; renderSessions(); },
+    'pic-again'(b) {
+      if (+b.dataset.col < 0) picMark(b.dataset.key, { sure: false, wasOdd: false });
+      else picMark2(b.dataset.key, +b.dataset.col);
+      renderSessions();
+    },
+    // left or right, on a number being put right: it counts at once in Every shot's boxes
+    'pic-side'(b) {
+      $$('[data-side]', b.closest('.lr')).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      const f = $('input', b.closest('.lr'));
+      if (b.closest('.pic-other')) return;
+      const v = picTyped(f);
+      if (v !== undefined) picSet(b.dataset.key, +b.dataset.col, v);
+    },
+    'pic-save'() { picSave(); },
     'open-data'() { ui.sessionsView = 'data'; ui.sessionId = null; renderSessions(); window.scrollTo(0, 0); },
     'close-data'() { ui.sessionsView = 'list'; renderSessions(); window.scrollTo(0, 0); },
     'new-session'() { ui.newSession = true; renderSessions(); const d = $('#nsDate'); if (d) d.focus(); },
@@ -8726,6 +9250,21 @@
     'create-session'() { createSession(); },
     'open-session'(b) { Object.assign(ui, { sessionsView: 'list', sessionId: b.dataset.id, editNotes: false, addMode: null }); freshEntry(); resetImport(); renderSessions(); pushSession(b.dataset.id); window.scrollTo(0, 0); },
     'close-session'() { if (pushedSession() === ui.sessionId) { history.back(); return; } ui.sessionId = null; ui.editNotes = false; renderSessions(); window.scrollTo(0, 0); },
+    // A session typed in, pasted or changed here, put in the data file for every phone. Shots
+    // deleted here go from the file too, so that's said first.
+    'session-share'() {
+      const s = getSession(ui.sessionId), e = s && local.edits[s.id];
+      if (!s) return;
+      const why = C.fileTrouble(s);
+      if (why) { toast(`It can’t be saved for every phone: ${why}`); return; }
+      if (e && e.gone && e.gone.length && !ownSession(s.id) && !confirm(`Save this for every phone? ${plural(e.gone.length, 'shot')} deleted here will be deleted for everyone.`)) return;
+      local.outbox[s.id] = true;
+      saveLocal();
+      seError = '';
+      sessionSyncNote();
+      syncSessions(true);
+    },
+    'session-sync'() { seError = ''; syncSessions(true); },
     'revert-session'() {
       if (confirm('Discard this device’s changes to this session and go back to the version in the data file?')) { revertSession(ui.sessionId); toast('Reverted to the file version'); }
     },
@@ -8823,6 +9362,23 @@
     'gm-easy'(el) { const st = gmState(); st.last = Object.assign(gmSettings(st, gmPools()), { easy: el.checked }); gmStore(st); },
     'gm-hand'(el) { const st = gmState(); st.last = Object.assign(gmSettings(st, gmPools()), { hand: el.checked ? 'L' : 'R' }); gmStore(st); renderGame(); },
     'prog-metric'(el) { ui.progMetric = el.value; renderProgress(); },
+    'pic-date'(el) { pic.byHand = !!el.value; pic.date = el.value; pic.hint = ''; renderSessions(); },
+    'pic-bay'(el) { pic.bay = el.value.trim(); },
+    'pic-temp'(el) { pic.temp = el.value.trim(); },
+    'pic-reclub'(el) {
+      const was = pic.club, now = el.value;
+      if (now !== was) pic.list.rows.filter((r) => r.cells[1].v === was).forEach((r) => picSet(r.key, 1, now));
+      pic.club = null;
+      renderSessions();
+      toast(`${was} changed to ${now}`);
+    },
+    // a box in Every shot: kept as he leaves it (the page draws again when he's done with the shot)
+    'pic-cell'(el) {
+      if (el.closest('.pic-other')) return;
+      const v = picTyped(el);
+      if (v === undefined) { toast(PHOTO.COLS[+el.dataset.col].kind === 'side' && el.value ? 'Tap L or R too' : 'That number can’t be right'); return; }
+      picSet(el.dataset.key, +el.dataset.col, v);
+    },
     'ns-device'(el) { $('#nsOtherWrap').hidden = el.value !== 'other'; },
     'entry-other-club'(el) {
       ui.entry.club = el.value || null;
@@ -8871,6 +9427,12 @@
       pasteTimer = setTimeout(() => setImportParsed(ui.imp.text.trim() ? C.parsePaste(ui.imp.text) : null), 150);
     }
   };
+  // Where a session was hit ("Bay 7" is the bay) and the weather: cold air costs carry (C.tempText).
+  function sessionPlace(s, place, temp) {
+    const loc = String(place || '').trim(), bay = /^(?:bay\s*#?\s*)?(\d{1,3})$/i.exec(loc), t = parseFloat(temp);
+    if (bay) s.bay = +bay[1]; else if (loc) s.location = loc;
+    if (isFinite(t) && t >= -20 && t <= 120) s.temp_f = Math.round(t);
+  }
   function createSession() {
     const date = $('#nsDate').value || todayISO();
     let dev = $('#nsDevice').value;
@@ -8882,10 +9444,7 @@
     let id = base, n = 2;
     while (getSession(id) || local.hidden.indexOf(id) >= 0 || fileSession(id)) id = base + '-' + n++;
     const s = { id, date, device: dev };
-    const bay = /^bay\s*#?\s*(\d+)$/i.exec(loc);
-    if (bay) s.bay = +bay[1]; else if (loc) s.location = loc;
-    // the weather: cold air costs carry (C.tempText)
-    if (isFinite(temp) && temp >= -20 && temp <= 120) s.temp_f = Math.round(temp);
+    sessionPlace(s, loc, temp);
     s.shot_level_data = true;
     s.notes = [];
     s.coaching_notes = notes;
@@ -9020,6 +9579,11 @@
     const el = e.target.closest ? e.target.closest('[data-input]') : null;
     if (el && inputs[el.dataset.input]) inputs[el.dataset.input](el, e);
   });
+  $('#picFile').addEventListener('change', (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length) picAdd(files);
+  });
   $('#importFile').addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0];
     e.target.value = '';
@@ -9064,9 +9628,9 @@
     window.scrollTo(0, 0);
   });
 
-  // Back in signal (after a round out of range): goals and rounds made meanwhile go up, and
+  // Back in signal (after a round out of range): goals, rounds and shots saved meanwhile go up, and
   // anything changed on another phone meanwhile comes down.
-  window.addEventListener('online', () => { ghError = ''; rkError = ''; if (bundleStatus === 'offline' || bundleStatus === 'missing') fetchBundle(); else recheck(0); syncGoals(); syncRounds(false); });
+  window.addEventListener('online', () => { ghError = ''; rkError = ''; seError = ''; if (bundleStatus === 'offline' || bundleStatus === 'missing') fetchBundle(); else recheck(0); syncGoals(); syncRounds(false); });
 
   // A replay pauses while the page is in the background, and picks up when it's back;
   // a swing on the game's meter starts over.
@@ -9128,7 +9692,7 @@
         // Only the goals changed (say, on another phone): only the goals bar is drawn again.
         if (changed || !data.sessions.length) refreshWhenFree(goalsOnly && data.sessions.length > 0); else renderBanner();
         syncGoals(); // upload goal changes made earlier on this phone, if it has a key
-        syncRounds(false); // and rounds finished or deleted here (it waits its turn after the goals)
+        syncRounds(false); // and rounds finished or deleted here, then sessions waiting (they take turns)
       })
       .catch((e) => {
         if (id !== playerId || (quiet && bundleStatus !== 'missing')) return;

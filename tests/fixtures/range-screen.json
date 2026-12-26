@@ -1,0 +1,21 @@
+{
+  "about": "What range-screen-1.png and range-screen-2.png show, oldest first: invented shots, drawn with an open font (Barlow Semi Condensed). The last one's offline number is smudged and the 12:02 one is topped, so those two get asked about.",
+  "columns": "time club carry total ball speed launch apex landing curve offline",
+  "shots": [
+    "11:54 5hy 179 200 119 19 73 33 6 -43",
+    "11:55 5hy 162 179 114 16 61 33 -22 -28",
+    "11:55 5hy 159 175 113 15 58 33 11 -4",
+    "11:55 5hy 166 183 117 14 59 33 -4 -10",
+    "11:56 7i 150 158 107 21 76 40 18 16",
+    "11:58 7i 145 152 103 22 74 40 -31 -4",
+    "11:59 7i 143 149 106 17 66 40 0 -21",
+    "12:01 7i 139 146 99 24 74 40 -4 39",
+    "12:01 7i 139 144 104 17 64 40 -11 -30",
+    "12:02 7i 58 121 88 3 4 6 1 7",
+    "12:03 SW 77 77 68 31 52 47 4 -10",
+    "12:04 SW 74 75 65 36 55 48 -2 30",
+    "12:05 SW 70 72 63 37 53 48 5 -1",
+    "12:07 SW 76 77 64 36 54 47 35 -20",
+    "12:09 SW 76 77 64 36 54 47 31 -7"
+  ]
+}

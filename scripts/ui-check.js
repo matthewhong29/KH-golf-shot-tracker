@@ -158,6 +158,17 @@ function audit(W) {
               await check(page, w, `${pid} game (together: game over) @${w}`);
             } else add('console errors', 'a game together didn’t start', `${pid} game @${w}`);
           }
+          // shots from photos (the made-up ones): what's asked, then a shot opened and the photos
+          if (tab === 'sessions' && pid === PLAYERS[0] && await page.$('#picFile')) {
+            await page.setInputFiles('#picFile', [1, 2].map((n) => path.join(ROOT, 'tests', 'fixtures', `range-screen-${n}.png`)));
+            if (await page.waitForSelector('.pic-row', { timeout: 40000 }).then(() => true, () => false)) {
+              await page.waitForTimeout(200);
+              await check(page, w, `${pid} sessions (photos) @${w}`);
+              await page.evaluate(() => { document.querySelector('[data-action="pic-fix"]').click(); document.querySelector('.pic-more').open = true; document.querySelector('.pic-clubs button').click(); document.querySelector('.pic-rowbtn').click(); document.querySelector('.pic-more').open = true; });
+              await page.waitForTimeout(200);
+              await check(page, w, `${pid} sessions (photos: a shot) @${w}`);
+            } else add('console errors', 'the photos weren’t read', `${pid} sessions @${w}`);
+          }
           // the Rounds tab with a round started at Harding Park: a hole's page, with GPS on (this
           // browser shares no location, so it says how to allow it)
           if (tab === 'rounds' && await page.evaluate(() => { const b = document.querySelector('[data-action="bk-new"]'); if (b) b.click(); return !!b; })) {

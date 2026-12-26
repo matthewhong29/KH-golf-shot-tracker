@@ -927,6 +927,109 @@
     return Array.from(byId.values()).sort(function (a, b) { return compareSessions(a.s, b.s); });
   }
 
+  // ----- Sessions a phone saves into the data file (a photo's shots, or ones typed in) -----
+  // "13:05" as people say it: "1:05 PM".
+  function clockTime(t) {
+    var m = /^(\d{2}):(\d{2})/.exec(normTime(t) || '');
+    return m ? (+m[1] % 12 || 12) + ':' + m[2] + (+m[1] < 12 ? ' AM' : ' PM') : '';
+  }
+  // Whether two rows are one shot, read twice: the same minute and club and every number but one
+  // at most (one put right since), or every number the same with the club put right since. With
+  // no time to go by, everything has to match.
+  var ROW_KEYS = ['carry_yds', 'total_yds', 'ball_speed_mph', 'launch_deg', 'apex_ft', 'landing_deg', 'curve_ft', 'offline_ft'];
+  function sameRow(a, b) {
+    if (!a || !b || (normTime(a.time) || null) !== (normTime(b.time) || null)) return false;
+    if (!normTime(a.time)) return sameShot(a, b);
+    var both = ROW_KEYS.filter(function (k) { return isNum(a[k]) && isNum(b[k]); });
+    var off = both.filter(function (k) { return Math.abs(a[k] - b[k]) > 1e-9; }).length;
+    return (a.club || null) === (b.club || null) ? (both.length >= 4 ? off <= 1 : sameShot(a, b)) : both.length >= 6 && off === 0;
+  }
+  // The rows a list of shots doesn't have yet (each shot it has stands for one row).
+  function newRows(shots, rows) {
+    var pool = (shots || []).slice();
+    return (rows || []).filter(function (r) {
+      var i = -1;
+      pool.some(function (x, j) { if (sameRow(x, r)) { i = j; return true; } return false; });
+      if (i < 0) return true;
+      pool.splice(i, 1);
+      return false;
+    });
+  }
+  // Shots in time order, ones in the same minute as they were; one with no time stays after the
+  // shot before it.
+  function inTimeOrder(shots) {
+    var last = '';
+    return shots.map(function (x, i) { var t = normTime(x && x.time); if (t) last = t; return { x: x, t: last, i: i }; })
+      .sort(function (a, b) { return a.t < b.t ? -1 : a.t > b.t ? 1 : a.i - b.i; }).map(function (o) { return o.x; });
+  }
+  // Why a session can't go in the data file (its checks would fail there), in words, or ''.
+  var FILE_CLUB = /^(Driver|[2-9]w|[2-7]hy|[2-9]i|PW|GW|SW|LW|\d{2}°)$/;
+  function fileTrouble(s) {
+    if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s.date || '')) return 'the session has no date';
+    var odd = sessionShots(s).filter(function (x) { return !FILE_CLUB.test(x.club || ''); })[0];
+    return odd ? 'one of its shots has a club the tracker doesn’t know (' + (odd.club || 'none') + ')' : '';
+  }
+  // The data file with sessions from this phone in it (a new object), or null when it has them
+  // all already. sent: [{ id, session }] (one added on this phone, whole) and [{ id, edit }] (what
+  // this phone changed in one from the file). A shot the file already has isn't added twice, even
+  // when another phone added it meanwhile; every session stays in time order; a new session goes
+  // in by date; and a new club joins the clubs list.
+  function putSessions(file, sent) {
+    var out = Object.assign({}, file), list = (Array.isArray(file && file.sessions) ? file.sessions : []).slice(), changed = false;
+    var used = new Set();
+    list.forEach(function (s) { sessionShots(s).forEach(function (x) { if (x.id) used.add(x.id); }); });
+    // shots for a session, each with an id no other shot has
+    function withIds(s, add) {
+      var cur = { id: s.id, shots: sessionShots(s).slice() };
+      add.forEach(function (x) {
+        var y = Object.assign({}, x);
+        if (!y.id || used.has(y.id)) { y.id = nextShotId(cur); while (used.has(y.id)) y.id = y.id.replace(/\d+$/, function (n) { return String(+n + 1).padStart(n.length, '0'); }); }
+        used.add(y.id);
+        cur.shots.push(y);
+      });
+      return cur.shots;
+    }
+    (sent || []).forEach(function (q) {
+      var i = list.findIndex(function (s) { return s && s.id === q.id; }), f = list[i], next;
+      if (i < 0) {
+        if (!q.session) return;
+        next = cloneJSON(q.session);
+        next.shots = inTimeOrder(withIds({ id: next.id, shots: [] }, sessionShots(q.session)));
+        var at = list.findIndex(function (s) { return compareSessions(next, s) < 0; });
+        list.splice(at < 0 ? list.length : at, 0, next);
+        changed = true;
+        return;
+      }
+      var e = q.session ? { added: sessionShots(q.session) } : q.edit || {}, gone = new Set(e.gone || []);
+      var kept = sessionShots(f).filter(function (x) { return !(x.id && gone.has(x.id)); }), add = newRows(kept, e.added);
+      next = Object.assign({}, f);
+      if (add.length || kept.length !== sessionShots(f).length) {
+        next.shots = inTimeOrder(withIds({ id: f.id, shots: kept }, add));
+        if (add.length && next.shot_level_data === false) next.shot_level_data = true;
+      }
+      if (Array.isArray(e.notes) && JSON.stringify(asList(f.coaching_notes)) !== JSON.stringify(e.notes)) next.coaching_notes = e.notes.slice();
+      if (JSON.stringify(next) !== JSON.stringify(f)) { list[i] = next; changed = true; }
+    });
+    if (!changed) return null;
+    var clubs = Object.assign({}, out.clubs || {});
+    list.forEach(function (s) { sessionShots(s).forEach(function (x) { if (x.club && !clubs[x.club]) clubs[x.club] = clubName(x.club); }); });
+    out.clubs = clubs;
+    out.sessions = list;
+    return out;
+  }
+  // Sessions that already hold most of these rows, under any date: the same photos added before.
+  // Times are left out, and so is one number either way. -> [{ s, same }], the closest first.
+  function twinSessions(sessions, rows) {
+    var KEYS = ['carry_yds', 'total_yds', 'ball_speed_mph', 'launch_deg', 'landing_deg'];
+    function sig(x) { return KEYS.map(function (k) { return x[k]; }).join('|'); }
+    return (sessions || []).map(function (s) {
+      var pool = {}, same = 0;
+      sessionShots(s).forEach(function (x) { var k = sig(x); pool[k] = (pool[k] || 0) + 1; });
+      (rows || []).forEach(function (r) { var k = sig(r); if (pool[k]) { pool[k]--; same++; } });
+      return { s: s, same: same };
+    }).filter(function (o) { return o.same >= 5 && o.same >= 0.4 * rows.length; }).sort(function (a, b) { return b.same - a.same; });
+  }
+
   // Ballpark launch windows (degrees) for a modest swing speed. Slower swings
   // launch a little higher than tour players, so these sit a few degrees above
   // tour averages. They're targets to aim at, not hard rules. The wedges follow the
@@ -2183,6 +2286,7 @@
     needsWork: needsWork, NEEDS_WORK: NEEDS_WORK, clubGoals: clubGoals, GOALS: GOALS, LAUNCH_WINDOWS: LAUNCH_WINDOWS,
     mergeGoals: mergeGoals, applyGoals: applyGoals, setupLink: setupLink, setupKeyFrom: setupKeyFrom, qrPath: qrPath, SETUP_KEY: SETUP_KEY,
     sameShot: sameShot, nextShotId: nextShotId, applyEdits: applyEdits, sessionDiff: sessionDiff, emptyEdit: emptyEdit, reconcileLocal: reconcileLocal, mergeLocalSessions: mergeLocalSessions,
+    clockTime: clockTime, sameRow: sameRow, newRows: newRows, inTimeOrder: inTimeOrder, fileTrouble: fileTrouble, putSessions: putSessions, twinSessions: twinSessions,
     bestStrikes: bestStrikes, strikeReference: strikeReference, pureSpeed: pureSpeed, slowSpeed: slowSpeed, pinFor: pinFor, pinBasis: pinBasis, bestShots: bestShots, checkShot: checkShot,
     launchWindow: launchWindow, launchFocus: launchFocus, clubLoft: clubLoft, clubSpec: clubSpec, clubKind: clubKind, LAUNCH_PER_LOFT: LAUNCH_PER_LOFT,
     sessionCallout: sessionCallout, resolvePlayer: resolvePlayer, fmtHeight: fmtHeight, youtubeSearchUrl: youtubeSearchUrl,

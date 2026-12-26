@@ -56,8 +56,9 @@ function unserve() { return new Promise((res) => { if (!srv) return res(); srv.o
     await page.reload(); await page.waitForTimeout(2500); // the data file through the worker, and the courses prefetched
     let c = await caches();
     const names = Object.keys(c), shell = names.find((k) => /:shell-/.test(k)), all = [].concat(...Object.values(c));
-    check(names.every((k) => /^hgolf:\//.test(k)) && shell && c[shell].some((u) => /\/index\.html$/.test(u)) && c[shell].filter((u) => /\/js\/\w+\.js\?v=/.test(u)).length === 11,
-      `the page and its 11 stamped scripts are kept (${names.join(', ')})`);
+    const scripts = fs.readFileSync(path.join(SITE, 'index.html'), 'utf8').match(/src="js\/[\w-]+\.js\?v=\w+/g).map((m) => m.slice(5));
+    check(names.every((k) => /^hgolf:\//.test(k)) && shell && c[shell].some((u) => /\/index\.html$/.test(u)) && scripts.length > 10 && scripts.every((f) => c[shell].some((u) => u.endsWith('/' + f))),
+      `the page and its ${scripts.length} stamped scripts are kept (${names.join(', ')})`);
     check(all.some((u) => /data\/dad_golf_data\.json$/.test(u)) && all.some((u) => /data\/players\.json$/.test(u)), 'the data files it read are kept');
     check(all.some((u) => /js\/courses\/[\w-]+\.js\?v=/.test(u)), 'a course’s files are kept once used (the prefetch)');
     check(!all.some((u) => /^https?:/.test(u)), 'nothing from another site is kept (GitHub, fonts, YouTube)');

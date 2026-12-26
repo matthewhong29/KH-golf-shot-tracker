@@ -256,7 +256,7 @@ section('stats');
   eq(C.tempGap({ temp_f: 68 }, { temp_f: 48 }, 'Nov 22', 'Dec 3'), 'Dec 3 (48°F) was 20°F colder than Nov 22 (68°F): that’s about 4 yds of carry, so some of the change is the weather.', 'Progress says when two sessions were far apart in temperature');
   eq([C.tempGap({ temp_f: 68 }, { temp_f: 58 }, 'a', 'b'), C.tempGap({ temp_f: 68 }, {}, 'a', 'b')], ['', ''], 'under 15°F apart, or one without a temperature: nothing');
   const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'app.js'), 'utf8');
-  ok(/if \(isFinite\(temp\) && temp >= -20 && temp <= 120\) s\.temp_f = Math\.round\(temp\);/.test(app), 'a session made on the phone keeps its temperature');
+  ok(/if \(isFinite\(t\) && t >= -20 && t <= 120\) s\.temp_f = Math\.round\(t\);/.test(app) && (app.match(/sessionPlace\(s, /g) || []).length >= 2, 'a session made on the phone, typed in or from photos, keeps its temperature');
   const check = require('fs').readFileSync(require('path').join(__dirname, '..', 'scripts', 'check-data.js'), 'utf8');
   ok(/"temp_f" must be the temperature in °F/.test(check), 'the data check takes a temperature in °F');
 }
