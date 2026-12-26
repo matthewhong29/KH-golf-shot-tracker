@@ -3,6 +3,7 @@
   'use strict';
   const C = window.GolfCore;
   const TIPS = window.GolfTips || {};
+  const PLAN = window.GolfPlan || null;
   const LS = 'golfTracker.v3';
   const REGISTRY_URL = 'data/players.json';
   const OPTIONAL_KEYS = ['club_speed_mph', 'smash_factor', 'spin_rpm'];
@@ -91,15 +92,24 @@
     saveJSON(key('practice'), { club: ui.practiceClub || null, view: ui.practiceView, check: checkState(ui.check),
       checkAt: typed || !prev ? Date.now() : Number(prev.checkAt) || 0 });
   }
+  // Whether he's in the middle of a range plan on this phone (Practice; plState below): the site opens
+  // straight back on it. One left alone for 4 hours is over (plTidy ends it).
+  const TRIP_KEEP_MS = 4 * 3600 * 1000;
+  function tripGoing() {
+    const t = loadJSON(key('trip')), n = PLAN && t && typeof t === 'object' ? t.now : null;
+    return !!n && Array.isArray(n.steps) && Date.now() - (Number(n.tapped) || 0) < TRIP_KEEP_MS;
+  }
   const ui = freshUI();
   if (setupKey !== null) Object.assign(ui, { tab: 'sessions', sessionsView: 'data' });
 
   function freshUI() {
+    const going = tripGoing();
     return Object.assign({
-      tab: savedTab(), scope: null, dispClub: 'All', progClub: null, progMetric: 'carry_yds', progCmp: 'auto', gapView: 'map', lzCmp: '', lzClub: 'All', statClub: null, openTip: null,
+      tab: going && !hashTab() ? 'tips' : savedTab(), scope: null, dispClub: 'All', progClub: null, progMetric: 'carry_yds', progCmp: 'auto', gapView: 'map', lzCmp: '', lzClub: 'All', statClub: null, openTip: null,
       rp: { club: 'All', idx: 0, speed: 1, view: 'tee', best: false },
       game: { setup: false, card: false, dir: null, tg: null },
       plan: { open: false, hole: 1, club: null, off: 0 },
+      trip: { open: going, done: null, ending: false },
       book: { setup: false, open: null, set: null, home: false, kept: null, gps: false },
       goalsEdit: false, goalsAll: false, goalSrc: 'me', practiceClub: null, check: {}, practiceView: 'range', rvFrame: {}, rvMarks: true,
       sessionsView: 'list', sessionId: null, newSession: false, addMode: null, editNotes: false,
@@ -113,8 +123,9 @@
   function emptyGoals() { return { added: [], edits: {}, removed: [] }; }
   // sessions: the ones added on this device, kept whole; edits: { session id: what this device
   // changed in a session from the data file } (C.applyEdits shows it on top of the file's copy);
-  // outbox: { session id: true }, the sessions waiting to go into the data file (syncSessions).
-  function emptyLocal() { return { sessions: [], edits: {}, hidden: [], player: null, baselineSessionId: null, goals: emptyGoals(), outbox: {} }; }
+  // outbox: { session id: true }, the sessions waiting to go into the data file (syncSessions);
+  // plans: the range plans finished here that aren't in it yet (js/plan.js), which go up with them.
+  function emptyLocal() { return { sessions: [], edits: {}, hidden: [], player: null, baselineSessionId: null, goals: emptyGoals(), outbox: {}, plans: [] }; }
   // This device's edits, checked over, so a corrupt or hand-edited copy can't break the page.
   function loadLocal(k) {
     const d = loadJSON(k || key('local'));
@@ -138,6 +149,7 @@
     const box = obj(l.outbox) ? l.outbox : {};
     l.outbox = {};
     Object.keys(box).forEach((id) => { if (box[id] === true) l.outbox[id] = true; });
+    l.plans = PLAN ? PLAN.merge(l.plans, []) : [];
     if (!obj(l.player)) l.player = null;
     const g = obj(l.goals) ? l.goals : {};
     l.goals = { added: Array.isArray(g.added) ? g.added.filter(obj) : [], edits: obj(g.edits) ? g.edits : {}, removed: Array.isArray(g.removed) ? g.removed : [] };
@@ -160,6 +172,7 @@
     bundleStatus = 'loading';
     local = loadLocal();
     data = merge();
+    plTidy();
     gmApplyReset();
   }
   // The address says whose page and which tab: ?player=dad#rounds. It's rewritten in place (the
@@ -186,7 +199,7 @@
     setURL();
     loadPlayerState();
     Object.assign(ui, freshUI(), { tab }, pic ? { sessionsView: 'photos' } : {});
-    if (pic) pic.club = null;
+    if (pic) Object.assign(pic, { club: null, plan: null });
     render();
     if (!pic || tab !== 'sessions') window.scrollTo(0, 0);
     fetchBundle();
@@ -217,6 +230,7 @@
       goals: C.mergeGoals(b.personal_goals, local.goals),
       swingNotes: (Array.isArray(b.swing_notes) ? b.swing_notes : []).filter((x) => x && typeof x.note === 'string' && x.note.trim()),
       dataQuality: C.asList(b.data_quality),
+      plans: PLAN ? PLAN.merge(b.range_plans, local.plans) : [],
       reviews: (Array.isArray(b.swing_reviews) ? b.swing_reviews : [])
         .filter((r) => r && r.id && Array.isArray(r.frames) && r.frames.length).map(safeReview).filter((r) => r.frames.length)
         .sort((x, y) => String(y.date || '').localeCompare(String(x.date || ''))),
@@ -342,7 +356,8 @@
     trend: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
     pause: '<path d="M9 5.5v13M15 5.5v13"/>',
     replay: '<path d="M4.6 13a7.5 7.5 0 1 0 2.1-6.4"/><path d="M4.5 4.2v4.6h4.6"/>',
-    run: '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>'
+    run: '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>',
+    screen: '<rect x="3" y="4.5" width="18" height="12" rx="2.2"/><path d="M8.5 20h7M12 16.5V20"/>'
   };
   function icon(name, cls) {
     return `<svg class="ico${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
@@ -1333,7 +1348,7 @@
       const l = loadJSON(LS + '.' + p.id + '.local'), bk = loadJSON(LS + '.' + p.id + '.book');
       const g = l && typeof l === 'object' && l.goals && typeof l.goals === 'object' ? l.goals : {};
       const goals = (Array.isArray(g.added) ? g.added.length : 0) + Object.keys(g.edits || {}).length + (Array.isArray(g.removed) ? g.removed.length : 0);
-      const sessions = (l && Array.isArray(l.sessions) ? l.sessions.length : 0) + (l && l.edits && typeof l.edits === 'object' ? Object.keys(l.edits).length : 0);
+      const sessions = (l && Array.isArray(l.sessions) ? l.sessions.length : 0) + (l && l.edits && typeof l.edits === 'object' ? Object.keys(l.edits).length : 0) + (l && Array.isArray(l.plans) ? l.plans.length : 0);
       const rounds = bk && Array.isArray(bk.rounds) ? (bk.v !== 2 ? bk.rounds.length : Object.keys(bk.pending || {}).length + (Array.isArray(bk.gone) ? bk.gone.length : 0)) : 0;
       return goals + sessions + rounds > 0;
     });
@@ -1474,12 +1489,13 @@
   }
   // Write this phone's sessions that are waiting (local.outbox: from photos, or ones he tapped Save
   // for every phone on) into the player's data file (C.putSessions: in time order, and a shot
-  // another phone added meanwhile isn't added twice). What was sent comes off this phone's list;
-  // a shot added during the save stays, and goes up next. loud, and a minute's wait after a
-  // failure, as for the rounds.
+  // another phone added meanwhile isn't added twice), and the range plans finished here (local.plans,
+  // PLAN.put). What was sent comes off this phone's list; a shot added during the save stays, and
+  // goes up next. loud, and a minute's wait after a failure, as for the rounds.
   let seBusy = false, seError = '', seFailedAt = 0;
   function sessionOutbox() { return Object.keys(local.outbox).filter((id) => ownSession(id) || (fileSession(id) && !C.emptyEdit(local.edits[id]))); }
-  function sessionCommitMsg(who, sent) {
+  function sessionCommitMsg(who, sent, plans) {
+    if (!sent.length) return `Add ${who}’s range plan${plans.length > 1 ? 's' : ''} from ${andList(plans.map((p) => p.date))} from the tracker`;
     const one = sent.length === 1 ? sent[0] : null, shots = one ? (one.session ? one.session.shots : one.edit.added || []) : [];
     if (!one) return `Update ${who}’s sessions from the tracker`;
     const clubs = C.sortClubs(Array.from(new Set(shots.map((x) => x.club)))).join(', ');
@@ -1495,18 +1511,20 @@
       if (why) { delete local.outbox[id]; saveLocal(); if (loud) toast(`Saved on this phone only: ${why}`); return; }
       sent.push(own ? { id, date: own.date, session: clone(stripUI(own)) } : { id, date: s && s.date, edit: clone(local.edits[id]) });
     });
-    if (!sent.length) return;
+    const plans = clone(local.plans);
+    if (!sent.length && !plans.length) return;
     ghBusy = true; seBusy = true; seError = ''; sessionSyncNote();
     try {
       let saved = null, sha = null;
       for (let attempt = 0; attempt < 3 && !saved; attempt++) {
         const f = await ghGetFile(file);
         const obj = JSON.parse(f.text);
-        const next = C.putSessions(obj, sent);
+        let next = sent.length ? C.putSessions(obj, sent) : null;
+        if (plans.length) next = PLAN.put(next || obj, plans) || next;
         if (!next) { saved = obj; sha = f.sha; break; }
         try {
           const put = await ghRequest('PUT', `contents/${file}`, {
-            message: sessionCommitMsg(who, sent),
+            message: sessionCommitMsg(who, sent, plans),
             content: b64encode(JSON.stringify(next, null, 2) + (f.text.endsWith('\n') ? '\n' : '')),
             sha: f.sha, branch: github.branch
           });
@@ -1532,10 +1550,11 @@
           if (C.emptyEdit(left)) { delete L.edits[q.id]; delete L.outbox[q.id]; } else L.edits[q.id] = left;
         } else delete L.outbox[q.id];
       });
+      L.plans = L.plans.filter((p) => !plans.some((q) => q.id === p.id));
       saveJSON(myKey, L);
       saveJSON(myBundleKey, saved);
       if (pid === playerId) { bundle = saved; bundleSha = sha; refreshWhenFree(); }
-      if (loud) toast('Saved to GitHub. It will show on every phone.');
+      if (loud) toast(sent.length ? 'Saved to GitHub. It will show on every phone.' : 'The plan is saved for every phone.');
     } catch (e) {
       seError = ghErrorText(e);
       seFailedAt = Date.now();
@@ -1545,7 +1564,7 @@
       seBusy = false;
       if (pid === playerId) sessionSyncNote();
     }
-    if (pid === playerId && !seError) { syncGoals(); syncRounds(false); if (sessionOutbox().length) syncSessions(false); }
+    if (pid === playerId && !seError) { syncGoals(); syncRounds(false); if (sessionOutbox().length || local.plans.length) syncSessions(false); }
   }
   // Where an open session is saved, under its heading: nothing to say for one in the file.
   function sessionSyncHtml(s) {
@@ -1558,6 +1577,8 @@
   function sessionSyncNote() {
     const el = $('#seSync');
     if (el && ui.tab === 'sessions' && ui.sessionId) el.innerHTML = sessionSyncHtml(getSession(ui.sessionId));
+    const pl = $('#plSync');
+    if (pl && ui.trip.done) pl.innerHTML = plSyncHtml(ui.trip.done);
   }
   // Where the rounds are saved: for the tab (r = null), or for one round's summary.
   function bkSyncHtml(s, r) {
@@ -1717,24 +1738,8 @@
     smash_factor: ['Smash factor', 'Ball speed ÷ club speed; higher means better contact'],
     spin_rpm: ['Spin', 'Backspin, in revolutions per minute']
   };
-  // The drill that trains each kind of focus, best first, as 'section:drill' keys into js/tips.js:
-  // the first one this player has. Long clubs get the long-club drills: sweeping it off a low tee
-  // for contact, and for the start line a fairway game off the tee, else the gate. The same distance
-  // every time is trained before it's tested: wedges by the wedge ladder's swing lengths, full swings
-  // by a smooth, centred strike (feet-together half swings, else the towel drill), then the carry-zone
-  // test. An iron launching low brushes the ground after the ball (the line drill, else the towel).
-  function focusDrills(focus, club) {
-    const kind = C.clubKind(club), long = kind !== 'iron', tee = kind === 'driver' || kind === 'wood';
-    const wedge = /^(PW|GW|AW|SW|LW|\d{2}°)$/.test(String(club));
-    switch (focus && focus.kind) {
-      case 'contact': return long ? ['contact:3', 'strike:0'] : ['contact:0', 'strike:0'];
-      case 'direction': return tee ? ['games:2', 'straight:2', 'strike:1'] : ['straight:2', 'strike:1'];
-      case 'launch': return focus.status === 'low' ? (long ? ['contact:3'] : ['contact:1', 'strike:0']) : ['hands:0', 'strike:2'];
-      case 'distance': return (wedge ? ['speed:2', 'contact:2', 'strike:0'] : ['contact:2', 'strike:0']).concat(['plan:2', 'speed:1']);
-      default: return [];
-    }
-  }
-  function focusDrillKey(focus, club) { return focusDrills(focus, club).find((k) => drillFor(k)) || null; }
+  // The first of the drills for a focus (C.focusDrills) that this player has.
+  function focusDrillKey(focus, club) { return C.focusDrills(focus, club).find((k) => drillFor(k)) || null; }
   const NW_PILL = '<span class="nw-pill">Needs work</span>';
   // Every club in the bag plus any he has hit: model, loft and launch target.
   function clubsCard(clubsHit) {
@@ -3228,14 +3233,16 @@
   const HERO_ART = `<svg class="hero-art" viewBox="0 0 160 110" aria-hidden="true"><path d="M6 106C24 32 90 8 126 86" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-dasharray=".01 13"/><path d="M140 20v78" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="M143 20l17 7-17 7z" fill="currentColor"/><circle cx="128" cy="94" r="7" fill="currentColor"/></svg>`;
   // ----- Practice: the wedge matrix (each wedge's carry at 7:30, 9:00 and 10:30, and a full swing) -----
   // A clock face with the golfer at its centre, seen face on: the lead arm back to each length.
-  function swingClockSvg() {
+  const SWING_ARMS = [[7.5, '7:30', 'halfway between straight down and level'], [9, '9:00', 'level with the ground'], [10.5, '10:30', 'halfway between level and straight up']];
+  // len: only that length's arm (the range plan's step for it); all three without.
+  function swingClockSvg(len) {
     const cx = 128, cy = 74, r = 52, at = (h, k) => { const a = (h / 12) * 2 * Math.PI; return [cx + Math.sin(a) * r * k, cy - Math.cos(a) * r * k]; };
     const ticks = [0, 3, 6, 9].map((h) => { const [x0, y0] = at(h, 0.84), [x1, y1] = at(h, 1); return `<line class="wc-tick" x1="${f1(x0)}" y1="${f1(y0)}" x2="${f1(x1)}" y2="${f1(y1)}"/>`; }).join('');
-    const arms = [[7.5, '7:30'], [9, '9:00'], [10.5, '10:30']].map(([h, l]) => {
+    const shown = SWING_ARMS.filter((a) => !len || a[1] === len), arms = shown.map(([h, l]) => {
       const [x, y] = at(h, 0.92), [lx, ly] = at(h, 1.22);
       return `<line class="wc-arm" x1="${cx}" y1="${cy}" x2="${f1(x)}" y2="${f1(y)}"/><circle class="wc-hand" cx="${f1(x)}" cy="${f1(y)}" r="5"/><text class="wc-l" x="${f1(lx)}" y="${f1(ly + 6)}" text-anchor="end">${l}</text>`;
     }).join('');
-    return `<svg class="wc" viewBox="0 0 200 150" width="200" height="150" role="img" aria-label="A clock face with you at its centre: the lead arm back to 7:30 (halfway down from level), 9:00 (level with the ground) or 10:30 (halfway up).">
+    return `<svg class="wc" viewBox="0 0 200 150" width="200" height="150" role="img" aria-label="A clock face with you at its centre: the lead arm back to ${shown.map((a) => `${a[1]} (${a[2]})`).join(', ').replace(/, ([^,]*)$/, ' or $1')}.">
       <circle class="wc-face" cx="${cx}" cy="${cy}" r="${r}"/>${ticks}${arms}<circle class="wc-mid" cx="${cx}" cy="${cy}" r="6"/></svg>`;
   }
   function wedgeCard(pc) {
@@ -3265,13 +3272,16 @@
       <div class="wm-top"><p class="note">How far each wedge carries with a shorter swing, for the shots between your full wedges: the lead arm back to 7:30, 9:00 or 10:30 on a clock face, with the same rhythm each time.${have ? '' : ' Nothing’s marked yet, so only the full swings are in.'}</p>${swingClockSvg()}</div>
       <div class="table-wrap"><table class="matrix wm-t"><thead><tr><th scope="col">Club</th>${C.SWING_LENGTHS.map((l) => `<th scope="col">${l}</th>`).join('')}<th scope="col">Full</th></tr></thead>
         <tbody>${clubs.map((c) => `<tr><th scope="row">${esc(c)}</th>${C.SWING_LENGTHS.map((l) => cell(c, l)).join('')}${full(c)}</tr>`).join('')}</tbody></table></div>
-      <p class="hint">Carries in yds: the middle of each swing’s shots${have ? `, from its last ${PRACTICE_POOL} sessions (tap one for how many)` : ''}. Full is your typical carry from Your yardages${clubs.some((c) => !pc[c] && stand[c]) || clubs.some((c) => pc[c] && pc[c].chart) ? ' (your yardage chart’s, until a range session has the club)' : ''}.${few ? ' * from fewer than 3 shots so far.' : ''} To fill it in, hit 5 or so balls with each wedge at each length, then pick the swing when you add a shot on the Sessions tab, or ${esc(sendTo('photos'))} and say which balls were which (“the SW shots from 1:05 to 1:09 were 9:00”).</p></div>`;
+      <p class="hint">Carries in yds: the middle of each swing’s shots${have ? `, from its last ${PRACTICE_POOL} sessions (tap one for how many)` : ''}. Full is your typical carry from Your yardages${clubs.some((c) => !pc[c] && stand[c]) || clubs.some((c) => pc[c] && pc[c].chart) ? ' (your yardage chart’s, until a range session has the club)' : ''}.${few ? ' * from fewer than 3 shots so far.' : ''} To fill it in, ${PLAN ? 'start your range plan at the top of this page: it has the wedge swings in it, and it knows which balls were which when you add the photos. Or ' : ''}hit 5 or so balls with each wedge at each length, then pick the swing when you add a shot on the Sessions tab, or ${esc(sendTo('photos'))} and say which balls were which (“the SW shots from 1:05 to 1:09 were 9:00”).</p></div>`;
   }
   // ----- Practice: the combine (the same targets every time, 3 balls at each, scored 0 to 100) -----
-  // The number each club plays (Your yardages', or the yardage chart's for a club it stands in for).
+  // The clubs he carries: his bag, or without one listed, every club he's hit.
+  function carried(pc) { const bag = Object.keys((data.equipment && data.equipment.bag) || {}); return bag.length ? bag : Object.keys(pc); }
+  // The number each club he carries plays (Your yardages', or the yardage chart's for a club it
+  // stands in for).
   function combinePlays(pc, sessions) {
-    const plays = {}, stand = chartStandIns(sessions);
-    Object.keys(pc).forEach((c) => { if (C.isNum(pc[c].play)) plays[c] = pc[c].play; });
+    const plays = {}, stand = chartStandIns(sessions), bag = (data.equipment && data.equipment.bag) || {}, any = !Object.keys(bag).length;
+    Object.keys(pc).forEach((c) => { if (C.isNum(pc[c].play) && (any || bag[c])) plays[c] = pc[c].play; });
     Object.keys(stand).forEach((c) => { if (plays[c] == null) { const v = C.chartMid(stand[c].carry_yds); if (C.isNum(v)) plays[c] = v; } });
     return plays;
   }
@@ -3292,7 +3302,7 @@
     const short = (iso) => C.fmtDate(iso, { short: true });
     const z = C.COMBINE.zeroAt, nBalls = (plan.targets.length + (plan.driver ? 1 : 0)) * C.COMBINE.balls;
     const planList = `<ol class="cb-plan">${plan.targets.map((t) => `<li><span class="cb-t">${t.yds} yds</span>${t.club ? `<span class="cb-c">${esc(C.clubName(t.club, data.clubs))}</span>` : ''}</li>`).join('')}${plan.driver ? `<li><span class="cb-t">Driver</span><span class="cb-c">${plan.driver.yds} yds or more, on line</span></li>` : ''}</ol>`;
-    const how = `<p class="hint">${C.COMBINE.balls} balls at each target, shortest first${plan.driver ? ', then 3 drives' : ''}: ${nBalls} balls. Each ball scores up to 100: 100 on the target, down to 0 at a miss of a quarter of its distance (${Math.round(z * (plan.targets[0] ? plan.targets[0].yds : 100))} yds at ${plan.targets[0] ? plan.targets[0].yds : 100}), long, short, left or right.${plan.driver ? ' A drive only loses points for falling short of its number or missing the line.' : ''} Your score is the average of every ball, mis-hits and all, and it’s only ever compared with your own.${!plan.driver && ((data.equipment && data.equipment.bag && data.equipment.bag.Driver) || (data.clubs || {}).Driver) ? ' Your driver has no range numbers yet, so there’s no drive in it; once it has, 3 drives join the end.' : ''} ${plan.from === 'yardages' ? 'These targets come from your typical carries now; your first combine keeps them, so every combine after it compares.' : plan.from === 'first' ? `These are your first combine’s targets (${esc(short(plan.session.date))}), kept so every combine compares.` : 'These are the targets set in your data file.'} Hit them in order, then ${esc(sendTo('photos'))} and say it was the combine, or pick each ball’s target when you add it on the Sessions tab.</p>`;
+    const how = `<p class="hint">${C.COMBINE.balls} balls at each target, shortest first${plan.driver ? ', then 3 drives' : ''}: ${nBalls} balls. Each ball scores up to 100: 100 on the target, down to 0 at a miss of a quarter of its distance (${Math.round(z * (plan.targets[0] ? plan.targets[0].yds : 100))} yds at ${plan.targets[0] ? plan.targets[0].yds : 100}), long, short, left or right.${plan.driver ? ' A drive only loses points for falling short of its number or missing the line.' : ''} Your score is the average of every ball, mis-hits and all, and it’s only ever compared with your own.${!plan.driver && ((data.equipment && data.equipment.bag && data.equipment.bag.Driver) || (data.clubs || {}).Driver) ? ' Your driver has no range numbers yet, so there’s no drive in it; once it has, 3 drives join the end.' : ''} ${plan.from === 'yardages' ? 'These targets come from your typical carries now; your first combine keeps them, so every combine after it compares.' : plan.from === 'first' ? `These are your first combine’s targets (${esc(short(plan.session.date))}), kept so every combine compares.` : 'These are the targets set in your data file.'} ${PLAN ? 'It’s at the end of your range plan, at the top of this page, which marks each ball’s target when you add the photos. Or hit' : 'Hit'} them in order, then ${esc(sendTo('photos'))} and say it was the combine, or pick each ball’s target when you add it on the Sessions tab.</p>`;
     if (!list.length) {
       return `<div class="card cb"><div class="card-head"><span class="head-ico">${icon('target')}</span><h3 class="card-title">Combine</h3></div>
         <p class="note">A test you can repeat: the same targets every time, scored out of 100, so you can see your distance control and aim improve.</p>
@@ -3322,10 +3332,287 @@
       ${odd.length ? `<p class="note">${esc(odd.map((c) => short(c.session.date)).join(', '))} didn’t have exactly your targets, so ${odd.length > 1 ? 'they don’t' : 'it doesn’t'} quite compare.</p>` : ''}
       <details class="more"><summary>Your targets and how it’s scored</summary>${planList}${how}</details></div>`;
   }
+  // ----- Practice: the range plan (js/plan.js): a bucket built from his latest numbers, and hit a
+  // step at a time -----
+  // key('trip') keeps what he picks for a plan ({ size, club, wedge, off }) and, while he's hitting
+  // one, now: { id, date, steps, at (the step he's on), tapped (his last tap, in ms) }. A step's from
+  // and to are the phone's clock. When it's over, the plan goes into local.plans, and from there into
+  // the data file (syncSessions), so the day's shots can be matched to its steps on any phone
+  // (picPlan) and by scripts/photo-read.js.
+  // ui.trip: open (the plan shows in place of Practice), done (the plan he's just finished), ending
+  // (he's tapped End the plan and is being asked).
+  const PL_QUICK = 20;  // seconds: too short to have hit a ball, when he skips a step
+  const PL_WAIT = 7;    // days a finished plan asks for its photos
+  function plState() {
+    const t = loadJSON(key('trip')), o = t && typeof t === 'object' ? t : {}, n = o.now, str = (v) => (typeof v === 'string' ? v : '');
+    const st = { size: PLAN.SIZES.indexOf(o.size) >= 0 ? o.size : 0, club: str(o.club), wedge: str(o.wedge), off: o.off && typeof o.off === 'object' ? o.off : {}, now: null };
+    if (n && typeof n === 'object' && str(n.id) && Array.isArray(n.steps) && n.steps.length && n.steps.every((s) => s && PLAN.KINDS.indexOf(s.kind) >= 0 && s.balls > 0 && (s.kind !== 'wedge' || C.SWING_LENGTHS.indexOf(s.swing) >= 0))) {
+      st.now = { id: n.id, date: str(n.date), steps: n.steps, at: gmClamp(Math.round(+n.at) || 0, 0, n.steps.length - 1), tapped: Number(n.tapped) || 0 };
+    }
+    return st;
+  }
+  function plStore(st) { if (!saveJSON(key('trip'), st)) toast('Couldn’t save on this phone'); }
+  function plClock(ms) { const d = ms ? new Date(ms) : new Date(); return [d.getHours(), d.getMinutes(), d.getSeconds()].map(pad2).join(':'); }
+  function plSpent(s) { return (PLAN.minutes(plClock()) - PLAN.minutes(s.from || plClock())) * 60; }
+  // What a plan is built from: Practice's clubs and what else the page knows (PLAN.build's me).
+  function plInfo(pc) {
+    const clubs = {}, last = (has) => data.sessions.reduce((m, s) => (String(s.date || '') > m && C.sessionShots(s).some(has) ? String(s.date) : m), '');
+    Object.keys(pc).forEach((c) => { clubs[c] = { entry: pc[c].entry, typical: pc[c].typical, last: pc[c].last, date: pc[c].session.date || '' }; });
+    return { clubs, have: carried(pc), matrix: C.wedgeMatrix(data.sessions, PRACTICE_POOL), combine: combinePlanFor(pc),
+      lastCombine: last((x) => C.isNum(x.target_yds)), lastWedges: last((x) => !!x.swing), equipment: data.equipment, today: todayISO(), drill: focusDrillKey };
+  }
+  function plBuild(st, pc) { return PLAN.build(plInfo(pc), st.size || PLAN.usualSize(data.sessions), st); }
+  // The newest finished plan whose shots aren't in yet.
+  function plWaiting() {
+    const p = data.plans[data.plans.length - 1];
+    return p && daysSince(p.date) <= PL_WAIT && !data.sessions.some((s) => s.date === p.date && shotCount(s)) ? p : null;
+  }
+
+  // ----- In words -----
+  function plClub(c) { const n = C.clubName(c, data.clubs); return n.charAt(0).toLowerCase() + n.slice(1); }
+  function plDrill(k) { const d = drillFor(k); return d ? fillText(d.name) : 'Drill'; }
+  function plName(s) { return PLAN.name(s, plClub, plDrill); }
+  function plBalls(steps) { return steps.reduce((n, s) => n + (s.skipped ? 0 : s.balls), 0); }
+  function plMins(balls) { return Math.max(5, 5 * Math.round(balls * PLAN.pace(data.sessions) / 300)); }
+  // "a warm-up, your 4 iron and 7 iron, pitching wedge swings, 3 clubs with old numbers and the combine"
+  function plSummary(plan) {
+    const on = plan.blocks.filter((b) => !b.off), of = (id) => on.find((b) => b.id === id), work = on.filter((b) => /^(work|more)/.test(b.id));
+    return joinAnd([of('warm') ? 'a warm-up' : '', work.length ? `your ${joinAnd(work.map((b) => plClub(b.club)))}` : '', of('wedges') ? `${plClub(of('wedges').club)} swings` : '',
+      of('fresh') ? (of('fresh').clubs.length === 1 ? `your ${plClub(of('fresh').clubs[0])}` : `${of('fresh').clubs.length} clubs with old numbers`) : '', of('combine') ? 'the combine' : ''].filter(Boolean));
+  }
+  // The rows at the top of Practice: start a plan, or carry on with the one he's in the middle of;
+  // and the photos the last one is waiting for.
+  function plTeaser(pc) {
+    if (!PLAN) return '';
+    const st = plState(), wait = st.now ? null : plWaiting(), row = (action, ico, title, desc, more) => `<button type="button" class="setting-row pl-row${more || ''}" data-action="${action}"><span class="head-ico">${icon(ico)}</span><span class="set-text"><span class="set-title">${esc(title)}</span><span class="set-desc">${esc(desc)}</span></span>${icon('chevron', 'chev')}</button>`;
+    if (st.now) return row('pl-open', 'run', 'Carry on with your range plan', `Step ${st.now.at + 1} of ${st.now.steps.length}: ${plName(st.now.steps[st.now.at])}`, ' on');
+    const plan = plBuild(st, pc);
+    return (wait && PHOTO ? row('pl-photos', 'camera', `Add your shots from ${C.fmtDate(wait.date, { short: true })}`, 'Photos of the All shots list: your plan marks which balls were which') : '')
+      + (plan.blocks.length ? row('pl-open', 'target', 'Range plan', plan.balls ? `${plural(plan.balls, 'ball')} for your next trip: ${plSummary(plan)}` : 'Pick what goes in it') : '');
+  }
+
+  // ----- Setting one up -----
+  // A part of the plan: its title, and what it is.
+  function plBlock(b, me) {
+    const short = (iso) => C.fmtDate(iso, { short: true });
+    if (b.id === 'warm') return ['Warm-up', `Easy swings with your ${plClub(b.club)}, kept out of your numbers.`];
+    if (b.id === 'wedges') return [`Wedge swings: ${plClub(b.club)}`, `${b.steps[0].balls} each to ${joinAnd(b.steps.map((s) => s.swing))}, for your wedge matrix.`];
+    if (b.id === 'fresh') {
+      const never = b.clubs.filter((c) => !me.clubs[c] || !me.clubs[c].last), n = b.clubs.length;
+      return ['Fresh numbers', `${b.steps[0].balls} full swings ${n > 1 ? 'each ' : ''}with your ${joinAnd(b.clubs.map(plClub))}. ${never.length === n ? `${n > 1 ? 'They have' : 'It has'} no range numbers yet.` : `${n > 1 ? 'Their' : 'Its'} numbers are more than 6 weeks old${never.length ? ', or missing' : ''}.`}`];
+    }
+    if (b.id === 'combine') {
+      const yds = b.steps.filter((s) => s.club !== 'Driver').map((s) => s.target_yds), list = C.combines(data.sessions), was = list[list.length - 1];
+      return ['Combine', `${b.steps[0].balls} balls each at ${joinAnd(yds.map(String))} yds${yds.length < b.steps.length ? `, then ${b.steps[0].balls} drives` : ''}, scored out of 100. ${was ? `Last time: ${was.score}, on ${short(was.session.date)}.` : 'Your first one sets the targets, so every one after it compares.'}`];
+    }
+    const why = b.need.focus && b.need.focus.why, d = b.steps.find((s) => s.kind === 'drill'), full = b.steps[b.steps.length - 1];
+    return [`${b.id === 'work' ? 'Work on' : 'Then'} your ${plClub(b.club)}`, `${why ? `${b.need.date ? short(b.need.date) + ': ' : ''}${why} ` : ''}${d ? `${plDrill(d.drill)}${d.club !== b.club ? ` with your ${plClub(d.club)}` : ''} for ${d.balls} balls, then ${full.balls} full swings.` : `${full.balls} full swings.`}`];
+  }
+  function plSetupHtml(st, pc) {
+    const me = plInfo(pc), usual = data.sessions.some((s) => shotCount(s) >= 20) ? PLAN.usualSize(data.sessions) : 0, size = st.size || usual || 60, plan = PLAN.build(me, size, st), spare = size - plan.balls;
+    const need = PLAN.needs(me)[0], auto = PLAN.wedgeFor(me), wedges = C.sortClubs(me.have.filter((c) => C.WEDGES.test(c)));
+    const pick = (id, label, first, list, cur) => `<div class="field"><label for="${id}">${label}</label><select id="${id}" data-change="${id === 'plClub' ? 'pl-club' : 'pl-wedge'}"><option value="">${esc(first)}</option>${list.map((c) => `<option value="${esc(c)}"${c === cur ? ' selected' : ''}>${esc(C.clubName(c, data.clubs))}</option>`).join('')}</select></div>`;
+    const rows = plan.blocks.map((b) => {
+      const w = plBlock(b, me);
+      return `<li><label class="gm-check pl-block${b.off ? ' off' : ''}"><input type="checkbox" data-change="pl-block" data-id="${esc(b.id)}"${b.off ? '' : ' checked'}><span class="pl-bt"><span class="pl-bn">${esc(w[0])}</span><span class="pl-bw">${esc(w[1])}</span></span><span class="pl-bc">${b.balls}<span class="sr"> balls</span></span></label></li>`;
+    }).join('');
+    return `<button class="back" data-action="pl-close">${icon('chevron')}Practice</button>
+      <h2 id="plTitle" tabindex="-1">Range plan</h2>
+      <p class="lead">A bucket built from your latest numbers. Start it at the range, and it takes you through it a step at a time.</p>
+      <div class="card"><h3>How many balls?</h3>
+        <div class="chips pl-sizes" role="group" aria-label="Balls">${PLAN.SIZES.map((n) => `<button type="button" class="chip" data-action="pl-size" data-n="${n}" aria-pressed="${n === size}">${n}</button>`).join('')}</div>
+        ${usual ? `<p class="hint">Your usual trip is about ${usual}.</p>` : ''}</div>
+      <div class="card"><h3>${plan.balls ? `${plural(plan.balls, 'ball')}, about ${plMins(plan.balls)} minutes` : 'Nothing picked'}</h3>
+        <ul class="plain pl-blocks">${rows}</ul>
+        ${spare >= 5 && plan.balls ? `<p class="hint">That leaves ${spare} of the ${size} for whatever you like.</p>` : ''}
+        <details class="more"${ui.trip.clubs ? ' open' : ''} id="plClubs"><summary>Change the clubs</summary>
+          ${pick('plClub', 'Club to work on', `The one that needs it most${need ? ` (${plClub(need.club)})` : ''}`, C.sortClubs(me.have), st.club)}
+          ${wedges.length > 1 ? pick('plWedge', 'Wedge swings with', `Pick for me${auto ? ` (${plClub(auto)})` : ''}`, wedges, st.wedge) : ''}</details></div>
+      <button class="btn primary block pl-start" data-action="pl-start"${plan.balls ? '' : ' disabled'}>Start</button>
+      <p class="hint">Tap Done after the last ball of each step. At the end, take photos of the range’s All shots list and add them here: the times tell which balls were which, so the wedge swings and the combine fill in by themselves.</p>`;
+  }
+
+  // ----- Hitting it -----
+  // The numbers to aim for on a step, as [label, value] pairs.
+  function plAims(s, pc) {
+    const k = pc[s.club], stand = chartStandIns()[s.club], out = [];
+    if (s.kind === 'full' || s.kind === 'fresh') {
+      const G = k && !k.chart ? C.clubGoals(k.entry, s.club, data.equipment, { typical: k.typical }) : null, zone = G && G.goals.find((g) => g.id === 'carry');
+      if (zone) out.push(['Carry', `${zone.lo}–${zone.hi} yds`]);
+      else if (stand) out.push(['Your chart says', `${chartNum(stand.carry_yds)} yds`]);
+      out.push(['Offline', `${C.GOALS.lineFt} ft or less`]);
+    }
+    if (s.kind === 'wedge') {
+      const m = (C.wedgeMatrix(data.sessions, PRACTICE_POOL)[s.club] || {})[s.swing];
+      if (m) out.push(['Last time', `${m.carry} yds`]);
+    }
+    return out;
+  }
+  // What to do on a step, in a line or two.
+  function plTodo(now, pc) {
+    const s = now.steps[now.at], k = pc[s.club];
+    if (s.kind === 'warm') return 'Easy swings to loosen up. They’re kept out of your numbers.';
+    if (s.kind === 'drill') return s.partial ? 'Easy half swings, kept out of your full-swing numbers.' : 'Full swings, so they count in your numbers.';
+    if (s.kind === 'wedge') return `Lead arm back to ${s.swing}, ${SWING_ARMS.find((a) => a[1] === s.swing)[2]}, with the rhythm of a full swing.`;
+    if (s.kind === 'fresh') return k && k.last ? `You last hit it on ${sessionWords(k.last)}, so these bring its numbers up to date.` : 'It has no range numbers yet, so these are its first.';
+    if (s.kind === 'target') {
+      if (s.club === 'Driver') return `Past ${s.target_yds} yds and on line. A drive only loses points for falling short or missing the line.`;
+      const first = now.steps.find((x) => x.kind === 'target') === s;
+      return `${s.club ? `About your ${plClub(s.club)}, but any club except the driver is fine.` : 'Any club except the driver.'}${first ? ' Each ball scores up to 100 by how close it finishes.' : ''}`;
+    }
+    const G = k ? C.clubGoals(k.entry, s.club, data.equipment, { typical: k.typical }) : null;
+    return G && !G.focus.few ? G.focus.text : 'Every ball counts in your numbers.';
+  }
+  // When a step was hit: "10:02 to 10:09 AM"
+  function plWhen(s) { const a = C.clockTime(s.from.slice(0, 5)), b = C.clockTime(s.to.slice(0, 5)); return `${a.slice(-3) === b.slice(-3) ? a.slice(0, -3) : a} to ${b}`; }
+  function plListHtml(steps, at) {
+    return `<ol class="pl-list">${steps.map((s, i) => `<li class="${s.skipped ? 'skip' : at == null || i < at ? 'done' : i === at ? 'now' : ''}"${i === at ? ' aria-current="step"' : ''}>${!s.skipped && (at == null || i < at) ? icon('check') : `<span class="pl-n" aria-hidden="true">${i + 1}</span>`}<span class="pl-lt">${esc(plName(s))}<span>${s.skipped ? 'Skipped' : `${plural(s.balls, 'ball')}${s.from && s.to ? ` · ${plWhen(s)}` : ''}`}</span></span></li>`).join('')}</ol>`;
+  }
+  // How a step is done, under its card: the drill's animation and steps, or the clock face.
+  function plHow(s) {
+    const d = s.kind === 'drill' ? drillFor(s.drill) : null;
+    if (d) {
+      return `<div class="card pl-how"><h3>${esc(fillText(d.name))}</h3>${artHtml(d.art, s.drill, fillText(d.name))}
+        <ol>${d.steps.map((x) => `<li>${esc(fillText(x))}</li>`).join('')}</ol>${drillVideo(d)}</div>`;
+    }
+    return s.kind === 'wedge' ? `<div class="card pl-how"><h3>Back to ${s.swing}</h3>${swingClockSvg(s.swing)}</div>` : '';
+  }
+  function plRunHtml(st, pc) {
+    const now = st.now, i = now.at, s = now.steps[i], n = now.steps.length, next = now.steps[i + 1], target = s.kind === 'target', drive = target && s.club === 'Driver';
+    const all = plBalls(now.steps), done = plBalls(now.steps.slice(0, i)), before = now.steps.slice(0, i).reverse().find((x) => !x.skipped);
+    const title = target ? 'Combine' : s.kind === 'wedge' ? `Swing to ${s.swing}` : s.kind === 'warm' ? 'Warm-up' : s.kind === 'drill' ? plDrill(s.drill) : 'Full swings';
+    // the shots are told apart by club too, so the range's screen has to know which one he's hitting
+    const pick = target && !drive ? (!before || before.kind !== 'target' ? 'Pick the club you use on the range’s screen each time you change.' : '')
+      : s.club && (!before || before.club !== s.club) ? `Pick the ${plClub(s.club)} on the range’s screen.` : '';
+    const aims = plAims(s, pc);
+    return `<div class="pl-top"><button class="back" data-action="pl-close">${icon('chevron')}Practice</button><p><strong>Step ${i + 1} of ${n}</strong><span>${done} of ${all} balls hit</span></p></div>
+      <div class="pic-bar pl-bar" aria-hidden="true"><i style="width:${f1(100 * done / Math.max(1, all))}%"></i></div>
+      <div class="card pl-now">
+        <div class="cc-head">${s.club ? clubBadge(s.club, false, true) : ''}<div class="cc-titles"><h2 class="cc-name" id="plTitle" tabindex="-1">${esc(title)}</h2><span class="cc-full">${target ? `Target ${now.steps.filter((x, j) => x.kind === 'target' && j <= i).length} of ${now.steps.filter((x) => x.kind === 'target').length}` : esc(C.clubName(s.club, data.clubs))}</span></div></div>
+        <p class="pl-big">${target ? `${s.target_yds}${drive ? '+' : ''} <span>yds</span> <span class="pl-x">${s.balls} balls</span>` : `${s.balls} <span>balls</span>`}</p>
+        ${pick ? `<p class="pl-pick">${icon('screen')}<span>${esc(pick)}</span></p>` : ''}
+        <p class="pl-do">${esc(plTodo(now, pc))}</p>
+        ${aims.length ? `<dl class="pl-aims">${aims.map((a) => `<div><dt>${esc(a[0])}</dt><dd>${esc(a[1])}</dd></div>`).join('')}</dl>` : ''}
+        <button class="btn primary block pl-done" data-action="pl-next">${next ? 'Done' : 'Done: finish the plan'}</button>
+        ${next ? `<p class="pl-next">Next: ${esc(plName(next))}, ${nb(plural(next.balls, 'ball'))}</p>` : ''}
+        <div class="row-actions pl-minor">${i ? '<button class="btn small ghost" data-action="pl-back" aria-label="Back a step">Back</button>' : ''}<button class="btn small ghost" data-action="pl-skip" aria-label="Skip this step">Skip</button></div>
+      </div>
+      ${plHow(s)}
+      <details class="more pl-all"><summary>The whole plan</summary>${plListHtml(now.steps, i)}</details>
+      ${ui.trip.ending ? `<div class="card pl-end" id="plEnd" tabindex="-1"><h3>End the plan here?</h3><p class="note">What you’ve hit so far is kept, so your photos can still be marked from it.</p>
+        <div class="row-actions"><button class="btn small" data-action="pl-finish">Finish here</button><button class="btn small ghost" data-action="pl-keep">Keep going</button><button class="btn small danger" data-action="pl-drop">Throw it away</button></div></div>`
+      : '<button type="button" class="link-btn pl-endb" data-action="pl-end">End the plan</button>'}`;
+  }
+
+  // ----- Finished -----
+  // Where its times are saved: under the finished plan.
+  function plSyncHtml(id) {
+    if (!data.plans.some((x) => x.id === id)) return '';
+    if (!local.plans.some((x) => x.id === id)) return '<span class="ok">✓ Its times are saved for every phone.</span>';
+    if (!ghReady()) return `Its times are only on this phone, so add the photos on this one. Or ${isMatthew() ? 'send the photos to Claude' : 'text the photos to Matthew'} with the plan’s times: <button type="button" class="link-btn" data-action="pl-copy">Copy the times</button>`;
+    if (seBusy) return 'Saving its times to GitHub…';
+    return `<span class="warn">Its times aren’t on other phones yet.${seError ? ' ' + esc(seError) : ''}</span> <button type="button" class="link-btn" data-action="pl-sync">Try again</button>`;
+  }
+  // The plan's times to paste into a message.
+  function plText(p) {
+    return [`${playerName()}’s range plan, ${C.fmtDate(p.date)} (times by this phone’s clock)`]
+      .concat(p.steps.map((s) => `${s.from}–${s.to} ${plName(s)}, ${plural(s.balls, 'ball')}${s.partial && s.kind === 'drill' ? ' (half swings)' : s.kind === 'target' && s.club === 'Driver' ? ` (${s.target_yds} yds or more)` : ''}`)).join('\n');
+  }
+  function plDoneHtml(p) {
+    const mins = Math.round(PLAN.minutes(p.steps[p.steps.length - 1].to) - PLAN.minutes(p.steps[0].from));
+    return `<button class="back" data-action="pl-close">${icon('chevron')}Practice</button>
+      <h2 id="plTitle" tabindex="-1">Plan finished</h2>
+      <div class="card"><h3>Now add your shots</h3>
+        <p class="note">Before you leave, take photos of the range’s All shots list: straight on, every column showing, and a few of the same rows in each photo as in the one before. Then add them here, now or later, and each ball is marked from the plan.</p>
+        ${PHOTO ? `<div class="row-actions"><button class="btn primary block" data-action="pl-photos">${icon('camera')}Add shots from photos</button></div>` : ''}
+        <p class="se-sync" id="plSync">${plSyncHtml(p.id)}</p></div>
+      <div class="card"><h3>${plural(plBalls(p.steps), 'ball')}${mins > 1 ? ` in ${mins} minutes` : ''}</h3>${plListHtml(p.steps, null)}</div>`;
+  }
+  function plHtml(pc) {
+    const st = plState(), p = ui.trip.done && !st.now ? data.plans.find((x) => x.id === ui.trip.done) : null;
+    return `<div class="pl">${st.now ? plRunHtml(st, pc) : p ? plDoneHtml(p) : plSetupHtml(st, pc)}</div>`;
+  }
+  // The plan from its top, with the focus on its heading, so a screen reader reads the new step.
+  function plShow() {
+    renderTips();
+    $('#view-tips').scrollIntoView({ block: 'start' });
+    const h = $('#plTitle');
+    if (h) h.focus({ preventScroll: true });
+  }
+  // The plan's over: the steps he hit are kept with their times, for the photos. null: none were.
+  function plFinish(st) {
+    const p = PLAN.forFile(st.now);
+    st.now = null;
+    plStore(st);
+    Object.assign(ui.trip, { ending: false, done: p.steps.length ? p.id : null });
+    if (!p.steps.length) return null;
+    local.plans = PLAN.merge(local.plans, [p]).slice(-PLAN.KEEP);
+    saveLocal();
+    data = merge();
+    return p;
+  }
+  // A plan left alone for 4 hours is over too: its last step is taken to have ended about when its
+  // balls would have been hit.
+  function plTidy() {
+    if (!PLAN) return;
+    const st = plState(), now = st.now;
+    if (!now || Date.now() - now.tapped < TRIP_KEEP_MS) return;
+    const s = now.steps[now.at];
+    s.to = plClock(now.tapped + 1000 * Math.max(180, 1.5 * s.balls * PLAN.pace(data.sessions)));
+    plFinish(st);
+    Object.assign(ui.trip, { open: false, done: null });
+  }
+  function plRunning() { return !!PLAN && !!plState().now; }
+  // The steps he's hit so far of the plan he's in the middle of, the one he's on up to now.
+  function plSoFar(now) {
+    return PLAN.forFile({ id: now.id, date: now.date, steps: now.steps.map((s, i) => (i === now.at && s.from && plSpent(s) >= PL_QUICK ? Object.assign({}, s, { to: plClock().slice(0, 5) }) : s)) });
+  }
+  // A choice on the setup page, kept for this plan.
+  function plPick(fn) {
+    const st = plState(), box = $('#plClubs');
+    ui.trip.clubs = !!box && box.open;
+    fn(st);
+    plStore(st);
+    renderTips();
+  }
+  // His taps: Done, Skip and Back. A second tap within a second is taken as a slip of the thumb.
+  let plTapped = 0;
+  function plStep(how) {
+    if (Date.now() - plTapped < 900) return;
+    plTapped = Date.now();
+    const st = plState(), now = st.now;
+    if (!now) { plShow(); return; }
+    const s = now.steps[now.at], t = plClock();
+    ui.trip.ending = false;
+    if (how === 'back') {
+      if (!now.at) return;
+      const p = now.steps[now.at - 1], from = s.from;
+      delete s.from; delete s.to;
+      if (p.skipped) { delete p.skipped; p.from = from || t; }
+      delete p.to;
+      now.at--;
+    } else {
+      if (how === 'skip' && plSpent(s) < PL_QUICK) { delete s.from; s.skipped = true; } else s.to = t;
+      if (now.at === now.steps.length - 1) { plOver(st); return; }
+      now.at++;
+      now.steps[now.at].from = t;
+    }
+    now.tapped = Date.now();
+    plStore(st);
+    plShow();
+  }
+  function plOver(st) {
+    const p = plFinish(st);
+    if (!p) toast('Nothing was hit, so the plan isn’t kept');
+    plShow();
+    syncSessions(true);
+  }
   function renderTips() {
     const el = $('#view-tips');
     const t = TIPS[playerId];
+    plTidy();
     const pc = practiceClubs();
+    if (PLAN && ui.trip.open) { el.innerHTML = plHtml(pc); artStart(); return; }
     const clubs = C.sortClubs(Object.keys(pc));
     if (clubs.length && (!ui.practiceClub || !pc[ui.practiceClub])) ui.practiceClub = clubs[0];
     const refs = {};
@@ -3363,7 +3650,7 @@
       drills: ['Tips & drills', t ? fillText(t.intro) : 'Drills for each part of the game.']
     };
     const latest = (data.reviews || [])[0];
-    const rangeView = `${latest ? `<button class="setting-row rv-teaser" data-action="practice-view" data-view="swing"><span class="head-ico">${icon('play')}</span><span class="set-text"><span class="set-title">Swing review: ${esc(C.fmtDate(latest.date, { short: true }))}${latest.club ? ' · ' + esc(C.clubName(latest.club, data.clubs)) : ''}</span><span class="set-desc">${esc(reviewTeaser(latest))}</span></span>${icon('chevron', 'chev')}</button>` : ''}
+    const rangeView = `${plTeaser(pc)}${latest ? `<button class="setting-row rv-teaser" data-action="practice-view" data-view="swing"><span class="head-ico">${icon('play')}</span><span class="set-text"><span class="set-title">Swing review: ${esc(C.fmtDate(latest.date, { short: true }))}${latest.club ? ' · ' + esc(C.clubName(latest.club, data.clubs)) : ''}</span><span class="set-desc">${esc(reviewTeaser(latest))}</span></span>${icon('chevron', 'chev')}</button>` : ''}
       ${clubs.length ? `
         <div class="card"><div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title">Your yardages</h3></div>
           <p class="note">How far each club usually carries: the middle of your solid shots, the number to play on the course. The bar’s lighter end runs on to how far a pure strike goes, with its number. Tap a club for its numbers.${charted.length ? ` Your yardage chart’s number leads for ${charted.length === clubs.length ? 'every club' : plural(charted.length, 'club')} until a range session from ${esc(C.fmtDate(data.yardageChart.date, { short: true }))} on has it, as in the game; your earlier range numbers are under it.` : ''}</p>
@@ -6908,7 +7195,7 @@
   // ('wait', 'ok', 'none': no list in it, 'bad': wouldn't open), rows (as read), flat (the list
   // flattened, for the crops), k0 (the flat picture's first row), thumb, taken }]; date, bay, temp:
   // the session's; open: the shot being fixed; all: every shot listed, not just the first few; fix: the shot whose numbers looked odd, being put right; other: the question whose number he's typing; club:
-  // the club being changed. A row's key is "page:row".
+  // the club being changed; plan, fit, clubOk: the range plan's part (picPlan). A row's key is "page:row".
   const PHOTO = window.GolfPhoto || null;
   const PIC_Z = 1.75;   // the flattened list's pixels for each of the reader's
   const PIC_MAX = 40;   // photos at once
@@ -6923,7 +7210,7 @@
   function picAdd(files) {
     const ok = files.filter((f) => /^image\//.test(f.type) || /\.(jpe?g|png|heic|heif|webp)$/i.test(f.name || '')).slice(0, PIC_MAX);
     if (!ok.length) { toast('Pick photos of the range’s screen'); return; }
-    if (!pic) pic = { pages: [], busy: false, list: null, date: '', byHand: false, hint: picPick.date || '', bay: '', temp: '', open: null, all: false, fix: null, other: null, club: null };
+    if (!pic) pic = { pages: [], busy: false, list: null, date: '', byHand: false, hint: picPick.date || '', bay: '', temp: '', open: null, all: false, fix: null, other: null, club: null, plan: null, fit: null, clubOk: {} };
     ok.forEach((f) => pic.pages.push({ n: pic.pages.length + 1, file: f, state: 'wait', rows: [] }));
     Object.assign(pic, { open: null, fix: null, other: null, club: null });
     Object.assign(ui, { tab: 'sessions', sessionsView: 'photos', sessionId: null, newSession: false });
@@ -7032,9 +7319,87 @@
       r.cells.forEach((c, i) => { if (c.asked || (!c.ok && c.why !== 'odd' && c.why !== 'short')) asks.push({ r, col: i, done: !!c.ok }); });
     });
     if (!pic.byHand) pic.date = picDay() || pic.hint;
-    const shots = PHOTO.toShots(keep), target = pic.date ? data.sessions.find((s) => s.date === pic.date && C.shortDevice(s.device) === 'Toptracer' && s.shots) || null : null;
+    const shots = PHOTO.toShots(keep);
+    keep.forEach((r, i) => { r.shot = shots[keep.length - 1 - i]; r.tag = r.from.map((x) => x.tag).find(Boolean) || ''; });
+    const target = pic.date ? data.sessions.find((s) => s.date === pic.date && C.shortDevice(s.device) === 'Toptracer' && s.shots) || null : null;
     const fresh = target ? C.newRows(C.sessionShots(target), shots) : shots;
-    return { list, keep, asks, open: asks.filter((a) => !a.done).length, shots, target, fresh };
+    const v = { list, keep, asks, open: asks.filter((a) => !a.done).length, shots, target, fresh };
+    v.plan = picPlan(v);
+    return v;
+  }
+  // Which step of his range plan that day each ball was hit in (PLAN.marks, from its minute and
+  // club), for the new shots' marks. null when he had no plan that day. pic.plan: true or false once
+  // he's ticked it or unticked it (null: it's used when it fits); pic.fit: the last match, kept
+  // while the shots and the steps are the same; pic.clubOk: the clubs he's said are right.
+  function picPlan(v) {
+    if (!PLAN || !pic.date || !v.fresh.length) return null;
+    const now = plState().now, steps = PLAN.onDay(data.plans.concat(now && now.date === pic.date ? [plSoFar(now)] : []), pic.date);
+    if (!steps.length) return null;
+    const all = C.inTimeOrder((v.target ? C.sessionShots(v.target) : []).concat(v.fresh)), sig = JSON.stringify([steps, all.map((x) => [x.time, x.club])]);
+    if (!pic.fit || pic.fit.sig !== sig) pic.fit = { sig, m: PLAN.marks(steps, all) };
+    const step = new Map();
+    all.forEach((x, i) => step.set(x, pic.fit.m.at[i]));
+    return { steps, m: pic.fit.m, on: pic.plan == null ? pic.fit.m.fits : pic.plan, step };
+  }
+  // What a ball is marked with: what he said it was (r.tag), or else its step in the plan.
+  function picBall(v, r) {
+    const x = r.shot, t = r.tag;
+    if (!PLAN || !x) return {};
+    if (t) return t === 'full' ? {} : PLAN.label(t === 'half' ? { partial: true } : t[0] === 't' ? { target_yds: +t.slice(1) } : { partial: true, swing: t }, x.club);
+    return v.plan && v.plan.on ? PLAN.label(v.plan.steps[v.plan.step.get(x)], x.club) : {};
+  }
+  // That in words; '' for a full swing.
+  function picBallWords(v, r) { return PLAN && r.shot ? PLAN.ballWords(picBall(v, r), r.shot.club, v.plan && !r.tag ? v.plan.steps[v.plan.step.get(r.shot)] : null) : ''; }
+  // Steps where the range's screen has another club for two balls or more: easily left on the last
+  // one he hit, so he's asked. A warm-up can be any wedge and a target any club, so not those.
+  function picClubAsks(v) {
+    const out = [];
+    if (!v.plan || !v.plan.on) return out;
+    v.plan.steps.forEach((s, j) => {
+      if (!s.club || s.kind === 'target' || s.kind === 'warm') return;
+      const by = {};
+      v.keep.forEach((r) => { if (v.plan.step.get(r.shot) === j && r.shot.club !== s.club && v.fresh.indexOf(r.shot) >= 0) (by[r.shot.club] = by[r.shot.club] || []).push(r.key); });
+      Object.keys(by).forEach((c) => { const id = s.from + ' ' + c; if (by[c].length >= 2 && !pic.clubOk[id]) out.push({ id, s, club: c, keys: by[c] }); });
+    });
+    return out;
+  }
+  // The plan's card in the review: what its marks come to, whether to use it, and how it was
+  // matched, step by step.
+  function picPlanCard(v) {
+    const p = v.plan;
+    if (!p) return '';
+    const n = { half: 0, swing: 0, target: 0, full: 0 }, asks = picClubAsks(v), got = p.steps.map(() => 0);
+    v.keep.forEach((r) => {
+      if (v.fresh.indexOf(r.shot) < 0) return;
+      const o = picBall(v, r), j = p.step.get(r.shot);
+      n[o.swing ? 'swing' : C.isNum(o.target_yds) ? 'target' : o.partial ? 'half' : 'full']++;
+      if (j >= 0) got[j]++;
+    });
+    const rows = [[n.full, 'full swings'], [n.half, 'warm-up and half swings, kept out of the full-swing numbers'], [n.swing, 'wedge swings, for the wedge matrix'], [n.target, 'combine balls']].filter((x) => x[0]);
+    const extra = v.fresh.length - got.reduce((a, b) => a + b, 0), clock = Math.round(p.m.clock);
+    return `<div class="card" id="picPlan"><h3>From the range plan</h3>
+      <p class="note">${esc(playerName())}’s plan that day says when each step was hit, so the times and clubs tell which balls were which.</p>
+      ${p.m.fits ? '' : '<ul class="plain pic-warn"><li>These shots don’t fit the plan’s steps well, so look through them below before you use it.</li></ul>'}
+      <label class="gm-check pic-use"><input type="checkbox" id="picUse" data-change="pl-use"${p.on ? ' checked' : ''}>Mark the balls from the plan</label>
+      ${p.on ? `<ul class="plain pic-counts">${rows.map((x) => `<li><strong>${x[0]}</strong><span>${x[1]}</span></li>`).join('')}</ul>` : ''}
+      ${asks.map((a) => `<div class="pic-ask"><p class="note">The screen has ${plural(a.keys.length, 'ball')} as ${esc(plClub(a.club))} during “${esc(plName(a.s))}”. Were they hit with the ${esc(plClub(a.s.club))}?</p>
+        <div class="row-actions"><button type="button" class="btn small" data-action="pic-plclub" data-id="${esc(a.id)}" data-yes="1">Yes, ${esc(plClub(a.s.club))}</button><button type="button" class="btn small ghost" data-action="pic-plclub" data-id="${esc(a.id)}">No, ${esc(plClub(a.club))}</button></div></div>`).join('')}
+      <details class="more"${p.m.fits ? '' : ' open'}><summary>Step by step</summary>
+        <ol class="pl-list">${p.steps.map((s, i) => `<li class="${got[i] ? 'done' : ''}"><span class="pl-n" aria-hidden="true">${i + 1}</span><span class="pl-lt">${esc(plName(s))}<span>${plural(got[i], 'ball')}${got[i] === s.balls ? '' : ` (the plan had ${s.balls})`} · ${plWhen(s)}</span></span></li>`).join('')}</ol>
+        ${extra ? `<p class="hint">${plural(extra, 'ball')} ${extra === 1 ? 'wasn’t' : 'weren’t'} in any step, so ${extra === 1 ? 'it counts as a full swing' : 'they count as full swings'}.</p>` : ''}
+        ${clock ? `<p class="hint">The range’s clock looks ${plural(Math.abs(clock), 'minute')} ${clock > 0 ? 'ahead of' : 'behind'} the phone’s, and that’s allowed for.</p>` : ''}
+        <p class="hint">Is one of them wrong? Tap it in Every shot and pick what it was.</p></details></div>`;
+  }
+  // The choice in Every shot for what a ball was.
+  function picBallField(v, r) {
+    if (!PLAN) return '';
+    const plan = v.plan && v.plan.on, said = r.tag, was = plan ? picBallWords(v, Object.assign({}, r, { tag: '' })) || 'full swing' : '';
+    const cp = combinePlanFor(), drive = r.shot.club === 'Driver', targets = drive ? (cp.driver ? [cp.driver] : []) : cp.targets;
+    const opt = [['', plan ? `${cap(was)}, from the plan` : 'A full swing']].concat(plan ? [['full', 'A full swing']] : [], [['half', 'A half swing or a warm-up']],
+      C.WEDGES.test(r.shot.club) ? C.SWING_LENGTHS.map((l) => [l, `A wedge swing to ${l}`]) : [], targets.map((x) => ['t' + x.yds, drive ? 'A combine drive' : `Combine, ${x.yds} yds`]));
+    if (said && !opt.some((o) => o[0] === said)) opt.push([said, said[0] === 't' ? `Combine, ${said.slice(1)} yds` : `A swing to ${said}`]);
+    const id = 'pb_' + r.key.replace(':', '_');
+    return `<div class="field pic-ball"><label for="${id}">This ball was</label><select id="${id}" data-change="pic-ball" data-key="${r.key}">${opt.map((o) => `<option value="${esc(o[0])}"${o[0] === said ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select></div>`;
   }
   // The same shots already saved, under another day or for someone else.
   function picTwins(v) {
@@ -7197,20 +7562,21 @@
         <div class="field"><label for="picTemp">Temp (°F)</label><input id="picTemp" type="number" inputmode="numeric" min="-20" max="120" step="1" placeholder="optional" value="${esc(pic.temp)}" data-change="pic-temp"></div></div>`}
       </div>
       ${v.asks.length ? `<div class="card" id="picAsks"><h3>${todo.length ? `Check ${plural(todo.length, 'thing')}` : 'All checked'}</h3>${todo.length ? '<p class="note">The reader wasn’t sure of these. The rest it’s confident about.</p>' : ''}${todo.map(picAsk).join('')}${done.map(picAsk).join('')}</div>` : ''}
+      ${picPlanCard(v)}
       <div class="card pic-save">${v.fresh.length ? `<button class="btn primary block" data-action="pic-save"${todo.length || !pic.date ? ' disabled' : ''}>${save}</button>
         <p class="hint">${ghReady() ? 'They’ll show on every phone.' : 'They’ll be saved on this phone only. To save them for every phone, add the GitHub key in Data &amp; backup.'}</p>` : `<p class="note">${name}’s ${esc(C.fmtDate(pic.date))} session already has every one of these shots, so there’s nothing to add.</p>`}</div>
-      <div class="card"><h3>Every shot</h3><p class="note">Newest first, like the screen. Tap one to check it against the photo or fix it.</p>${picRows(v.list.rows)}</div>`;
+      <div class="card"><h3>Every shot</h3><p class="note">Newest first, like the screen. Tap one to check it against the photo or fix it.</p>${picRows(v)}</div>`;
     picCrops(el);
   }
   // The first few shots, and the rest when he asks (a day at the range can be 95 of them).
-  function picRows(rows) {
-    const all = pic.all || rows.length <= PIC_FEW + 3;
-    return `${(all ? rows : rows.slice(0, PIC_FEW)).map(picRowHtml).join('')}${all ? '' : `<button type="button" class="btn small ghost block pic-rest" data-action="pic-all">Show all ${rows.length} shots</button>`}`;
+  function picRows(v) {
+    const rows = v.list.rows, all = pic.all || rows.length <= PIC_FEW + 3;
+    return `${(all ? rows : rows.slice(0, PIC_FEW)).map((r) => picRowHtml(v, r)).join('')}${all ? '' : `<button type="button" class="btn small ghost block pic-rest" data-action="pic-all">Show all ${rows.length} shots</button>`}`;
   }
-  function picRowHtml(r) {
-    const open = pic.open === r.key, nums = picNums(r);
-    return `<div class="pic-row${r.out ? ' out' : ''}" id="pr_${r.key.replace(':', '_')}"><button type="button" class="pic-rowbtn" data-action="pic-open" data-key="${r.key}" aria-expanded="${open}"><span class="pic-main">${esc(picShot(r))}<span>${esc(nums.slice(0, 2).join(' · '))}</span></span><span class="pic-sub">${r.out ? `<span class="pic-tag">${r.cut && r.off !== true ? 'Cut off in the photo, left out' : 'Left out'}</span>` : nums.slice(2).map((t, i, a) => `<span class="nowrap">${esc(t)}${i < a.length - 1 ? ' ·' : ''}</span>`).join(' ')}</span>${icon('chevron', 'chev')}</button>
-      ${open ? `${picTiles(r, true, 'pf')}<div class="row-actions"><button type="button" class="btn small" data-action="pic-done">Done</button><button type="button" class="btn small ghost" data-action="${r.out ? 'pic-in' : 'pic-out'}" data-key="${r.key}">${r.out ? 'Put this shot back' : 'Leave this shot out'}</button></div>` : ''}</div>`;
+  function picRowHtml(v, r) {
+    const open = pic.open === r.key, nums = picNums(r), ball = r.out ? '' : picBallWords(v, r);
+    return `<div class="pic-row${r.out ? ' out' : ''}" id="pr_${r.key.replace(':', '_')}"><button type="button" class="pic-rowbtn" data-action="pic-open" data-key="${r.key}" aria-expanded="${open}"><span class="pic-main">${esc(picShot(r))}<span>${esc(nums.slice(0, 2).join(' · '))}</span>${ball ? `<span class="pic-mark">${esc(ball)}</span>` : ''}</span><span class="pic-sub">${r.out ? `<span class="pic-tag">${r.cut && r.off !== true ? 'Cut off in the photo, left out' : 'Left out'}</span>` : nums.slice(2).map((t, i, a) => `<span class="nowrap">${esc(t)}${i < a.length - 1 ? ' ·' : ''}</span>`).join(' ')}</span>${icon('chevron', 'chev')}</button>
+      ${open ? `${r.out ? '' : picBallField(v, r)}${picTiles(r, true, 'pf')}<div class="row-actions"><button type="button" class="btn small" data-action="pic-done">Done</button><button type="button" class="btn small ghost" data-action="${r.out ? 'pic-in' : 'pic-out'}" data-key="${r.key}">${r.out ? 'Put this shot back' : 'Leave this shot out'}</button></div>` : ''}</div>`;
   }
   // His answer for a number, kept with the photos' own rows so it survives adding more photos.
   function picSet(key, col, v, asked) {
@@ -7242,6 +7608,7 @@
   function picSave() {
     const v = picLook();
     if (!v.fresh.length || v.open || !pic.date) { renderSessions(); return; }
+    v.keep.forEach((r) => { if (v.fresh.indexOf(r.shot) >= 0) Object.assign(r.shot, picBall(v, r)); });
     let id;
     if (v.target) { id = v.target.id; addShots(id, v.fresh); } else {
       const base = `${pic.date}-toptracer`;
@@ -7250,12 +7617,13 @@
       while (getSession(id) || local.hidden.indexOf(id) >= 0 || fileSession(id)) id = `${base}-${k++}`;
       const s = { id, date: pic.date, date_note: `${pic.byHand ? 'Date picked on the phone' : 'Date from the photos'}; times are the range screen’s local times.`, device: 'Toptracer Range' };
       sessionPlace(s, pic.bay, pic.temp);
-      Object.assign(s, { shot_level_data: true, metrics_not_available: ['club_speed_mph', 'smash_factor', 'spin_rpm'], notes: PHOTO.sessionNotes(v.list, pic.pages.filter((p) => p.state === 'ok').length), coaching_notes: [], shots: [] });
+      Object.assign(s, { shot_level_data: true, metrics_not_available: ['club_speed_mph', 'smash_factor', 'spin_rpm'], notes: PHOTO.sessionNotes(v.list, pic.pages.filter((p) => p.state === 'ok').length).concat(v.plan && v.plan.on ? ['Which balls were the warm-up, half swings, wedge swings and combine balls comes from the range plan hit that day.'] : []), coaching_notes: [], shots: [] });
       v.fresh.forEach((x) => s.shots.push(finalizeShot(s, x)));
       local.sessions.push(s);
     }
     const n = v.fresh.length;
     picStop();
+    if (!plRunning()) Object.assign(ui.trip, { open: false, done: null });
     Object.assign(ui, { sessionsView: 'list', sessionId: id, editNotes: false, addMode: 'enter' });
     freshEntry();
     resetImport();
@@ -7275,7 +7643,8 @@
     const other = (local.player ? 1 : 0) + (local.baselineSessionId != null ? 1 : 0);
     const lg = local.goals || emptyGoals();
     const goals = lg.added.length + Object.keys(lg.edits).length + lg.removed.length;
-    return { added, edited, hidden: local.hidden.length, other, goals, total: added + edited + local.hidden.length + other + goals };
+    const plans = local.plans.length;
+    return { added, edited, hidden: local.hidden.length, other, goals, plans, total: added + edited + local.hidden.length + other + goals + plans };
   }
   // Data & backup's GitHub card: whether this phone has the key; with it, a setup code for
   // another phone or computer (sharing); without it, or when a setup link brought one in
@@ -7379,7 +7748,7 @@
       </div>
       <div class="card"><h3 class="card-title">Backup</h3>
         <p class="note">${esc(status)} <code>${esc(file)}</code>${bundle && bundleStatus !== 'missing' ? ` (${plural(fileSessions().length, 'session')})` : ''}.</p>
-        <p class="note" style="margin-top:8px">On this device: ${parts.length ? esc(parts.join(', ')) + (c.added + c.edited + c.hidden === 1 ? ' session' : ' sessions') : 'no session changes'}${c.other ? `, plus ${c.other === 1 ? 'one setting' : c.other + ' settings'}` : ''}${c.goals ? `, plus ${c.goals === 1 ? 'one goal change' : c.goals + ' goal changes'}` : ''}.</p>
+        <p class="note" style="margin-top:8px">On this device: ${parts.length ? esc(parts.join(', ')) + (c.added + c.edited + c.hidden === 1 ? ' session' : ' sessions') : 'no session changes'}${c.other ? `, plus ${c.other === 1 ? 'one setting' : c.other + ' settings'}` : ''}${c.goals ? `, plus ${c.goals === 1 ? 'one goal change' : c.goals + ' goal changes'}` : ''}${c.plans ? `, plus ${c.plans === 1 ? 'one range plan' : c.plans + ' range plans'}` : ''}.</p>
         <div class="row-actions">
           <button class="btn small" data-action="export-json">Export JSON</button>
           <button class="btn small" data-action="export-csv">Export CSV</button>
@@ -7425,7 +7794,7 @@
     out.baseline_session_id = data.baseline_session_id;
     out.personal_goals = (data.goals || []).map((g) => ({ id: g.id, text: g.text, source: g.source, added: g.added, done: g.done }));
     out.sessions = data.sessions.map(stripUI);
-    return bkExport(out);
+    return bkExport((PLAN && PLAN.put(out, local.plans)) || out);
   }
   function exportName(ext) { return (playerInfo().file.split('/').pop() || playerId + '_golf_data.json').replace(/\.json$/, '') + ext; }
   function exportCSV() {
@@ -7486,6 +7855,7 @@
           else if (have.get(g.id).done !== g.done) local.goals.edits[g.id] = Object.assign({}, local.goals.edits[g.id], { done: g.done });
         });
       }
+      if (PLAN) local.plans = PLAN.merge(local.plans, d.range_plans).filter((p) => !PLAN.merge(b.range_plans, []).some((q) => q.id === p.id));
     }
     saveLocal();
     refresh();
@@ -9184,6 +9554,58 @@
       drawGapChart(measureCharts({ g: '#gapChart' }).g);
     },
     'goto-notes'(b) { Object.assign(ui, { tab: 'sessions', sessionsView: 'list', sessionId: b.dataset.id, editNotes: true, addMode: null }); render(); window.scrollTo(0, 0); },
+    // the range plan
+    'pl-open'() { Object.assign(ui.trip, { open: true, done: null, ending: false, clubs: false }); plShow(); },
+    'pl-close'() {
+      Object.assign(ui.trip, { open: false, done: null, ending: false });
+      renderTips();
+      window.scrollTo(0, 0);
+      const row = $('#view-tips .pl-row'); if (row) row.focus({ preventScroll: true });
+    },
+    'pl-size'(b) { plPick((st) => { st.size = +b.dataset.n; }); },
+    'pl-start'() {
+      const st = plState(), steps = PLAN.stepsOf(plBuild(st, practiceClubs())), t = plClock();
+      if (!steps.length) return;
+      steps[0].from = t;
+      Object.assign(st, { club: '', wedge: '', now: { id: `plan-${todayISO()}-${t.replace(/:/g, '')}`, date: todayISO(), steps, at: 0, tapped: Date.now() } });
+      plTapped = Date.now();
+      plStore(st);
+      plShow();
+    },
+    'pl-next'() { plStep('next'); },
+    'pl-back'() { plStep('back'); },
+    'pl-skip'() { plStep('skip'); },
+    'pl-end'() { ui.trip.ending = true; renderTips(); const c = $('#plEnd'); if (c) { c.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'center' }); c.focus({ preventScroll: true }); } },
+    'pl-keep'() { ui.trip.ending = false; plShow(); },
+    'pl-finish'() {
+      const st = plState();
+      if (!st.now) { plShow(); return; }
+      const s = st.now.steps[st.now.at];
+      if (plSpent(s) >= PL_QUICK) s.to = plClock(); else delete s.from;
+      plOver(st);
+    },
+    'pl-drop'() {
+      const st = plState();
+      st.now = null;
+      plStore(st);
+      Object.assign(ui.trip, { ending: false, done: null });
+      plShow();
+      toast('The plan wasn’t kept');
+    },
+    'pl-photos'() { const p = ui.trip.open && ui.trip.done ? data.plans.find((x) => x.id === ui.trip.done) : plWaiting(); picPick(p ? p.date : ''); },
+    async 'pl-copy'() {
+      const p = data.plans.find((x) => x.id === ui.trip.done);
+      if (!p) return;
+      try { await navigator.clipboard.writeText(plText(p)); toast('Times copied. Paste them into your message.'); } catch (e) { toast('This browser won’t copy them.'); }
+    },
+    'pl-sync'() { seError = ''; syncSessions(true); },
+    'pic-plclub'(b) {
+      const a = picClubAsks(picLook()).find((x) => x.id === b.dataset.id);
+      if (a && b.dataset.yes) a.keys.forEach((k) => picSet(k, 1, a.s.club));
+      else if (a) pic.clubOk[a.id] = true;
+      renderSessions();
+      if (a && b.dataset.yes) toast(`${plural(a.keys.length, 'ball')} changed to ${plClub(a.s.club)}`);
+    },
     'pic-pick'(b) { picPick(b && b.dataset ? b.dataset.date : ''); },
     'pic-back'() { ui.sessionsView = 'photos'; ui.sessionId = null; renderSessions(); window.scrollTo(0, 0); },
     'pic-close'() {
@@ -9341,7 +9763,8 @@
       // Says what goes, goal changes not saved to the data file yet among them.
       const c = localCounts(), what = [c.added ? `${plural(c.added, 'session')} added` : '', c.edited ? `${plural(c.edited, 'session')} edited` : '',
         c.hidden ? `${plural(c.hidden, 'session')} deleted` : '', c.other ? plural(c.other, 'setting') : '',
-        c.goals ? `${plural(c.goals, 'goal change')} not saved to the data file yet (${c.goals === 1 ? 'it' : 'they'}’ll be lost)` : ''].filter(Boolean);
+        c.goals ? `${plural(c.goals, 'goal change')} not saved to the data file yet (${c.goals === 1 ? 'it' : 'they'}’ll be lost)` : '',
+        c.plans ? plural(c.plans, 'range plan') : ''].filter(Boolean);
       if (!confirm(`Discard every change made on this device to ${playerName()}’s data and go back to the data file? That’s ${what.length > 1 ? what.slice(0, -1).join(', ') + ' and ' + what[what.length - 1] : what[0] || 'nothing'}.`)) return;
       local = emptyLocal(); saveLocal(); ui.sessionId = null; refresh(); toast('Local changes reset');
     }
@@ -9362,7 +9785,12 @@
     'gm-easy'(el) { const st = gmState(); st.last = Object.assign(gmSettings(st, gmPools()), { easy: el.checked }); gmStore(st); },
     'gm-hand'(el) { const st = gmState(); st.last = Object.assign(gmSettings(st, gmPools()), { hand: el.checked ? 'L' : 'R' }); gmStore(st); renderGame(); },
     'prog-metric'(el) { ui.progMetric = el.value; renderProgress(); },
-    'pic-date'(el) { pic.byHand = !!el.value; pic.date = el.value; pic.hint = ''; renderSessions(); },
+    'pl-block'(el) { plPick((st) => { st.off = Object.assign({}, st.off, { [el.dataset.id]: !el.checked }); }); },
+    'pl-club'(el) { plPick((st) => { st.club = el.value; }); },
+    'pl-wedge'(el) { plPick((st) => { st.wedge = el.value; }); },
+    'pl-use'(el) { pic.plan = el.checked; renderSessions(); },
+    'pic-ball'(el) { picMark(el.dataset.key, { tag: el.value }); },
+    'pic-date'(el) { pic.byHand = !!el.value; pic.date = el.value; pic.hint = ''; pic.plan = null; renderSessions(); },
     'pic-bay'(el) { pic.bay = el.value.trim(); },
     'pic-temp'(el) { pic.temp = el.value.trim(); },
     'pic-reclub'(el) {
@@ -9637,6 +10065,7 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && gm) gmMeterReset();
     if (document.hidden && gmMo) gmMotionStop();  // no reading the phone's motion in a pocket
+    if (!document.hidden && ui.tab === 'tips' && plRunning() && !tripGoing()) renderTips(); // a range plan left for hours is over (plTidy)
     if (!rp) return;
     if (document.hidden && rp.playing) rpPause(true);
     else if (!document.hidden && rp.autoPaused) rpResume();

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Checks the page against the design's rules in a browser: every player and every tab, at 320 and
-// 390 px (a phone) and 1280 px (a computer). It fails on errors in the console, sideways scrolling,
+// 390 px (a phone) and 1280 px (a computer), with a range plan walked through, a hole of a round, a
+// game together and shots from photos. It fails on errors in the console, sideways scrolling,
 // visible text under 16px (chart labels included), tap targets under 44px tall or 24px wide (inline
 // links in a sentence excepted), and text under WCAG AA contrast (4.5:1, or 3:1 for large text;
 // switched-off buttons excepted). Needs Playwright (preinstalled in Claude's cloud sessions).
@@ -18,6 +19,11 @@ const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return
 const PLAYERS = arg('players', ['dad', 'matthew', 'brother']);
 const TABS = arg('tabs', ['stats', 'progress', 'tips', 'rounds', 'game', 'sessions']);
 const WIDTHS = arg('widths', ['320', '390', '1280']).map(Number);
+// A range plan hit in step with the made-up photos (tests/fixtures/range-screen.json).
+const PLAN = { id: 'plan-made-up', date: '2026-12-20', steps: [
+  { kind: 'full', club: '5hy', balls: 4, from: '11:53:30', to: '11:55:50' }, { kind: 'drill', club: '7i', balls: 3, drill: 'hands:0', partial: true, from: '11:55:50', to: '12:00:20' },
+  { kind: 'target', club: '7i', balls: 3, target_yds: 145, from: '12:00:20', to: '12:02:50' }, { kind: 'wedge', club: 'SW', balls: 2, partial: true, swing: '7:30', from: '12:02:50', to: '12:04:40' },
+  { kind: 'wedge', club: 'SW', balls: 1, partial: true, swing: '9:00', from: '12:04:40', to: '12:06:10' }, { kind: 'wedge', club: 'SW', balls: 2, partial: true, swing: '10:30', from: '12:06:10', to: '12:09:50' }] };
 const BLOCKED = /fonts\.googleapis\.com|fonts\.gstatic\.com|i\.ytimg\.com|youtube/;
 
 // Runs in the page: what breaks the rules on screen now.
@@ -115,7 +121,11 @@ function audit(W) {
         const ctx = await browser.newContext(Object.assign({ viewport: { width: w, height: phone ? 844 : 860 }, deviceScaleFactor: 1, serviceWorkers: 'block' }, phone ? { isMobile: true, hasTouch: true } : {}));
         await ctx.route(BLOCKED, (r) => r.abort());
         await ctx.route(/api\.github\.com/, (r) => r.abort()); // never the real GitHub (there's no key here anyway)
+        // the first player has a range plan that fits the made-up photos, for their review
+        const plans = pid === PLAYERS[0] ? [PLAN] : [];
+        await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [`golfTracker.v3.${pid}.local`, JSON.stringify({ sessions: [], plans })]);
         const page = await ctx.newPage();
+        const click = (q) => page.evaluate((x) => { const b = document.querySelector(x); if (b && !b.disabled) b.click(); return !!b && !b.disabled; }, q);
         let tab = 'load';
         page.on('pageerror', (e) => add('console errors', e.message.split('\n')[0], `${pid} ${tab} @${w}`));
         page.on('dialog', (d) => d.accept()); // picking up on a hole asks first
@@ -129,10 +139,37 @@ function audit(W) {
           if (tab === 'game' && await page.evaluate(() => { const b = document.querySelector('[data-action="gp-open"]'); if (b) b.click(); return !!b; })) await page.waitForTimeout(900);
           await page.evaluate(() => window.scrollTo(0, 0));
           await check(page, w, `${pid} ${tab} @${w}`);
+          // the range plan: setting one up, each kind of step, the question at the end, and it finished
+          if (tab === 'tips') {
+            if (await click('[data-action="pl-open"]')) {
+              await page.evaluate(() => { document.querySelector('#plClubs').open = true; });
+              await check(page, w, `${pid} tips (range plan: setting up) @${w}`);
+              await click('[data-action="pl-start"]');
+              const seen = {}, now = () => page.evaluate((k) => { const t = JSON.parse(localStorage.getItem(k) || '{}').now; return t && { at: t.at, n: t.steps.length, step: t.steps[t.at] }; }, `golfTracker.v3.${pid}.trip`);
+              for (let st = await now(); st; st = await now()) {
+                const kind = st.step.kind + (st.step.kind === 'target' && st.step.club === 'Driver' ? ', a drive' : '');
+                if (!seen[kind]) {
+                  seen[kind] = true;
+                  await page.waitForTimeout(150);
+                  if (!st.at) await page.evaluate(() => { document.querySelector('.pl-all').open = true; });
+                  await check(page, w, `${pid} tips (range plan: ${kind}) @${w}`);
+                }
+                if (st.at === st.n - 1) break;
+                // two taps within a second count as one, so its clock is moved on
+                await page.evaluate(() => { const t = Date.now() + 1000; window.realNow = window.realNow || Date.now; Date.now = () => t; document.querySelector('[data-action="pl-next"]').click(); });
+              }
+              if (!seen.warm || !seen.target) add('console errors', `the range plan had only ${Object.keys(seen).join(', ') || 'no'} steps`, `${pid} tips @${w}`);
+              await click('[data-action="pl-end"]');
+              await check(page, w, `${pid} tips (range plan: ending it) @${w}`);
+              await click('[data-action="pl-finish"]');
+              await page.evaluate(() => { if (window.realNow) Date.now = window.realNow; });
+              await check(page, w, `${pid} tips (range plan: finished) @${w}`);
+              await click('[data-action="pl-close"]');
+            } else add('console errors', 'there’s no range plan to open', `${pid} tips @${w}`);
+          }
           // a game together on one hole (a par 3): whose turn it is, the hole, its scores and the game over
           if (tab === 'game') {
             await page.waitForFunction(() => [...document.querySelectorAll('[data-action="tg-who"]')].filter((b) => !b.disabled).length >= 2, null, { timeout: 4000 }).catch(() => {});
-            const click = (q) => page.evaluate((x) => { const b = document.querySelector(x); if (b && !b.disabled) b.click(); return !!b && !b.disabled; }, q);
             for (const q of ['[data-action="gm-set"][data-k="holes"][data-v="one"]', '[data-action="gm-set"][data-k="one"][data-v="3"]']) { await click(q); await page.waitForTimeout(200); }
             if (await click('[data-action="tg-start"]')) {
               await page.waitForTimeout(600);
@@ -164,7 +201,10 @@ function audit(W) {
             if (await page.waitForSelector('.pic-row', { timeout: 40000 }).then(() => true, () => false)) {
               await page.waitForTimeout(200);
               await check(page, w, `${pid} sessions (photos) @${w}`);
-              await page.evaluate(() => { document.querySelector('[data-action="pic-fix"]').click(); document.querySelector('.pic-more').open = true; document.querySelector('.pic-clubs button').click(); document.querySelector('.pic-rowbtn').click(); document.querySelector('.pic-more').open = true; });
+              await page.fill('#picDate', PLAN.date);
+              await page.dispatchEvent('#picDate', 'change');
+              await page.evaluate(() => { document.querySelector('[data-action="pic-fix"]').click(); document.querySelector('.pic-more').open = true; document.querySelector('.pic-clubs button').click(); document.querySelector('.pic-rowbtn').click(); document.querySelector('.pic-more').open = true; const d = document.querySelector('#picPlan details'); if (d) d.open = true; });
+              if (!(await page.$('#picUse:checked')) || !(await page.$('.pic-ball select'))) add('console errors', 'the photos’ review didn’t use the range plan', `${pid} sessions @${w}`);
               await page.waitForTimeout(200);
               await check(page, w, `${pid} sessions (photos: a shot) @${w}`);
             } else add('console errors', 'the photos weren’t read', `${pid} sessions @${w}`);

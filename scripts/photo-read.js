@@ -4,7 +4,9 @@
 //   node scripts/photo-read.js --player dad --date 2026-12-06 --out DIR PHOTO…
 //     prints every shot, oldest first, and what it isn't sure of. DIR gets shots.json (put any
 //     wrong number right there), flat-1.png, flat-2.png… (each photo's list, laid flat, to check
-//     against) and ask.png (only the numbers to check, up close).
+//     against) and ask.png (only the numbers to check, up close). When he hit a range plan that day
+//     (range_plans in his file), it also says which step each ball was hit in and marks them in
+//     shots.json: partial, swing and target_yds.
 //   node scripts/photo-read.js --add DIR/shots.json [--bay 12] [--temp 64]
 //     puts the shots in the player's data file as the page would: a new session, or the day's
 //     Toptracer session when there is one, skipping any shot it has. Empty "ask" first, to say
@@ -17,6 +19,8 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const C = require('../js/core.js');
 const P = require('../js/photo.js');
+const PLAN = require('../js/plan.js');
+const TIPS = require('../js/tips.js');
 const args = process.argv.slice(2);
 const opt = (name) => { const i = args.indexOf('--' + name); return i >= 0 ? args.splice(i, 2)[1] : undefined; };
 const stop = (msg) => { console.error(msg); process.exit(1); };
@@ -86,8 +90,9 @@ async function read(photos, player, date, out) {
   await browser.close();
   const shots = P.toShots(list.rows.filter((r) => !P.leftOut(r)));
   console.log(`\n${' '.repeat(17)}${['carry', 'total', 'mph', 'lnch', 'apex', 'land', 'curve', 'offl'].map((x) => x.padStart(6)).join('')}`);
-  shots.forEach((s) => console.log(say(s)));
-  const notes = P.sessionNotes(list, pages.filter((p) => p.rows.length).length), old = toptracer(file, date);
+  const notes = P.sessionNotes(list, pages.filter((p) => p.rows.length).length), old = toptracer(file, date), plan = marked(file, player, date, old, shots);
+  shots.forEach((s) => console.log(say(s) + (PLAN.ballWords(s, s.club) ? '   ' + PLAN.ballWords(s, s.club) : '')));
+  if (plan) { console.log('\n' + plan.lines.join('\n')); if (plan.fits) notes.push('Which balls were the warm-up, half swings, wedge swings and combine balls comes from the range plan hit that day.'); }
   console.log(`\n${C.plural(shots.length, 'shot')}.\n${notes.map((n) => '  ' + n).join('\n')}`);
   list.mixed.forEach((m) => console.log(`  ✗ photos ${m.map((i) => i + 1).join(' and ')} cover the same minutes with different shots: two people’s?`));
   C.twinSessions(file.sessions.filter((s) => s !== old), shots).forEach((t) => console.log(`  ✗ the ${t.s.date} session already has ${t.same} of these`));
@@ -96,6 +101,23 @@ async function read(photos, player, date, out) {
   const json = path.join(out, 'shots.json');
   fs.writeFileSync(json, `{\n  "player": ${JSON.stringify(player)}, "date": ${JSON.stringify(date)},\n  "ask": ${JSON.stringify(ask, null, 2).replace(/\n/g, '\n  ')},\n  "notes": ${JSON.stringify(notes, null, 2).replace(/\n/g, '\n  ')},\n  "shots": [\n${shots.map((s) => '    ' + JSON.stringify(s)).join(',\n')}\n  ]\n}\n`);
   console.log(`\nWrote ${json}. Check it against flat-1.png and the rest, then: node scripts/photo-read.js --add ${json}`);
+}
+
+// Marks the shots from the range plan he hit that day, when his file has one (js/plan.js, as the
+// page's review does), and says how it was matched: { fits, lines }, or null when there's none.
+function marked(file, player, date, old, shots) {
+  const steps = PLAN.onDay(file.range_plans, date), had = old ? C.sessionShots(old) : [], fresh = C.newRows(had, shots), all = C.inTimeOrder(had.concat(fresh));
+  if (!steps.length || !fresh.length) return null;
+  const m = PLAN.marks(steps, all), drill = (k) => { const [id, i] = String(k).split(':'), f = ((TIPS[player] || {}).focus || []).find((x) => x.id === id); return f && f.drills[+i] ? f.drills[+i].name : ''; };
+  const lines = [`The range plan he hit that day${m.fits ? '' : ' DOESN’T FIT these shots well, so none are marked: look at its steps against the times'}${m.clock ? ` (the range’s clock looks ${m.clock > 0 ? m.clock + ' min ahead' : -m.clock + ' min behind'})` : ''}:`];
+  steps.forEach((s, j) => {
+    const mine = all.filter((x, i) => m.at[i] === j), odd = Array.from(new Set(mine.map((x) => x.club))).filter((c) => s.kind !== 'target' && s.kind !== 'warm' && c !== s.club);
+    lines.push(`  ${s.from}–${s.to}  ${PLAN.name(s, (c) => C.clubName(c), drill)}: ${C.plural(mine.length, 'ball')}${mine.length === s.balls ? '' : ` (planned ${s.balls})`}${odd.length ? `  ✗ the screen says ${odd.join(', ')}: ask` : ''}`);
+  });
+  const none = all.filter((x, i) => m.at[i] < 0 && fresh.indexOf(x) >= 0).length;
+  if (none) lines.push(`  ${C.plural(none, 'ball')} in no step, left as full swings`);
+  if (m.fits) all.forEach((x, i) => { if (fresh.indexOf(x) >= 0) Object.assign(x, PLAN.label(steps[m.at[i]], x.club)); });
+  return { fits: m.fits, lines };
 }
 
 function add(json, bay, temp) {

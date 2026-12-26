@@ -1261,6 +1261,25 @@
     return null;
   }
 
+  // The drill that trains each kind of focus, best first, as 'section:drill' keys into js/tips.js:
+  // the page takes the first one the player has. Long clubs get the long-club drills: sweeping it
+  // off a low tee for contact, and for the start line a fairway game off the tee, else the gate. The
+  // same distance every time is trained before it's tested: wedges by the wedge ladder's swing
+  // lengths, full swings by a smooth, centred strike (feet-together half swings, else the towel
+  // drill), then the carry-zone test. An iron launching low brushes the ground after the ball (the
+  // line drill, else the towel).
+  function focusDrills(focus, club) {
+    var kind = clubKind(club), long = kind !== 'iron', tee = kind === 'driver' || kind === 'wood';
+    var wedge = /^(PW|GW|AW|SW|LW|\d{2}°)$/.test(String(club));
+    switch (focus && focus.kind) {
+      case 'contact': return long ? ['contact:3', 'strike:0'] : ['contact:0', 'strike:0'];
+      case 'direction': return tee ? ['games:2', 'straight:2', 'strike:1'] : ['straight:2', 'strike:1'];
+      case 'launch': return focus.status === 'low' ? (long ? ['contact:3'] : ['contact:1', 'strike:0']) : ['hands:0', 'strike:2'];
+      case 'distance': return (wedge ? ['speed:2', 'contact:2', 'strike:0'] : ['contact:2', 'strike:0']).concat(['plan:2', 'speed:1']);
+      default: return [];
+    }
+  }
+
   // Compare one live shot from the range screen with the player's numbers for
   // that club. shot: { carry_yds, ball_speed_mph, launch_deg, offline_ft }, any
   // of them missing; offline_unit: 'yds' shows the offline in yards, as he typed it. Returns { verdict: 'pure' | 'good' | 'mishit' | 'keep',
@@ -2283,7 +2302,7 @@
     sessionMishits: sessionMishits, outliers: outliers, sessionOutliers: sessionOutliers, OUTLIER: OUTLIER,
     practiceSwings: practiceSwings, fullSwings: fullSwings, SWING_LENGTHS: SWING_LENGTHS, WEDGES: WEDGES, wedgeMatrix: wedgeMatrix, swingFor: swingFor, COMBINE: COMBINE, combinePoints: combinePoints, combineScore: combineScore, combines: combines, combinePlan: combinePlan, combineText: combineText, combineChange: combineChange, combineShared: combineShared, TEMP: TEMP, tempEffect: tempEffect, tempText: tempText, tempGap: tempGap, bestRun: bestRun, runText: runText, RUN_MIN: RUN_MIN, weekStreak: weekStreak, dateApprox: dateApprox, sessionPractice: sessionPractice, practiceText: practiceText, WARMUP: WARMUP,
     solidCount: solidCount, solidPct: solidPct, judgeable: judgeable, judged: judged, SOLID_METRIC: SOLID_METRIC, latestShotSession: latestShotSession,
-    needsWork: needsWork, NEEDS_WORK: NEEDS_WORK, clubGoals: clubGoals, GOALS: GOALS, LAUNCH_WINDOWS: LAUNCH_WINDOWS,
+    needsWork: needsWork, NEEDS_WORK: NEEDS_WORK, clubGoals: clubGoals, focusDrills: focusDrills, GOALS: GOALS, LAUNCH_WINDOWS: LAUNCH_WINDOWS,
     mergeGoals: mergeGoals, applyGoals: applyGoals, setupLink: setupLink, setupKeyFrom: setupKeyFrom, qrPath: qrPath, SETUP_KEY: SETUP_KEY,
     sameShot: sameShot, nextShotId: nextShotId, applyEdits: applyEdits, sessionDiff: sessionDiff, emptyEdit: emptyEdit, reconcileLocal: reconcileLocal, mergeLocalSessions: mergeLocalSessions,
     clockTime: clockTime, sameRow: sameRow, newRows: newRows, inTimeOrder: inTimeOrder, fileTrouble: fileTrouble, putSessions: putSessions, twinSessions: twinSessions,

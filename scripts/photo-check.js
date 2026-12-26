@@ -2,7 +2,8 @@
 // Checks adding shots from photos end to end in a browser, with the made-up photos in
 // tests/fixtures and a pretend GitHub: picking photos, the questions, the day from the photo, saving
 // for every phone, and what happens with no key, no signal, a second phone, the same photos again,
-// another player's photos and photos with no list. Needs Playwright (preinstalled in Claude's cloud
+// another player's photos and photos with no list; and a range plan hit at the range (a pretend
+// clock), saved, and used to mark the balls in its photos. Needs Playwright (preinstalled in Claude's cloud
 // sessions). Usage: node scripts/photo-check.js [dir for screenshots]   (PORT=8815 to choose the port)
 'use strict';
 const fs = require('fs');
@@ -47,7 +48,8 @@ function hub() {
   return h;
 }
 // A phone: its own storage, looking at this pretend GitHub (and the site's files as they stand there).
-async function phone(browser, h, { player = 'dad', key = true, width = 390 } = {}) {
+// at: what its clock says; trip: the range plan he's in the middle of.
+async function phone(browser, h, { player = 'dad', key = true, width = 390, at = '', trip = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: 1, serviceWorkers: 'block', isMobile: width < 1024, hasTouch: width < 1024 });
   const p = await ctx.newPage(), errors = [];
   p.setDefaultTimeout(8000);
@@ -57,6 +59,8 @@ async function phone(browser, h, { player = 'dad', key = true, width = 390 } = {
   await ctx.route(/api\.github\.com/, h.route);
   await ctx.route(new RegExp(`localhost:${PORT}/data/\\w+_golf_data\\.json`), (r) => (h.down ? r.abort() : r.fulfill({ contentType: 'application/json', body: h.files['data/' + /(\w+_golf_data\.json)/.exec(r.request().url())[1]].text })));
   if (key) await ctx.addInitScript(() => localStorage.setItem('golfTracker.v3.githubToken', 'test-key-not-real')); // not a key: the pretend GitHub takes anything
+  if (at) await p.clock.install({ time: new Date(at) });
+  if (trip) await ctx.addInitScript(([k, v]) => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem(k, v); } }, [`golfTracker.v3.${player}.trip`, JSON.stringify(trip)]);
   await p.goto(`${BASE}?player=${player}#sessions`);
   await p.waitForSelector('.session-card');
   return Object.assign(p, { errors, close: async () => { ok(!errors.length, 'no errors on the page', errors); await ctx.close(); } });
@@ -187,6 +191,63 @@ const CHECKS = {
     await p.waitForSelector('.session-card');
     await pick(p, PHOTOS);
     ok(/M3’s Dec 20 session already has 1[45] of these 15 shots/.test(await text(p, '#view-sessions')), 'the same photos added for Dad: it says M3 has them');
+    await p.close();
+  },
+  // A range plan that fits the made-up photos, hit a step at a time by a pretend clock; then the photos.
+  async 'a range plan, then its photos'(b) {
+    const step = (kind, club, balls, more) => Object.assign({ kind, club, balls }, more), wedge = (balls, swing) => step('wedge', 'SW', balls, { partial: true, swing });
+    const steps = [step('full', '5hy', 4), step('drill', '7i', 3, { drill: 'hands:0', partial: true }), step('target', '7i', 3, { target_yds: 145 }), wedge(2, '7:30'), wedge(1, '9:00'), wedge(2, '10:30')];
+    steps[0].from = '11:53:30';
+    const h = hub(), p = await phone(b, h, { at: `${DAY}T11:53:40`, trip: { now: { id: `plan-${DAY}-115330`, date: DAY, steps, at: 0, tapped: +new Date(`${DAY}T11:53:30`) } } });
+    await p.goto(`${BASE}?player=dad`); // no tab in the address
+    await p.waitForSelector('#plTitle');
+    ok(/Step 1 of 6/.test(await text(p, '.pl-top')) && /Full swings/.test(await text(p, '#plTitle')), 'in the middle of a plan, the site opens on it', await text(p, '#view-tips'));
+    // Done after the last ball of each step, on the times the made-up shots were hit
+    const taps = ['11:55:50', '12:00:20', '12:02:50', '12:04:40', '12:06:10', '12:09:50'];
+    let put = 0;
+    for (let i = 0; i < taps.length; i++) {
+      await p.clock.setSystemTime(new Date(`${DAY}T${taps[i]}`));
+      if (i === 2 && OUT) await p.screenshot({ path: path.join(OUT, 'plan-target.png'), fullPage: true });
+      await p.click('[data-action="pl-next"]');
+      if (i < 5) ok(new RegExp(`Step ${i + 2} of 6`).test(await text(p, '.pl-top')), `Done moves on to step ${i + 2}`, await text(p, '.pl-top'));
+      if (i === 0) { await p.click('[data-action="pl-next"]'); ok(/Step 2 of 6/.test(await text(p, '.pl-top')), 'a second tap at once changes nothing'); }
+    }
+    ok(/Plan finished/.test(await text(p, '#plTitle')), 'the last one finishes it', await text(p, '#view-tips'));
+    ok(await until(() => h.puts.length === 1) && h.puts[0].message === `Add Dad’s range plan from ${DAY} from the tracker`, 'its times are saved for every phone', h.puts);
+    put = h.puts.length;
+    const got = (h.file('dad').range_plans || [])[0] || { steps: [] };
+    ok(got.steps.map((s) => s.to).join() === taps.join() && got.steps.map((s) => s.from).join() === ['11:53:30'].concat(taps.slice(0, 5)).join(), 'each step’s times are the taps', got);
+    ok(await until(async () => /saved for every phone/.test(await text(p, '#plSync'))), 'and the page says so', await text(p, '#plSync'));
+    if (OUT) await p.screenshot({ path: path.join(OUT, 'plan-done.png'), fullPage: true });
+    await p.click('[data-action="pl-close"]');
+    ok(/Add your shots from Dec 20/.test(await text(p, '#view-tips .pl-row')), 'Practice asks for its photos', await text(p, '#view-tips .pl-row'));
+    // another phone, with the key, adds the photos: the plan comes from the file
+    const q = await phone(b, h);
+    await pick(q, PHOTOS);
+    await q.fill('#picDate', DAY); await q.dispatchEvent('#picDate', 'change');
+    await answer(q);
+    ok(await q.locator('#picUse').isChecked() && /4full swings3warm-up and half swings, kept out of the full-swing numbers5wedge swings, for the wedge matrix3combine balls/.test(await text(q, '#picPlan')), 'the photos’ review says what the plan makes of them', await text(q, '#picPlan'));
+    await q.click('[data-action="pic-all"]');
+    ok(await q.locator('.pic-mark').count() === 11 && /9:00 swing/.test(await text(q, '.pic-row:nth-of-type(3)')), 'and each ball says what it was', await q.locator('.pic-mark').allTextContents());
+    if (OUT) await q.screenshot({ path: path.join(OUT, 'plan-photos.png'), fullPage: true });
+    // one ball put right by hand: the last 7:30 swing was a full one
+    await q.click('.pic-row:nth-of-type(4) .pic-rowbtn');
+    ok(await q.locator('.pic-ball select').inputValue() === '' && /7:30 swing, from the plan/.test(await text(q, '.pic-ball option')), 'what a ball was can be changed', await text(q, '.pic-ball'));
+    if (OUT) await q.screenshot({ path: path.join(OUT, 'plan-ball.png'), fullPage: true });
+    await q.selectOption('.pic-ball select', 'full');
+    await q.click('.pic-row [data-action="pic-done"]');
+    ok(/5full swings/.test(await text(q, '#picPlan')), 'and the counts follow', await text(q, '#picPlan'));
+    await q.click('[data-action="pic-save"]');
+    ok(await until(() => h.puts.length === put + 1), 'saved', h.puts);
+    const s = h.session('dad') || { shots: [] };
+    ok(JSON.stringify(s.shots.map(line)) === JSON.stringify(SHOTS), 'every number as the photos show it');
+    const marks = s.shots.map((x) => (x.swing ? x.swing : x.target_yds ? 't' + x.target_yds : x.partial ? 'half' : '-') + (x.swing && !x.partial ? '!' : ''));
+    ok(marks.join(' ') === '- - - - half half half t145 t145 t145 7:30 - 9:00 10:30 10:30', 'and every ball’s mark is its step’s', marks);
+    ok((s.notes || []).some((n) => /range plan/.test(n)), 'with where they come from in the notes', s.notes);
+    // Practice now has the wedge swings and the combine
+    await q.click('nav.tabs [data-tab="tips"]');
+    ok(await q.locator('.wm-cell:not(.full)').count() >= 3 && /\d+of 100|of 100/.test(await text(q, '.card.cb')), 'the wedge matrix and the combine fill in by themselves', await text(q, '.card.wm'));
+    await q.close();
     await p.close();
   },
   async 'photos with no list, and fixing by hand'(b) {
