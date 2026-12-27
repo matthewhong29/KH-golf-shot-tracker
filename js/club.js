@@ -87,7 +87,7 @@
   // Meshes: positions (in), normals, a material for each vertex, two texture numbers
   // (where it is on the face, for grooves and the badge) and how open it is to the sky.
   // ---------------------------------------------------------------------------
-  var MAT = { chrome: 0, satin: 1, face: 2, badge: 3, ferrule: 4, steel: 5, graphite: 6, woodBody: 7, woodFace: 8, ball: 9, tee: 10, grip: 11, gold: 12, cavity: 13, turf: 14, soil: 15, blade: 16, adapter: 17 };
+  var MAT = { chrome: 0, satin: 1, face: 2, badge: 3, ferrule: 4, steel: 5, graphite: 6, woodBody: 7, woodFace: 8, ball: 9, tee: 10, grip: 11, gold: 12, cavity: 13, turf: 14, soil: 15, adapter: 16, blade: 17 };
   function Mesh() { this.p = []; this.n = []; this.m = []; this.t = []; this.ao = []; this.i = []; }
   Mesh.prototype.v = function (p, n, m, u, w, ao) {
     this.p.push(p[0], p[1], p[2]);
@@ -435,34 +435,51 @@
     for (s = 0; s < 18; s++) mesh.tri(c, rim[(s + 1) % 18], rim[s]);
     return mesh.fixWinding();
   }
-  // Blades of grass round the ball: short and fine on a fairway or tee, long and thick in
-  // the rough, none in sand. Each blade a strip of two or three segments, bent over.
-  var BLADES = { fairway: { n: 14000, r: 15, h: [0.3, 0.52], w: 0.045, seg: 2 }, tee: { n: 14000, r: 15, h: [0.28, 0.48], w: 0.045, seg: 2 }, fringe: { n: 14000, r: 15, h: [0.34, 0.58], w: 0.045, seg: 2 },
-    green: { n: 16000, r: 14, h: [0.12, 0.2], w: 0.032, seg: 1 }, rough: { n: 7000, r: 17, h: [1.4, 3.2], w: 0.1, seg: 3 }, trees: { n: 5000, r: 16, h: [0.8, 2.2], w: 0.09, seg: 3 } };
-  function bladeMesh(lie, seed) {
-    var o = BLADES[lie] || BLADES.fairway, R = rng(seed || 7), mesh = new Mesh();
-    for (var b = 0; b < o.n; b++) {
-      var rr = o.r * Math.pow(R(), 0.62), a = R() * 2 * Math.PI, x = rr * Math.cos(a), z = rr * Math.sin(a), edge = 1 - smooth(o.r * 0.55, o.r, rr);
-      if (R() > 0.25 + 0.75 * edge) continue;
-      var h = lerp(o.h[0], o.h[1], R()) * (0.45 + 0.55 * edge), w = o.w * lerp(0.7, 1.3, R()), face = R() * Math.PI, lean = lerp(0.15, 0.7, R()) * (o.seg > 2 ? 1.2 : 0.6), la = R() * 2 * Math.PI;
-      var tone = R(), side = [Math.cos(face), 0, Math.sin(face)], bend = [Math.cos(la), 0, Math.sin(la)], prev = null;
-      for (var s = 0; s <= o.seg; s++) {
-        var t = s / o.seg, ww = w * (1 - t * 0.92) * 0.5, c = [x + bend[0] * h * lean * t * t, h * t * (1 - 0.25 * lean * t), z + bend[2] * h * lean * t * t];
-        var n = nrm(cross(side, [bend[0] * lean * 2 * t, 1, bend[2] * lean * 2 * t]));
-        var i0 = mesh.v(add(c, mul(side, -ww)), n, MAT.blade, tone, t, 1), i1 = mesh.v(add(c, mul(side, ww)), n, MAT.blade, tone, t, 1);
-        if (prev) mesh.quad(prev[0], prev[1], i1, i0);
-        prev = [i0, i1];
+  // The grass round the ball, by lie: how tall it stands (in, from and to), how wide a blade is and
+  // in how many pieces it bends, how many blades deep it looks, how far it lies down the line (a mown
+  // fairway's does), and how its darkest and brightest blades compare with the ground. None in sand.
+  var TURF = {
+    tee: { h: [0.3, 0.5], w: 0.046, seg: 2, deep: 3, lay: 0.22 }, fairway: { h: [0.32, 0.56], w: 0.046, seg: 2, deep: 3, lay: 0.26 }, fringe: { h: [0.44, 0.74], w: 0.05, seg: 2, deep: 3, lay: 0.14 },
+    green: { h: [0.13, 0.21], w: 0.034, seg: 1, deep: 1.2, lay: 0.2 }, rough: { h: [1.2, 2.9], w: 0.1, seg: 4, deep: 6, lay: 0, tone: [0.82, 1.28] }, trees: { h: [0.6, 1.9], w: 0.09, seg: 3, deep: 3.2, lay: 0, tone: [0.82, 1.28] } };
+  // Where a clip's camera sees turf, and how many blades cover it: { blade: [from, to, width,
+  // pieces], field: [the way it looks, half the spread, from, to (in, from under the camera)], n (the
+  // blades that stand still), patch: [x, z, half its width, half its length] (round the ball, and the
+  // divot's scar), near (its blades), lay, tone }. Thinner farther off, where each square inch is smaller in
+  // the picture. cam: in inches; aspect: the picture's width over its height; scar: the swing's.
+  function turfPlan(lie, cam, aspect, scar) {
+    var o = TURF[lie];
+    if (!o) return null;
+    var F = Math.tan(cam.vfov / 2), p = -cam.pitch, hc = Math.max(2, cam.pos[1]), k = o.deep * hc / (o.w * (o.h[0] + o.h[1]) / 2);
+    var half = Math.min(1.5, Math.atan(F * aspect / Math.max(0.2, Math.cos(p) - F * Math.sin(p))) + 0.07), from = Math.max(1.5, hc / Math.tan(clamp(p + cam.vfov / 2, 0.2, 1.4)) * 0.85), to = 64;
+    var z0 = -3.3, z1 = 3.3, x = 0;
+    if (scar) { z0 = Math.min(z0, scar[1] - scar[2] - 0.5); z1 = Math.max(z1, scar[1] + scar[2] + 0.5); x = scar[0] / 2; }
+    var rx = 3.3 + Math.abs(x), rz = (z1 - z0) / 2, d = Math.hypot(cam.pos[0], cam.pos[2]);
+    return { blade: [o.h[0], o.h[1], o.w, o.seg], field: [cam.yaw, half, from, to], n: Math.min(70000, Math.round(k * 2 * half * (to - from))),
+      patch: [x, (z0 + z1) / 2, rx, rz], near: Math.min(9000, Math.round(k / d * Math.PI * rx * rz)), lay: o.lay, tone: o.tone || [0.92, 1.5] };
+  }
+  // A divot: a pelt of turf with ragged edges, w across and d long (in), its grass standing on h of
+  // earth, thickest in the middle.
+  function divotMesh(w, d, h) {
+    var mesh = new Mesh(), R = rng(23), N = 26, rim = [], a, k, q;
+    var edge = function (t) { return 1 + 0.13 * Math.sin(3 * t + 1) + 0.09 * Math.sin(7 * t + 2.4) + 0.05 * Math.sin(13 * t); };
+    for (k = 0; k < N; k++) { a = 2 * Math.PI * k / N; rim.push([w / 2 * edge(a) * Math.cos(a), d / 2 * edge(a) * Math.sin(a)]); }
+    var top = mesh.v([0, h, 0], [0, 1, 0], MAT.turf, 0, 0, 1), under = mesh.v([0, -h * 0.55, 0], [0, -1, 0], MAT.soil, 0, 0, 1);
+    var ring = function (y, r, n, mat) { return rim.map(function (p) { var l = Math.hypot(p[0], p[1]) || 1; return mesh.v([p[0] * r, y, p[1] * r], nrm([n[0] * p[0] / l, n[1], n[0] * p[1] / l]), mat, 0, 0, 1); }); };
+    var r0 = ring(h, 1, [0, 1], MAT.turf), r1 = ring(h, 1, [1, 0.2], MAT.soil), r2 = ring(h * 0.35, 0.94, [1, -0.6], MAT.soil), r3 = ring(-h * 0.25, 0.62, [0.4, -1], MAT.soil);
+    for (k = 0; k < N; k++) {
+      q = (k + 1) % N;
+      mesh.tri(top, r0[q], r0[k]); mesh.quad(r1[k], r1[q], r2[q], r2[k]); mesh.quad(r2[k], r2[q], r3[q], r3[k]); mesh.tri(under, r3[k], r3[q]);
+    }
+    for (var b = 0; b < 460 * w * d / 4.4; b++) {
+      a = R() * 2 * Math.PI;
+      var rr = Math.sqrt(R()), x = w / 2 * edge(a) * rr * Math.cos(a), z = d / 2 * edge(a) * rr * Math.sin(a), hb = lerp(0.3, 0.55, R()), ww = 0.026 * lerp(0.7, 1.3, R()), f = R() * Math.PI, la = R() * 2 * Math.PI, ln = lerp(0.1, 0.8, R()), tone = R(), side = [Math.cos(f), 0, Math.sin(f)], prev = null;
+      for (k = 0; k < 3; k++) {
+        var t = k / 2, c = [x + Math.cos(la) * hb * ln * t * t, h + hb * t * (1 - 0.25 * ln * t), z + Math.sin(la) * hb * ln * t * t], n = nrm(cross(side, [Math.cos(la) * ln * 2 * t, 1, Math.sin(la) * ln * 2 * t])), s0 = ww * (1 - 0.85 * t);
+        var v = [mesh.v(add(c, mul(side, -s0)), n, MAT.blade, tone, t, 1), mesh.v(add(c, mul(side, s0)), n, MAT.blade, tone, t, 1)];
+        if (prev) mesh.quad(prev[0], prev[1], v[1], v[0]);
+        prev = v;
       }
     }
-    return mesh.fixWinding();
-  }
-  // A divot: a slab of turf, grass on top and earth round its sides and under it.
-  function divotMesh(w, d, h) {
-    var mesh = new Mesh(), x = w / 2, z = d / 2;
-    var faces = [[[0, 1, 0], [[-x, h, -z], [x, h, -z], [x, h, z], [-x, h, z]], MAT.turf], [[0, -1, 0], [[-x, 0, z], [x, 0, z], [x, 0, -z], [-x, 0, -z]], MAT.soil],
-      [[1, 0, 0], [[x, 0, -z], [x, 0, z], [x, h, z], [x, h, -z]], MAT.soil], [[-1, 0, 0], [[-x, 0, z], [-x, 0, -z], [-x, h, -z], [-x, h, z]], MAT.soil],
-      [[0, 0, 1], [[x, 0, z], [-x, 0, z], [-x, h, z], [x, h, z]], MAT.soil], [[0, 0, -1], [[-x, 0, -z], [x, 0, -z], [x, h, -z], [-x, h, -z]], MAT.soil]];
-    faces.forEach(function (f) { var q = f[1].map(function (p) { return mesh.v(p, f[0], f[2], 0, 0, 1); }); mesh.quad(q[0], q[1], q[2], q[3]); });
     return mesh.fixWinding();
   }
 
@@ -617,13 +634,14 @@
 
   // The clip's camera, round the ball in yards: low on the far side from the golfer and a
   // little behind the ball, looking across it toward the target, the way a camera at the
-  // turf's level films the strike.
-  function camFor(sp, lie, teed, hand) {
+  // turf's level films the strike. tall: the picture's height over its width; an upright one keeps
+  // the same view across.
+  function camFor(sp, lie, teed, hand, tall) {
     var big = sp.kind === 'driver' ? 1.36 : sp.kind === 'wood' ? 1.18 : sp.kind === 'hybrid' ? 1.12 : 1, side = hand < 0 ? -1 : 1;
     var lift = teed ? (sp.kind === 'driver' ? 1.4 : 0.5) : lie === 'rough' || lie === 'trees' ? 0.6 : 0;
     var wood = sp.kind === 'driver' || sp.kind === 'wood' || sp.kind === 'hybrid';
     var pos = [11.5 * side * big, (wood ? 7.8 : 5.6) * big + lift, -10.5 * big], at = wood ? [0.6 * side, 1.15 * big + lift + 2.5, -0.5 * big] : [0.6 * side, 1.15 * big + lift, -0.5 * big], d = sub(at, pos);
-    return { pos: mul(pos, IN), yaw: Math.atan2(d[0], d[2]), pitch: Math.atan2(d[1], Math.hypot(d[0], d[2])), vfov: 40 * DEG };
+    return { pos: mul(pos, IN), yaw: Math.atan2(d[0], d[2]), pitch: Math.atan2(d[1], Math.hypot(d[0], d[2])), vfov: 2 * Math.atan(Math.tan(20 * DEG) * Math.max(1, tall || 1)) };
   }
 
   // ---------------------------------------------------------------------------
@@ -635,18 +653,26 @@
   var PROJ = 'uniform vec3 uCam;\nuniform vec4 uRot;\nuniform vec4 uProj;\n' +
     'vec4 project(vec3 w) {\n  vec3 r = w - uCam;\n  float X = r.x * uRot.x - r.z * uRot.y, Z1 = r.x * uRot.y + r.z * uRot.x;\n' +
     '  float Y = r.y * uRot.z - Z1 * uRot.w, Z = r.y * uRot.w + Z1 * uRot.z;\n  return vec4(X * uProj.x, Y * uProj.y, Z * uProj.z + uProj.w, Z);\n}\n';
+  // The sun's shadows: a picture of the club, the ball and the tee as the sun sees them (how far off
+  // each is), and how much of the sun reaches a spot past them, soft at the edges.
+  var REACH_SUN = 46;
+  var LIT = 'uniform highp sampler2DShadow uShade;\nuniform vec3 uLu;\nuniform vec3 uLv;\n' +
+    'float lit(vec3 p, float soft, float off) {\n  vec3 q = vec3(dot(p, uLu), dot(p, uLv), dot(p, uSun) / -' + REACH_SUN + '.0) * 0.5 + 0.5;\n' +
+    '  if (min(min(q.x, q.y), q.z) < 0.0 || max(max(q.x, q.y), q.z) > 1.0) return 1.0;\n  q.z -= off;\n  float s = 0.0;\n' +
+    '  for (int i = 0; i < 6; i++) { float a = float(i) * 1.0472 + 0.3; s += texture(uShade, vec3(q.xy + vec2(cos(a), sin(a)) * (i % 2 == 0 ? soft : soft * 0.45), q.z)); }\n  return s / 6.0;\n}\n';
+  var VS_SHD = '#version 300 es\nprecision highp float;\nlayout(location = 0) in vec3 aPos;\nuniform mat3 uM;\nuniform vec3 uT;\nuniform vec3 uSun;\nuniform vec3 uLu;\nuniform vec3 uLv;\n' +
+    'void main() { vec3 p = uM * aPos + uT; gl_Position = vec4(dot(p, uLu), dot(p, uLv), dot(p, uSun) / -' + REACH_SUN + '.0, 1.0); }\n';
+  var FS_SHD = '#version 300 es\nprecision mediump float;\nvoid main() {}\n';
   var VS_OBJ = '#version 300 es\nprecision highp float;\n' +
     'layout(location = 0) in vec3 aPos;\nlayout(location = 1) in vec3 aNrm;\nlayout(location = 2) in float aMat;\nlayout(location = 3) in vec2 aUV;\nlayout(location = 4) in float aAO;\n' +
-    'uniform mat3 uM;\nuniform vec3 uT;\nuniform mat3 uN;\nuniform vec4 uPress;\nuniform float uPressK;\n' + PROJ +
-    'out vec3 vW;\nout vec3 vN;\nout vec3 vL;\nout vec2 vUV;\nout float vMat;\nout float vAO;\n' +
-    'void main() {\n  vec3 pos = aPos;\n' +
-    '  if (aMat > 15.5 && aMat < 16.5 && uPressK > 0.0) { vec2 d = (aPos.xz - uPress.xy) / uPress.zw; pos.y *= 1.0 - 0.85 * uPressK * (1.0 - smoothstep(0.7, 1.15, length(d))); }\n' +
-    '  vec3 w = uM * pos + uT;\n  vW = w; vN = uN * aNrm; vL = aPos; vUV = aUV; vMat = aMat; vAO = aAO;\n  gl_Position = project(w);\n}\n';
+    'uniform mat3 uM;\nuniform vec3 uT;\nuniform mat3 uN;\n' + PROJ +
+    'centroid out vec3 vW;\ncentroid out vec3 vN;\ncentroid out vec3 vL;\ncentroid out vec2 vUV;\nflat out float vMat;\ncentroid out float vAO;\n' +
+    'void main() {\n  vec3 w = uM * aPos + uT;\n  vW = w; vN = uN * aNrm; vL = aPos; vUV = aUV; vMat = aMat; vAO = aAO;\n  gl_Position = project(w);\n}\n';
   var FS_OBJ = '#version 300 es\nprecision highp float;\n' +
-    'in vec3 vW;\nin vec3 vN;\nin vec3 vL;\nin vec2 vUV;\nin float vMat;\nin float vAO;\n' +
+    'centroid in vec3 vW;\ncentroid in vec3 vN;\ncentroid in vec3 vL;\ncentroid in vec2 vUV;\nflat in float vMat;\ncentroid in float vAO;\n' +
     'uniform vec3 uCam;\nuniform vec3 uSun;\nuniform vec3 uSkyTop;\nuniform vec3 uSkyHor;\nuniform vec3 uGnd;\nuniform vec3 uGndS;\nuniform mat3 uN;\n' +
-    'uniform sampler2D uBadge;\nuniform highp sampler2D uDimp;\nuniform float uSkirt;\nuniform float uScore;\nuniform float uFade;\nuniform float uExpo;\n' +
-    'out vec4 oCol;\n' +
+    'uniform sampler2D uBadge;\nuniform highp sampler2D uDimp;\nuniform float uSkirt;\nuniform float uScore;\nuniform float uExpo;\nuniform float uSunK;\n' + LIT +
+    'out vec4 oCol;\nfloat gLit = 1.0, gTurn = 0.0;\n' +
     // the sky and the course reflected in the metal: the sky above, the grass below, the sun
     'vec3 envCol(vec3 r, float rough) {\n' +
     '  float k = mix(0.012, 0.45, rough);\n' +
@@ -658,10 +684,10 @@
     '  vec3 gnd = mix(vec3(0.05, 0.055, 0.05), g0 * 0.7, smoothstep(-0.9, -0.05, r.y));\n' +
     '  vec3 c = mix(gnd, sky, smoothstep(-k, k, r.y));\n' +
     '  float sd = max(dot(r, uSun), 0.0);\n' +
-    '  return c + vec3(1.0, 0.94, 0.82) * pow(sd, mix(2200.0, 30.0, rough)) * mix(60.0, 1.2, rough);\n}\n' +
+    '  return c + gLit * vec3(1.0, 0.94, 0.82) * pow(sd, mix(2200.0, 30.0, rough)) * mix(60.0, 1.2, rough);\n}\n' +
     'vec3 hemi(vec3 n) { return mix(uGnd * 0.9, uSkyTop * 0.75 + uSkyHor * 0.35, n.y * 0.5 + 0.5); }\n' +
     'vec3 shade(vec3 N, vec3 V, vec3 base, float metal, float rough, float clear, float ao) {\n' +
-    '  vec3 L = uSun, H = normalize(L + V);\n' +
+    '  vec3 L = uSun, H = normalize(L + V);\n  rough = min(1.0, sqrt(rough * rough + gTurn * gTurn));\n' +
     '  float NL = max(dot(N, L), 0.0), NV = clamp(dot(N, V), 0.001, 1.0), NH = max(dot(N, H), 0.0);\n' +
     '  vec3 F0 = mix(vec3(0.04), base, metal);\n' +
     '  float fr = pow(1.0 - NV, 5.0);\n' +
@@ -669,28 +695,26 @@
     '  vec3 R = reflect(-V, N);\n' +
     '  vec3 spec = envCol(R, rough) * F;\n' +
     '  float sh = 2.0 / max(rough * rough * rough, 0.0004);\n' +
-    '  spec += vec3(1.0, 0.95, 0.85) * F * pow(NH, sh) * (sh + 8.0) / 25.13 * NL * 1.4;\n' +
-    '  vec3 diff = base * (1.0 - metal) * (NL * vec3(1.0, 0.95, 0.86) * 1.6 + hemi(N) * 0.7);\n' +
+    '  spec += vec3(1.0, 0.95, 0.85) * F * pow(NH, sh) * (sh + 8.0) / 25.13 * NL * 1.4 * gLit;\n' +
+    '  vec3 diff = base * (1.0 - metal) * (NL * gLit * vec3(1.0, 0.95, 0.86) * 1.6 + hemi(N) * 0.7);\n' +
     '  vec3 c = (diff + spec) * ao;\n' +
     '  if (clear > 0.0) {\n' +
     '    float cf = (0.035 + 0.5 * fr) * clear;\n' +
-    '    c = c * (1.0 - cf) + envCol(R, 0.03) * cf + vec3(1.0, 0.96, 0.9) * pow(NH, 4000.0) * 60.0 * NL * clear;\n' +
+    '    c = c * (1.0 - cf) + envCol(R, max(0.03, gTurn)) * cf + vec3(1.0, 0.96, 0.9) * pow(NH, 4000.0) * 60.0 * NL * clear * gLit;\n' +
     '  }\n  return c;\n}\n' +
     'vec3 tone(vec3 c) { c *= uExpo; c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14); return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)); }\n' +
     'float lines(float x, float w) { float f = fwidth(x) + 1e-4, d = abs(fract(x + 0.5) - 0.5); return 1.0 - smoothstep(w - f, w + f, d); }\n' +
     'void main() {\n' +
     '  int m = int(vMat + 0.5);\n' +
-    '  vec3 N = normalize(vN);\n  if (!gl_FrontFacing) N = -N;\n' +
+    '  vec3 N = normalize(vN), nx = dFdx(N), ny = dFdy(N);\n  if (!gl_FrontFacing) N = -N;\n' +
     '  vec3 V = normalize(uCam - vW);\n' +
-    '  if (m == 16) {\n' +   // grass, in the ground's own colours
-    '    vec3 c = uGndS * mix(0.74, 1.14, vUV.x) * mix(0.66, 1.12, vUV.y);\n' +
-    '    c = mix(c, c * vec3(1.15, 1.1, 0.75), smoothstep(0.75, 1.0, vUV.x) * vUV.y * 0.6);\n' +
-    '    float tr = abs(dot(N, uSun)) * 0.3;\n' +
-    '    oCol = vec4(c * (0.86 + tr), 1.0) * uFade;\n    return;\n  }\n' +
-    '  if (m == 14 || m == 15) {\n' +   // a divot: turf on top, earth under it
-    '    vec3 c = m == 14 ? uGndS * 0.95 : vec3(0.3, 0.21, 0.13);\n' +
-    '    oCol = vec4(c * (0.62 + 0.5 * max(dot(N, uSun), 0.0)), 1.0) * uFade;\n    return;\n  }\n' +
-    '  vec3 base = vec3(0.85); float metal = 1.0, rough = 0.3, clear = 0.0, ao = vAO;\n' +
+    '  gTurn = min(0.5, 0.75 * sqrt(dot(nx, nx) + dot(ny, ny)));\n' +   // edges and tight curves turn within a pixel: their reflection softens instead of sparkling
+    '  gLit = lit(vW + N * 0.11, 0.0014, 0.0016) * uSunK;\n' +
+    '  if (m == 17 || m == 14 || m == 15) {\n' +   // a divot: its grass, the thatch it stands in, and earth
+    '    vec3 c = m == 17 ? uGndS * mix(0.9, 1.45, vUV.x) * mix(0.4, 1.12, smoothstep(0.0, 0.85, vUV.y)) : m == 14 ? uGndS * 0.42 : vec3(0.3, 0.23, 0.16) * (0.75 + 0.5 * sin(vL.x * 19.0) * sin(vL.z * 23.0 + vL.y * 31.0));\n' +
+    '    float nl = dot(N, uSun);\n' +
+    '    oCol = vec4(c * (0.6 + 0.55 * max(nl, m == 17 ? -0.8 * nl : 0.0) * gLit), 1.0);\n    return;\n  }\n' +
+    '  vec3 base = vec3(0.85); float metal = 1.0, rough = 0.3, clear = 0.0, ao = vAO * mix(0.5, 1.0, smoothstep(-0.35, 0.95, vW.y));\n' +   // darker down in the grass
     '  if (m == 0) { base = vec3(0.95, 0.95, 0.96); rough = 0.11; }\n' +   // polished chrome
     '  else if (m == 1) { base = vec3(0.86, 0.87, 0.88); rough = 0.44; }\n' +   // satin chrome
     '  else if (m == 13) { base = vec3(0.42, 0.43, 0.45); rough = 0.46; }\n' +   // the cavity, gunmetal
@@ -726,7 +750,7 @@
     '    float gr = uScore * lines(vUV.y / 0.14, 0.1) * (1.0 - smoothstep(0.9, 1.0, abs(vUV.x) / 1.3)) * (1.0 - smoothstep(0.5, 0.62, abs(vUV.y)));\n' +
     '    base = mix(base, vec3(0.18), gr); rough = mix(rough, 0.55, gr);\n' +
     '    base *= 0.96 + 0.04 * sin(vUV.y * 260.0);\n  }\n' +
-    '  else if (m == 17) { base = vec3(0.9, 0.9, 0.92); rough = 0.12; }\n' +   // the hosel's sleeve
+    '  else if (m == 16) { base = vec3(0.9, 0.9, 0.92); rough = 0.12; }\n' +   // the hosel's sleeve
     '  else if (m == 12) { base = vec3(1.0, 0.74, 0.32); rough = 0.22; }\n' +   // gold
     '  else if (m == 11) { base = vec3(0.025); metal = 0.0; rough = 0.75; }\n' +   // the grip
     '  else if (m == 10) { base = vec3(0.86, 0.85, 0.82); metal = 0.0; rough = 0.55; }\n' +   // the tee
@@ -740,38 +764,118 @@
     '      N = normalize(uN * np); if (!gl_FrontFacing) N = -N;\n' +
     '      ao *= 0.86 + 0.14 * (a / rd);\n    }\n' +
     '    base = vec3(0.9, 0.9, 0.89); metal = 0.0; rough = 0.3; clear = 0.55;\n  }\n' +
-    '  oCol = vec4(tone(shade(N, V, base, metal, rough, clear, ao)), 1.0) * uFade;\n}\n';
+    '  oCol = vec4(tone(shade(N, V, base, metal, rough, clear, ao)), 1.0);\n}\n';
   var VS_GND = '#version 300 es\nprecision highp float;\nlayout(location = 0) in vec3 aPos;\n' + PROJ + 'out vec3 vW;\nvoid main() { vW = aPos; gl_Position = project(aPos); }\n';
-  var FS_GND = '#version 300 es\nprecision highp float;\nin vec3 vW;\n' +
-    'uniform vec3 uCam;\nuniform vec3 uGndS;\nuniform int uLie;\nuniform vec4 uBall;\nuniform vec4 uHead;\nuniform vec2 uFadeR;\nuniform vec3 uSun;\nuniform vec4 uScar;\nout vec4 oCol;\n' +
-    'float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }\n' +
+  var NOISE = 'float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }\n' +
     'float vn(vec2 p) { vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);\n' +
-    '  return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x), u.y); }\n' +
+    '  return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x), u.y); }\n';
+  // The ground with nothing on it: raked sand, or the dark thatch the grass stands in.
+  var FS_GND = '#version 300 es\nprecision highp float;\nin vec3 vW;\n' +
+    'uniform vec3 uCam;\nuniform vec3 uGndS;\nuniform int uLie;\nuniform vec2 uFadeR;\nuniform vec4 uField;\nuniform vec3 uSun;\nout vec4 oCol;\n' + NOISE +
+    'float sandY(vec2 q) {\n  vec2 w = q + 1.6 * (vec2(vn(q * 0.21), vn(q * 0.21 + 7.3)) - 0.5);\n' +   // furrows an inch or so apart, crumbling, and the grains
+    '  return 0.05 * sin(dot(w, vec2(0.93, 0.37)) * 4.4) * (0.35 + 0.65 * vn(q * 0.45 + 3.0)) + 0.09 * vn(q * 0.8) + 0.022 * vn(q * 3.1) + 0.008 * vn(q * 8.0) + 0.0045 * vn(q * 21.0);\n}\n' +
     'void main() {\n' +
     '  vec2 q = vW.xz;\n' +
-    '  float det = 1.0 - smoothstep(32.0, 95.0, length(vW - uCam));\n' +   // detail fades with distance, as the lens's focus does
+    '  float far = length(vW - uCam), det = 1.0 - smoothstep(26.0, 80.0, far);\n' +   // detail fades with distance
     '  vec3 c = uGndS;\n' +
     '  if (uLie == 3) {\n' +
-    '    float g = vn(q * 7.0) * 0.5 + vn(q * 19.0) * 0.5, und = vn(q * 0.3) * 0.65 + vn(q * 0.09) * 0.35;\n' +
-    '    c *= 0.9 + 0.16 * mix(0.5, g, det) + 0.18 * (und - 0.5);\n' +
+    '    float e = 0.03, y0 = sandY(q);\n' +
+    '    vec3 n = normalize(vec3(y0 - sandY(q + vec2(e, 0.0)), e, y0 - sandY(q + vec2(0.0, e))));\n' +
+    '    c *= mix(1.0, clamp(0.42 + 0.58 * dot(n, uSun) / uSun.y, 0.45, 1.2), 0.85 * det);\n' +
+    '    vec2 g = floor(q * 30.0); float s = h21(g);\n' +
+    '    c *= 1.0 + det * (0.16 * (s - 0.5) - 0.22 * step(0.965, h21(g + 3.7)));\n' +
     '  } else {\n' +
-    '    float f1 = vn(q * 3.5), f2 = vn(q * 1.1), f3 = vn(q * 0.33);\n' +
-    '    c *= 0.8 + 0.4 * (mix(0.5, f1, det) * 0.5 + mix(0.5, f2, det * 0.7 + 0.3) * 0.3 + f3 * 0.2);\n' +
-    '    c = mix(c, c * vec3(1.06, 1.04, 0.84), smoothstep(0.58, 0.85, f3) * 0.35);\n' +
+    '    float f1 = vn(q * 3.5), f2 = vn(q * 1.1), f3 = vn(q * 0.33), d = length(vW.xz - uCam.xz);\n' +
+    '    c *= 0.86 + 0.28 * (mix(0.5, f1, det) * 0.5 + mix(0.5, f2, det * 0.7 + 0.3) * 0.3 + f3 * 0.2);\n' +
+    '    c *= mix(vec3(0.44, 0.42, 0.4), vec3(1.0), smoothstep(uField.w * 0.36, uField.w * 0.85, d));\n' +
     '  }\n' +
-    '  vec2 sh = -uSun.xz / max(uSun.y, 0.25);\n' +
-    '  float db = length((q - uBall.xz - sh * uBall.y * 0.6) / (uBall.w * 1.1)), dc = length((q - uBall.xz) / uBall.w);\n' +
-    '  c *= (1.0 - 0.42 * exp(-db * db * 2.2)) * (1.0 - 0.32 * exp(-dc * dc * 7.0));\n' +
-    '  float dh = length((q - uHead.xz - sh * uHead.y) / uHead.w);\n' +
-    '  c *= 1.0 - 0.38 * exp(-dh * dh * 1.6) * clamp(1.0 - uHead.y / 8.0, 0.0, 1.0);\n' +
-    '  if (uScar.w > 0.0) { vec2 d = (q - uScar.xy) / vec2(uScar.z * 0.42, uScar.z); c = mix(c, vec3(0.3, 0.22, 0.14), (1.0 - smoothstep(0.8, 1.0, length(d))) * uScar.w); }\n' +
     '  float a = 1.0 - smoothstep(uFadeR.x, uFadeR.y, length(q));\n' +
     '  oCol = vec4(c * a, a);\n}\n';
+  // The grass: each blade a strip of a few pieces, placed and shaped here from its own number, so
+  // there's nothing to build or send. uPart 0: all that stands still, spread over what the camera
+  // sees; 1: the patch round the ball, which the club presses, the ball parts and the divot cuts.
+  var VS_TURF = '#version 300 es\nprecision highp float;\n' +
+    'uniform vec4 uBlade;\nuniform vec4 uField;\nuniform vec4 uPatch;\nuniform int uPart;\nuniform float uLay;\nuniform vec4 uBall;\nuniform vec4 uPress;\nuniform float uPressK;\nuniform vec4 uScar;\nuniform float uGust;\nuniform vec2 uFadeR;\n' + PROJ + NOISE +
+    'out vec3 vW;\nout vec3 vN;\nout vec4 vB;\nout float vFar;\n' +
+    'float rnd(inout uint s) { s = s * 747796405u + 2891336453u; uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return float((w >> 22u) ^ w) / 4294967296.0; }\n' +
+    'void main() {\n' +
+    '  uint s = uint(gl_InstanceID) * 2654435761u + uint(uPart) * 6271u + 17u; rnd(s);\n' +
+    '  float a = rnd(s), b = rnd(s), shy = 1.0; vec2 p; vFar = 0.0;\n' +
+    '  if (uPart == 1) p = uPatch.xy + sqrt(a) * uPatch.zw * vec2(cos(6.28318 * b), sin(6.28318 * b));\n' +
+    '  else {\n' +
+    '    float th = uField.x + (b * 2.0 - 1.0) * uField.y, d = mix(uField.z, uField.w, a);\n' +
+    '    p = uCam.xz + d * vec2(sin(th), cos(th)); shy = 1.0 - 0.6 * smoothstep(0.7, 1.0, a); vFar = smoothstep(0.3, 0.8, a);\n' +
+    '    vec2 e = (p - uPatch.xy) / uPatch.zw; if (dot(e, e) < 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }\n' +
+    '  }\n' +
+    '  float clump = vn(p * 0.9), h = mix(uBlade.x, uBlade.y, rnd(s) * 0.75 + clump * 0.25) * shy, w = uBlade.z * mix(0.7, 1.3, rnd(s));\n' +
+    '  float turn = (rnd(s) - 0.5) * 2.3, lean = mix(0.08, 0.62, rnd(s)), la = 6.28318 * rnd(s), tone = rnd(s) * 0.62 + vn(p * 0.35 + 5.0) * 0.38, dry = rnd(s);\n' +
+    // pressed down by the club, held under the ball, cut off in the divot's scar
+    '  vec2 pr = (p - uPress.xy) / uPress.zw; h *= 1.0 - 0.85 * uPressK * (1.0 - smoothstep(0.7, 1.15, length(pr)));\n' +
+    '  float bd = length(p - uBall.xz); if (bd < uBall.w) h = min(h, max(0.03, uBall.y - sqrt(uBall.w * uBall.w - bd * bd) + 0.12));\n' +
+    '  if (uScar.w > 0.0) { vec2 e = (p - uScar.xy) / vec2(uScar.z * 0.42, uScar.z); h *= mix(1.0, smoothstep(0.88, 1.04, length(e) + 0.42 * (vn(p * 1.7 + 4.0) - 0.5) + 0.14 * (vn(p * 6.0) - 0.5)), uScar.w); }\n' +
+    '  if (h < 0.02) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }\n' +
+    '  vec2 bend = lean * vec2(cos(la), sin(la)) + vec2(0.0, uLay + uGust * exp(-dot(p, p) / 30.0));\n' +
+    '  int n = int(uBlade.w + 0.5); bool tip = gl_VertexID == 2 * n;\n' +
+    '  float t = tip ? 1.0 : float(gl_VertexID / 2) / float(n), sd = tip ? 0.0 : gl_VertexID % 2 == 0 ? -1.0 : 1.0, ln = length(bend);\n' +
+    '  vec2 v = normalize(p - uCam.xz); float ct = cos(turn), st = sin(turn);\n' +
+    '  vec3 side = vec3(v.y * ct + v.x * st, 0.0, v.y * st - v.x * ct);\n' +   // more or less across the view, so it covers
+    '  vec3 c = vec3(p.x + bend.x * h * t * t, h * t * (1.0 - 0.25 * ln * t), p.y + bend.y * h * t * t);\n' +
+    '  vec3 along = normalize(vec3(bend.x * 2.0 * t, 1.0 - 0.5 * ln * t, bend.y * 2.0 * t));\n' +
+    '  vW = c + side * (0.5 * w * (1.0 - 0.7 * t * t) * sd);\n' +
+    '  vN = normalize(cross(side, along)) + side * sd * 0.6;\n' +
+    '  vB = vec4(t, tone, dry, 1.0 - smoothstep(uFadeR.x, uFadeR.y, length(p)));\n' +
+    '  gl_Position = project(vW);\n}\n';
+  // Lit or glowing through, dark at the root and brighter at the tip, in the ground's own colour.
+  var FS_TURF = '#version 300 es\nprecision highp float;\nin vec3 vW;\nin vec3 vN;\nin vec4 vB;\nin float vFar;\n' +
+    'uniform vec3 uCam;\nuniform vec3 uGndS;\nuniform vec3 uSun;\nuniform vec4 uBall;\nuniform float uSunK;\nuniform vec2 uTone;\n' + LIT + 'out vec4 oCol;\n' +
+    'void main() {\n' +
+    '  vec3 N = normalize(vN), V = normalize(uCam - vW); if (dot(N, V) < 0.0) N = -N;\n' +
+    '  float nl = dot(N, uSun), t = vB.x, sh = lit(vW, 0.0034, 0.0007) * uSunK;\n' +
+    '  vec3 c = uGndS * mix(uTone.x, uTone.y, vB.y) * mix(vec3(0.86, 0.94, 0.86), vec3(1.12, 1.07, 0.92), t);\n' +
+    '  c = mix(c, uGndS * vec3(1.62, 1.3, 1.05), 0.75 * smoothstep(0.955, 0.975, vB.z));\n' +   // a dry one here and there
+    '  c *= mix(0.36, 1.12, smoothstep(0.0, 0.85, t)) * (mix(0.92, 0.6, uSunK) + (max(nl, 0.0) * 0.62 + max(-nl, 0.0) * 0.5) * sh);\n' +
+    '  c += vec3(1.0, 0.98, 0.86) * pow(max(dot(N, normalize(uSun + V)), 0.0), 26.0) * 0.16 * sh * t;\n' +
+    '  float dc = length(vW.xz - uBall.xz) / uBall.w;\n' +
+    '  c *= 1.0 - 0.4 * exp(-dc * dc * 1.6) * exp(-1.6 * max(0.0, uBall.y - uBall.w - 0.1));\n' +   // close in under the ball
+    '  c = mix(c, uGndS * mix(0.86, 1.14, vB.y), vFar * 0.9);\n' +
+    '  oCol = vec4(c * vB.w, vB.w);\n}\n';
   var VS_PRT = '#version 300 es\nprecision highp float;\nlayout(location = 0) in vec3 aPos;\nlayout(location = 1) in vec4 aCol;\nlayout(location = 2) in vec3 aQ;\n' + PROJ +
     'out vec4 vCol;\nout vec3 vQ;\nvoid main() { vCol = aCol; vQ = aQ; gl_Position = project(aPos); }\n';
   var FS_PRT = '#version 300 es\nprecision highp float;\nin vec4 vCol;\nin vec3 vQ;\nout vec4 oCol;\n' +
     'void main() {\n  float r = length(vQ.xy);\n  if (r > 1.0) discard;\n  float a = vCol.a * mix(1.0, (1.0 - r * r) * (1.0 - r * r), vQ.z);\n  oCol = vec4(vCol.rgb * a, a);\n}\n';
   var VS_BLIT = '#version 300 es\nout vec2 vUV;\nvoid main() { vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); vUV = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }\n';
+  // The still turf the way a lens leaves it: sharp at the ball, softer nearer and farther off.
+  //   uLens: how far off it's sharp (in), how soft it gets (px, a long way off), the most (px), and
+  //   how much is let off, so all round the ball stays sharp
+  var DEEP = 'uniform sampler2D uTex;\nuniform highp sampler2D uDep;\nuniform vec4 uProj;\n' +
+    'float off(float d) { return d >= 1.0 ? 1e5 : uProj.w / (d * 2.0 - 1.0 - uProj.z); }\n';
+  var FS_LENS = '#version 300 es\nprecision highp float;\n' + DEEP + 'uniform vec4 uLens;\nout vec4 oCol;\n' +
+    'float soft(float z) { return clamp(abs(1.0 - uLens.x / z) * uLens.y - uLens.w, 0.0, uLens.z); }\n' +
+    'void main() {\n' +
+    '  ivec2 p = ivec2(gl_FragCoord.xy), top = textureSize(uTex, 0) - 1; float z0 = off(texelFetch(uDep, p, 0).r), r0 = soft(z0), n = 1.0; vec4 sum = texelFetch(uTex, p, 0);\n' +
+    '  if (r0 > 0.35) for (int i = 0; i < 60; i++) {\n' +
+    '    float r = sqrt((float(i) + 0.5) / 60.0) * r0, a = float(i) * 2.39996;\n' +
+    '    ivec2 q = clamp(p + ivec2(floor(vec2(cos(a), sin(a)) * r + 0.5)), ivec2(0), top); float z = off(texelFetch(uDep, q, 0).r);\n' +
+    '    float k = z < z0 - 0.4 ? smoothstep(r - 1.0, r + 1.0, soft(z)) : 1.0;\n' +   // something sharper in front stays out of it
+    '    sum += texelFetch(uTex, q, 0) * k; n += k;\n  }\n' +
+    '  oCol = sum / n;\n}\n';
+  // The still turf laid down again under a frame, with how far off it is, so the club and the ball sit
+  // in it: their shadows on it, the ground close under the ball and the divot's bare earth.
+  var FS_LAY = '#version 300 es\nprecision highp float;\n' + DEEP + 'uniform vec3 uCam;\nuniform vec4 uRot;\nuniform vec3 uSun;\nuniform vec4 uBall;\nuniform vec4 uScar;\nuniform float uShut;\n' + LIT + NOISE + 'in vec2 vUV;\nout vec4 oCol;\n' +
+    'void main() {\n' +
+    '  ivec2 p = ivec2(gl_FragCoord.xy); vec4 c = texelFetch(uTex, p, 0); float d = texelFetch(uDep, p, 0).r;\n' +
+    '  gl_FragDepth = d;\n' +
+    '  if (c.a > 0.004 && d < 1.0) {\n' +
+    '    vec2 n = vUV * 2.0 - 1.0; float Z = off(d), X = n.x * Z / uProj.x, Y = n.y * Z / uProj.y, z1 = Z * uRot.z - Y * uRot.w;\n' +
+    '    vec3 w = vec3(X * uRot.x + z1 * uRot.y, Y * uRot.z + Z * uRot.w, z1 * uRot.x - X * uRot.y) + uCam;\n' +
+    '    if (uScar.w > 0.0 && w.y < 0.08) {\n' +
+    '      float r = length((w.xz - uScar.xy) / vec2(uScar.z * 0.42, uScar.z)) + 0.42 * (vn(w.xz * 1.7 + 4.0) - 0.5) + 0.14 * (vn(w.xz * 6.0) - 0.5);\n' +
+    '      vec3 soil = vec3(0.31, 0.235, 0.165) * (0.62 + 0.6 * vn(w.xz * 5.0) + 0.3 * vn(w.xz * 17.0)) * mix(1.0, 0.55, smoothstep(0.62, 0.95, r));\n' +
+    '      c.rgb = mix(c.rgb, soil * c.a, (1.0 - smoothstep(0.92, 1.02, r)) * uScar.w);\n    }\n' +
+    '    c.rgb *= mix(uShut, 1.0, lit(w, 0.0034, 0.0007));\n' +
+    '    float dc = length(w.xz - uBall.xz) / uBall.w;\n' +
+    '    c.rgb *= 1.0 - 0.45 * exp(-dc * dc * 1.5) * exp(-1.6 * max(0.0, uBall.y - uBall.w - 0.1));\n' +
+    '  }\n  oCol = c;\n}\n';
   var FS_BLIT = '#version 300 es\nprecision highp float;\nuniform sampler2D uTex;\nuniform float uK;\nin vec2 vUV;\nout vec4 oCol;\nvoid main() { oCol = texture(uTex, vUV) * uK; }\n';
 
   function program(gl, vs, fs) {
@@ -822,6 +926,10 @@
     this.gl = gl;
     this.obj = program(gl, VS_OBJ, FS_OBJ);
     this.gnd = program(gl, VS_GND, FS_GND);
+    this.turf = program(gl, VS_TURF, FS_TURF);
+    this.lens = program(gl, VS_BLIT, FS_LENS);
+    this.layer = program(gl, VS_BLIT, FS_LAY);
+    this.shd = program(gl, VS_SHD, FS_SHD);
     this.prt = program(gl, VS_PRT, FS_PRT);
     this.blit = program(gl, VS_BLIT, FS_BLIT);
     this.meshes = {};
@@ -844,6 +952,8 @@
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, dm.length, 1, 0, gl.RGBA, gl.FLOAT, data);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    // what the sun sees: how far off everything that throws a shadow is
+    this.shade = this.depth(1024, 1024, true);
     // the ground: a square of turf round the ball, 13 ft across
     var gq = new Mesh(), S = 80;
     var a = gq.v([-S, 0, -S], [0, 1, 0], 0), b = gq.v([S, 0, -S], [0, 1, 0], 0), c = gq.v([S, 0, S], [0, 1, 0], 0), d = gq.v([-S, 0, S], [0, 1, 0], 0);
@@ -880,12 +990,32 @@
     gl.bindVertexArray(null);
     return (this.meshes[key] = { vao: vao, n: mesh.i.length, type: big ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT });
   };
+  // A frame that keeps only how far off things are; `cmp`: to be asked whether a spot is nearer.
+  Renderer.prototype.depth = function (w, h, cmp) {
+    var gl = this.gl, t = gl.createTexture(), f = gl.createFramebuffer();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, w, h, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, cmp ? gl.LINEAR : gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, cmp ? gl.LINEAR : gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    if (cmp) { gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL); }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, t, 0);
+    gl.drawBuffers([gl.NONE]);
+    gl.readBuffer(gl.NONE);
+    var ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (!ok) throw new Error('no depth textures');
+    return { t: t, f: f, w: w, h: h };
+  };
   // The hidden canvas at the game canvas's size, with its multisampled frame, a frame to
-  // resolve each pass into and one to add the passes up in.
+  // resolve each pass into, one to add the passes up in, and two for the still turf.
   Renderer.prototype.size = function (w, h) {
     if (w === this.w && h === this.h && this.fb) return;
     var gl = this.gl, o = this.fb;
-    if (o) { [o.ms, o.rs, o.acc].forEach(function (f) { gl.deleteFramebuffer(f); }); [o.rbc, o.rbd].forEach(function (r) { gl.deleteRenderbuffer(r); }); [o.rsTex, o.accTex].forEach(function (t) { gl.deleteTexture(t); }); }
+    if (o) { [o.ms, o.rs, o.acc, o.soft, o.far.f].forEach(function (f) { gl.deleteFramebuffer(f); }); [o.rbc, o.rbd].forEach(function (r) { gl.deleteRenderbuffer(r); }); [o.rsTex, o.accTex, o.softTex, o.far.t].forEach(function (t) { gl.deleteTexture(t); }); }
+    this.laid = null;
     this.cv.width = w; this.cv.height = h; this.w = w; this.h = h;
     var fb = {};
     fb.ms = gl.createFramebuffer(); fb.rbc = gl.createRenderbuffer(); fb.rbd = gl.createRenderbuffer();
@@ -908,8 +1038,17 @@
     fb.rsTex = tex(false); fb.rs = target(fb.rsTex);
     fb.accTex = tex(this.half); fb.acc = target(fb.accTex);
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) { gl.deleteTexture(fb.accTex); fb.accTex = tex(false); fb.acc = target(fb.accTex); }
+    fb.softTex = tex(false); fb.soft = target(fb.softTex);
+    fb.far = this.depth(w, h);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     this.fb = fb;
+  };
+  Renderer.prototype.bind = function (P, name, unit, t) { var gl = this.gl; gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(P.u(name), unit); };
+  // The sun, and the shadows it throws, for a program that asks lit().
+  Renderer.prototype.sun = function (P, sc) {
+    var gl = this.gl;
+    gl.uniform3fv(P.u('uSun'), sc.sun); gl.uniform3fv(P.u('uLu'), sc.lu); gl.uniform3fv(P.u('uLv'), sc.lv);
+    if (P !== this.shd) this.bind(P, 'uShade', 2, this.shade.t);
   };
   Renderer.prototype.camera = function (P, cam) {
     var gl = this.gl, F = 1 / Math.tan(cam.vfov / 2), n = 0.6, f = 3000;
@@ -917,44 +1056,133 @@
     gl.uniform4f(P.u('uRot'), Math.cos(cam.yaw), Math.sin(cam.yaw), Math.cos(cam.pitch), Math.sin(cam.pitch));
     gl.uniform4f(P.u('uProj'), F * this.h / this.w, F, (f + n) / (f - n), -2 * f * n / (f - n));
   };
-  Renderer.prototype.draw = function (mesh, M, t, extra) {
-    var gl = this.gl, P = this.obj;
+  Renderer.prototype.draw = function (P, mesh, M, t) {
+    var gl = this.gl;
     gl.uniformMatrix3fv(P.u('uM'), false, colMajor(M));
     gl.uniformMatrix3fv(P.u('uN'), false, colMajor(normalMat(M)));
     gl.uniform3fv(P.u('uT'), t);
-    gl.uniform1f(P.u('uFade'), extra && isNum(extra.fade) ? extra.fade : 1);
     // The course's frame (x right, y up, z down the line) is left-handed, so a triangle wound
     // round its outward normal looks clockwise on the screen: that's its front (or anticlockwise, mirrored).
     gl.frontFace(det3(M) < 0 ? gl.CCW : gl.CW);
     gl.bindVertexArray(mesh.vao);
     gl.drawElements(gl.TRIANGLES, mesh.n, mesh.type, 0);
   };
-  // One pass of the scene at swing time s.
-  Renderer.prototype.scene = function (sc, s) {
-    var gl = this.gl, sw = sc.sw, club = sw.clubAt(s), ball = sw.ballAt(s), P, i;
-    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    // the ground, fading out where the course behind takes over
-    P = this.gnd;
+  // Where everything solid is at swing time s, drawn with a program: the tee, the ball, the club, the divot.
+  Renderer.prototype.solids = function (P, sc, s, at) {
+    var sw = sc.sw, ball = at.ball, BM;
+    if (sc.tee) {
+      var tp = sw.teeAt(s), cl = [0, sw.teeTop - 1.1, 0], ct = add(cl, tp.d);
+      if (ct[1] < 0.12) ct[1] = 0.12;
+      this.draw(P, sc.tee, tp.M, sub(ct, mv(tp.M, cl)));
+    }
+    if (ball.squash > 0) {
+      var k1 = 1 - 0.2 * ball.squash, k2 = 1 + 0.09 * ball.squash, n = ball.dir;
+      BM = [];
+      for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) BM.push((r === c ? k2 : 0) + (k1 - k2) * n[r] * n[c]);
+    } else BM = ball.spin ? rot(sw.spinAxis, ball.spin) : I3;
+    this.draw(P, sc.ball, BM, ball.p);
+    this.draw(P, sc.club, at.club.M, at.club.t);
+    if (at.dv && sc.divot) this.draw(P, sc.divot, at.dv.M, add(at.dv.p, [0, at.dv.size[2] / 2, 0]));
+  };
+  // The grass: what stands still (part 0), or the patch round the ball (1) as it is at that moment.
+  Renderer.prototype.grass = function (sc, part, at) {
+    var gl = this.gl, P = this.turf, T = sc.turf, live = part === 1 && at;
     gl.useProgram(P.p);
     this.camera(P, sc.cam);
+    this.sun(P, sc);
     gl.uniform3fv(P.u('uGndS'), sc.gndS);
-    gl.uniform1i(P.u('uLie'), sw.lie === 'bunker' ? 3 : 0);
-    gl.uniform4f(P.u('uBall'), ball.p[0], Math.max(0, ball.p[1] - BALL_R), ball.p[2], BALL_R);
-    gl.uniform4f(P.u('uHead'), club.head[0], Math.max(0, club.head[1]), club.head[2], sw.sp.kind === 'driver' ? 2.6 : 1.9);
-    gl.uniform2f(P.u('uFadeR'), 34, 78);
-    gl.uniform3fv(P.u('uSun'), sc.sun);
-    var dv = sw.divotAt(s);
-    gl.uniform4f(P.u('uScar'), sw.scar ? sw.scar[0] : 0, sw.scar ? sw.scar[1] : 0, sw.scar ? sw.scar[2] : 1, sw.scar && s > sw.scarFrom ? Math.min(1, (s - sw.scarFrom) / 0.002) : 0);
-    gl.frontFace(gl.CCW);
-    gl.bindVertexArray(this.groundMesh.vao);
-    gl.drawElements(gl.TRIANGLES, this.groundMesh.n, this.groundMesh.type, 0);
-    // the solid things
-    gl.disable(gl.BLEND);
+    gl.uniform1f(P.u('uSunK'), sc.sunK);
+    gl.uniform1i(P.u('uPart'), part);
+    gl.uniform4fv(P.u('uBlade'), T.blade); gl.uniform4fv(P.u('uField'), T.field); gl.uniform4fv(P.u('uPatch'), T.patch);
+    gl.uniform2f(P.u('uTone'), T.tone[0], T.tone[1]); gl.uniform1f(P.u('uLay'), T.lay); gl.uniform2f(P.u('uFadeR'), sc.fade[0], sc.fade[1]);
+    gl.uniform4f(P.u('uBall'), live ? at.ball.p[0] : 0, live ? at.ball.p[1] : 1e3, live ? at.ball.p[2] : 0, BALL_R);
+    gl.uniform4fv(P.u('uPress'), live ? at.press : [0, 0, 1, 1]); gl.uniform1f(P.u('uPressK'), live ? at.pressK : 0);
+    gl.uniform4fv(P.u('uScar'), live ? at.scar : [0, 0, 1, 0]); gl.uniform1f(P.u('uGust'), live ? at.gust : 0);
+    gl.bindVertexArray(this.empty);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 2 * T.blade[3] + 1, part ? T.near : T.n);
+  };
+  // All that stands still through a clip, drawn once: the ground and the grass on it, out of focus
+  // away from the ball, and how far off it all is.
+  Renderer.prototype.lay = function (sc) {
+    var gl = this.gl, fb = this.fb, me = this;
+    var still = function () {
+      gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND);
+      var P = me.gnd;
+      gl.useProgram(P.p);
+      me.camera(P, sc.cam);
+      gl.uniform3fv(P.u('uGndS'), sc.gndS);
+      gl.uniform1i(P.u('uLie'), sc.sw.lie === 'bunker' ? 3 : 0);
+      gl.uniform2f(P.u('uFadeR'), sc.fade[0], sc.fade[1]);
+      gl.uniform4fv(P.u('uField'), sc.turf ? sc.turf.field : [0, 1, 0, 1]);
+      gl.uniform3fv(P.u('uSun'), sc.sun);
+      gl.bindVertexArray(me.groundMesh.vao);
+      gl.drawElements(gl.TRIANGLES, me.groundMesh.n, me.groundMesh.type, 0);
+      if (sc.turf) me.grass(sc, 0);
+    };
+    // nothing throws a shadow on it yet: those come with each frame
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shade.f);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.viewport(0, 0, this.w, this.h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb.ms);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    still();
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fb.ms);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fb.rs);
+    gl.blitFramebuffer(0, 0, this.w, this.h, 0, 0, this.w, this.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb.far.f);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    still();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb.soft);
+    gl.disable(gl.DEPTH_TEST);
+    var P = this.lens;
+    gl.useProgram(P.p);
+    this.camera(P, sc.cam);
+    this.bind(P, 'uTex', 0, fb.rsTex); this.bind(P, 'uDep', 3, fb.far.t);
+    gl.uniform4fv(P.u('uLens'), sc.lens);
+    gl.bindVertexArray(this.empty);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    this.laid = sc;
+  };
+  // One pass of the scene at swing time s, into frame `into`.
+  Renderer.prototype.scene = function (sc, s, into) {
+    var gl = this.gl, sw = sc.sw, club = sw.clubAt(s), ball = sw.ballAt(s), P, i;
+    var hc = add(mv(club.M, sc.headMid), club.t);
+    var at = { club: club, ball: ball, dv: sw.divotAt(s), press: [hc[0], hc[2], sc.press[0], sc.press[1]], pressK: clamp(1 - (hc[1] - sc.headHalf) / 0.7, 0, 1),
+      scar: sw.scar && s > sw.scarFrom ? [sw.scar[0], sw.scar[1], sw.scar[2], Math.min(1, (s - sw.scarFrom) / 0.002)] : [0, 0, 1, 0],
+      gust: s > 0 ? 0.5 * (1 - Math.exp(-s / 0.004)) * Math.exp(-s / 0.05) : 0 };
+    // what the sun sees
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND);
+    P = this.shd;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shade.f);
+    gl.viewport(0, 0, this.shade.w, this.shade.h);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(P.p);
+    this.sun(P, sc);
+    this.solids(P, sc, s, at);
+    // the turf that stands still, and their shadows on it
+    gl.bindFramebuffer(gl.FRAMEBUFFER, into);
+    gl.viewport(0, 0, this.w, this.h);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    P = this.layer;
+    gl.useProgram(P.p);
+    this.camera(P, sc.cam);
+    this.sun(P, sc);
+    this.bind(P, 'uTex', 0, this.fb.softTex); this.bind(P, 'uDep', 3, this.fb.far.t);
+    gl.uniform4f(P.u('uBall'), ball.p[0], ball.p[1], ball.p[2], BALL_R);
+    gl.uniform4fv(P.u('uScar'), at.scar);
+    gl.uniform1f(P.u('uShut'), lerp(1, sw.lie === 'bunker' ? 0.62 : 0.5, sc.sunK));
+    gl.depthFunc(gl.ALWAYS);
+    gl.bindVertexArray(this.empty);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.depthFunc(gl.LEQUAL);
+    // the grass round the ball, then the solid things
+    if (sc.turf) this.grass(sc, 1, at);
     P = this.obj;
     gl.useProgram(P.p);
     this.camera(P, sc.cam);
-    gl.uniform3fv(P.u('uSun'), sc.sun);
+    this.sun(P, sc);
     gl.uniform3fv(P.u('uSkyTop'), sc.skyTop);
     gl.uniform3fv(P.u('uSkyHor'), sc.skyHor);
     gl.uniform3fv(P.u('uGnd'), sc.gnd);
@@ -962,39 +1190,21 @@
     gl.uniform1f(P.u('uSkirt'), sc.skirt);
     gl.uniform1f(P.u('uScore'), sc.score);
     gl.uniform1f(P.u('uExpo'), sc.expo);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.badge); gl.uniform1i(P.u('uBadge'), 0);
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.dimp); gl.uniform1i(P.u('uDimp'), 1);
-    var hc = add(mv(club.M, sc.headMid), club.t), lowK = clamp(1 - (hc[1] - sc.headHalf) / 0.7, 0, 1);
-    gl.uniform4f(P.u('uPress'), hc[0], hc[2], sc.press[0], sc.press[1]);
-    gl.uniform1f(P.u('uPressK'), lowK);
-    if (sc.blades) this.draw(sc.blades, I3, [0, 0, 0]);
-    gl.uniform1f(P.u('uPressK'), 0);
-    if (sc.tee) {
-      var tp = sw.teeAt(s), cl = [0, sw.teeTop - 1.1, 0], ct = add(cl, tp.d);
-      if (ct[1] < 0.12) ct[1] = 0.12;
-      this.draw(sc.tee, tp.M, sub(ct, mv(tp.M, cl)));
-    }
-    var BM;
-    if (ball.squash > 0) {
-      var k1 = 1 - 0.2 * ball.squash, k2 = 1 + 0.09 * ball.squash, n = ball.dir;
-      BM = [];
-      for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) BM.push((r === c ? k2 : 0) + (k1 - k2) * n[r] * n[c]);
-    } else BM = ball.spin ? rot(sw.spinAxis, ball.spin) : I3;
-    this.draw(sc.ball, BM, ball.p);
-    this.draw(sc.club, club.M, club.t);
-    if (dv && sc.divot) this.draw(sc.divot, dv.M, add(dv.p, [0, dv.size[2] / 2, 0]));
+    gl.uniform1f(P.u('uSunK'), sc.sunK);
+    this.bind(P, 'uBadge', 0, this.badge); this.bind(P, 'uDimp', 1, this.dimp);
+    this.solids(P, sc, s, at);
     // what flies up, soft-edged, over the rest
     var ps = sw.partsAt(s);
     if (ps.length) {
       var data = new Float32Array(ps.length * 60), cam = sc.cam, cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), spp = Math.sin(cam.pitch);
       var fw = [sy * cp, spp, cy * cp], rt = [cy, 0, -sy], upv = cross(fw, rt), o = 0;
       for (i = 0; i < ps.length; i++) {
-        var pp = ps[i], q = pp.q, col = sc.partCol(q, pp.t), w = q.size, h = q.kind === 'grass' ? q.size * 0.16 : q.size, ang = q.tone * 6.283 + pp.t * 40 * (q.kind === 'grass' ? 1 : 0);
+        var pp = ps[i], q = pp.q, col = sc.partCol(q, pp.t), w = q.size, h = q.kind === 'grass' ? q.size * 0.11 : q.size, ang = q.tone * 6.283 + pp.t * 40 * (q.kind === 'grass' ? 1 : 0);
         var ca = Math.cos(ang), sa = Math.sin(ang), ax = add(mul(rt, ca * w), mul(upv, sa * w)), ay = add(mul(rt, -sa * h), mul(upv, ca * h));
-        var corners = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]], soft = q.kind === 'cloud' ? 1 : 0;
+        var corners = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]], soft = q.kind === 'cloud' ? 1 : 0, rnd = soft || q.kind === 'sand' ? 1 : q.kind === 'soil' ? 0.86 : 0.7;
         for (var k = 0; k < 6; k++) {
           var cx = corners[k][0], cz = corners[k][1], P3 = add(pp.p, add(mul(ax, cx), mul(ay, cz)));
-          data.set([P3[0], P3[1], P3[2], col[0], col[1], col[2], col[3], cx * (soft ? 1 : 0.7), cz * (soft ? 1 : 0.7), soft], o);
+          data.set([P3[0], P3[1], P3[2], col[0], col[1], col[2], col[3], cx * rnd, cz * rnd, soft], o);
           o += 10;
         }
       }
@@ -1023,16 +1233,13 @@
   // A frame: one pass, or several across the shutter added up.
   Renderer.prototype.frame = function (sc, times) {
     var gl = this.gl, fb = this.fb, w = this.w, h = this.h, K = times.length;
-    gl.viewport(0, 0, w, h);
+    if (this.laid !== sc) this.lay(sc);
     for (var i = 0; i < K; i++) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fb.ms);
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      this.scene(sc, times[i]);
+      this.scene(sc, times[i], fb.ms);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fb.ms);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, K === 1 ? null : fb.rs);
       gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-      if (K === 1) return;
+      if (K === 1) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); return; }
       gl.bindFramebuffer(gl.FRAMEBUFFER, fb.acc);
       if (i === 0) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
       gl.disable(gl.DEPTH_TEST);
@@ -1055,9 +1262,12 @@
   // ---------------------------------------------------------------------------
   //   o: { club, loft, hand (1, or −1 left-handed), lie, teed, shot (see swing), w, h, dpr,
   //   bg (the course behind, already blurred like a lens out of focus: a canvas the game's
-  //   size), ground ([r, g, b] 0–255: the turf's colour under the ball), skyTop, skyHor }
+  //   size), ground ([r, g, b] 0–255: the turf's colour under the ball), sun (toward it, round the
+  //   ball: x right of the line, y up, z down it), shade (how much of it the trees keep off, 0 to 1),
+  //   skyTop, skyHor }
   // Returns { duration (s), cam (yds, round the ball), frame(T, ctx) } or null without WebGL.
-  var heads = {}, bladeCache = {};
+  var heads = {};
+  function grey(c, k) { var m = 0.3 * c[0] + 0.55 * c[1] + 0.15 * c[2]; return c.map(function (v) { return lerp(v, m, k); }); }
   function lin(c) { return [Math.pow(c[0] / 255, 2.2), Math.pow(c[1] / 255, 2.2), Math.pow(c[2] / 255, 2.2)]; }
   function clip(o) {
     var r = renderer();
@@ -1065,28 +1275,29 @@
     var sp = spec(o.club, o.loft, { hand: o.hand }), key = sp.club + ':' + sp.loft.toFixed(1);
     var head = heads[key] || (heads[key] = clubMesh(sp));
     var sh = o.shot || {}, sw = swing(sp, head, Object.assign({}, sh, { lie: o.lie, teed: o.teed }));
-    var c0 = camFor(sp, o.lie, o.teed, sp.hand), cam = { pos: mul(c0.pos, 36), yaw: c0.yaw, pitch: c0.pitch, vfov: c0.vfov };
+    var c0 = camFor(sp, o.lie, o.teed, sp.hand, o.h / o.w), cam = { pos: mul(c0.pos, 36), yaw: c0.yaw, pitch: c0.pitch, vfov: c0.vfov };
     var W = Math.max(2, Math.round(o.w * (o.dpr || 1))), H = Math.max(2, Math.round(o.h * (o.dpr || 1)));
     r.size(W, H);
-    var lie = o.lie === 'tee' || o.lie === 'fringe' || o.lie === 'green' || o.lie === 'rough' || o.lie === 'trees' ? o.lie : o.lie === 'bunker' ? null : 'fairway';
+    var lie = TURF[o.lie] ? o.lie : o.lie === 'bunker' ? null : 'fairway';
     var gS = (o.ground || [96, 150, 70]).map(function (v) { return v / 255; });
     sw.spinAxis = nrm(cross(sw.impact.vdir, [0, 1, 0]));
-    var dv = sw.divotAt(1);
+    var dv = sw.divotAt(1), sun = nrm(o.sun || [0.42 * sp.hand, 0.82, -0.42]), lu = nrm(cross([0, 0, 1], sun)), lv = cross(sun, lu), across = 14;
     var sc = {
       sw: sw, cam: cam,
       club: r.upload('club:' + key, head.mesh), ball: r.meshes.ball || r.upload('ball', ballMesh()),
-      blades: lie ? r.upload('blades:' + lie, bladeCache[lie] || (bladeCache[lie] = bladeMesh(lie, 7))) : null,
+      turf: turfPlan(lie, cam, W / H, sw.scar), fade: [34, 78],
+      lens: [len(cam.pos), W * 0.0082, W * 0.013, 1.1 + W * 0.0006],
       tee: o.teed ? r.upload('tee:' + sw.teeTop.toFixed(2), teeMesh(sw.teeTop)) : null,
       divot: dv ? r.upload('divot:' + dv.size.join(','), divotMesh(dv.size[0], dv.size[1], dv.size[2])) : null,
-      sun: nrm([0.42 * sp.hand, 0.82, -0.42]), skyTop: lin(o.skyTop || [120, 178, 228]), skyHor: lin(o.skyHor || [214, 232, 244]), gnd: lin(o.ground || [96, 150, 70]), gndS: gS,
-      skirt: head.body ? head.body.ys * 0.92 : 0, score: sp.kind === 'driver' ? 0 : 1, expo: 1.0,
+      sun: sun, sunK: 1 - 0.92 * clamp(o.shade || 0, 0, 1), lu: mul(lu, 1 / across), lv: mul(lv, 1 / across), skyTop: grey(lin(o.skyTop || [120, 178, 228]), 0.5), skyHor: grey(lin(o.skyHor || [214, 232, 244]), 0.4), gnd: lin(o.ground || [96, 150, 70]), gndS: gS,
+      skirt: head.body ? head.body.ys * 0.92 : 0, score: sp.kind === 'driver' ? 0 : 1, expo: 1 - 0.5 * clamp(o.shade || 0, 0, 1),
       headMid: head.body ? [0, head.body.ys, -head.body.D * 0.45] : [0.1, 0.7, -0.45], headHalf: head.body ? head.body.ys : 0.7,
       press: head.body ? [head.body.W * 0.55, head.body.D * 0.55] : [1.9, 0.85],
       partCol: function (q, t) {
-        if (q.kind === 'sand') return [gS[0] * (0.85 + 0.3 * q.tone), gS[1] * (0.85 + 0.3 * q.tone), gS[2] * (0.85 + 0.3 * q.tone), 1];
-        if (q.kind === 'cloud') return [gS[0] * 1.05, gS[1] * 1.02, gS[2] * 0.98, 0.26 * Math.max(0, 1 - t / 1.1)];
-        if (q.kind === 'soil') return [0.3 + 0.1 * q.tone, 0.2 + 0.06 * q.tone, 0.12, 1];
-        return [gS[0] * (0.7 + 0.5 * q.tone), gS[1] * (0.75 + 0.45 * q.tone), gS[2] * (0.6 + 0.4 * q.tone), 1];
+        if (q.kind === 'sand') { var k = 0.7 + 0.42 * q.tone; return [gS[0] * k, gS[1] * k, gS[2] * k, 1]; }
+        if (q.kind === 'cloud') return [gS[0] * 0.94, gS[1] * 0.94, gS[2] * 0.94, 0.16 * Math.max(0, 1 - t / 1.1)];
+        if (q.kind === 'soil') return [0.17 + 0.15 * q.tone, 0.13 + 0.11 * q.tone, 0.09 + 0.07 * q.tone, 1];
+        return [gS[0] * (0.5 + 0.7 * q.tone), gS[1] * (0.52 + 0.66 * q.tone), gS[2] * (0.4 + 0.5 * q.tone), 1];
       }
     };
     var proj = function (p) {
@@ -1111,16 +1322,14 @@
     };
   }
   function supported() { return !!renderer(); }
-  // A club readied ahead of its swing (while he aims): the drawing, its head, the ball and
-  // the grass, so the clip starts without a pause. False without WebGL 2.
-  function prepare(club, loft, lie) {
+  // A club readied ahead of its swing (while he aims): the drawing, its head and the ball, so the
+  // clip starts without a pause. False without WebGL 2.
+  function prepare(club, loft) {
     var r = renderer();
     if (!r) return false;
     var sp = spec(club, loft), key = sp.club + ':' + sp.loft.toFixed(1), head = heads[key] || (heads[key] = clubMesh(sp));
     r.upload('club:' + key, head.mesh);
     if (!r.meshes.ball) r.upload('ball', ballMesh());
-    var bl = lie === 'tee' || lie === 'fringe' || lie === 'green' || lie === 'rough' || lie === 'trees' ? lie : lie === 'bunker' ? null : 'fairway';
-    if (bl) r.upload('blades:' + bl, bladeCache[bl] || (bladeCache[bl] = bladeMesh(bl, 7)));
     return true;
   }
 
@@ -1128,7 +1337,7 @@
     _: { DEG: DEG, IN: IN, BALL_R: BALL_R, G_IN: G_IN, isNum: isNum, clamp: clamp, lerp: lerp, smooth: smooth, add: add, sub: sub, mul: mul, dot: dot, cross: cross, len: len, nrm: nrm,
       rot: rot, mm: mm, mv: mv, det3: det3, I3: I3, rng: rng, Mesh: Mesh, MAT: MAT, tube: tube, spline: spline },
     LOFT: LOFT, kindOf: kindOf, spec: spec, MAT: MAT,
-    ironHead: ironHead, woodHead: woodHead, clubMesh: clubMesh, ballMesh: ballMesh, teeMesh: teeMesh, bladeMesh: bladeMesh, divotMesh: divotMesh, dimples: dimples, icosphere: icosphere,
+    ironHead: ironHead, woodHead: woodHead, clubMesh: clubMesh, ballMesh: ballMesh, teeMesh: teeMesh, turfPlan: turfPlan, divotMesh: divotMesh, dimples: dimples, icosphere: icosphere,
     swing: swing, pchip: pchip, camFor: camFor, clip: clip, supported: supported, prepare: prepare
   };
 });

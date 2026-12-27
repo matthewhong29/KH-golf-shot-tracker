@@ -502,6 +502,14 @@ details.more[open]>summary::after{transform:rotate(-135deg) translate(-2px,-2px)
 .gm-stage{position:relative;border-radius:18px;overflow:hidden;background:#558d43;box-shadow:inset 0 0 0 1px rgba(0,0,0,.08),0 20px 40px -26px rgba(16,24,40,.7)}
 .gm-canvas{display:block;width:100%;touch-action:manipulation;-webkit-user-select:none;user-select:none}
 .gm-canvas.aim{cursor:crosshair}
+.gm-canvas.eye{cursor:grab;touch-action:pan-y pinch-zoom}
+.gm-canvas.eye:active{cursor:grabbing}
+.gm-look{position:absolute;right:10px;top:10px;z-index:2;display:flex;flex-direction:column;align-items:center;gap:1px;padding:4px 4px 3px;border:0;border-radius:13px;background:rgba(255,255,255,.95);color:var(--ink);font-family:inherit;font-size:16px;line-height:1.25;font-weight:700;cursor:pointer;box-shadow:0 10px 22px -10px rgba(0,0,0,.6)}
+.gm-look[hidden]{display:none}
+.gm-mini{display:block;width:84px;height:104px;border-radius:9px}
+.gm-look.back{min-height:44px;margin:0;justify-content:center;padding:8px 16px;border-radius:999px}
+.gm-look.back .gm-mini{display:none}
+@media (max-width:359px){.gm-mini{width:66px;height:82px}}
 .gm-skip{position:absolute;right:10px;bottom:10px;min-height:44px;padding:8px 16px;border-radius:999px;border:0;background:rgba(10,56,37,.86);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);color:#fff;font-weight:700;font-size:1rem;cursor:pointer;box-shadow:0 8px 18px -8px rgba(0,0,0,.6)}
 .gm-skip[hidden]{display:none}
 .gm-status{margin:14px 0 0;font-weight:750;font-size:1.06rem;color:var(--ink)}
@@ -1436,6 +1444,44 @@ button.gb-track{cursor:pointer}
 .gm-cap .gc-k{font-size:16px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--accent-ink)}
 .gm-cap .gc-t{font-family:var(--display);font-size:1.35rem;font-weight:750;line-height:1.15}
 .gm-cap .gc-s{font-size:16px;line-height:1.35;color:var(--ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* ----- Game: a round in 3D. The picture runs from edge to edge with the hole, the distance, the map and his
+   club on it, and the swing pad laid over its lower part, so the ball he swings at is the one he sees ----- */
+#gmRoom{position:fixed;left:0;top:0;width:0;height:100vh;height:100svh;visibility:hidden;pointer-events:none}
+.card.game.d3{display:block;position:relative;padding-top:0}
+.d3 .gm-canvas{scroll-margin-top:-16px}
+.d3.air .gm-canvas{object-fit:contain;background:#10301f}
+.card.game.d3>.gm-stage{position:relative;top:auto;margin:0 calc(-1*var(--pad-x));border-radius:calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px) 0 0;box-shadow:none}
+.card.game.d3>.gm-status{position:absolute;left:10px;top:10px;z-index:3;margin:0;max-width:calc(100% - 124px);padding:8px 14px 9px 12px;border-radius:13px;background:rgba(11,34,23,.74);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);color:#fff;font-size:16px;font-weight:600;line-height:1.3;pointer-events:none}
+.d3 .gm-status .hk,.d3 .gm-status .hd,.d3 .gm-status .hs{display:block}
+.d3 .gm-status .hk{font-weight:700;color:#bfe9cf}
+.d3 .gm-status .hd b{font-family:var(--display);font-size:1.75rem;font-weight:800;letter-spacing:-.02em;line-height:1.12;font-variant-numeric:tabular-nums}
+.d3 .gm-cap{top:auto;bottom:12px}
+.d3 .gm-skip{top:10px;bottom:auto}
+.d3.air .gm-status,.d3.air .gm-hit.over .gm-pad-c,.d3.air .gm-clubsel,.d3.air .gm-tap,.d3.rolling .gm-hit.over .gm-pad-c,.d3.rolling .gm-clubsel{visibility:hidden}
+/* a phone held sideways: the picture and the pad side by side */
+.card.game.d3.side{display:grid;grid-template-columns:minmax(0,1fr) 296px}
+.card.game.d3.side>*{grid-column:1/-1;min-width:0}
+.card.game.d3.side>.gm-stage{grid-column:1;grid-row:1;margin-right:0;border-radius:calc(var(--r-lg) - 1px) 0 0 0}
+.card.game.d3.side>.gm-status{grid-area:auto;max-width:360px}
+.card.game.d3.side>.gm-hit{grid-column:2;grid-row:1;margin:0 calc(-1*var(--pad-x)) 0 0;padding:0}
+.d3.side .gm-hit .gm-pad{height:100%;border-radius:0 calc(var(--r-lg) - 1px) 0 0;box-shadow:none}
+.d3.side .gm-hit .gm-meter,.d3.side .gm-hit .gm-label,.d3.side .gm-hit .gm-tap{margin-left:12px;margin-right:12px}
+.gm-hit.over{position:relative;z-index:2;margin:-214px calc(-1*var(--pad-x)) 0}
+.gm-pad.over{position:relative;background:none;box-shadow:none;border-radius:0;padding:0}
+.gm-pad.over .gm-pad-c{border-radius:0;background:linear-gradient(180deg,rgba(5,26,15,0) 6%,rgba(5,26,15,.14) 45%,rgba(5,26,15,.42) 100%)}
+.gm-pad.over .gm-pad-row{padding:10px var(--pad-x);background:#0f3d29;min-height:64px}
+.gm-pad.over .gm-mo{padding:0 var(--pad-x) 10px;background:#0f3d29}
+.gm-pad.over .gm-mo-row{padding:0}
+.gm-pad.over.off .gm-mo{opacity:1}
+.gm-pad.over.off .gm-mo>*{opacity:.6}
+.gm-clubsel{position:absolute;right:10px;top:160px;z-index:1}
+.gm-clubsel select{width:auto;field-sizing:content;min-height:44px;padding:6px 34px 6px 14px;border:0;border-radius:999px;color:#fff;font-size:16px;font-weight:750;font-variant-numeric:tabular-nums;background:rgba(11,34,23,.82) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center/15px}
+.gm-clubsel select:focus-visible{outline:3px solid var(--hi);outline-offset:2px}
+.gm-clubsel option{color:var(--ink);background:var(--surface)}
+@media (max-width:359px){.gm-clubsel select{padding:6px 28px 6px 11px;background-position:right 9px center}}
+.gm-hit.over .gm-tap{padding:146px var(--pad-x) 14px}
+.gm-onmap{margin:14px 0 0}
+@media (max-width:639px){.card.game.d3{margin-left:-16px;margin-right:-16px;border-left:0;border-right:0;border-radius:0}.card.game.d3>.gm-stage{border-radius:0}}
 @keyframes cap-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 .gm-stage .gm-skip{z-index:2}
 /* ----- Rounds: the stat book ----- */
@@ -1874,18 +1920,19 @@ body.fv-on .toast{bottom:auto;top:calc(76px + env(safe-area-inset-top))}
 <script src="js/plan.js?v=3e1c04e4"></script>
 <script src="js/drillart.js?v=3969f498"></script>
 <script src="js/review.js?v=c7bf5c85"></script>
-<script src="js/flight.js?v=cf318dad"></script>
-<script src="js/courses.js?v=c28229ac"></script>
-<script src="js/game.js?v=8b26660d"></script>
+<script src="js/flight.js?v=f96bb528"></script>
+<script src="js/scene.js?v=ed114e49"></script>
+<script src="js/courses.js?v=e021f882"></script>
+<script src="js/game.js?v=72f7a114"></script>
 <script src="js/book.js?v=3ab53c03"></script>
 <script src="js/goals.js?v=460ce582"></script>
 <script src="js/wind.js?v=417ae426"></script>
 <script src="js/shape.js?v=ef3898dd"></script>
 <script src="js/swing.js?v=1eafd34d"></script>
-<script src="js/club.js?v=ce5a3c40"></script>
+<script src="js/club.js?v=8e4a6c81"></script>
 <script src="js/live.js?v=aa9bcfe3"></script>
 <script src="js/photo-net.js?v=9256c559"></script>
 <script src="js/photo.js?v=ccec2fee"></script>
-<script src="js/app.js?v=cfa632fc"></script>
+<script src="js/app.js?v=9ff5f1fc"></script>
 </body>
 </html>

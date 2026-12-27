@@ -216,6 +216,9 @@
     'harding-park': ['js/courses/harding-park.js?v=f512d589', 'js/courses/harding-park-elev.js?v=1194ffe8'],
     'edgewood-tahoe': ['js/courses/edgewood-tahoe.js?v=896754d0', 'js/courses/edgewood-tahoe-elev.js?v=c9a68b54']
   };
+  // And the hills and land round each, as seen from it (scripts/build-skyline.py): only the 3D
+  // drawing (js/scene.js) uses it, and a round plays without it.
+  var SKIES = { 'harding-park': 'js/courses/harding-park-sky.js?v=dfe44d39', 'edgewood-tahoe': 'js/courses/edgewood-tahoe-sky.js?v=1069a4e2' };
   function get(id) { for (var i = 0; i < LIST.length; i++) if (LIST[i].id === id) return LIST[i]; return null; }
   function par(course, holes) {
     return course.holes.filter(function (h) { return !holes || holes.indexOf(h.n) >= 0; }).reduce(function (t, h) { return t + h.par; }, 0);
@@ -228,7 +231,24 @@
   // failed, so does one that came in cut short (it ran, but left no map or no heights), and
   // a try after a failure fetches the files afresh. prefetch(id) loads one quietly ahead of
   // time, so a round can start with no signal later (at the range, say).
-  var TIMEOUT = 20000, pending = {}, tries = {};
+  var TIMEOUT = 20000, pending = {}, tries = {}, skies = {};
+  function script(src, name, wait) {
+    return new Promise(function (ok, fail) {
+      var el = document.createElement('script'), done = false, timer = 0;
+      function end(err) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (el.parentNode) el.parentNode.removeChild(el);
+        if (err) fail(err); else ok();
+      }
+      timer = setTimeout(function () { end(new Error('Loading ' + name + ' took too long')); }, wait);
+      el.onload = function () { end(); };
+      el.onerror = function () { end(new Error('Couldn’t load ' + name)); };
+      el.src = src;
+      document.head.appendChild(el);
+    });
+  }
   function loaded(id) { var c = get(id); return !!(c && c.map && c.elev); }
   function load(id) {
     var c = get(id);
@@ -238,23 +258,7 @@
     if (pending[id]) return pending[id];
     var n = tries[id] = (tries[id] || 0) + 1;
     pending[id] = FILES[id].reduce(function (p, src) {
-      return p.then(function () {
-        return new Promise(function (ok, fail) {
-          var el = document.createElement('script'), done = false, timer = 0;
-          function end(err) {
-            if (done) return;
-            done = true;
-            clearTimeout(timer);
-            if (el.parentNode) el.parentNode.removeChild(el);
-            if (err) fail(err); else ok();
-          }
-          timer = setTimeout(function () { end(new Error('Loading ' + c.name + ' took too long')); }, TIMEOUT);
-          el.onload = function () { end(); };
-          el.onerror = function () { end(new Error('Couldn’t load ' + c.name)); };
-          el.src = src + (n > 1 ? '&try=' + n : '');
-          document.head.appendChild(el);
-        });
-      });
+      return p.then(function () { return script(src + (n > 1 ? '&try=' + n : ''), c.name, TIMEOUT); });
     }, Promise.resolve()).then(function () {
       var all = self.GolfCourseData || {}, d = all[id] || {};
       if (!d.map || !d.elev) { delete all[id]; throw new Error('Part of ' + c.name + ' didn’t load'); }
@@ -265,5 +269,18 @@
     return pending[id];
   }
   function prefetch(id) { if (get(id) && !loaded(id)) load(id).catch(function () {}); }
-  return { list: LIST, get: get, cards: CARDS, card: card, par: par, load: load, loaded: loaded, prefetch: prefetch, FILES: FILES, HARDING: HARDING, EDGEWOOD: EDGEWOOD };
+  // sky(id) → a promise of the course with its `sky` (the land round it) on it, or without when
+  // that can't be had soon: it's only for looks, so it never holds a round up for long.
+  function sky(id) {
+    var c = get(id);
+    if (!c || c.sky || !SKIES[id]) return Promise.resolve(c);
+    if (req) { c.sky = req('./courses/' + id + '-sky.js'); return Promise.resolve(c); }
+    if (!skies[id]) skies[id] = script(SKIES[id], 'the hills round ' + c.name, 8000).then(function () {}, function () { delete skies[id]; }).then(function () {
+      var d = (self.GolfCourseData || {})[id];
+      if (d && d.sky) c.sky = d.sky;
+      return c;
+    });
+    return skies[id];
+  }
+  return { list: LIST, get: get, cards: CARDS, card: card, par: par, load: load, loaded: loaded, prefetch: prefetch, sky: sky, FILES: FILES, SKIES: SKIES, HARDING: HARDING, EDGEWOOD: EDGEWOOD };
 });

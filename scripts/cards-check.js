@@ -235,7 +235,7 @@ const CHECKS = {
     for (let i = 0; i < 9; i++) { await p.click(A('bk-putts', { v: 2 })); if (i < 8) await next(p); }
     await p.click('.bk-banner [data-action="bk-finish"]');
     ok(await until(() => h.puts.length === 1), 'a round alone is saved as before', h.puts);
-    ok(/The round will show on every phone/.test(await text(p, '#toast')) && await p.locator('.bk-with').count() === 0, 'and says so, with nobody else on it', await text(p, '#toast'));
+    ok(await until(async () => /The round will show on every phone/.test(await text(p, '#toast'))) && await p.locator('.bk-with').count() === 0, 'and says so, with nobody else on it', await text(p, '#toast'));
     await p.click(A('bk-back'));
     await start(p, { who: ['matthew'], course: 'lincoln-park' });
     await mark(p, 'dad', 4, 2); await next(p);

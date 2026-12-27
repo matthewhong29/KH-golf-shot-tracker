@@ -365,6 +365,21 @@
     return H;
   }
 
+  // The tee boxes a course's map lacks, where the game stands a set of tees on the line of play:
+  // [{ poly, bb }], as the ground's mapped ones, so the 3D course has them too.
+  function madeBoxes(course) {
+    var G = groundOf(course), out = [];
+    course.holes.forEach(function (h) {
+      course.tees.forEach(function (t) {
+        var hm = course.map.holes[String(h.n)], tm = hm && hm.tees && hm.tees[t.id];
+        if (!hm || !isNum(h.yds[t.id]) || (tm && tm.box != null)) return;
+        var H = buildHole(course, h.n, t.id), poly = roundedAs('tee')(H.teeBox);
+        if (!G.tees.some(function (o) { return inPoly(o.poly, H.start.x, H.start.z); })) out.push({ poly: poly, bb: bboxOf(poly) });
+      });
+    });
+    return out;
+  }
+
   // Where a point is along the hole: s yds from the start of the line of play, g yds back
   // from the middle of the green, lat yds right (+) or left (−) of the line, and h, the
   // line's heading there.
@@ -2286,7 +2301,7 @@
   }
 
   return {
-    buildHole: buildHole, groundOf: groundOf, treesNear: treesNear, elevOf: elevOf, heightAt: heightAt, slopeAt: slopeAt, playsLike: playsLike, landingOf: landingOf,
+    buildHole: buildHole, groundOf: groundOf, madeBoxes: madeBoxes, treesNear: treesNear, elevOf: elevOf, heightAt: heightAt, slopeAt: slopeAt, playsLike: playsLike, landingOf: landingOf,
     groundMeet: groundMeet, landedAt: landedAt, rollOnLanding: rollOnLanding, localOf: localOf, ROLL_MU: ROLL_MU, toHole: toHole, lieAt: lieAt, pinFor: pinFor, LIE_WORDS: LIE_WORDS, FRINGE: FRINGE, inPoly: inPoly, centroidOf: centroidOf, grow: grow, rounded: rounded, PATH_W: PATH_W, AIR_K: AIR_K, thinAir: thinAir, treeHit: treeHit, wetAt: wetAt,
     rankShots: rankShots, clubPools: clubPools, chartPools: chartPools, playPools: playPools, clubList: clubList, planYds: planYds, planAim: planAim, planOff: planOff, planShots: planShots, PLAN_TROUBLE: PLAN_TROUBLE, RECENT_SOLID: RECENT_SOLID, planCarry: planCarry, planReach: planReach, totalOf: totalOf,
     METER: METER, timingOf: timingOf, meterBackTime: meterBackTime, meterDownSpeed: meterDownSpeed, timingWord: timingWord, pickShot: pickShot, dropPoint: dropPoint, LIE: LIE, adjustShot: adjustShot,

@@ -578,8 +578,10 @@
   }
   // One shot at time t: its tracer so far, the landing spot and roll, the ball and its
   // shadow. Earlier shots ('past') show only a thin tracer and where they stopped.
+  // (tr.gy, when a shot is drawn on real ground: how high the ground is at a spot, and tr.shade,
+  // how far its shadow falls to the side for each yard it's up.)
   function drawShot(ctx, cam, tr, t, past) {
-    var H = tr.hang, end = Math.min(t, H), pts = [];
+    var gy = tr.gy || function () { return 0; }, H = tr.hang, end = Math.min(t, H), pts = [];
     for (var i = 0; i < tr.samples.length && tr.samples[i].t <= end; i++) pts.push(tr.samples[i]);
     if (t > 0 && t < H) pts.push(tr.at(t));
     var scr = pts.map(function (p) { return project(cam, p.x, p.y, p.z); }).filter(Boolean);
@@ -590,7 +592,7 @@
       else { strokePath(ctx, scr, COL.glow, 9); strokePath(ctx, scr, COL.tracer, 3.4); strokePath(ctx, scr, 'rgba(255,240,226,0.9)', 1.2); }
     }
     if (t >= H) {
-      var lq = project(cam, tr.land.x, 0, tr.land.z);
+      var lq = project(cam, tr.land.x, gy(tr.land.x, tr.land.z), tr.land.z);
       if (lq && !past) {
         ctx.strokeStyle = COL.ring;
         ctx.lineWidth = 2;
@@ -598,7 +600,7 @@
         ctx.ellipse(lq.x, lq.y, Math.max(4.5, 1.2 * lq.s), Math.max(2.5, 1.2 * lq.s * Math.max(0.3, -cam.sp)), 0, 0, 2 * Math.PI);
         ctx.stroke();
       }
-      var now = tr.at(t), rq = project(cam, now.x, 0, now.z);
+      var now = tr.at(t), rq = project(cam, now.x, gy(now.x, now.z), now.z);
       if (lq && rq && !past) {
         ctx.setLineDash([2, 5]);
         strokePath(ctx, [lq, rq], COL.roll, 2);
@@ -606,15 +608,15 @@
       }
     }
     if (past) {
-      var pq = project(cam, tr.rest.x, 0, tr.rest.z);
+      var pq = project(cam, tr.rest.x, gy(tr.rest.x, tr.rest.z), tr.rest.z);
       if (pq) { ctx.fillStyle = COL.past; ctx.beginPath(); ctx.arc(pq.x, pq.y, 2.6, 0, 2 * Math.PI); ctx.fill(); }
       return;
     }
-    var p = tr.at(t), sh = project(cam, p.x, 0, p.z), b = project(cam, p.x, p.y, p.z);
+    var p = tr.at(t), up = p.up == null ? p.y : p.up, k = tr.shade || [0, 0], sx = p.x + k[0] * up, sz = p.z + k[1] * up, sh = project(cam, sx, gy(sx, sz), sz), b = project(cam, p.x, p.y, p.z);
     if (!b) return;
     var r = clamp(0.18 * b.s, 3, 6.5);
     if (sh) {
-      ctx.fillStyle = 'rgba(' + COL.shadow + ',' + (0.32 * (1 - clamp(p.y / 30, 0, 0.75))).toFixed(3) + ')';
+      ctx.fillStyle = 'rgba(' + COL.shadow + ',' + (0.32 * (1 - clamp(up / 30, 0, 0.75))).toFixed(3) + ')';
       ctx.beginPath();
       ctx.ellipse(sh.x, sh.y, r * 1.15, r * Math.max(0.4, -cam.sp), 0, 0, 2 * Math.PI);
       ctx.fill();
@@ -623,7 +625,7 @@
     ctx.strokeStyle = COL.ballEdge;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(b.x, b.y - (p.y < 0.05 ? r * 0.6 : 0), r, 0, 2 * Math.PI);
+    ctx.arc(b.x, b.y - (up < 0.05 ? r * 0.6 : 0), r, 0, 2 * Math.PI);
     ctx.fill();
     ctx.stroke();
   }
@@ -660,7 +662,7 @@
   function hudLines(tr, t, c, view) {
     if (!(t > 0)) return [];
     var p = tr.at(t);
-    if (p.phase === 'flight') return [Math.round(tr.along ? tr.along(t) : p.z) + ' yds · ' + Math.round(p.y * 3) + ' ft high'];
+    if (p.phase === 'flight') return [Math.round(tr.along ? tr.along(t) : p.z) + ' yds · ' + Math.round((p.up == null ? p.y : p.up) * 3) + ' ft high'];
     if (p.phase === 'roll') return [Math.round(tr.carry) + ' carry · rolling'];
     var out = [Math.round(tr.carry) + ' carry · ' + Math.round(tr.total) + ' total'];
     if (view === 'tee') out.push(pinWords(tr, c, toPin(tr, c)));
@@ -686,7 +688,8 @@
   var VIEWS = ['tee', 'side', 'green'];
   // One frame. o: { cam, view: 'tee' | 'side' | 'green', course, bg (the course already
   // drawn for this camera, or null), past: [trajectories], cur: trajectory, t: seconds
-  // into it, hud: false to leave out the corner readout }
+  // into it, hud: false to leave out the corner readout, shot: another way of drawing the shot
+  // (GolfScene.drawShot, over the 3D course) }
   function drawFrame(ctx, o) {
     var was = pillLook;
     pillLook = o.view === 'game' ? null : REPLAY_PILL;
@@ -698,7 +701,7 @@
     else drawCourse(ctx, cam, o.course);
     (o.past || []).forEach(function (p) { drawShot(ctx, cam, p, p.duration, true); });
     if (!tr) return;
-    drawShot(ctx, cam, tr, t, false);
+    (o.shot || drawShot)(ctx, cam, tr, t, false);
     var done = t >= tr.duration, hud = [];
     if (o.view === 'green' && done) drawResult(ctx, cam, tr, o.course, 'overhead');
     else if (o.hud !== false) hud = drawHud(ctx, cam, hudLines(tr, t, o.course, o.view));
@@ -742,8 +745,9 @@
     return { x: cam.x + rx * t, z: cam.z + rz * t };
   }
   // Straight down from above, turned so `heading` points up the screen, high enough that
-  // every point fits inside the margin (a share of the width and height on each side).
-  function fitTop(points, w, h, heading, margin) {
+  // every point fits inside the margin (a share of the width and height on each side), and
+  // clear of the picture's top `top` px (something's written there).
+  function fitTop(points, w, h, heading, margin, top) {
     var sh = Math.sin(heading), ch = Math.cos(heading), u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
     points.forEach(function (p) {
       var u = p.x * ch - p.z * sh, v = p.x * sh + p.z * ch;
@@ -751,8 +755,8 @@
     });
     var m = margin == null ? 0.08 : margin, vf = 40 * DEG, t = Math.tan(vf / 2);
     var halfU = (u1 - u0) / 2 / (1 - 2 * m), halfV = (v1 - v0) / 2 / (1 - 2 * m);
-    var hgt = Math.max(halfV / t, halfU / (t * w / h), 12);
-    var c = offsetPoint(0, 0, heading, (v0 + v1) / 2, (u0 + u1) / 2);
+    var hgt = Math.max(halfV / t * h / (h - (top || 0)), halfU / (t * w / h), 12);
+    var c = offsetPoint(0, 0, heading, (v0 + v1) / 2 + (top || 0) * hgt * t / h, (u0 + u1) / 2);
     return camera(c.x, hgt, c.z, -90 * DEG, vf, w, h, heading);
   }
   // When the Game's camera cuts to the landing: after the apex, once the ball has come down

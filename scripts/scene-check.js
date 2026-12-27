@@ -1,0 +1,184 @@
+#!/usr/bin/env node
+// Checks the Game tab in 3D (js/scene.js, js/club.js) in a real browser, start to finish: a hole's flyover,
+// the view he aims from, the map, turning, a swing's clip, the shot and the next spot, on a phone upright
+// and sideways and on a computer; a graphics card taken away in the middle; and a phone kept on, or put
+// back to, the simple drawing. This machine draws in software, which the page turns down by itself, so
+// window.GOLF_3D = 'software' lets it; and the page's clock only moves when it's told to, so how slowly a
+// picture comes doesn't matter.
+//
+//   node scripts/scene-check.js [phone] [sideways] [computer] [lost] [simple]     (all of them, side by side, by default)
+//   PORT=8898 ...    a port of its own            SHOTS=DIR ...    keep the pictures there
+//
+// Needs Playwright with Chromium (npm root -g has it here).
+'use strict';
+const { spawn } = require('child_process');
+const path = require('path');
+let chromium;
+try { ({ chromium } = require('playwright')); } catch (e) { ({ chromium } = require(path.join(require('child_process').execSync('npm root -g').toString().trim(), 'playwright'))); }
+const ROOT = path.join(__dirname, '..'), PORT = +(process.env.PORT || 8898), SHOTS = process.env.SHOTS || '';
+
+let failed = 0, passed = 0;
+const t0 = Date.now(), lines = [];
+function ok(cond, name, msg, extra) {
+  if (cond) passed++; else failed++;
+  lines.push(`  ${cond ? '✓' : '✗'} ${name}: ${msg}${cond || extra === undefined ? '' : ` (${typeof extra === 'string' ? extra : JSON.stringify(extra)})`}`);
+}
+
+async function open(name, o) {
+  const b = await chromium.launch(), errs = [], phone = o.width < 700;
+  const ctx = await b.newContext({ viewport: { width: o.width, height: o.height }, deviceScaleFactor: 1, hasTouch: phone, isMobile: phone, serviceWorkers: 'block' });
+  const pg = await ctx.newPage(), pid = o.player || 'dad';
+  pg.setDefaultTimeout(8000);
+  pg.on('pageerror', (e) => errs.push(e.message));
+  pg.on('console', (m) => { if (/Service Worker registration blocked|willReadFrequently/.test(m.text())) return; if (m.type() === 'error' || (m.type() === 'warning' && !/GPU stall|GL Driver/.test(m.text()))) errs.push(m.text().slice(0, 300)); });
+  await pg.addInitScript(({ pid, last, first, can }) => {
+    if (can) window.GOLF_3D = 'software';
+    if (!localStorage.getItem('seeded')) {
+      localStorage.setItem('seeded', '1');
+      Object.keys(first).forEach((k) => localStorage.setItem('golfTracker.v3.' + k, JSON.stringify(first[k])));
+      localStorage.setItem('golfTracker.v3.' + pid + '.game', JSON.stringify({ last }));
+    }
+    let now = 200000, id = 0;
+    const q = new Map();
+    performance.now = () => now;
+    window.requestAnimationFrame = (f) => { q.set(++id, f); return id; };
+    window.cancelAnimationFrame = (i) => q.delete(i);
+    window.__step = (ms, n) => { for (let k = 0; k < n; k++) { now += ms; const r = [...q.values()]; q.clear(); r.forEach((f) => f(now)); } };
+    let SC;
+    // (moving pictures drawn small, and never given up on)
+    Object.defineProperty(window, 'GolfScene', { configurable: true, get: () => SC, set: (v) => { SC = v; v.pacer = () => ({ k: 0.5, fine: 0.6, poor: false, begin() { return this; }, took() { return this; } }); } });
+  }, { pid, first: o.first || {}, can: o.can !== false, last: { course: o.course || 'harding-park', tee: 'white', holes: 'one', one: o.hole || 1, mode: 'swing', v: 2 } });
+  await pg.goto(`http://localhost:${PORT}/?player=${pid}#game`, { waitUntil: 'load' });
+  await pg.waitForSelector('[data-action="gm-start"]');
+  const me = { pg, errs };
+  me.click = (q) => pg.evaluate((s) => { const e = document.querySelector(s); if (e) e.click(); return !!e; }, q);
+  me.run = (frames, ms) => pg.evaluate(([n, ms]) => window.__step(ms, n), [frames, ms || 120]);   // (a film moves on at most 50 ms a frame)
+  me.label = () => pg.evaluate(() => { const c = document.querySelector('.gm-canvas'); return c ? c.getAttribute('aria-label') : ''; });
+  me.phase = async () => { const l = await me.label(); return /^Your swing/.test(l) ? 'clip' : /^The shot from|^Where the ball/.test(l) ? 'flight' : /a look along/.test(l) ? 'intro' : 'rest'; };
+  me.game = () => pg.evaluate(() => { const g = document.querySelector('#game'), c = document.querySelector('.gm-canvas').getBoundingClientRect(), s = document.querySelector('.gm-status'), p = document.querySelector('.gm-pad-c'), r = p && p.getBoundingClientRect(); return { cls: g.className, w: Math.round(c.width), h: Math.round(c.height), over: document.documentElement.scrollWidth > window.innerWidth, status: s ? s.textContent : '', pad: r ? [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] : null, stage: [Math.round(c.left), Math.round(c.top)] }; });
+  // The average colour of a patch of the picture (u, v: its middle, 0 to 1 across and down).
+  me.patch = (u, v, r) => pg.evaluate(([u, v, r]) => { const c = document.querySelector('.gm-canvas'), n = Math.max(2, Math.round(c.width * r)), d = c.getContext('2d').getImageData(Math.round(c.width * u - n / 2), Math.round(c.height * v - n / 2), n, n).data, s = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) { s[0] += d[i]; s[1] += d[i + 1]; s[2] += d[i + 2]; } return s.map((x) => Math.round(x / (d.length / 4))); }, [u, v, r]);
+  me.shot = async (what) => { if (SHOTS) await pg.screenshot({ path: path.join(SHOTS, `${name}-${what}.png`), animations: 'disabled', timeout: 60000 }); };
+  me.start = async () => { await me.click('[data-action="gm-start"]'); await pg.waitForSelector('#game', { timeout: 60000 }); await pg.waitForTimeout(80); };
+  me.skip = () => me.click('.gm-skip:not([hidden])');
+  // A swing on the pad: down 100 px in 0.75 s and up through the ball in 0.25 s (the page's own events, timed for real).
+  me.swing = async () => {
+    const r = await pg.evaluate(() => { const e = document.querySelector('.gm-pad-c'); let q = e.getBoundingClientRect(); if (q.top < 0 || q.bottom > window.innerHeight) { e.scrollIntoView({ block: 'center' }); q = e.getBoundingClientRect(); } return [q.left, q.top, q.width]; }), x = r[0] + r[2] / 2, y = r[1] + 54;
+    await pg.mouse.move(x, y); await pg.mouse.down();
+    for (let k = 1; k <= 14; k++) { await pg.mouse.move(x, y + 100 * k / 14); await pg.waitForTimeout(53); }
+    for (let k = 1; k <= 6; k++) { await pg.mouse.move(x, y + 100 - 130 * k / 6); await pg.waitForTimeout(41); }
+    await pg.mouse.up(); await pg.waitForTimeout(60);
+  };
+  me.strokes = () => pg.evaluate((id) => { const st = JSON.parse(localStorage.getItem('golfTracker.v3.' + id + '.game')), r = st.round || (st.history || [])[0], c = r && r.cards && r.cards[r.idx]; return c ? c.strokes : -1; }, pid);
+  me.gfx = () => pg.evaluate(() => localStorage.getItem('golfTracker.v3.graphics'));
+  me.close = async () => { ok(!errs.length, name, 'nothing went wrong on the page', errs.slice(0, 3)); await b.close(); };
+  return me;
+}
+// the sky, or a cloud in it
+const blue = (c) => c[2] >= c[0] - 3 && c[2] > c[1] - 4 && c[2] > 110, green = (c) => c[1] > c[0] && c[1] > c[2] + 12;
+
+// A hole from its flyover to the second shot.
+async function hole(name, o) {
+  const g = await open(name, o);
+  try {
+    await g.start();
+    ok(await g.phase() === 'intro', name, 'the hole opens with a flight down it');
+    await g.run(9, 50); await g.shot('fly');
+    ok(blue(await g.patch(0.5, 0.06, 0.1)), name, 'under a blue sky', await g.patch(0.5, 0.06, 0.1));
+    await g.skip(); await g.run(6);
+    const info = await g.game();
+    ok(await g.phase() === 'rest' && /from behind the ball/.test(await g.label()), name, 'then the view from behind the ball', await g.label());
+    ok(/\bd3\b/.test(info.cls) && !info.over && /yds to the pin/.test(info.status) && o.wants(info), name, `laid out for this screen (${info.w} × ${info.h})`, info);
+    const sky = await g.patch(0.62, 0.1, 0.06), grass = await g.patch(0.3, 0.66, 0.08);
+    ok(blue(sky) && green(grass), name, 'sky above, grass below', { sky, grass });
+    await g.shot('aim');
+    // the map, a spot picked on it, and back
+    ok(await g.click('.gm-look:not([hidden])'), name, 'the little map opens the big one');
+    await g.run(4);
+    ok(/from above/.test(await g.label()) && green(await g.patch(0.5, 0.5, 0.2)), name, 'the hole from above', await g.label());
+    const was = await g.label(), c = await g.game();
+    await g.pg.mouse.click(c.stage[0] + c.w * 0.42, c.stage[1] + c.h * 0.45); await g.run(3);
+    ok(await g.label() !== was, name, 'a tap on it moves the aim', await g.label());
+    await g.shot('map');
+    await g.click('.gm-look:not([hidden])'); await g.run(8);
+    ok(/from behind the ball/.test(await g.label()), name, 'and back behind the ball');
+    // the swing, its clip, the shot
+    await g.swing();
+    await g.run(6, 50);
+    ok(await g.phase() === 'clip' && await g.strokes() === 1, name, 'a swing on the pad plays its close-up', await g.label());
+    ok(green(await g.patch(0.5, 0.85, 0.3)), name, 'in the grass', await g.patch(0.5, 0.85, 0.3));
+    await g.shot('clip');
+    await g.skip(); await g.run(2, 50);
+    ok(await g.phase() === 'flight', name, 'then the shot in the air', await g.label());
+    await g.run(14, 50); await g.shot('air');
+    ok(!info.over && blue(await g.patch(0.9, 0.05, 0.06)), name, 'followed under the sky', await g.patch(0.9, 0.05, 0.06));
+    await g.skip(); await g.run(3); await g.pg.waitForTimeout(500); await g.run(6);
+    const s = (await g.game()).status;
+    ok(await g.phase() === 'rest' && /Shot [23]/.test(s), name, 'and on to the next shot', s);
+    ok(await g.gfx() === null, name, 'nothing’s left behind to say 3D shut the page');
+    await g.shot('next');
+  } catch (e) { ok(false, name, 'finished', e.message.split('\n')[0]); }
+  await g.close();
+}
+
+const CHECKS = {
+  phone: () => hole('phone', { player: 'dad', course: 'harding-park', hole: 1, width: 390, height: 844, wants: (i) => i.w === 390 && i.h > 540 && i.pad && i.pad[1] > i.stage[1] && i.pad[1] + i.pad[3] <= i.stage[1] + i.h + 2 }),
+  sideways: () => hole('sideways', { player: 'brother', course: 'edgewood-tahoe', hole: 4, width: 844, height: 390, wants: (i) => /\bside\b/.test(i.cls) && i.pad && i.pad[0] >= i.stage[0] + i.w - 2 && i.h < 390 }),
+  computer: () => hole('computer', { player: 'matthew', course: 'harding-park', hole: 9, width: 1280, height: 900, wants: (i) => i.w > 600 && i.h > 400 }),
+  // The graphics card is taken away from the page, as a phone does with one left in the background.
+  lost: async () => {
+    const name = 'lost', g = await open(name, { player: 'dad', course: 'harding-park', hole: 5, width: 390, height: 700 });
+    try {
+      await g.start(); await g.skip(); await g.run(5);
+      await g.pg.evaluate(async () => { GolfScene.renderer().gl.getExtension('WEBGL_lose_context').loseContext(); await new Promise((f) => setTimeout(f, 200)); });
+      await g.run(4);
+      ok(/\bd3\b/.test((await g.game()).cls) && green(await g.patch(0.3, 0.66, 0.08)), name, 'a graphics card taken away is asked for again, and the hole’s drawn again', await g.patch(0.3, 0.66, 0.08));
+      // and again and again: then the flat drawing carries on with the round
+      await g.pg.evaluate(() => { const make = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k) { return /webgl/.test(k) ? null : make.apply(this, arguments); }; GolfScene.renderer().gl.getExtension('WEBGL_lose_context').loseContext(); });
+      await g.pg.waitForTimeout(200); await g.click('[data-action="gm-nudge"][data-d="1"]'); await g.run(4);
+      const info = await g.game();
+      ok(!/\bd3\b/.test(info.cls) && /from above/.test(await g.label()) && green(await g.patch(0.5, 0.5, 0.2)), name, 'with none to be had, the round goes on with the simple drawing', info);
+      g.errs.splice(0, g.errs.length, ...g.errs.filter((e) => !/goes flat|WebGL|context/i.test(e)));
+      await g.shot('flat');
+    } catch (e) { ok(false, name, 'finished', e.message.split('\n')[0]); }
+    await g.close();
+  },
+  // A phone that 3D shut the page on, one told to keep it simple, and one that can't.
+  simple: async () => {
+    const name = 'simple', g = await open(name, { player: 'dad', course: 'harding-park', hole: 1, width: 390, height: 844, first: { graphics: 'trying' } });
+    try {
+      const box = () => g.pg.evaluate(() => { const e = document.querySelector('[data-change="gm-simple"]'); return e ? [e.checked, /too much for this phone/.test(document.querySelector('.gm-setup').textContent)] : null; });
+      ok(JSON.stringify([await box(), await g.gfx()]) === '[[true,true],"\\"closed\\""]', name, 'a phone it shut the page on is back to the simple drawing, and told so', [await box(), await g.gfx()]);
+      await g.start(); await g.skip(); await g.run(4);
+      ok(!/\bd3\b/.test((await g.game()).cls) && /from above/.test(await g.label()), name, 'and plays from above', await g.label());
+    } catch (e) { ok(false, name, 'finished', e.message.split('\n')[0]); }
+    await g.close();
+    const h = await open(name, { player: 'dad', course: 'harding-park', hole: 1, width: 390, height: 844 });
+    try {
+      await h.pg.click('.gm-check:has([data-change="gm-simple"])');
+      ok(await h.gfx() === '"simple"', name, 'ticking the box keeps it simple', await h.gfx());
+      ok(/Tap the map to aim/.test(await h.pg.textContent('.gm-how')), name, 'and the words match');
+      await h.pg.click('.gm-check:has([data-change="gm-simple"])');
+      ok(await h.gfx() === null && /You stand behind the ball/.test(await h.pg.textContent('.gm-how')), name, 'unticking it brings 3D back', await h.gfx());
+    } catch (e) { ok(false, name, 'finished', e.message.split('\n')[0]); }
+    await h.close();
+    const n = await open(name, { player: 'dad', course: 'harding-park', hole: 1, width: 390, height: 844, can: false });
+    try {
+      ok(await n.pg.evaluate(() => !document.querySelector('[data-change="gm-simple"]')), name, 'a phone that can’t draw 3D isn’t asked');
+      await n.start(); await n.skip(); await n.run(4);
+      ok(!/\bd3\b/.test((await n.game()).cls) && green(await n.patch(0.5, 0.5, 0.2)), name, 'and has the simple drawing');
+    } catch (e) { ok(false, name, 'finished', e.message.split('\n')[0]); }
+    await n.close();
+  }
+};
+
+(async () => {
+  const want = process.argv.slice(2).filter((n) => CHECKS[n]), names = want.length ? want : Object.keys(CHECKS);
+  const srv = spawn('python3', ['-m', 'http.server', String(PORT)], { cwd: ROOT, stdio: 'ignore' });
+  await new Promise((r) => setTimeout(r, 700));
+  try { await Promise.all(names.map((n) => CHECKS[n]())); } finally { srv.kill(); }
+  console.log('The Game tab in 3D');
+  names.forEach((n) => lines.filter((l) => l.startsWith(`  ✓ ${n}:`) || l.startsWith(`  ✗ ${n}:`)).forEach((l) => console.log(l)));
+  console.log(`\n${passed} passed, ${failed} failed (${Math.round((Date.now() - t0) / 1000)} s)`);
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

@@ -5300,9 +5300,10 @@
   // strike) and flies the ball by the ball-flight laws from his own clubs' face, path,
   // distances and scatter (GolfGame.swingShot). The swing meter: three taps, and the
   // timing picks one of his real range shots (GolfGame.pickShot). From the range, he
-  // types in the shot he just hit. The canvas shows the hole
-  // from above for aiming (tap it to aim), then the shot from behind the ball as it
-  // flies. Each stroke is saved as it's hit, so a reload carries on where he was.
+  // types in the shot he just hit. Where the phone can draw the course in 3D (js/scene.js) the
+  // canvas shows it from behind the ball, facing his aim, with a little map in the corner, and
+  // follows the shot as television does; otherwise it shows the hole from above for aiming, then the
+  // shot from behind the ball. Each stroke is saved as it's hit, so a reload carries on where he was.
   // Rounds are saved on this phone, for each player.
   const GM = window.GolfGame, COURSES = window.GolfCourses, GC = window.GolfClub;
   const GM_HOLD = 1.1;      // seconds a finished shot stays on screen before the map comes back
@@ -5401,7 +5402,7 @@
     if (tgShowing) { renderTogether(el, t, m); return; }
     if (!round || ui.game.setup) { el.innerHTML = gmSetupHtml(st, pools, round); gpMount(); tgFetchAll(); return; }
     if (round.cards.every((c) => c.done)) { el.innerHTML = gmOverHtml(round); return; }
-    if (!COURSES.loaded(round.course)) { gmLoadCourse(el, round.course); return; }
+    if (!COURSES.loaded(round.course) || s3Waiting(round.course)) { gmLoadCourse(el, round.course); return; }
     el.innerHTML = gmPlayHtml(round);
     gmMount(st, round, pools);
   }
@@ -5417,7 +5418,11 @@
     const c = gmCourse(id), tok = ++gmLoadTok, who = playerId, back = '<button class="btn ghost" data-action="gm-new">Back</button>';
     const mine = () => tok === gmLoadTok && who === playerId && ui.tab === 'game' && !gm && !ui.game.setup;
     el.innerHTML = `<div class="card"><p class="note">Loading ${esc(c.name)}…</p><div class="row-actions">${back}</div></div>`;
-    COURSES.load(id).then(() => {
+    COURSES.load(id).then((course) => {
+      const n = $('.note', el);
+      if (mine() && n && s3Waiting(id)) n.textContent = `Getting ${c.name} ready…`;
+      return s3Prepare(course);
+    }).then(() => {
       if (!mine()) return;
       renderGame();
       if (gmScrollOnLoad && gm) gmScrollTop();
@@ -5434,8 +5439,76 @@
     if (!COURSES) return;
     const st = gmState(), last = st.last && COURSES.get(st.last.course) ? st.last.course : COURSES.list[0].id;
     const tm = tgState().match;
-    [st.round && st.round.course, tm && tm.course, last].forEach((id) => { if (id && COURSES.get(id)) COURSES.prefetch(id); });
+    [st.round && st.round.course, tm && tm.course, last].forEach((id) => { if (id && COURSES.get(id)) { COURSES.prefetch(id); if (s3On()) COURSES.sky(id); } });
   }
+
+  // ----- The course in 3D -----
+  // js/scene.js draws any view of a hole as it looks from there: the real ground, mown grass, sand and
+  // water, the trees and their shadows, and the hills beyond. A course's world is put together once a
+  // visit (s3Prepare, nearly all of it in a worker); then one renderer draws each picture, which a stage
+  // copies onto its own canvas before drawing the ball, the aim and the words over it. A phone that
+  // can't draw WebGL 2 on a graphics card keeps the flat drawing (js/flight.js), and one too slow to
+  // move the pictures smoothly (SC.pacer) gets still ones (s3.still).
+  const SC = window.GolfScene;
+  const s3 = { off: !SC, still: false, worlds: new Map(), making: new Map(), pace: null, mark: null };
+  // This phone's graphics (LS.graphics): nothing for 3D, 'simple' for the flat drawing (his own choice,
+  // before a round), or 'closed' when 3D shut the page here, as a phone short of memory does before opening
+  // it again by itself. It's found out from a mark, 'trying', that's down while 3D starts up and while its
+  // first shot is in the air: one still there when the page opens was never taken up.
+  const GFX_KEY = LS + '.graphics';
+  if (loadJSON(GFX_KEY) === 'trying') saveJSON(GFX_KEY, 'closed');
+  function s3Simple() { const g = loadJSON(GFX_KEY); return g === 'simple' || g === 'closed' ? g : ''; }
+  function s3Mark(what) {
+    if (what === s3.mark) return;
+    s3.mark = what;
+    try { if (what) saveJSON(GFX_KEY, 'trying'); else if (loadJSON(GFX_KEY) === 'trying') localStorage.removeItem(GFX_KEY); } catch (e) { /* no storage: no mark */ }
+  }
+  window.addEventListener('pagehide', () => s3Mark(null));   // (he's leaving: not a page that shut itself)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) s3Mark(null); });
+  function s3Can() { return !s3.off && SC.supported(); }
+  function s3On() { return s3Can() && !s3Simple(); }
+  function s3Waiting(id) { return s3On() && !s3.worlds.has(id); }
+  function s3Prepare(course) {
+    if (!s3Waiting(course.id)) return Promise.resolve(s3On());
+    if (!s3.making.has(course.id)) {
+      s3Mark('start');
+      s3.making.set(course.id, COURSES.sky(course.id).then((c) => SC.skyLand(c.sky)).catch(() => null)   // (the hills are only for looks)
+        .then(() => Promise.all([SC.make(course, GM.groundOf(course), GM.madeBoxes(course)), SC.ready()]))
+        .then(([W, S]) => {
+          if (s3.worlds.size > 1) s3.worlds.delete(s3.worlds.keys().next().value);
+          s3.worlds.set(course.id, W);
+          S.world(W);
+          return true;
+        }).catch((e) => { s3.off = true; s3Mark(null); console.warn('The course stays flat: ' + e.message); return false; })
+        .then((ok) => { s3.making.delete(course.id); return ok; }));
+    }
+    return s3.making.get(course.id);
+  }
+  function s3Pace() { return s3.pace || (s3.pace = SC.pacer(Math.min(2, window.devicePixelRatio || 1))); }
+  // A hole in its course's world: what SC.draw needs for it, and the ground's height at a spot.
+  function s3Hole(H, course) {
+    const W = s3On() ? s3.worlds.get(course.id) : null;
+    return W ? { W, hv: SC.holeOf(H, course, W.maps), yAt: W.maps.yAt } : null;
+  }
+  // One view of a hole (g: s3Hole's), on the renderer's canvas to copy from at once; null when it can't be
+  // drawn. A phone may take the graphics card away from a page left in the background, so it tries again once.
+  function s3Draw(g, cam, o) {
+    for (let go = 0; go < 2 && !s3.off; go++) {
+      const S = SC.renderer();
+      if (!S) break;
+      try {
+        S.world(g.W);
+        S.draw(Object.assign({ cam, k: 1 }, g.hv, o));
+        if (!S.gl.isContextLost()) { if (s3.mark === 'start') s3Mark(null); return S.cv; }
+      } catch (e) { if (!S.gl.isContextLost()) { console.warn('The course goes flat: ' + e.message); break; } }
+      S.lost = true;
+    }
+    s3.off = true;
+    s3Mark(null);
+    return null;
+  }
+  // GolfFlight's cameras stand over level ground at 0: one put over the real ground at a spot y yds up.
+  function s3Lift(cam, g, y) { return g ? FL.camera(cam.x, Math.max(cam.y + y, g.yAt(cam.x, cam.z) + 1.5), cam.z, cam.pitch, cam.vfov, cam.w, cam.h, cam.yaw) : cam; }
 
   // ----- Before a round: the course, tees, holes and how shots are played -----
   function gmChip(k, v, label, cur) {
@@ -5464,7 +5537,7 @@
           ${charted.length ? `<li>${allChart ? 'Every club plays its numbers from your yardage chart' : `Clubs on your yardage chart (${esc(charted.join(', '))}) play its numbers`} until a range session from ${esc(C.fmtDate(data.yardageChart.date, { short: true }))} on has them. Your swing still sends them left or right, and a badly timed one is a mis-hit.</li>` : ''}
           <li><strong>Real swing:</strong> put your thumb on the ball, drag down for the backswing, then swipe up through the ball. A gold ring rises at the pace of a perfect tempo: 3 : 1, back to down.</li>
           <li>Quick from the top shuts the face, so it starts ${lefty ? 'right' : 'left'}; slow leaves it open, so it starts ${lefty ? 'left' : 'right'}. Swipe up and to the ${lefty ? 'left' : 'right'} for a draw, up and to the ${lefty ? 'right' : 'left'} for a fade.</li>
-          <li>Tap the map to aim. The oval shows where most of your shots with that club finish.</li>
+          <li>${s3On() ? 'You stand behind the ball. Drag the view sideways to turn, tap where you want to aim, or open the little map to pick a spot' : 'Tap the map to aim'}. The oval shows where most of your shots with that club finish.</li>
           <li>At the range? Choose <strong>From the range</strong> and type in each shot from the screen to play the hole live. ${lvCan() ? 'On a Mac with the iPad mirrored to it, the page can read each shot off the Rapsodo screen by itself.' : ''}</li>
         </ul>
         <div class="field"><span class="label" id="gmTeeL">Tees</span><div class="chips" role="group" aria-labelledby="gmTeeL">${course.tees.map((x) => gmChip('tee', x.id, `${esc(x.name)} · ${x.yds.toLocaleString('en-US')} yds`, set.tee)).join('')}</div></div>
@@ -5477,6 +5550,8 @@
             : `A swing like a real one: your tempo sets the clubface and the way you swipe sets the path, so you see what starts a ball left or right and what curves it. ${plays}${charted.length ? '' : ', with your usual shape'}: ${esc(clubs.join(', '))}.`}</p></div>
         ${live ? '' : `<label class="gm-check"><input type="checkbox" data-change="gm-easy"${set.easy ? ' checked' : ''}> Easy: more room for error</label>
         <label class="gm-check"><input type="checkbox" data-change="gm-hand"${lefty ? ' checked' : ''}> I play left-handed</label>`}
+        ${s3Can() ? `<label class="gm-check"><input type="checkbox" data-change="gm-simple"${s3Simple() ? ' checked' : ''}> Simple graphics: for a phone that’s slow or gets hot</label>
+        ${s3Simple() === 'closed' ? '<p class="hint">The 3D course was too much for this phone last time and closed the page, so the holes are drawn simply here. Untick the box to try 3D again.</p>' : ''}` : ''}
         <div class="row-actions"><button class="btn block primary" data-action="gm-start">${icon('flag')}<span>Tee off</span></button></div>
         <p class="gm-src">Pars and yardages come from the course scorecard, and the holes from OpenStreetMap’s map of the course: its fairways, greens, tee boxes and bunkers, ${esc(course.water)} and the boundary. The trees are placed between the holes. The most a hole can cost is double par.</p>
         ${GM_MAP_CREDIT}
@@ -5580,6 +5655,11 @@
     }
     if (!canvas.dataset.on) { canvas.dataset.on = '1'; canvas.addEventListener('click', gpTap); }
     gpDraw(box, set, course);
+    // the same map in 3D, once the course's world is together (so a round on it starts at once, too)
+    if (s3Waiting(course.id)) {
+      const who = playerId, mine = () => who === playerId && ui.tab === 'game' && $('#gpBox .gp') === box;
+      setTimeout(() => { if (mine()) s3Prepare(course).then((ok) => { if (ok && mine()) gpMount(); }); }, 500);
+    }
   }
   function gpResize() { if ($('#gpBox .gp-canvas')) gpMount(); }
   // The hole from above, out past the farthest shot he has with any club (or just past the
@@ -5598,7 +5678,8 @@
     bg.height = Math.round(h * dpr);
     const b = bg.getContext('2d');
     b.setTransform(dpr, 0, 0, dpr, 0, 0);
-    FL.drawHole(b, cam, H, null, {});
+    const g3 = s3Hole(H, course), img = g3 && s3Draw(g3, cam, { k: dpr, flat: true });
+    if (img) b.drawImage(img, 0, 0, w, h); else FL.drawHole(b, cam, H, null, {});
     return { k, H, cam, bg, w, h, dpr, green: { x: H.green.x, z: H.green.z }, plans: new Map() };
   }
   // Where about two of every three solid shots finish: an oval round their middle, 1.5 standard
@@ -5726,7 +5807,7 @@
     const pools = gmPools(), n = gpHoleOf(course), def = course.holes.find((h) => h.n === n), club = gpClubOf(pools, course, n, set.tee), pool = pools[club];
     const w = Math.max(240, Math.floor(canvas.parentElement.getBoundingClientRect().width));
     const h = Math.round(Math.min(480, Math.max(280, w), Math.max(220, (window.innerHeight || 800) * 0.7)));
-    const dpr = Math.min(2, window.devicePixelRatio || 1), k = [playerId, course.id, set.tee, n, w, h, dpr, Object.keys(pools).map((c) => c + ':' + (pools[c].ranked || []).length + '/' + (pools[c].mis || []).length).join()].join('|');
+    const dpr = Math.min(2, window.devicePixelRatio || 1), k = [playerId, course.id, set.tee, n, w, h, dpr, s3.worlds.has(course.id) && !s3.off, Object.keys(pools).map((c) => c + ':' + (pools[c].ranked || []).length + '/' + (pools[c].mis || []).length).join()].join('|');
     if (!gp || gp.k !== k) gp = gpHole(k, course, n, set.tee, pools, w, h, dpr);
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
@@ -5785,8 +5866,9 @@
         <p class="gm-note">${esc(def ? def.note : '')}</p>
       </div>
       <div class="card game" id="game">
-        <div class="gm-stage"><canvas class="gm-canvas" role="img" aria-label="The hole from above"></canvas>
+        <div class="gm-stage"><canvas class="gm-canvas" role="img" aria-label="The hole"></canvas>
           <div class="gm-cap" aria-live="polite" hidden></div>
+          <button type="button" class="gm-look" data-action="gm-look" hidden><canvas class="gm-mini" width="168" height="208" aria-hidden="true"></canvas><span>Map</span></button>
           <button type="button" class="gm-skip" data-action="gm-skip" hidden>Skip ▸▸</button></div>
         <p class="gm-status" aria-live="polite"></p>
         <div class="gm-hit"></div>
@@ -5833,35 +5915,71 @@
     if (round.mode === 'meter' && !(round.v2 >= 2)) round.mode = 'swing';
     round.v2 = 2;
     if (!GM_MODE_OK[round.mode] || (round.mode !== 'live' && !Object.keys(pools).length)) round.mode = 'live';
-    gm = { st, round, card, course, H, pin, pools, who: who || null, box, canvas, ctx, phase: 'aim', aim: null, club: null, busy: false, raf: 0, meter: null, meterEl: null, pad: null, lastSwing: null, bgs: new Map() };
+    gm = { st, round, card, course, H, pin, pools, who: who || null, box, canvas, ctx, phase: 'aim', aim: null, club: null, busy: false, raf: 0, meter: null, meterEl: null, pad: null, lastSwing: null, bgs: new Map(), g3: s3Hole(H, course) };
     if (!card.done && !round.ball) round.ball = { x: H.start.x, z: H.start.z, lie: 'tee' };
     gm.ball = round.ball || { x: pin.x, z: pin.z, lie: 'green' };
-    gmSize();
+    if (card.done) { gm.phase = 'holed'; gm.ballHidden = true; }
+    gmLayout();
     canvas.addEventListener('click', gmCanvasTap);
-    if (card.done) { gm.phase = 'holed'; gm.ballHidden = true; gmView(); gmControls(); gmDraw(); return; }
-    gmNewSpot();
+    gmDragOn(canvas);
+    if (card.done) { gmView(); gmControls(); gmDraw(); return; }
     // In a game together the hole's flyover plays once, for the first to play it.
-    if (!card.strokes && !card.intro && !(who && who.seen) && !REDUCED) gmIntro();
+    const intro = !card.strokes && !card.intro && !(who && who.seen) && !REDUCED;
+    gm.quiet = intro;   // the view waits for the flyover to finish
+    gmNewSpot();
+    gm.quiet = false;
+    if (intro) gmIntro();
   }
   function gmStop() {
     if (!gm) return;
     if (gm.raf) cancelAnimationFrame(gm.raf);
+    if (gm.live) cancelAnimationFrame(gm.live);
     if (gm.meter && gm.meter.raf) cancelAnimationFrame(gm.meter.raf);
     if (gm.pad && gm.pad.raf) cancelAnimationFrame(gm.pad.raf);
+    if (s3.mark === 'shot') s3Mark(null);
     gm = null;
   }
+  // How a round is laid out. Flat, the map sits in its card with the pad, the meter or the range form
+  // under it. In 3D the picture is the game: it runs from edge to edge, with the hole and the distance on
+  // it, and with the swing pad (gm.tall) it's as tall as the screen allows, because the pad is laid over
+  // its lower part (gm.over): the ball he swings at is the one in the picture. On its map from above he
+  // only picks a spot. A phone held sideways hasn't the height, so the pad (or the meter) goes beside
+  // the picture (gm.side), and both stay on the screen.
+  function gmUnder() { return window.innerWidth < 360 ? 88 : 64; }   // px kept under a tall picture for the pad's words
+  function gmTall() { return !!gm.g3 && gm.round.mode === 'swing' && gm.phase !== 'holed' && !(gmMo && gmMo.on) && gmRoom() - gmUnder() >= 380; }
+  function gmBeside() { return !!gm.g3 && gm.round.mode !== 'live' && gm.phase !== 'holed' && !(gmMo && gmMo.on) && gmRoom() < 380 && gm.box.clientWidth >= 540; }
+  function gmLayout() {
+    const d3 = !!gm.g3, tall = gmTall(), over = tall && (gm.phase !== 'aim' || gm.st.look !== 'map'), side = !tall && gmBeside(), size = !gm.w || gm.turned || gm.d3 !== d3 || gm.tall !== tall || gm.side !== side;
+    Object.assign(gm, { d3, tall, over, side, turned: false });
+    gm.box.classList.toggle('d3', d3);
+    gm.box.classList.toggle('side', side);
+    $('.gm-hit', gm.box).classList.toggle('over', over);
+    if (size) gmSize();
+    return size;
+  }
+  // The room on the screen: its height with the browser's own bars showing (100svh, so nothing jumps as
+  // they come and go), less the tabs along a phone's bottom.
+  function gmRoom() {
+    let el = $('#gmRoom');
+    if (!el) { el = document.createElement('div'); el.id = 'gmRoom'; el.setAttribute('aria-hidden', 'true'); document.body.appendChild(el); }
+    const nav = $('nav.tabs');
+    return (el.offsetHeight || window.innerHeight || 800) - (nav && getComputedStyle(nav).position === 'fixed' ? nav.offsetHeight : 0);
+  }
   function gmSize() {
-    const w = Math.max(240, Math.floor(gm.canvas.parentElement.getBoundingClientRect().width));
-    // Square up to 520 px, but never taller than 80% of the screen (a phone held sideways).
-    const h = Math.round(Math.min(520, Math.max(280, w), Math.max(220, (window.innerHeight || 800) * 0.8)));
+    const w = Math.max(240, Math.floor(gm.canvas.parentElement.getBoundingClientRect().width)), room = gmRoom(), phone = w < 640;
+    // Flat, square up to 520 px, but never taller than 80% of the screen (a phone held sideways).
+    const h = Math.round(!gm.g3 ? Math.min(520, Math.max(280, w), Math.max(220, (window.innerHeight || 800) * 0.8))
+      : gm.side ? Math.max(240, room) : gm.tall ? Math.min(room - gmUnder(), phone ? 1.5 * w : 0.6 * w + 90) : Math.min(Math.max(280, room - 240), phone ? 1.05 * w : 0.5 * w + 70));
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     gm.canvas.width = Math.round(w * dpr);
     gm.canvas.height = Math.round(h * dpr);
     gm.canvas.style.height = h + 'px';
     gm.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    Object.assign(gm, { w, h, dpr, viewKey: null });
+    Object.assign(gm, { w, h, dpr, viewKey: null, eyeBg: null, covers: null });
     gm.bgs.clear();
   }
+  // How low the ball sits in the picture (SC.behindCam's low): right under the pad's own ball.
+  function gmLow() { return gm.over ? 1 - 2 * (GM_PAD.h - GM_PAD.y0) / gm.h : null; }
   function gmLie() { return gm.ball.lie || 'fairway'; }
   function gmPutting() { return gm.club === 'Putter'; }
   // The clubs he can pick: with the swing meter, the ones he has range shots with;
@@ -5957,6 +6075,8 @@
   }
   // A new spot for the ball (a new hole, or after a shot): pick the club and the view.
   function gmNewSpot() {
+    gmFade();
+    gm.face = null;
     gm.aim = null;
     gm.ballHidden = false;
     gm.rollPos = null;
@@ -5976,36 +6096,62 @@
   function gmClipWarm() {
     clearTimeout(gmWarmT);
     if (!GC || gmClipOff || REDUCED || !gm || gm.club === 'Putter') return;
-    const club = gm.club, lie = gm.ball && gm.ball.lie;
-    gmWarmT = setTimeout(() => { try { if (gm && gm.club === club) GC.prepare(club, gmLoft(club), lie); } catch (e) { /* the clip just won't play */ } }, 400);
+    const club = gm.club;
+    gmWarmT = setTimeout(() => { try { if (gm && gm.club === club) GC.prepare(club, gmLoft(club)); } catch (e) { /* the clip just won't play */ } }, 400);
   }
-  // The map's camera: the hole from the ball to the green, straight down, green at the
-  // top; on the green (or putting from the fringe), close in on the ball and the hole;
-  // and once the hole is over, all of it, with every shot.
+  // ----- The stage: what he sees of the hole -----
+  // In 3D he stands behind the ball facing his aim, the way he'd play it (or sees the hole from above,
+  // if he'd rather: gm-look), putts from behind the ball too, and sees all of it from above once the
+  // hole is over. The flat drawing shows it from above throughout.
+  function gmEye() { return !!gm.g3 && (gm.phase === 'putt' || gm.phase === 'roll' || (gm.phase === 'aim' && gm.st.look !== 'map')); }
+  // Straight down on the hole, from a spot to the green, the green at the top (`top` px down, clear of
+  // what's written there).
+  function gmTopCam(b, w, h, top) {
+    const H = gm.H, green = { x: H.green.x, z: H.green.z }, hd = GM.dist(b, green) > 3 ? GM.headingTo(b, green) : H.green.rot, s0 = GM.toHole(H, b.x, b.z).s;
+    const pts = [b, gm.pin, green, FL.offsetPoint(b.x, b.z, hd, -10, 0)];
+    H.path.forEach((q) => { if (q.s >= s0 - 8 && q.s <= H.L + 24) pts.push(FL.offsetPoint(q.x, q.z, q.h, 0, -30), FL.offsetPoint(q.x, q.z, q.h, 0, 30)); });
+    return FL.fitTop(pts, w, h, hd, 0.03, top);
+  }
+  // The camera in use (gm.cam). From above: the hole from the ball to the green; on the green (or
+  // putting from the fringe), close in on the ball and the hole; and once the hole is over, all of it,
+  // with every shot.
   function gmView() {
+    if (gmEye()) { gmEyeCam(0); return; }
     const H = gm.H, pin = gm.pin, whole = gm.phase === 'holed', b = whole ? H.start : gm.ball;
     const close = !whole && (gm.phase === 'putt' || gm.phase === 'roll');
     const vk = (whole ? 'hole:' : close ? 'putt:' : 'map:') + b.x.toFixed(2) + ',' + b.z.toFixed(2);
-    if (gm.viewKey === vk && gm.mapBg) return;
-    gm.viewKey = vk;
-    let cam;
-    if (close) {
-      const hd = GM.dist(b, pin) > 0.3 ? GM.headingTo(b, pin) : H.green.rot, d = GM.dist(b, pin), pad = Math.max(5, d * 0.3);
-      const pts = [b, pin];
-      [[-pad, -pad], [pad, -pad], [-pad, d + pad], [pad, d + pad]].forEach(([s, a]) => pts.push(FL.offsetPoint(b.x, b.z, hd, a, s)));
-      cam = FL.fitTop(pts, gm.w, gm.h, hd, 0.06);
-    } else {
-      const green = { x: H.green.x, z: H.green.z };
-      const hd = GM.dist(b, green) > 3 ? GM.headingTo(b, green) : H.green.rot, s0 = GM.toHole(H, b.x, b.z).s;
-      const pts = [b, pin, green, FL.offsetPoint(b.x, b.z, hd, -10, 0)];
-      H.path.forEach((q) => { if (q.s >= s0 - 8 && q.s <= H.L + 24) pts.push(FL.offsetPoint(q.x, q.z, q.h, 0, -30), FL.offsetPoint(q.x, q.z, q.h, 0, 30)); });
-      cam = FL.fitTop(pts, gm.w, gm.h, hd, 0.03);
+    if (gm.viewKey !== vk || !gm.mapBg) {
+      gm.viewKey = vk;
+      let cam;
+      if (close) {
+        const hd = GM.dist(b, pin) > 0.3 ? GM.headingTo(b, pin) : H.green.rot, d = GM.dist(b, pin), pad = Math.max(5, d * 0.3);
+        const pts = [b, pin];
+        [[-pad, -pad], [pad, -pad], [-pad, d + pad], [pad, d + pad]].forEach(([s, a]) => pts.push(FL.offsetPoint(b.x, b.z, hd, a, s)));
+        cam = FL.fitTop(pts, gm.w, gm.h, hd, 0.06);
+      } else cam = gmTopCam(b, gm.w, gm.h, gm.g3 && gm.w < 640 ? (whole ? 72 : 104) : 0);
+      gm.mapCam = cam;
+      gm.bgs.clear();
+      gm.mapBg = gmBg(cam, {});
     }
-    gm.mapCam = cam;
-    gm.bgs.clear();
-    gm.mapBg = gmBg(cam, {});
+    gm.cam = gm.mapCam;
   }
-  // The hole drawn once for a camera, so a frame only adds what moves.
+  // The camera behind the ball. It faces the aim, turning to a new one over about a quarter of a second
+  // (gm.face: which way it faces now, and how far off the spot it faces is; dt: s since the last frame).
+  function gmTurn(a) { return ((a % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI) - Math.PI; }
+  function gmFaceOff() { const b = gm.ball, at = gmAimPoint(); return { turn: gm.face ? gmTurn(GM.headingTo(b, at) - gm.face.hd) : 0, d: GM.dist(b, at), hd: GM.headingTo(b, at) }; }
+  function gmEyeCam(dt) {
+    const g = gm.g3, b = gm.ball;
+    if (gm.phase !== 'aim') gm.cam = SC.puttCam(g.yAt, b, gm.pin, gm.w, gm.h, gm.rolled || 0, gmLow());
+    else {
+      const to = gmFaceOff();
+      if (!gm.face || s3.still || REDUCED) gm.face = { hd: to.hd, d: to.d };
+      else if (dt) { const k = 1 - Math.exp(-dt * 11); gm.face = { hd: gm.face.hd + to.turn * k, d: gm.face.d + (to.d - gm.face.d) * k }; }
+      gm.cam = SC.behindCam(g.yAt, b, FL.offsetPoint(b.x, b.z, gm.face.hd, Math.max(2, gm.face.d), 0), gm.w, gm.h, gmLow());
+    }
+    gm.cam.gy = g.yAt;
+  }
+  // The hole drawn once for a camera, so a frame only adds what moves: in 3D (level, for the map from
+  // above, or opts.o3 as SC.draw takes it), or flat.
   function gmBg(cam, opts) {
     let bg = gm.bgs.get(cam);
     if (!bg) {
@@ -6014,26 +6160,59 @@
       bg.height = gm.canvas.height;
       const b = bg.getContext('2d');
       b.setTransform(gm.dpr, 0, 0, gm.dpr, 0, 0);
-      FL.drawHole(b, cam, gm.H, gm.pin, opts);
+      const img = gm.g3 && s3Draw(gm.g3, cam, Object.assign({ k: gm.dpr, pin: gm.pin }, opts.o3 || { flat: true, flag: false }));
+      if (img) b.drawImage(img, 0, 0, gm.w, gm.h);
+      else { if (gm.g3) gm.g3 = null; FL.drawHole(b, cam, gm.H, gm.pin, opts); }
       gm.bgs.set(cam, bg);
     }
     return bg;
   }
+  // The picture from behind the ball: on the renderer's own canvas, to copy at once, or, on a phone that
+  // shows stills, a copy kept while the camera stays put. A resting picture is drawn as sharp as the
+  // screen, one that's moving as sharply as keeps up (s3Pace).
+  function gmEyeBg() {
+    const cam = gm.cam, key = [cam.x, cam.y, cam.z, cam.yaw, cam.pitch].map((v) => v.toFixed(3)).join();
+    if (s3.still && gm.eyeBg && gm.eyeBg.key === key) return gm.eyeBg.bg;
+    const p = s3Pace(), quick = gm.phase === 'roll' || gm.fast, img = s3Draw(gm.g3, cam, { k: s3.still ? gm.dpr : quick ? p.k : Math.min(gm.dpr, p.k * 1.5), fine: quick ? p.fine : 1, pin: gm.pin, hole: GM.dist(cam, gm.pin) < 60, skip: SC.inTheWay(cam, gm.ball, 3), t: performance.now() / 1000 });
+    if (!img || !s3.still) return img;
+    const bg = document.createElement('canvas');
+    bg.width = gm.canvas.width;
+    bg.height = gm.canvas.height;
+    bg.getContext('2d').drawImage(img, 0, 0, bg.width, bg.height);
+    gm.eyeBg = { key, bg };
+    return bg;
+  }
 
-  // ----- The map: the ball, this hole's shots so far, the aim and where shots finish -----
+  // ----- What's drawn over it: the ball, this hole's shots so far, the aim and where shots finish -----
+  // A spot on the ground, on the picture: level from above, or on the real ground (cam.gy).
+  function gmAt(cam, x, z) { return FL.project(cam, x, cam.gy ? cam.gy(x, z) + 0.03 : 0, z); }
   function gmPathOnMap(ctx, cam, pts, color, width, dash) {
-    const scr = pts.map((p) => FL.project(cam, p[0], 0, p[1])).filter(Boolean);
-    if (scr.length < 2) return;
+    let runs = [];
+    if (!cam.gy) runs = [pts.map((p) => gmAt(cam, p[0], p[1])).filter(Boolean)];
+    else {   // laid over the real ground, and broken where a rise hides it
+      let run = [];
+      pts.slice(1).forEach((q, i) => {
+        const p = pts[i], n = Math.max(2, Math.min(48, Math.round(Math.hypot(q[0] - p[0], q[1] - p[1]) / 3)));
+        for (let j = i ? 1 : 0; j <= n; j++) {
+          const x = p[0] + (q[0] - p[0]) * j / n, z = p[1] + (q[1] - p[1]) * j / n, o = SC.sees(cam, cam.gy, x, z) ? gmAt(cam, x, z) : null;
+          if (o) run.push(o); else if (run.length) { runs.push(run); run = []; }
+        }
+      });
+      runs.push(run);
+    }
     ctx.setLineDash(dash || []);
     ctx.strokeStyle = color;
     ctx.lineWidth = width;
-    ctx.beginPath();
-    scr.forEach((s, i) => { if (i) ctx.lineTo(s.x, s.y); else ctx.moveTo(s.x, s.y); });
-    ctx.stroke();
+    runs.forEach((scr) => {
+      if (scr.length < 2) return;
+      ctx.beginPath();
+      scr.forEach((o, i) => { if (i) ctx.lineTo(o.x, o.y); else ctx.moveTo(o.x, o.y); });
+      ctx.stroke();
+    });
     ctx.setLineDash([]);
   }
   function gmDot(ctx, cam, x, z, r, fill, edge) {
-    const q = FL.project(cam, x, 0, z);
+    const q = gmAt(cam, x, z);
     if (!q) return null;
     ctx.fillStyle = fill;
     ctx.beginPath();
@@ -6043,7 +6222,7 @@
     return q;
   }
   function gmFlag(ctx, cam, pin) {
-    const q = FL.project(cam, pin.x, 0, pin.z);
+    const q = gmAt(cam, pin.x, pin.z);
     if (!q) return;
     ctx.fillStyle = '#111a15';
     ctx.beginPath(); ctx.arc(q.x, q.y, 3.5, 0, 2 * Math.PI); ctx.fill();
@@ -6056,36 +6235,39 @@
   }
   // Where most of his shots with the club finish: an oval around the aim (1.5 standard
   // deviations each way, about two of every three solid shots), moved by his average
-  // miss, and smaller for a smaller swing.
-  function gmZone(ctx, cam, aim, hd) {
-    const pool = gm.pools[gm.club];
-    if (!pool) return;
-    const lie = gmLie(), f = GM.lieFactor(gm.club, lie), p = GM.powerFor(pool, gmPlays(aim), lie, gmShotType()), k = p * f.dist, sp = pool.spread;
-    const shape = gmShapeAt(aim), c = FL.offsetPoint(aim.x, aim.z, hd, 0, shape ? shape.side : sp.off * k * f.spray);
-    const rx = Math.max(2, 1.5 * sp.offSd * k * f.spray), rz = Math.max(2, 1.5 * sp.lenSd * k), pts = [];
-    for (let i = 0; i < 40; i++) {
-      const a = 2 * Math.PI * i / 40, q = FL.offsetPoint(c.x, c.z, hd, rz * Math.sin(a), rx * Math.cos(a)), s = FL.project(cam, q.x, 0, q.z);
-      if (s) pts.push(s);
+  // miss, and smaller for a smaller swing. Worked out once for each club, shot, spot and aim.
+  function gmZonePts(aim) {
+    const pool = gm.pools[gm.club], b = gm.ball;
+    if (!pool) return [];
+    const key = [gm.club, gmShotType(), gm.round.mode, !!gm.round.easy, gmHand(), aim.x.toFixed(2), aim.z.toFixed(2), b.x.toFixed(2), b.z.toFixed(2)].join('|');
+    if (!gm.zone || gm.zone.key !== key) {
+      const hd = GM.headingTo(b, aim), lie = gmLie(), f = GM.lieFactor(gm.club, lie), p = GM.powerFor(pool, gmPlays(aim), lie, gmShotType()), k = p * f.dist, sp = pool.spread;
+      const shape = gmShapeAt(aim), c = FL.offsetPoint(aim.x, aim.z, hd, 0, shape ? shape.side : sp.off * k * f.spray);
+      const rx = Math.max(2, 1.5 * sp.offSd * k * f.spray), rz = Math.max(2, 1.5 * sp.lenSd * k), pts = [];
+      for (let i = 0; i < 40; i++) { const a = 2 * Math.PI * i / 40; pts.push(FL.offsetPoint(c.x, c.z, hd, rz * Math.sin(a), rx * Math.cos(a))); }
+      gm.zone = { key, pts };
     }
+    return gm.zone.pts;
+  }
+  function gmZone(ctx, cam, aim) {
+    const pts = gmZonePts(aim).map((q) => gmAt(cam, q.x, q.z)).filter(Boolean);
     if (pts.length < 3) return;
     ctx.beginPath();
-    pts.forEach((s, i) => { if (i) ctx.lineTo(s.x, s.y); else ctx.moveTo(s.x, s.y); });
-    ctx.closePath();
+    // from behind the ball a far one is seen nearly edge on, so it's kept tall enough to make out
+    const xs = pts.map((o) => o.x), ys = pts.map((o) => o.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    if (cam.gy && y1 - y0 < 8) ctx.ellipse((x0 + x1) / 2, (y0 + y1) / 2, Math.max(4, (x1 - x0) / 2), 4, 0, 0, 2 * Math.PI);
+    else { pts.forEach((o, i) => { if (i) ctx.lineTo(o.x, o.y); else ctx.moveTo(o.x, o.y); }); ctx.closePath(); }
     ctx.fillStyle = 'rgba(255,255,255,0.2)';
     ctx.fill();
-    ctx.setLineDash([6, 5]);
+    ctx.setLineDash(cam.gy ? [5, 4] : [6, 5]);
     ctx.strokeStyle = 'rgba(255,255,255,0.95)';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = cam.gy ? 1.6 : 2;
     ctx.stroke();
     ctx.setLineDash([]);
   }
-  function gmDraw() {
-    if (!gm || gm.phase === 'intro') return;
-    const ctx = gm.ctx, cam = gm.mapCam, b = gm.rollPos || gm.ball;
-    ctx.clearRect(0, 0, gm.w, gm.h);
-    ctx.drawImage(gm.mapBg, 0, 0, gm.w, gm.h);
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
+  // Over the hole from above.
+  function gmAbove(ctx, cam) {
+    const b = gm.rollPos || gm.ball;
     gm.card.shots.forEach((s) => {
       const pts = s.track && s.track.length > 1 ? s.track : s.from && s.to ? [s.from, s.to] : null;
       if (!pts) return;
@@ -6094,10 +6276,10 @@
       gmDot(ctx, cam, pts[0][0], pts[0][1], 3, 'rgba(255,255,255,0.9)');
     });
     if (gm.phase === 'aim') {
-      const aim = gmAimPoint(), hd = GM.headingTo(b, aim), d = GM.dist(b, aim);
-      gmZone(ctx, cam, aim, hd);
+      const aim = gmAimPoint(), d = GM.dist(b, aim);
+      gmZone(ctx, cam, aim);
       gmPathOnMap(ctx, cam, [[b.x, b.z], [aim.x, aim.z]], 'rgba(255,255,255,0.95)', 2, [7, 6]);
-      const q = FL.project(cam, aim.x, 0, aim.z);
+      const q = gmAt(cam, aim.x, aim.z);
       if (q) {
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 2.5;
@@ -6109,23 +6291,212 @@
     }
     if (gm.phase === 'putt' && GM.dist(b, gm.pin) > 0.2) {
       gmPathOnMap(ctx, cam, [[b.x, b.z], [gm.pin.x, gm.pin.z]], 'rgba(255,255,255,0.95)', 2, [7, 6]);
-      const m = FL.offsetPoint(b.x, b.z, GM.headingTo(b, gm.pin), GM.dist(b, gm.pin) / 2, 0), q = FL.project(cam, m.x, 0, m.z);
+      const m = FL.offsetPoint(b.x, b.z, GM.headingTo(b, gm.pin), GM.dist(b, gm.pin) / 2, 0), q = gmAt(cam, m.x, m.z);
       if (q) FL.pill(ctx, cam, q.x + 40, q.y + 14, gmFtText(GM.dist(b, gm.pin) * 3));
     }
     gmFlag(ctx, cam, gm.pin);
     if (!gm.ballHidden) gmDot(ctx, cam, b.x, b.z, 5.5, '#ffffff', 'rgba(0,0,0,0.6)');
-    gmLabel();
   }
-  // A hole's intro, the way television opens one: three views of it (from high behind the
-  // tee, over the landing area, the green from the approach), each pushing in slowly and
-  // dissolving into the next, with the hole's card. A tap or Skip ends it. Shown once a hole.
+  // The distance on the marker: above it, or where the scoreboard or the map button would cover that, beside
+  // it or under it.
+  function gmTag(ctx, cam, q, top, text) {
+    if (!gm.covers) {
+      const c = gm.canvas.getBoundingClientRect();
+      gm.covers = ['.gm-status', '.gm-look:not([hidden])'].map((k) => $(k, gm.box)).filter(Boolean).map((el) => { const r = el.getBoundingClientRect(); return { x: r.left - c.left, y: r.top - c.top, w: r.width, h: r.height }; });
+    }
+    return FL.pill(ctx, cam, q.x, q.y - top + 9, text, gm.covers)
+      || FL.pill(ctx, cam, q.x + 24 + text.length * 4.3, q.y - top / 2 + 24, text, gm.covers)
+      || FL.pill(ctx, cam, q.x, q.y + 46, text);
+  }
+  // Over the view from behind the ball: where his shots finish, the line out to the aim and a marker
+  // standing on it with its distance (so it shows behind a rise too), the putt's line, and the ball.
+  function gmAhead(ctx, cam) {
+    const b = gm.rollPos || gm.ball, pin = gm.pin;
+    if (gm.phase === 'aim') {
+      const aim = gmAimPoint(), d = GM.dist(b, aim), from = FL.offsetPoint(b.x, b.z, GM.headingTo(b, aim), Math.min(2.5, d * 0.3), 0);
+      gmZone(ctx, cam, aim);
+      gmPathOnMap(ctx, cam, [[from.x, from.z], [aim.x, aim.z]], 'rgba(255,255,255,0.85)', 1.8, [6, 7]);
+      const q = gmAt(cam, aim.x, aim.z);
+      if (q) {
+        const atPin = GM.dist(aim, pin) < 1.5, top = atPin ? Math.max(28, 2.45 * q.s) : Math.max(30, 2 * q.s);
+        if (!atPin) {
+          [['rgba(0,0,0,0.4)', 3.6], ['#ffffff', 1.8]].forEach(([c, w]) => {
+            ctx.strokeStyle = c; ctx.lineWidth = w;
+            ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x, q.y - top); ctx.stroke();
+          });
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath(); ctx.ellipse(q.x, q.y, 4.5, 2.2, 0, 0, 2 * Math.PI); ctx.fill();
+        }
+        const plays = Math.round(gmPlays(aim) * (gm.H.air || 1));
+        gmTag(ctx, cam, q, top, Math.abs(gmRise(aim)) >= 1.5 && plays !== Math.round(d) ? `${gmYds(d)} · plays ${plays}` : gmYds(d));
+      }
+    }
+    if (gm.phase === 'putt' && GM.dist(b, pin) > 0.2) {
+      gmPathOnMap(ctx, cam, [[b.x, b.z], [pin.x, pin.z]], 'rgba(255,255,255,0.8)', 1.8, [5, 6]);
+      const m = FL.offsetPoint(b.x, b.z, GM.headingTo(b, pin), GM.dist(b, pin) / 2, 0), q = gmAt(cam, m.x, m.z);
+      if (q) FL.pill(ctx, cam, q.x + 48, q.y + 16, gmFtText(GM.dist(b, pin) * 3));
+    }
+    if (!gm.ballHidden) SC.drawBall(ctx, cam, b.x, cam.gy(b.x, b.z) + 0.0233, b.z, { gy: cam.gy, sun: gm.g3.hv.sun, min: 4, deep: gm.phase === 'aim' && /^(rough|trees)$/.test(gmLie()) ? 1 : 0 });
+  }
+  // One picture of the stage. False when 3D has stopped working (gmDraw then draws it flat).
+  function gmPaint() {
+    const ctx = gm.ctx, eye = gmEye(), bg = eye ? gmEyeBg() : gm.mapBg;
+    if (!bg) return false;
+    ctx.clearRect(0, 0, gm.w, gm.h);
+    ctx.drawImage(bg, 0, 0, gm.w, gm.h);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    if (eye) gmAhead(ctx, gm.cam); else gmAbove(ctx, gm.cam);
+    if (gm.fade) {   // the last view dissolving into this one
+      const u = (performance.now() - gm.fade) / 350;
+      if (u >= 1) gm.fade = 0;
+      else { ctx.globalAlpha = 1 - u * u * (3 - 2 * u); ctx.drawImage(gm.fadeCv, 0, 0, gm.w, gm.h); ctx.globalAlpha = 1; }
+    }
+    return true;
+  }
+  function gmDraw() {
+    if (!gm || gm.quiet || gm.phase === 'intro') return;
+    gmView();
+    gmMini();
+    if (!gmPaint()) {
+      gmFlat();
+      if (!gm.busy) gmControls();   // (its layout too)
+      gmView();
+      gmMini();
+      gmPaint();
+    }
+    gmLabel();
+    gmAlive();
+  }
+  // 3D has stopped working: the round carries on with the flat drawing.
+  function gmFlat() { gm.g3 = null; gm.viewKey = null; gm.mapBg = null; gm.fade = 0; gm.bgs.clear(); }
+  // Keeps what's on the stage now, to dissolve into the next view (in 3D, on a phone that can move it).
+  function gmFade() {
+    if (!gm.g3 || s3.still || REDUCED || !gm.shown) return;
+    const c = gm.fadeCv || (gm.fadeCv = document.createElement('canvas'));
+    c.width = gm.canvas.width;
+    c.height = gm.canvas.height;
+    c.getContext('2d').drawImage(gm.canvas, 0, 0);
+    gm.fade = performance.now();
+  }
+  // A little map in the corner of the view from behind the ball: where he is, his aim and the green. It's
+  // the button to the full one, which has one back.
+  function gmMini() {
+    const btn = $('.gm-look', gm.box), on = !!gm.g3 && gm.phase === 'aim' && !gm.busy, eye = on && gmEye();
+    gm.shown = true;
+    gm.box.classList.toggle('air', /^(intro|clip|flight)$/.test(gm.phase));   // nothing's over the picture while a film plays
+    gm.box.classList.toggle('rolling', gm.phase === 'roll');
+    if (!btn) return;
+    if (btn.hidden !== !on || btn.classList.contains('back') !== !eye) gm.covers = null;
+    btn.hidden = !on;
+    if (!on) return;
+    btn.classList.toggle('back', !eye);
+    $('span', btn).textContent = eye ? 'Map' : 'Behind the ball';
+    btn.setAttribute('aria-label', eye ? 'Map: see the hole from above' : 'Behind the ball: aim from there');
+    if (!eye) return;
+    const cv = $('canvas', btn), x = cv.getContext('2d'), w = 84, h = 104, b = gm.ball, aim = gmAimPoint(), key = b.x.toFixed(2) + ',' + b.z.toFixed(2);
+    if (!gm.mini || gm.mini.key !== key) {
+      const cam = gmTopCam(b, w, h), img = s3Draw(gm.g3, cam, { k: 2, flat: true, flag: false }), bg = document.createElement('canvas');
+      if (!img) return;
+      bg.width = w * 2;
+      bg.height = h * 2;
+      bg.getContext('2d').drawImage(img, 0, 0);
+      gm.mini = { key, cam, bg };
+    }
+    const cam = gm.mini.cam, q = FL.project(cam, gm.pin.x, 0, gm.pin.z);
+    x.setTransform(2, 0, 0, 2, 0, 0);
+    x.drawImage(gm.mini.bg, 0, 0, w, h);
+    gmPathOnMap(x, cam, [[b.x, b.z], [aim.x, aim.z]], 'rgba(0,0,0,0.35)', 3.4);
+    gmPathOnMap(x, cam, [[b.x, b.z], [aim.x, aim.z]], '#ffffff', 1.6);
+    gmDot(x, cam, aim.x, aim.z, 2.6, '#ffffff');
+    if (q) { x.fillStyle = '#e8463a'; x.beginPath(); x.arc(q.x, q.y, 3, 0, 2 * Math.PI); x.fill(); }
+    gmDot(x, cam, b.x, b.z, 3.2, '#ffffff', 'rgba(0,0,0,0.6)');
+  }
+  // The view from behind the ball stays alive: the flag waves, the trees stir, the water moves, and the
+  // camera turns to a new aim. Every frame while it turns or dissolves, 20 a second otherwise; and it
+  // rests 20 s after the last touch, while he swings and when it's off the screen, to spare the battery.
+  function gmAlive() {
+    if (!gm.g3 || s3.still || REDUCED) return;
+    gm.restAt = performance.now() + 20000;
+    if (!gm.live && (gmEye() || gm.fade)) { gm.liveAt = 0; gm.live = requestAnimationFrame(gmLiveTick); }
+  }
+  function gmLiveTick(ts) {
+    if (!gm) return;
+    gm.live = 0;
+    const eye = gmEye();
+    if (gm.busy || gm.phase === 'intro' || s3.still || (!eye && !gm.fade)) { gm.fast = false; return; }
+    const off = eye && gm.phase === 'aim' && gm.face ? gmFaceOff() : null, fast = !!gm.fade || !!gm.moved || (!!off && (Math.abs(off.turn) > 0.0006 || Math.abs(off.d - gm.face.d) > 0.3));
+    if (!fast && performance.now() > gm.restAt) { gm.fast = false; gmPaint(); return; }
+    gm.live = requestAnimationFrame(gmLiveTick);
+    const gap = gm.liveAt ? ts - gm.liveAt : 0;
+    if (gmSwinging() || (!fast && gap && gap < 48)) return;
+    if (gm.liveN = ((gm.liveN || 0) + 1) % 12, !gm.liveN) { const r = gm.canvas.getBoundingClientRect(); gm.away = r.bottom < 0 || r.top > window.innerHeight; }
+    if (gm.away) return;
+    const p = s3Pace();
+    if (fast && !gm.fast) p.begin();
+    else if (fast && gap) { p.took(gap); if (p.poor) { s3.still = true; gm.fast = false; gm.fade = 0; gmDraw(); return; } }
+    gm.fast = fast;
+    gm.liveAt = ts;
+    if (gm.moved) { gm.moved = false; gmAimText(); gmMini(); }
+    if (eye) gmEyeCam(Math.min(0.05, (gap || 16) / 1000));
+    if (!gmPaint()) gmDraw();
+  }
+  // On the view from behind the ball, a finger drawn sideways turns him, as if he had hold of the picture.
+  function gmDragOn(canvas) {
+    let from = null;
+    canvas.addEventListener('pointerdown', (e) => {
+      if (!gm) return;
+      gm.dragged = false;
+      from = e.isPrimary && gm.phase === 'aim' && !gm.busy && gmEye() && !s3.still && !gmSwinging() ? { id: e.pointerId, x: e.clientX, aim: gmAimPoint(), F: gm.cam.F, on: false } : null;
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!from || e.pointerId !== from.id || !gm || gm.busy || gm.phase !== 'aim') return;
+      const dx = e.clientX - from.x, b = gm.ball;
+      if (!from.on) {
+        if (Math.abs(dx) < 8) return;
+        from.on = gm.dragged = true;
+        try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* it turns all the same */ }
+      }
+      const hd = GM.headingTo(b, from.aim) - Math.atan(dx / from.F), d = GM.dist(b, from.aim);
+      gm.aim = gmPinned(FL.offsetPoint(b.x, b.z, hd, d, 0));
+      gm.face = { hd, d };
+      gm.moved = true;
+      gmAlive();
+    });
+    const up = () => { if (from && from.on && gm) { gm.moved = true; gmAlive(); } from = null; };
+    canvas.addEventListener('pointerup', up);
+    canvas.addEventListener('pointercancel', up);
+  }
+  // An aim that's all but at the pin (about its distance, and within half a degree of it) is at the pin.
+  function gmPinned(at) {
+    const b = gm.ball, d = GM.dist(b, gm.pin), off = Math.abs(gmTurn(GM.headingTo(b, at) - GM.headingTo(b, gm.pin)));
+    return Math.abs(GM.dist(b, at) - d) < Math.max(4, d * 0.06) && off < 0.009 ? { x: gm.pin.x, z: gm.pin.z } : { x: at.x, z: at.z };
+  }
+  // A tap on that view turns him that way. The aim keeps its distance: the map is for picking a spot.
+  function gmTurnTo(sx, sy) {
+    const cam = gm.cam, b = gm.ball, d = GM.dist(b, gmAimPoint()), X = (sx - cam.w / 2) / cam.F, f = cam.cp + (sy - cam.h / 2) / cam.F * cam.sp;
+    const hd = Math.atan2(cam.sy * f + cam.cy * X, cam.cy * f - cam.sy * X), ux = Math.sin(hd), uz = Math.cos(hd), cx = cam.x - b.x, cz = cam.z - b.z, m = cx * ux + cz * uz, k = m * m - cx * cx - cz * cz + d * d;
+    if (k < 0) return;
+    const t = -m + Math.sqrt(k), q = gmAt(cam, gm.pin.x, gm.pin.z), at = { x: cam.x + ux * t, z: cam.z + uz * t }, dp = GM.dist(b, gm.pin);
+    // (right on the flag, when that's about how far he's aiming: at the pin)
+    gm.aim = q && Math.abs(q.x - sx) < 16 && Math.abs(dp - d) < Math.max(6, dp * 0.1) ? { x: gm.pin.x, z: gm.pin.z } : gmPinned(at);
+    gmAimText();
+    gmDraw();
+  }
+  // A hole's intro, the way television opens one, with the hole's card: in 3D, a flight up from behind the
+  // tee, down the hole and in to its green (SC.flyover); on a phone that shows stills, or with the flat
+  // drawing, three views of it (from high behind the tee, over the landing area, the green from the
+  // approach), each pushing in slowly and dissolving into the next. A tap or Skip ends it. Once a hole.
   function gmIntro() {
-    const cams = FL.introCams(gm.H, gm.pin, gm.w, gm.h), bgs = [], card = gm.card, me = gm;
+    const g = gm.g3, fly = g ? SC.flyover(gm.H, gm.pin, g.yAt, gm.w, gm.h) : null, live = !!fly && !s3.still;
+    const cams = live ? [] : fly ? [0.06, 0.5, 1].map((u) => fly.at(u * fly.T)) : FL.introCams(gm.H, gm.pin, gm.w, gm.h), bgs = [], card = gm.card, me = gm;
+    const still = (c) => gmBg(c, { near: 0, o3: { hole: true, skip: SC && fly ? SC.inTheWay(c, null, 4) : null } });
     card.intro = true;
     gmStore(gm.st);
     gm.busy = true;
     const back = gm.phase;
     gm.phase = 'intro';
+    gmMini();
     const cap = $('.gm-cap', gm.box), skip = $('.gm-skip', gm.box), def = gm.course.holes[card.n - 1];
     if (cap) {
       cap.innerHTML = `<span class="gc-k">Hole ${card.n}</span><span class="gc-t">Par ${card.par} · ${card.yds} yds</span>${def && def.note ? `<span class="gc-s">${esc(def.note)}</span>` : ''}`;
@@ -6133,11 +6504,14 @@
     }
     if (skip) skip.hidden = false;
     gm.canvas.setAttribute('aria-label', `Hole ${card.n}, par ${card.par}, ${card.yds} yards: a look along the hole`);
-    bgs.push(gmBg(cams[0], { near: 0 }));
-    let next = 1;
-    const more = () => { if (gm !== me || !gm.intro) return; if (next < cams.length) { bgs.push(gmBg(cams[next++], { near: 0 })); setTimeout(more, 40); } };
-    setTimeout(more, 80);
-    const SHOT = 1.9, FADE = 0.55, total = cams.length * SHOT - FADE;
+    const p = live ? s3Pace().begin() : null;
+    if (!live) {
+      bgs.push(still(cams[0]));
+      let next = 1;
+      const more = () => { if (gm !== me || !gm.intro) return; if (next < cams.length) { bgs.push(still(cams[next++])); setTimeout(more, 40); } };
+      setTimeout(more, 80);
+    }
+    const SHOT = 1.9, FADE = 0.55, total = live ? fly.T + 0.8 : cams.length * SHOT - FADE;
     let t = 0, last = 0;
     const zoom = (img, k, a) => { gm.ctx.globalAlpha = a; gm.ctx.drawImage(img, -(k - 1) * gm.w / 2, -(k - 1) * gm.h / 2, gm.w * k, gm.h * k); gm.ctx.globalAlpha = 1; };
     const end = () => {
@@ -6148,32 +6522,49 @@
       cams.forEach((c) => gm.bgs.delete(c));
       if (cap) cap.hidden = true;
       if (skip) skip.hidden = true;
+      gm.shown = true;
+      gmFade();
       gm.phase = back;
       gm.busy = false;
-      gmDraw();
+      if (gm.turned) gmControls(); else gmDraw();   // (turned during it: laid out again)
+    };
+    // The flight's picture at t; false when it can't be drawn.
+    const flown = (ts) => {
+      const cam = fly.at(t), img = s3Draw(g, cam, { k: p.k, fine: p.fine, pin: gm.pin, hole: GM.dist(cam, gm.pin) < 60, t: ts / 1000 });
+      if (img) gm.ctx.drawImage(img, 0, 0, gm.w, gm.h);
+      return !!img;
     };
     gm.intro = { end };
     const tick = (ts) => {
       if (gm !== me || !gm.intro) return;
-      const dt = last ? Math.min(0.05, (ts - last) / 1000) : 0;
+      const gap = last ? ts - last : 0;
       last = ts;
-      t += dt;
-      const i = Math.min(Math.floor(t / SHOT), cams.length - 1), u = (t - i * SHOT) / SHOT;
-      gm.ctx.clearRect(0, 0, gm.w, gm.h);
-      if (bgs[i]) zoom(bgs[i], 1 + 0.07 * Math.min(1.3, u), 1);
-      const f = (t - (i + 1) * SHOT + FADE) / FADE;
-      if (f > 0 && bgs[i + 1]) zoom(bgs[i + 1], 1, Math.min(1, f));
+      t += Math.min(0.05, gap / 1000);
+      if (live) {
+        if (gap) p.took(gap);
+        if (p.poor) s3.still = true;
+        if (p.poor || !flown(ts)) { end(); return; }
+      } else {
+        const i = Math.min(Math.floor(t / SHOT), cams.length - 1), u = (t - i * SHOT) / SHOT;
+        gm.ctx.clearRect(0, 0, gm.w, gm.h);
+        if (bgs[i]) zoom(bgs[i], 1 + 0.07 * Math.min(1.3, u), 1);
+        const f = (t - (i + 1) * SHOT + FADE) / FADE;
+        if (f > 0 && bgs[i + 1]) zoom(bgs[i + 1], 1, Math.min(1, f));
+      }
       if (t >= total) { end(); return; }
       gm.raf = requestAnimationFrame(tick);
     };
+    if (live) flown(performance.now()); else zoom(bgs[0], 1, 1);
     gm.raf = requestAnimationFrame(tick);
   }
   function gmLabel() {
     const b = gm.ball, d = GM.dist(b, gm.pin), where = (GM_WHERE[b.lie] || GM.LIE_WORDS[b.lie] || '').toLowerCase();
-    let s = `Hole ${gm.card.n} from above. The ball is ${where || 'in play'}, ${gmPutting() ? gmFtText(d * 3) + ' from the hole' : gmYds(d) + ' from the pin'}.`;
+    const eye = gmEye();
+    let s = `Hole ${gm.card.n} from ${eye ? 'behind the ball' : 'above'}. The ball is ${where || 'in play'}, ${gmPutting() ? gmFtText(d * 3) + ' from the hole' : gmYds(d) + ' from the pin'}.`;
     if (gm.phase === 'aim') s += ` Aiming ${gmYds(GM.dist(b, gmAimPoint()))} with the ${C.clubName(gm.club, gmD().clubs).toLowerCase()}.`;
     gm.canvas.setAttribute('aria-label', s);
-    gm.canvas.classList.toggle('aim', gm.phase === 'aim');
+    gm.canvas.classList.toggle('aim', gm.phase === 'aim' && !eye);
+    gm.canvas.classList.toggle('eye', gm.phase === 'aim' && eye);
   }
   function gmStatusText() {
     const card = gm.card, b = gm.ball, d = GM.dist(b, gm.pin);
@@ -6182,6 +6573,18 @@
     const far = gmPutting() || b.lie === 'green' ? `${gmFtText(d * 3)} from the hole` : `${gmYds(d)} to the pin`;
     const slope = gmPutting() || b.lie === 'green' ? '' : GM.slopeWords(GM.lieSlope(gmSlopeTo(gm.pin), gm.club || '7i', gmHand(), gmD().equipment));
     return [`Shot ${card.strokes + 1}`, where + (slope ? ', ' + slope : ''), far, card.penalties ? plural(card.penalties, 'penalty stroke') : ''].filter(Boolean).join(' · ');
+  }
+
+  // The hole and the distance: a line under the map, or on the picture in 3D.
+  function gmStatus() {
+    const el = $('.gm-status', gm.box), card = gm.card, b = gm.ball;
+    gm.covers = null;
+    if (!gm.g3) { el.textContent = gmStatusText(); return; }
+    const green = gmPutting() || b.lie === 'green', d = GM.dist(b, gm.pin), n = Math.max(1, Math.round(green ? d * 3 : d)), where = GM_WHERE[b.lie] || GM.LIE_WORDS[b.lie] || '';
+    const slope = green ? '' : GM.slopeWords(GM.lieSlope(gmSlopeTo(gm.pin), gm.club || '7i', gmHand(), gmD().equipment));
+    const top = `<span class="hk">${gm.who ? esc(gm.who.name) + ' · ' : ''}Hole ${card.n} · Par ${card.par}</span> `;
+    el.innerHTML = card.done ? `${top}<span class="hs">${card.picked ? 'Picked up' : plural(card.score, 'stroke')}</span>`
+      : `${top}<span class="hd"><b>${n}</b> ${green ? 'ft to the hole' : n === 1 ? 'yd to the pin' : 'yds to the pin'}</span> <span class="hs">Shot ${card.strokes + 1}${where ? ' · ' + esc(where + (slope ? ', ' + slope : '')) : ''}${card.penalties ? ' · ' + plural(card.penalties, 'penalty stroke') : ''}</span>`;
   }
 
   // ----- Controls under the map -----
@@ -6203,6 +6606,15 @@
     return `<div class="gm-label"><span>Shot</span></div>
       <div class="chips gm-shots" role="group" aria-label="Shot">${types.map((ty) => `<button type="button" class="chip" data-action="gm-shot" data-type="${ty}" aria-pressed="${ty === cur}">${esc(GM.SHOTS[ty].name)}</button>`).join('')}</div>
       <p class="hint gm-shot-say">${esc(GM.shotSay(cur, gmHand()))}</p>`;
+  }
+  // On the picture, the club in his hands, to change without leaving it.
+  function gmClubSel() {
+    const air = gm.H.air || 1, clubs = gmClubs().slice();
+    if (gmLie() === 'fringe') clubs.unshift('Putter');
+    return `<label class="gm-clubsel"><span class="sr">Club</span><select data-change="gm-club">${clubs.map((c) => {
+      const p = gm.pools[c];
+      return `<option value="${esc(c)}"${c === gm.club ? ' selected' : ''}>${esc(c)}${p ? ` · ${Math.round(GM.planYds(p) * air)}` : ''}</option>`;
+    }).join('')}</select></label>`;
   }
   function gmMeterHtml(kind) {
     return `<div class="gm-meter" id="gmMeter" role="button" tabindex="0" data-kind="${kind}">
@@ -6235,7 +6647,12 @@
   function gmControls() {
     const hit = $('.gm-hit', gm.box), box = $('.gm-controls', gm.box);
     if (!box || !hit) return;
-    $('.gm-status', gm.box).textContent = gmStatusText();
+    const turned = gm.turned, fresh = !gm.busy && gmLayout();
+    gmStatus();
+    gmControlsNow(hit, box);
+    if (fresh) { gmDraw(); if (turned && gm.g3) gmScrollTop(); }   // (a new size starts blank)
+  }
+  function gmControlsNow(hit, box) {
     if (gm.pad && gm.pad.raf) cancelAnimationFrame(gm.pad.raf);
     gm.meter = null;
     gm.meterEl = null;
@@ -6261,9 +6678,10 @@
     if (gm.phase === 'putt') {
       const ft = GM.dist(gm.ball, gm.pin) * 3;
       const chips = gmLie() === 'fringe' ? `<div class="gm-label"><span>Club</span><span class="sg">Putt it, or chip with a club</span></div>${gmClubChips()}` : '';
+      const label = gm.over ? '' : `<div class="gm-label"><span>Putter · ${gmFtText(ft)}</span></div>`;
       hit.innerHTML = ft <= GM.TAP_IN
-        ? `<div class="gm-label"><span>Putter · ${gmFtText(ft)}</span></div><button type="button" class="btn block" data-action="gm-tapin">Tap it in</button>`
-        : real ? `<div class="gm-label"><span>Putter · ${gmFtText(ft)}</span></div>${gmPadHtml('putt')}`
+        ? `${label}<div class="gm-tap"><button type="button" class="btn block" data-action="gm-tapin">Tap it in</button></div>`
+        : real ? label + gmPadHtml('putt')
           : `<div class="gm-label"><span>Putter · ${gmFtText(ft)}</span><span class="sg">Stop on the yellow line</span></div>${gmMeterHtml('putt')}`;
       box.innerHTML = chips + modes;
       if (ft > GM.TAP_IN) { if (real) gmPadSetup('putt'); else gmMeterSetup('putt'); }
@@ -6271,7 +6689,10 @@
       return;
     }
     const sugg = gm.suggClub || gmSuggest();
-    hit.innerHTML = gm.round.mode === 'live' ? gmLiveHtml() : real ? gmPadHtml('swing') : gmMeterHtml('swing');
+    // (on the 3D picture's map from above he picks a spot; he swings from behind the ball)
+    const onMap = gm.tall && !gm.over;
+    hit.innerHTML = onMap ? '<p class="note gm-onmap">Tap where you want to aim, then tap <b>Behind the ball</b> to swing.</p>'
+      : gm.round.mode === 'live' ? gmLiveHtml() : real ? gmPadHtml('swing') : gmMeterHtml('swing');
     box.innerHTML = `<div class="gm-label"><span>Club</span>${sugg ? `<span class="sg">Suggested: ${esc(C.clubName(sugg, gmD().clubs).toLowerCase())}</span>` : ''}</div>
       ${gmClubChips()}
       ${gmShotChips()}
@@ -6281,7 +6702,7 @@
         <button type="button" class="btn small ghost" data-action="gm-nudge" data-d="1" aria-label="Aim a little right">▶</button>
       </div>
       ${modes}`;
-    if (real) gmPadSetup('swing'); else if (gm.round.mode !== 'live') gmMeterSetup('swing');
+    if (onMap) { /* no pad */ } else if (real) gmPadSetup('swing'); else if (gm.round.mode !== 'live') gmMeterSetup('swing');
     gmAimText();
     lvThumb();
     lvAfterControls();
@@ -6299,7 +6720,7 @@
     const air = gm.H.air || 1;
     const climb = Math.abs(rise) >= 1.5 ? `plays ${Math.round(plays * air)}, ${Math.round(Math.abs(rise) * 3)} ft ${rise > 0 ? 'uphill' : 'downhill'}` : '';
     let sub = '';
-    if (gm.round.mode === 'live') sub = pool ? `Your ${C.clubName(gm.club, gmD().clubs).toLowerCase()} usually goes about ${Math.round(GM.planYds(pool) * air)}` : 'Tap the map to aim';
+    if (gm.round.mode === 'live') sub = pool ? `Your ${C.clubName(gm.club, gmD().clubs).toLowerCase()} usually goes about ${Math.round(GM.planYds(pool) * air)}` : `Tap the ${gmEye() ? 'view' : 'map'} to aim`;
     else if (pool) {
       const type = gmShotType(), sc = GM.strokeScale(type, pool), p = GM.strokeFor(pool, plays, gmLie(), type), full = gmReach(gm.club) * (type === 'normal' ? 1 : GM.planReach(type, pool)) * sc;
       const what = GM.ownStroke(type) ? GM.SHOTS[type].name.toLowerCase() + ' stroke' : 'swing';
@@ -6465,8 +6886,8 @@
     const putt = kind === 'putt', mo = gmMo && gmMo.on;
     const label = mo ? (putt ? 'Putting with the phone: hold still, then make your stroke' : 'Swinging the phone: hold still, then swing')
       : putt ? 'Putting pad: drag down from the ball for the backstroke, then stroke up through it' : 'Swing pad: drag down from the ball for the backswing, then swipe up through it';
-    return `<div class="gm-pad${mo ? ' mo' : ''}" id="gmPad" data-kind="${kind}" tabindex="0" role="group" aria-label="${label}">
-      <canvas class="gm-pad-c" aria-hidden="true"></canvas>
+    return `<div class="gm-pad${mo ? ' mo' : ''}${gm.over ? ' over' : ''}" id="gmPad" data-kind="${kind}" tabindex="0" role="group" aria-label="${label}">
+      <canvas class="gm-pad-c" aria-hidden="true"></canvas>${gm.over && (!putt || gmLie() === 'fringe') ? gmClubSel() : ''}
       <div class="gm-pad-row"><p class="gm-pad-text" aria-live="polite"></p>
         <button type="button" class="gm-practice" data-action="gm-practice" aria-pressed="${!!ui.game.practice}" aria-label="${putt ? 'Practice stroke: one that doesn’t count' : 'Practice swing: one that doesn’t count'}">Practice</button></div>
       ${gmMotionHtml(kind)}
@@ -6754,7 +7175,7 @@
     cv.style.height = h + 'px';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const last = gm.lastSwing && gm.lastSwing.kind === kind ? gm.lastSwing : null;
-    gm.pad = { kind, el, cv, ctx, w, h, x0: Math.round(w / 2), y0: GM_PAD.y0, full: GM_PAD.full, phase: 'ready', samples: [], raf: 0, target: gmPadTarget(kind), word: last ? last.word : '', last };
+    gm.pad = { kind, el, cv, ctx, w, h, x0: gm.over ? w / 2 : Math.round(w / 2), y0: GM_PAD.y0, full: GM_PAD.full, over: gm.over, dpr, phase: 'ready', samples: [], raf: 0, target: gmPadTarget(kind), word: last ? last.word : '', last };
     // Until his first swing, the pad shows how: a thumb going back and through at the
     // tempo it wants, three times (not when the phone asks for less motion).
     const pad = gm.pad;
@@ -6790,39 +7211,54 @@
     const p = gm && gm.pad;
     if (!p) return;
     if (gmMo && gmMo.on) { gmMotionDraw(p); return; }
-    const c = p.ctx, w = p.w, h = p.h, x0 = p.x0, y0 = p.y0, F = p.full, putt = p.kind === 'putt', live = p.phase === 'swing';
+    const c = p.ctx, w = p.w, h = p.h, x0 = p.x0, y0 = p.y0, F = p.full, putt = p.kind === 'putt', live = p.phase === 'swing', over = p.over;
+    c.shadowColor = 'transparent';
     c.clearRect(0, 0, w, h);
     c.lineCap = 'round';
     c.lineJoin = 'round';
     c.textBaseline = 'middle';
     c.font = '650 16px ' + GM_PAD_FONT;
-    // The target line, straight up.
+    // On the picture, a dark edge round everything written on it, so it reads on sunlit grass.
+    const edge = (on) => { if (over) Object.assign(c, { shadowColor: on ? 'rgba(3,22,12,0.85)' : 'transparent', shadowBlur: on ? 4 * p.dpr : 0 }); };
+    edge(true);
+    // The target line, straight up (on the picture, the aim's line is, so only the way back).
     c.setLineDash([5, 7]);
-    c.strokeStyle = 'rgba(255,255,255,0.32)';
+    c.strokeStyle = over ? 'rgba(255,255,255,0.7)' : 'rgba(255,255,255,0.32)';
     c.lineWidth = 2;
-    c.beginPath(); c.moveTo(x0, 18); c.lineTo(x0, h - 6); c.stroke();
+    c.beginPath(); c.moveTo(x0, over ? y0 + 26 : 18); c.lineTo(x0, h - 6); c.stroke();
     c.setLineDash([]);
     c.fillStyle = 'rgba(255,255,255,0.6)';
-    c.beginPath(); c.moveTo(x0, 6); c.lineTo(x0 - 6, 17); c.lineTo(x0 + 6, 17); c.closePath(); c.fill();
+    if (!over) { c.beginPath(); c.moveTo(x0, 6); c.lineTo(x0 - 6, 17); c.lineTo(x0 + 6, 17); c.closePath(); c.fill(); }
     // Past full (red), the backswing marks, and how far back this shot wants.
     if (!putt) {
-      c.fillStyle = 'rgba(232,70,58,0.24)';
-      c.fillRect(x0 - 64, y0 + 1.02 * F, 128, Math.min(h - 2, y0 + 1.32 * F) - (y0 + 1.02 * F));
+      const top = y0 + 1.02 * F, low = Math.min(h - (over ? 0 : 2), y0 + 1.32 * F);
+      if (over) {
+        const g = c.createLinearGradient(x0 - 80, 0, x0 + 80, 0);
+        [[0, 0], [0.32, 0.42], [0.68, 0.42], [1, 0]].forEach(([at, a]) => g.addColorStop(at, `rgba(236,72,52,${a})`));
+        edge(false);
+        c.fillStyle = g;
+        c.fillRect(x0 - 80, top, 160, low - top);
+        edge(true);
+      } else { c.fillStyle = 'rgba(232,70,58,0.24)'; c.fillRect(x0 - 64, top, 128, low - top); }
     }
     const chip = !putt && GM.ownStroke(gmShotType());
     const marks = putt ? GM_PUTT_TICKS.map((ft) => [gmPuttTickDepth(ft), ft + ' ft']) : [[0.25, '¼'], [0.5, '½'], [0.75, '¾'], [1, chip ? 'Full chip' : 'Full']];
-    c.textAlign = 'left';
     const tY = y0 + Math.min(1.3, p.target) * F, full = !putt && p.target >= 0.97;
     marks.forEach(([d, label]) => {
-      const y = y0 + d * F;
-      if (y > h - 8 || (full && d === 1)) return;
-      c.strokeStyle = 'rgba(255,255,255,0.5)';
+      const y = y0 + d * F, left = over && !putt && d === 1;   // (his club is in the right corner of the picture)
+      if (y > h - 8 || (full && d === 1) || (left && y - tY < 19)) return;
+      c.strokeStyle = over ? '#ffffff' : 'rgba(255,255,255,0.5)';
       c.lineWidth = 2;
-      c.beginPath(); c.moveTo(x0 + 12, y); c.lineTo(x0 + 26, y); c.stroke();
-      c.fillStyle = 'rgba(255,255,255,0.88)';
-      c.fillText(label, x0 + 32, y);
+      c.beginPath(); c.moveTo(left ? x0 - 26 : x0 + 12, y); c.lineTo(left ? x0 - 12 : x0 + 26, y); c.stroke();
+      c.fillStyle = over ? '#ffffff' : 'rgba(255,255,255,0.88)';
+      c.textAlign = left ? 'right' : 'left';
+      c.fillText(label, left ? x0 - 62 : x0 + 32, y);
     });
-    if (!putt && y0 + 1.17 * F < h - 8) { c.fillStyle = 'rgba(255,190,180,0.95)'; c.fillText('Over', x0 + 32, y0 + 1.17 * F); }
+    if (!putt && y0 + 1.17 * F < h - 8) {
+      c.fillStyle = over ? '#ffc9bf' : 'rgba(255,190,180,0.95)';
+      c.textAlign = over ? 'right' : 'left';
+      c.fillText('Over', over ? x0 - 62 : x0 + 32, y0 + (over ? 1.18 : 1.17) * F);
+    }
     c.setLineDash([7, 5]);
     c.strokeStyle = '#f2c94c';
     c.lineWidth = 2.5;
@@ -6878,11 +7314,21 @@
       c.lineWidth = 2.5;
       c.beginPath(); c.arc(x0, p.demo.y, 15, 0, 2 * Math.PI); c.fill(); c.stroke();
     }
-    // The ball.
-    c.fillStyle = '#ffffff';
-    c.strokeStyle = 'rgba(0,0,0,0.55)';
-    c.lineWidth = 2;
-    c.beginPath(); c.arc(x0, y0, 9, 0, 2 * Math.PI); c.fill(); c.stroke();
+    // The ball; on the picture it's there already, so a ring to put his thumb on (its edge outside it
+    // only: nothing dulls the ball).
+    if (over) {
+      c.save();
+      c.beginPath(); c.rect(0, 0, w, h); c.arc(x0, y0 - 2, 18, 0, 2 * Math.PI, true); c.clip();
+      c.strokeStyle = 'rgba(255,255,255,0.95)';
+      c.lineWidth = 4;
+      c.beginPath(); c.arc(x0, y0 - 2, 18, 0, 2 * Math.PI); c.stroke();
+      c.restore();
+    } else {
+      c.fillStyle = '#ffffff';
+      c.strokeStyle = 'rgba(0,0,0,0.55)';
+      c.lineWidth = 2;
+      c.beginPath(); c.arc(x0, y0, 9, 0, 2 * Math.PI); c.fill(); c.stroke();
+    }
     // The numbers: how far back while swinging, then the last swing's tempo and backswing.
     c.textAlign = 'left';
     c.font = '750 16px ' + GM_PAD_FONT;
@@ -7568,7 +8014,10 @@
     gm.busy = true;
     gmMeterText();
     gmPadText();
+    if (gm.g3 && !s3.flown) s3Mark('shot');   // (the most a phone has to hold at once: the clip, then the flight)
     gmFly(res, () => {
+      s3.flown = true;
+      s3Mark(null);
       if (!gm) return;
       gm.busy = false;
       gmAfterShot(res, info, shot);
@@ -7615,18 +8064,29 @@
     raw.width = W; raw.height = H;
     const b = raw.getContext('2d');
     b.setTransform(gm.dpr, 0, 0, gm.dpr, 0, 0);
-    FL.drawHole(b, cam, gm.H, gm.pin, { near: 1.5 });
-    // sampled where the clip's own turf fades into the course: a yard or two past the ball
-    let ground = null;
-    for (const d0 of [1.4, 2.2, 3.2]) {
-      const q = FL.project(cam, at.x + cam.sy * d0, 0, at.z + cam.cy * d0);
-      if (!q || q.y < 0 || q.y > gm.h) continue;
+    const img = gm.g3 && s3Draw(gm.g3, cam, { pin: gm.pin, fine: 0.6, skip: SC.inTheWay(cam, at, 2.5) });
+    if (img) b.drawImage(img, 0, 0, gm.w, gm.h); else FL.drawHole(b, cam, gm.H, gm.pin, { near: 1.5 });
+    // the turf's colour where the clip's own fades into the course: the middle of the range over a
+    // patch a yard and a half to three and a half past the ball, darker or lighter if only one is in a tree's shade
+    let ground = null, shade = 0;
+    const far = (d) => gmAt(cam, at.x + cam.sy * d, at.z + cam.cy * d), q0 = far(3.5), q1 = far(1.4);
+    if (q0 && q1 && q1.y > 0 && q0.y < gm.h) {
+      const y0 = Math.max(0, q0.y), y1 = Math.min(gm.h, Math.max(y0 + 4, q1.y)), half = Math.min(gm.w * 0.3, q0.s), x0 = Math.max(0, Math.min(gm.w - 8, q0.x - half)), few = document.createElement('canvas');
+      few.width = 24; few.height = 10;
+      const fx = few.getContext('2d', { willReadFrequently: true });
+      fx.drawImage(raw, x0 * gm.dpr, y0 * gm.dpr, Math.min(gm.w - x0, 2 * half) * gm.dpr, (y1 - y0) * gm.dpr, 0, 0, 24, 10);
       try {
-        const d = b.getImageData(Math.max(0, Math.min(W - 11, Math.round(q.x * gm.dpr) - 5)), Math.max(0, Math.min(H - 11, Math.round(q.y * gm.dpr) - 5)), 11, 11).data;
-        let r = 0, g = 0, bl = 0, n = 0;
-        for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { r += d[i]; g += d[i + 1]; bl += d[i + 2]; n++; }
-        if (n > 20) { ground = [r / n, g / n, bl / n]; break; }
-      } catch (e) { break; }
+        const d = fx.getImageData(0, 0, 24, 10).data, px = [];
+        for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) px.push([d[i], d[i + 1], d[i + 2]]);
+        px.sort((a, c) => a[1] - c[1]);
+        const mid = px.slice(Math.floor(px.length * 0.25), Math.ceil(px.length * 0.75));
+        if (mid.length) ground = [0, 1, 2].map((i) => mid.reduce((s, c) => s + c[i], 0) / mid.length);
+      } catch (e) { ground = null; }
+    }
+    if (gm.g3) {
+      shade = SC.shadeAt(gm.g3.W, gm.g3.hv.sun, at.x, at.z);
+      const there = SC.shadeAt(gm.g3.W, gm.g3.hv.sun, at.x + cam.sy * 2.3, at.z + cam.cy * 2.3), k = (1 - 0.55 * shade) / (1 - 0.55 * there);
+      if (ground) ground = ground.map((v) => v * k);
     }
     const k = 7, sm = document.createElement('canvas');
     sm.width = Math.max(2, Math.round(W / k)); sm.height = Math.max(2, Math.round(H / k));
@@ -7638,21 +8098,29 @@
     const o = out.getContext('2d');
     o.imageSmoothingQuality = 'high';
     o.drawImage(sm, 0, 0, W, H);
-    return { canvas: out, ground };
+    return { canvas: out, ground, shade };
+  }
+  // Which way the sun is from a golfer facing a heading: [right of the line, up, down the line].
+  function gmSunAt(hd) {
+    if (!gm.g3) return null;
+    const s = gm.g3.hv.sun, c = Math.cos(hd), k = Math.sin(hd);
+    return [s[0] * c - s[2] * k, s[1], s[0] * k + s[2] * c];
   }
   function gmSwingClip(res, sw, done) {
     const from = sw.from || gm.ball, shot = sw.shot || {}, club = shot.club || gm.club, hand = gmHand() === 'L' ? -1 : 1;
     const lie = GM_CLIP_LIE[from.lie] || 'fairway', teed = from.lie === 'tee', loft = gmLoft(club), hd = res.heading;
     let clip = null, bg = null;
     try {
-      const lc = GC.camFor(GC.spec(club, loft, { hand }), lie, teed, hand), q = FL.offsetPoint(from.x, from.z, hd, lc.pos[2], lc.pos[0]);
-      const cam = FL.camera(q.x, lc.pos[1], q.z, lc.pitch, lc.vfov, gm.w, gm.h, hd + lc.yaw);
+      const lc = GC.camFor(GC.spec(club, loft, { hand }), lie, teed, hand, gm.h / gm.w), q = FL.offsetPoint(from.x, from.z, hd, lc.pos[2], lc.pos[0]);
+      const yAt = gm.g3 && gm.g3.yAt, cam = FL.camera(q.x, yAt ? Math.max(yAt(from.x, from.z) + lc.pos[1], yAt(q.x, q.z) + 0.15) : lc.pos[1], q.z, lc.pitch, lc.vfov, gm.w, gm.h, hd + lc.yaw);
+      if (yAt) cam.gy = yAt;
       bg = gmClipBg(cam, from);
-      clip = GC.clip({ club, loft, hand, lie, teed, w: gm.w, h: gm.h, dpr: gm.dpr, bg: bg.canvas, ground: bg.ground, skyTop: gmHexRGB(FL.COL.skyTop), skyHor: gmHexRGB(FL.COL.skyLow), shot: gmClipShot(res, sw) });
+      clip = GC.clip({ club, loft, hand, lie, teed, w: gm.w, h: gm.h, dpr: gm.dpr, bg: bg.canvas, ground: bg.ground, sun: gmSunAt(hd), shade: bg.shade, skyTop: gmHexRGB(FL.COL.skyTop), skyHor: gmHexRGB(FL.COL.skyLow), shot: gmClipShot(res, sw) });
     } catch (e) { clip = null; }
     if (!clip) { gmClipOff = true; done(); return; }
     const me = gm, skip = $('.gm-skip', gm.box);
     gm.phase = 'clip';
+    gmMini();
     if (skip) skip.hidden = false;
     gm.canvas.setAttribute('aria-label', `Your swing with the ${C.clubName(club, gmD().clubs).toLowerCase()}, close up and in slow motion`);
     gm.canvas.classList.remove('aim');
@@ -7679,43 +8147,64 @@
     };
     gm.raf = requestAnimationFrame(tick);
   }
+  // The shot in the air. In 3D the camera follows it as television does: behind him as it leaves, up and
+  // after the ball, then waiting where it comes down (SC.shotCams). On a phone that shows stills, or
+  // with the flat drawing, two pictures do: from behind him, then (once it's on its way down) where
+  // it's landing, so he sees it come down, bounce and roll out, and the flag when it's near the pin.
   function gmFlyNow(res, after) {
-    const tr = res.traj, o = tr.origin, aim = gmAimPoint();
-    const pts = [o, tr.apexPoint, tr.land, tr.rest, { x: aim.x, y: 0, z: aim.z }].concat(tr.samples.filter((s, i) => i % 6 === 4));
-    const cam = FL.fitBehind(pts, gm.w, gm.h, o.x, o.z, res.heading);
-    const bg = gmBg(cam, { near: 12 });
-    // Once the ball is past its peak and on its way down, the camera cuts to where it's
-    // landing, so he sees it come down, bounce and roll out (and the flag, near the pin).
-    const cut = FL.landCut(tr), landing = tr.duration - cut > 0.8;
-    const camL = landing ? FL.fitLanding(tr, gm.w, gm.h, res.heading, GM.dist(tr.rest, gm.pin) < 30 ? [{ x: gm.pin.x, y: 0, z: gm.pin.z }] : []) : null;
-    const bgL = camL ? gmBg(camL, { near: 25 }) : null;
+    const g = gm.g3, live = !!g && !s3.still, tr = g ? SC.onGround(res.traj, g.yAt, g.hv.sun) : res.traj, o = tr.origin, aim = gmAimPoint(), made = [];
+    const p = live ? s3Pace().begin() : null;
+    let cut = Infinity, frame;   // when it cuts to the landing, and each moment's camera and picture
+    if (live) {
+      const cams = SC.shotCams(tr, gm.w, gm.h, { pin: gm.pin, aim, low: gmLow() }), clear = SC.inTheWay(cams.at(0), o, 3);
+      cut = cams.cut;
+      frame = (t, ts) => {
+        const cam = cams.at(t), bg = s3Draw(g, cam, { k: p.k, fine: p.fine, pin: gm.pin, hole: GM.dist(cam, gm.pin) < 60, skip: t < cut ? clear : null, t: ts / 1000 });
+        return bg ? { cam, bg } : null;
+      };
+    } else {
+      const y0 = g ? o.y : 0, low = (s) => ({ x: s.x, y: s.y - y0, z: s.z }), o3 = (c, near, at) => ({ near, o3: g ? { hole: true, skip: SC.inTheWay(c, at, 4) } : null });
+      const pts = [o, tr.apexPoint, tr.land, tr.rest, { x: aim.x, y: g ? g.yAt(aim.x, aim.z) : 0, z: aim.z }].concat(tr.samples.filter((s, i) => i % 6 === 4)).map(low);
+      const cam = s3Lift(FL.fitBehind(pts, gm.w, gm.h, o.x, o.z, res.heading), g, y0), bg = gmBg(cam, o3(cam, 12, o));
+      made.push(cam);
+      let camL = null, bgL = null;
+      if (tr.duration - FL.landCut(res.traj) > 0.8) {
+        cut = FL.landCut(res.traj);
+        camL = s3Lift(FL.fitLanding(res.traj, gm.w, gm.h, res.heading, GM.dist(tr.rest, gm.pin) < 30 ? [{ x: gm.pin.x, y: 0, z: gm.pin.z }] : []), g, tr.land.y);
+        bgL = gmBg(camL, o3(camL, 25, null));
+        made.push(camL);
+      }
+      frame = (t) => t >= cut ? { cam: camL, bg: bgL } : { cam, bg };
+    }
     const skip = $('.gm-skip', gm.box);
     if (skip) skip.hidden = false;
     gm.phase = 'flight';
+    gmMini();
     gm.canvas.setAttribute('aria-label', 'The shot from behind the ball');
-    gm.canvas.classList.remove('aim');
-    const fl = gm.fl = { cam, bg, camL, bgL, cut: camL ? cut : Infinity, tr, t: 0, last: 0, after, done: false };
+    gm.canvas.classList.remove('aim', 'eye');
+    const fl = gm.fl = { cut, tr, t: 0, last: 0, after, done: false };
     const end = () => {
       if (!gm || fl.done) return;
       fl.done = true;
       if (gm.raf) cancelAnimationFrame(gm.raf);
       gm.raf = 0;
       if (skip) skip.hidden = true;
-      gm.bgs.delete(cam);
-      if (camL) gm.bgs.delete(camL);
+      made.forEach((c) => gm.bgs.delete(c));
       gm.fl = null;
       after();
     };
     fl.end = end;
     const tick = (ts) => {
       if (!gm || gm.fl !== fl) return;
-      const dt = fl.last ? Math.min(0.05, (ts - fl.last) / 1000) : 0;
+      const gap = fl.last ? ts - fl.last : 0;
       fl.last = ts;
-      fl.t += dt;
-      const down = fl.t >= fl.cut;
-      if (down && !fl.landed) { fl.landed = true; gm.canvas.setAttribute('aria-label', 'Where the ball lands, and how it rolls'); }
+      fl.t += Math.min(0.05, gap / 1000);
+      if (p && gap) { p.took(gap); if (p.poor) s3.still = true; }   // (the next shot gets stills)
+      if (fl.t >= cut && !fl.landed) { fl.landed = true; gm.canvas.setAttribute('aria-label', 'Where the ball lands, and how it rolls'); }
+      const t = Math.min(fl.t, tr.duration), f = frame(t, ts);
+      if (!f) { gmFlat(); end(); return; }
       gm.ctx.clearRect(0, 0, gm.w, gm.h);
-      FL.drawFrame(gm.ctx, { cam: down ? camL : cam, view: 'game', bg: down ? bgL : bg, past: [], cur: tr, t: Math.min(fl.t, tr.duration), hud: true });
+      FL.drawFrame(gm.ctx, { cam: f.cam, view: 'game', bg: f.bg, past: [], cur: tr, t, hud: true, shot: g ? SC.drawShot : null });
       if (fl.t >= tr.duration + GM_HOLD) { end(); return; }
       gm.raf = requestAnimationFrame(tick);
     };
@@ -7795,7 +8284,8 @@
     };
     gmRoll(b, end, res.holed, msg);
   }
-  // The putt rolling on the map, slowing to a stop (or dropping in).
+  // The putt rolling, slowing to a stop (or dropping in): on the map, or in 3D from behind it, the camera
+  // following it up to the hole.
   function gmRoll(from, to, holed, after) {
     gm.busy = true;
     gmMeterText();
@@ -7803,17 +8293,21 @@
     if (REDUCED) { gm.busy = false; after(); return; }
     const len = GM.dist(from, to) * 3, T = gmClamp(0.6 + len / 22, 0.7, 2.6);
     gm.phase = 'roll';
-    let t0 = 0;
+    let t0 = 0, last = 0;
+    const p = gm.g3 && !s3.still ? s3Pace().begin() : null;
     const tick = (ts) => {
       if (!gm) return;
       if (!t0) t0 = ts;
+      if (p && last) { p.took(ts - last); if (p.poor) s3.still = true; }
+      last = ts;
       const u = Math.min(1, (ts - t0) / 1000 / T), f = 1 - (1 - u) * (1 - u);
       gm.rollPos = { x: from.x + (to.x - from.x) * f, z: from.z + (to.z - from.z) * f };
       gm.ballHidden = holed && u >= 1;
+      gm.rolled = p && !s3.still ? f : 0;
       gmDraw();
       if (u < 1) { gm.raf = requestAnimationFrame(tick); return; }
       gm.raf = 0;
-      setTimeout(() => { if (!gm) return; gm.busy = false; gm.rollPos = null; after(); }, holed ? 500 : 250);
+      setTimeout(() => { if (!gm) return; gm.busy = false; gm.rollPos = null; after(); if (gm) gm.rolled = 0; }, holed ? 700 : 250);
     };
     gm.raf = requestAnimationFrame(tick);
   }
@@ -7846,7 +8340,10 @@
     if (gm.phase === 'intro' && gm.intro) { gm.intro.end(); return; }
     if (gm.phase === 'clip' && gm.clip) { gm.clip.end(); return; }
     if (gm.phase !== 'aim' || gm.busy || gmSwinging()) return;
-    const r = gm.canvas.getBoundingClientRect(), p = FL.unproject(gm.mapCam, e.clientX - r.left, e.clientY - r.top);
+    if (gm.dragged) { gm.dragged = false; return; }   // the end of a turn, not a tap
+    const r = gm.canvas.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
+    if (gmEye()) { gmTurnTo(sx, sy); return; }
+    const p = FL.unproject(gm.mapCam, sx, sy);
     if (!p) return;
     gm.aim = { x: p.x, z: p.z };
     gmAimText();
@@ -7870,14 +8367,17 @@
     st.round.label = set.holes === 'one' ? `Hole ${+set.one}` : GM_HOLES[set.holes] || '';
     gmStore(st);
     Object.assign(ui.game, { setup: false, card: false, dir: null, tg: false });
-    gmScrollOnLoad = !COURSES.loaded(course.id);   // a course still loading brings the hole into view once it's in
+    gmScrollOnLoad = !COURSES.loaded(course.id) || s3Waiting(course.id);   // a course still loading brings the hole into view once it's in
     renderGame();
     gmScrollTop();
   }
   // Bring the hole's title and map into view (they sit below the header and goals).
+  // In 3D with no room for its title as well, the picture comes first.
   function gmScrollTop() {
-    const top = $('.gm-top') || $('#view-game');
-    if (top) top.scrollIntoView({ block: 'start' });
+    const top = $('.gm-top') || $('#view-game'), pic = gm && gm.g3 ? gm.canvas : null;
+    if (!top) return;
+    const first = pic && pic.getBoundingClientRect().bottom - top.getBoundingClientRect().top + gmUnder() > gmRoom() ? pic : top;
+    first.scrollIntoView({ block: 'start' });
   }
   function gmEndRound() {
     const st = gm ? gm.st : gmState(), r = gmRound(st);
@@ -7896,11 +8396,21 @@
     window.scrollTo(0, 0);
   }
   function gmResize() {
-    if (!gm || gm.busy || gm.phase === 'flight' || gmSwinging()) return;
-    if (gm.pad) gmPadSetup(gm.pad.kind);
+    if (!gm) return;
+    // The phone turned in the middle of a swing or a film: that carries on, whole and in its own shape,
+    // and the next view is laid out for the new one (gmControls).
+    if (gm.busy || gm.phase === 'flight' || gmSwinging()) {
+      gm.turned = true;
+      gm.box.classList.toggle('side', !!gm.side && gm.box.clientWidth >= 540);
+      if (gm.g3 && gm.busy) { gm.canvas.style.height = Math.min(gm.h, Math.max(240, gmRoom())) + 'px'; gmScrollTop(); }
+      return;
+    }
+    const over = gm.over, tall = gm.tall, side = gm.side, r = gm.canvas.getBoundingClientRect();
+    gmLayout();
     gmSize();
-    gmView();
+    if (gm.over !== over || gm.tall !== tall || gm.side !== side) gmControls(); else if (gm.pad) gmPadSetup(gm.pad.kind);
     gmDraw();
+    if (gm.side !== side && r.bottom > 0 && r.top < window.innerHeight) gmScrollTop();   // (turned while he's looking at it)
   }
 
   // ----- Playing together: pass the phone, a hole at a time -----
@@ -8099,7 +8609,7 @@
     t.match = { v: 1, started: todayISO(), course: course.id, tee: set.tee, label, game: t.last && t.last.game === 'skins' ? 'skins' : 'stroke', players: ps, order: ps.map((p, i) => i), hole: 0, ready: null, over: false };
     tgStore(t);
     Object.assign(ui.game, { setup: false, card: false, dir: null, tg: true });
-    gmScrollOnLoad = !COURSES.loaded(course.id);
+    gmScrollOnLoad = !COURSES.loaded(course.id) || s3Waiting(course.id);
     renderGame();
     gmScrollTop();
   }
@@ -8140,7 +8650,7 @@
     gmStop();
     tgFetchAll();   // the other players' newest shots, when the page opens straight into the game
     if (m.over) { el.innerHTML = tgOverHtml(m, tgSum(m)); return; }
-    if (!COURSES.loaded(m.course)) { gmLoadCourse(el, m.course, 'tg-continue'); return; }
+    if (!COURSES.loaded(m.course) || s3Waiting(m.course)) { gmLoadCourse(el, m.course, 'tg-continue'); return; }
     const cur = tgCurrent(m), sum = tgSum(m);
     m.players.forEach((p) => { p.round.idx = m.hole; });
     if (!cur) { el.innerHTML = tgHoleHtml(m, sum); return; }
@@ -11414,6 +11924,16 @@
       gmAimText();
       gmDraw();
     },
+    // From behind the ball, or from above: whichever he picks stays for the round, and the next.
+    'gm-look'() {
+      if (!gm || !gm.g3 || gm.phase !== 'aim' || gm.busy || gmSwinging()) return;
+      gm.st.look = gm.st.look === 'map' ? 'ball' : 'map';
+      gmStore(gm.st);
+      gmFade();
+      gm.face = null;
+      gmControls();
+      gmDraw();
+    },
     'gm-dir'(b) {
       ui.game.dir = ui.game.dir === b.dataset.dir ? null : b.dataset.dir;
       $$('[data-action="gm-dir"]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.dir === ui.game.dir)));
@@ -12045,6 +12565,8 @@
       const sel = $('#lzCmp');
       if (sel) sel.focus({ preventScroll: true });
     },
+    'gm-club'(el) { actions['gm-club']({ dataset: { club: el.value } }); },   // (the list on the picture)
+    'gm-simple'(el) { if (el.checked) saveJSON(GFX_KEY, 'simple'); else { try { localStorage.removeItem(GFX_KEY); } catch (e) { /* no storage */ } } renderGame(); },
     'gm-easy'(el) { const st = gmState(); st.last = Object.assign(gmSettings(st, gmPools()), { easy: el.checked }); gmStore(st); },
     'gm-hand'(el) { const st = gmState(); st.last = Object.assign(gmSettings(st, gmPools()), { hand: el.checked ? 'L' : 'R' }); gmStore(st); renderGame(); },
     'prog-metric'(el) { ui.progMetric = el.value; renderProgress(); },
