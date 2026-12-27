@@ -282,7 +282,7 @@
     tee: '#8acb66', sand: '#eedfb0', sandEdge: '#c9b078', trunk: '#6a4e37', leaves: ['#2e6a3a', '#3b7b45', '#285c33'],
     leafShade: 'rgba(0,0,0,0.16)', pole: '#f4f4f4', flag: '#e8463a', post: '#ffffff',
     tracer: '#ff5a1f', glow: 'rgba(255,90,31,0.3)', past: 'rgba(255,214,120,0.9)', ball: '#ffffff', ballEdge: 'rgba(0,0,0,0.45)',
-    shadow: '0,0,0', ring: 'rgba(255,255,255,0.95)', roll: 'rgba(255,255,255,0.9)', pill: 'rgba(6,26,17,0.82)', pillEdge: 'rgba(232,195,95,0.6)', pillText: '#ffffff'
+    shadow: '0,0,0', ring: 'rgba(255,255,255,0.95)', roll: 'rgba(255,255,255,0.9)', pill: 'rgba(6,26,17,0.82)', pillEdge: 'rgba(255,255,255,0.3)', pillText: '#ffffff'
   };
   var FONT = '600 15px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
   // The Stats replay's labels in the page's white look: a white pill with a hairline and a soft
@@ -290,6 +290,13 @@
   var REPLAY_PILL = { font: '650 16px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', h: 30, fill: 'rgba(255,255,255,0.95)',
     edge: 'rgba(16,24,40,0.16)', text: '#0d1117', shadow: 'rgba(16,24,40,0.22)' };
   var pillLook = null;
+  // The game's own labels, bigger on its big screen so they can be read from where he's hitting (labels(px)),
+  // with the corner readout starting at (x, y), clear of a phone's notch. split: a line for each thing it says,
+  // where there isn't the width for them side by side. labels(0) puts them back.
+  var gameLook = null;
+  function labels(px, x, y, split) {
+    gameLook = px ? { font: FONT.replace('600 15px', '650 ' + px + 'px'), h: Math.round(px * 1.75), pad: Math.round(px * 1.3), fill: COL.pill, edge: COL.pillEdge, text: COL.pillText, x: x, y: y, split: !!split } : null;
+  }
 
   function ellipsePts(cx, cz, rx, rz, n) {
     var out = [];
@@ -342,17 +349,17 @@
   // A label in a pill (dark in the game, white in the Stats replay); returns its box so labels can
   // avoid each other.
   function pill(ctx, cam, x, y, text, avoid) {
-    var L = pillLook;
+    var L = pillLook || gameLook;
     ctx.font = L ? L.font : FONT;
-    var pw = Math.ceil(ctx.measureText(text).width) + 20, ph = L ? L.h : 28;
+    var pw = Math.ceil(ctx.measureText(text).width) + (L && L.pad || 20), ph = L ? L.h : 28;
     var px = clamp(x - pw / 2, 4, cam.w - pw - 4), py = clamp(y - ph - 10, 4, cam.h - ph - 4);
     var box = { x: px, y: py, w: pw, h: ph };
     if (avoid && avoid.some(function (b) { return b && px < b.x + b.w + 4 && b.x < px + pw + 4 && py < b.y + b.h + 4 && b.y < py + ph + 4; })) return null;
     roundRectPath(ctx, px, py, pw, ph, ph / 2);
-    if (L) { ctx.save(); ctx.shadowColor = L.shadow; ctx.shadowBlur = 8; ctx.shadowOffsetY = 1; }
+    if (L && L.shadow) { ctx.save(); ctx.shadowColor = L.shadow; ctx.shadowBlur = 8; ctx.shadowOffsetY = 1; }
     ctx.fillStyle = L ? L.fill : COL.pill;
     ctx.fill();
-    if (L) ctx.restore();
+    if (L && L.shadow) ctx.restore();
     ctx.strokeStyle = L ? L.edge : COL.pillEdge;
     ctx.lineWidth = 1;
     ctx.stroke();
@@ -675,10 +682,12 @@
     return out;
   }
   function drawHud(ctx, cam, lines) {
-    ctx.font = pillLook ? pillLook.font : FONT;
+    var L = pillLook || gameLook, big = L && L.y != null;
+    ctx.font = L ? L.font : FONT;
+    if (big && L.split) lines = [].concat.apply([], lines.map(function (s) { return s.split(' · '); }));
     return lines.map(function (text, i) {
-      var pw = Math.ceil(ctx.measureText(text).width) + 20;
-      return pill(ctx, cam, 10 + pw / 2, 48 + i * 34, text);
+      var pw = Math.ceil(ctx.measureText(text).width) + (L && L.pad || 20);
+      return big ? pill(ctx, cam, L.x + pw / 2, L.y + L.h + 10 + i * (L.h + 6), text) : pill(ctx, cam, 10 + pw / 2, 48 + i * 34, text);
     });
   }
   // From the side, the peak height is labelled once the ball has been over the top.
@@ -1153,7 +1162,7 @@
     course: course, rng: rng, FAIRWAY_HALF: FAIRWAY_HALF,
     drawCourse: drawCourse, drawShot: drawShot, drawFrame: drawFrame, COL: COL,
     fwd: fwd, offsetPoint: offsetPoint, place: place, unproject: unproject, fitTop: fitTop, fitBehind: fitBehind, fitLanding: fitLanding, landCut: landCut,
-    drawHole: drawHole, flagAt: flagAt, pill: pill, HCOL: HCOL, G_YDS: G_YDS,
+    drawHole: drawHole, flagAt: flagAt, pill: pill, labels: labels, HCOL: HCOL, G_YDS: G_YDS,
     introCams: introCams
   };
 });

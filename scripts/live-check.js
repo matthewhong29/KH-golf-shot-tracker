@@ -477,7 +477,8 @@ const CHECKS = {
   }
 };
 
-(async () => {
+module.exports = { screen };   // (scripts/scene-check.js puts the same one up in 3D)
+if (require.main === module) (async () => {
   const { chromium } = require('playwright');
   if (OUT) fs.mkdirSync(OUT, { recursive: true });
   const srv = spawn('python3', ['-m', 'http.server', String(PORT)], { cwd: ROOT, stdio: 'ignore' });

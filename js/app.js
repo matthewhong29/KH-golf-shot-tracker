@@ -7290,7 +7290,7 @@
       gm.covers = ['.gm-status', '.gm-look:not([hidden])'].map((k) => $(k, gm.box)).filter(Boolean).map((el) => { const r = el.getBoundingClientRect(); return { x: r.left - c.left, y: r.top - c.top, w: r.width, h: r.height }; });
     }
     return FL.pill(ctx, cam, q.x, q.y - top + 9, text, gm.covers)
-      || FL.pill(ctx, cam, q.x + 24 + text.length * 4.3, q.y - top / 2 + 24, text, gm.covers)
+      || FL.pill(ctx, cam, q.x + 24 + text.length * 4.3 * (gm.big ? smText() / 15 : 1), q.y - top / 2 + 24, text, gm.covers)
       || FL.pill(ctx, cam, q.x, q.y + 46, text);
   }
   // Over the view from behind the ball: where his shots finish, the line out to the aim and a marker
@@ -7715,7 +7715,7 @@
       // comes up a little short of it. 3 yds short is still in reach, as for the suggested club.
       sub = plays > full + 3 && (gm.aim || atPin) ? `Out of reach: a full ${what} goes about ${Math.round(full * air)}` : p >= 0.97 ? `A full ${what}` : `About ${/^(8\d?|11|18)$/.test(String(Math.round(p * 100))) ? 'an' : 'a'} ${Math.round(p * 100)}% ${what}`;
     }
-    if (gm.big) { el.innerHTML = `Aiming ${gmYds(d)}${atPin ? ' at the pin' : ''}${climb ? `<span class="s">${esc(climb)}</span>` : ''}`; return; }
+    if (gm.big) { el.innerHTML = `Aiming ${atPin ? 'at the pin' : gmYds(d)}${climb ? `<span class="s">${esc(climb)}</span>` : ''}`; return; }
     el.innerHTML = `Aiming ${gmYds(d)}${atPin ? ' at the pin' : ''}${climb ? `<span class="s">${esc(climb)}</span>` : ''}<span class="s">${esc(sub)}</span>`;
     if (gm.meter && gm.meter.kind === 'swing' && gm.meter.phase === 'ready') gmMeterSetup('swing');
     if (gm.pad && gm.pad.kind === 'swing' && gm.pad.phase !== 'swing') { gm.pad.target = gmPadTarget('swing'); gmPadDraw(); }
@@ -9148,6 +9148,8 @@
   }
   // How tall the picture is: the whole window in 3D, with the controls over its foot; the flat drawing sits
   // over them.
+  // The size of the words on the picture itself (how far to the aim, how far and high the ball is).
+  function smText() { const w = gm.box.clientWidth, h = gm.box.clientHeight; return w >= 1000 && h >= 600 ? 28 : w >= 360 && w < 640 ? 22 : 20; }
   function smHigh() { const h = gm.box.clientHeight || window.innerHeight || 700; return gm.g3 ? h : Math.max(200, h - (gm.foot || 170)); }
   // Only the hole can be reached while it fills the screen.
   function smAlone(box) {
@@ -9168,6 +9170,7 @@
     document.body.classList.remove('sm-on');
     smAlone(null);
     smFull(false);
+    FL.labels(0);
     if (gm) { gm.big = false; gm.box.classList.remove('sim'); if (gm.busy) gm.turned = true; }
   }
   function smClose() {
@@ -9329,7 +9332,8 @@
     if (own && ft > GM.TAP_IN) gmMeterSetup('putt');
     gmAimText();
     smPill();
-    const was = gm.foot;
+    const was = gm.foot, all = gm.box.getBoundingClientRect(), at = $('.gm-status', gm.box).getBoundingClientRect();
+    FL.labels(smText(), at.left - all.left, at.top - all.top, all.width < 640);   // (the readout goes where the hole's card is, which is away while a ball's in the air)
     gm.foot = Math.round(gm.box.getBoundingClientRect().bottom - (own ? hit : $('.sm-foot', box)).getBoundingClientRect().top);
     if (!gm.g3 && gm.foot !== was && !gm.busy) { gmSize(); gmDraw(); }
     lvThumb();

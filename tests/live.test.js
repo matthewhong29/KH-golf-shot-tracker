@@ -223,6 +223,30 @@ function film(f, o) {
   eq([L.boxFrom({ x: 300, y: 50 }, { x: 100, y: 150 }, 1000, 500), L.okBox({ x: 0.1, y: 0.1, w: 0.2, h: 0.1 }), L.okBox({ x: 0.9, y: 0.1, w: 0.2, h: 0.1 }), L.okBox({ x: 0.1, y: 0.1, w: 0, h: 0.1 })],
     [{ x: 0.1, y: 0.1, w: 0.2, h: 0.2 }, true, false, false], 'a box from two corners, as fractions of the window, and only boxes inside it count');
 }
+// ----- the words on the picture, bigger on the big screen -----
+{
+  const tr = FL.trajectory({ carry_yds: 221.4, total_yds: 238.6, ball_speed_mph: 143.8, launch_deg: 13.4, apex_ft: 78.2, landing_deg: 38, curve_ft: 4, offline_ft: 18.9 });
+  // a pretend canvas that writes down its words, each letter half as wide as it's tall
+  let words = [];
+  const size = () => +/(\d+)px/.exec(ctx.font)[1], ctx = new Proxy({ font: '' }, { get: (o, k) => (k in o ? o[k] : k === 'measureText' ? (t) => ({ width: t.length * size() / 2 }) : k === 'fillText' ? (t, x, y) => { const w = t.length * size() / 2; words.push({ t, px: size(), l: x - w / 2, r: x + w / 2, y: y - 1 }); } : /Gradient/.test(k) ? () => ({ addColorStop() {} }) : () => {}), set: (o, k, v) => { o[k] = v; return true; } });
+  const at = (W, H, t, view) => { words = []; FL.drawFrame(ctx, { cam: FL.camera(0, 2, -10, 0, 1, W, H), view: view || 'game', course: FL.course(230, 0), bg: {}, cur: tr, t, shot: () => {} }); return words; };
+  const plain = at(390, 844, 2);
+  ok(plain.length === 1 && /^\d+ yds · \d+ ft high$/.test(plain[0].t) && plain[0].px === 15 && plain[0].l === 20 && plain[0].y === 24, 'as usual the readout is one small line in the corner', plain);
+  FL.labels(28, 24, 22, false);
+  const wide = at(1280, 800, 2);
+  ok(wide.length === 1 && wide[0].px === 28 && wide[0].l > 24 && wide[0].l < 50 && wide[0].y - 14 > 22, 'on a computer’s big screen it’s one big line, where the hole’s card is', wide);
+  eq(at(1280, 800, 99).map((w) => w.t), ['221 carry · 239 total', 'Peak 78 ft'], 'then the carry and total');
+  // a phone held up: a line each, clear of the small picture of the launch monitor and the ✕ beside it
+  const over = [];
+  [[320, 20], [360, 22], [390, 22], [430, 22]].forEach(([W, px]) => {
+    FL.labels(px, 10, 57, true);
+    [2, 99].forEach((t) => { const l = at(W, 844, t); l.forEach((w, i) => { if (w.px !== px || w.l < 10 || w.r + 14 > W - 164 || w.y - px / 2 < 57 || (i && w.y - l[i - 1].y < px * 1.7)) over.push([W, w]); }); if (l.length !== (t < 50 ? 2 : 3)) over.push([W, t, l.length]); });
+  });
+  eq(over, [], 'on a phone held up, a line for each thing it says, below the notch and clear of what’s beside it');
+  ok(at(390, 844, 2, 'tee').every((w) => w.px === 16), 'the shot replay keeps its own');
+  FL.labels(0);
+  eq(at(390, 844, 2), plain, 'and closed, they’re as they were');
+}
 // ----- what he was told -----
 {
   ok(!/fetch\(|XMLHttpRequest|sendBeacon|WebSocket|importScripts|toDataURL|toBlob/.test(src), 'the reader has no way to send or save a picture');

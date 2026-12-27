@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Checks the Game tab and the Stats tab's shot replay in 3D (js/scene.js, js/club.js) in a real browser,
 // start to finish: a hole's flyover, the view he aims from, the map, turning, a swing's clip, the shot and
-// the next spot, on a phone upright and sideways and on a computer; the replay's cameras, Play, Best 10 and
-// a graphics card taken away in the middle of either; and a phone kept on, or put back to, the simple
-// drawing. This machine draws in software, which the page turns down by itself, so window.GOLF_3D =
+// the next spot, on a phone upright and sideways and on a computer; real balls on the big screen; the
+// replay's cameras, Play, Best 10 and a graphics card taken away in the middle of either; and a phone kept
+// on, or put back to, the simple drawing. This machine draws in software, which the page turns down by itself, so window.GOLF_3D =
 // 'software' lets it; and the page's clock only moves when it's told to, so how slowly a picture comes
 // doesn't matter.
 //
-//   node scripts/scene-check.js [phone] [sideways] [computer] [replay] [lost] [simple]     (all of them, side by side, by default)
+//   node scripts/scene-check.js [phone] [sideways] [computer] [real] [replay] [lost] [simple]     (all of them, side by side, by default)
 //   PORT=8898 ...    a port of its own            SHOTS=DIR ...    keep the pictures there
 //
 // Needs Playwright with Chromium (npm root -g has it here).
@@ -16,6 +16,7 @@ const { spawn } = require('child_process');
 const path = require('path');
 let chromium;
 try { ({ chromium } = require('playwright')); } catch (e) { ({ chromium } = require(path.join(require('child_process').execSync('npm root -g').toString().trim(), 'playwright'))); }
+const { screen } = require('./live-check.js');
 const ROOT = path.join(__dirname, '..'), PORT = +(process.env.PORT || 8898), SHOTS = process.env.SHOTS || '';
 
 let failed = 0, passed = 0;
@@ -48,7 +49,8 @@ async function open(name, o) {
     let SC;
     // (moving pictures drawn small, and never given up on)
     Object.defineProperty(window, 'GolfScene', { configurable: true, get: () => SC, set: (v) => { SC = v; v.pacer = () => ({ k: 0.5, fine: 0.6, poor: false, begin() { return this; }, took() { return this; } }); } });
-  }, { pid, first: o.first || {}, can: o.can !== false, last: { course: o.course || 'harding-park', tee: 'white', holes: 'one', one: o.hole || 1, mode: 'swing', v: 2 } });
+  }, { pid, first: o.first || {}, can: o.can !== false, last: { course: o.course || 'harding-park', tee: 'white', holes: 'one', one: o.hole || 1, mode: o.mode || 'swing', v: 2 } });
+  if (o.monitor) await pg.addInitScript(screen, { tiles: null, share: true, step: false, full: false });
   await pg.goto(`http://localhost:${PORT}/?player=${pid}#${o.tab || 'game'}`, { waitUntil: 'load' });
   await pg.waitForSelector(o.tab === 'stats' ? '#replay' : '[data-action="gm-start"]');
   const me = { pg, errs };
@@ -130,6 +132,52 @@ const CHECKS = {
   phone: () => hole('phone', { player: 'dad', course: 'harding-park', hole: 1, width: 390, height: 844, wants: (i) => i.w === 390 && i.h > 540 && i.pad && i.pad[1] > i.stage[1] && i.pad[1] + i.pad[3] <= i.stage[1] + i.h + 2 }),
   sideways: () => hole('sideways', { player: 'brother', course: 'edgewood-tahoe', hole: 4, width: 844, height: 390, wants: (i) => /\bside\b/.test(i.cls) && i.pad && i.pad[0] >= i.stage[0] + i.w - 2 && i.h < 390 }),
   computer: () => hole('computer', { player: 'matthew', course: 'harding-park', hole: 9, width: 1280, height: 900, wants: (i) => i.w > 600 && i.h > 400 }),
+  // Real balls on the big screen, off a pretend launch monitor on a shared window. (scripts/live-check.js
+  // checks the rest of it, with the simple drawing.)
+  real: async () => {
+    const name = 'real', g = await open(name, { player: 'dad', course: 'harding-park', hole: 1, width: 390, height: 844, mode: 'live', monitor: true });
+    // the clock's wound a quarter of a second at a time, and the reader has a moment to look after each
+    const until = async (fn, n) => { for (let k = 0; k < n; k++) { if (await fn()) return true; await g.run(1, 250); await g.pg.waitForTimeout(60); } return fn(); };
+    // Where everything is: the picture, what's over its foot, the credits, and how far the ball (the lowest
+    // white in the middle of the picture) is above the foot.
+    const look = () => g.pg.evaluate(() => {
+      const box = document.querySelector('.card.game.sim'), q = (s) => box.querySelector(s), at = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); };
+      if (!box) return null;
+      const c = q('.gm-canvas'), foot = q('.sm-foot'), src = q('.gm-src'), top = at(foot)[1], x = c.getContext('2d'), k = c.width / c.clientWidth;
+      // (as far right and down as its words go: a line cut short still says how long it is)
+      const said = (e) => { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), r = document.createRange(), out = [0, 0]; while (w.nextNode()) { r.selectNodeContents(w.currentNode); Array.from(r.getClientRects()).forEach((b) => { out[0] = Math.max(out[0], Math.round(b.right)); out[1] = Math.max(out[1], Math.round(b.bottom)); }); } return out; };
+      let gap = -1;
+      for (let y = top - 3; y > top - 200 && gap < 0; y--) { const d = x.getImageData(Math.round((c.clientWidth / 2 - 2) * k), Math.round(y * k), 4, 1).data; if (Math.min(d[0], d[1], d[2], d[4], d[5], d[6]) > 205) gap = top - y; }
+      return { d3: box.classList.contains('d3'), pic: at(c), foot: at(foot), shown: getComputedStyle(foot).visibility, words: foot.textContent.replace(/\s+/g, ' '), src: src.textContent, credit: said(src), gap, win: [innerWidth, innerHeight] };
+    });
+    const fits = (l) => !!l && l.d3 && l.pic[0] <= 0 && l.pic[1] <= 0 && l.pic[2] >= l.win[0] && l.pic[3] >= l.win[1] && /OpenStreetMap contributors · Elevation: USGS 3DEP$/.test(l.src) && l.credit[0] <= l.win[0] - 8 && l.credit[1] <= l.win[1];
+    try {
+      await g.start(); await g.skip(); await g.run(4);
+      await g.click('[data-action="lv-start"]');
+      ok(await until(() => g.pg.evaluate(() => !!document.querySelector('.card.game.sim')), 40), name, 'the big screen opens once it’s found the numbers');
+      await until(async () => { const l = await look(); return l.gap > 0; }, 6);
+      let l = await look();
+      ok(fits(l) && blue(await g.patch(0.5, 0.2, 0.06)) && green(await g.patch(0.5, 0.6, 0.1)), name, 'the course fills it, with both credits under it in full', l);
+      ok(l.gap > 12 && l.gap < 120, name, 'the ball sits clear of what’s over the foot', l);
+      await g.shot('tee');
+      await g.pg.evaluate(() => window.__screen.show({ carry: '221.4', total: '238.6', side: '6.3 R', speed: '143.8', launch: '13.4°', apex: '78.2' }));
+      ok(await until(async () => await g.phase() === 'flight', 40), name, 'a real ball is read and flies', await g.label());
+      await g.run(14, 50); l = await look();
+      ok(l.shown === 'hidden' && fits(l) && blue(await g.patch(0.5, 0.1, 0.06)), name, 'with nothing over the picture but the credits', l);
+      await g.shot('air');
+      await g.skip(); await g.run(3); await g.pg.waitForTimeout(500); await g.run(4);
+      l = await look();
+      ok(/Shot 2/.test((await g.game()).status) && /221\.4/.test(l.words) && /Take it back/.test(l.words) && fits(l), name, 'and on to the next shot, with its numbers', l);
+      await g.shot('next');
+      for (const [w, h] of [[844, 390], [1280, 800]]) {
+        await g.pg.setViewportSize({ width: w, height: h }); await g.pg.waitForTimeout(260); await g.run(4);
+        l = await look();
+        ok(fits(l) && l.gap > 8 && l.gap < 130, name, `laid out again at ${w} × ${h}`, l);
+        await g.shot('next-' + w);
+      }
+    } catch (e) { ok(false, name, 'finished', e.message.split('\n')[0]); }
+    await g.close();
+  },
   // The Stats tab's shot replay, on a phone.
   replay: async () => {
     const name = 'replay', g = await open(name, { player: 'dad', width: 390, height: 844, tab: 'stats' });

@@ -629,7 +629,7 @@ In a round played **From the range**, he hits a real ball and it plays on the ho
 Once it has found the numbers, the hole fills the screen, to see from where he's hitting (`sm…` in `js/app.js`; **Big screen** opens it too). The ✕ or Esc closes it, and then it stays closed until he opens it.
 
 - **He hits, and it plays,** a second or two after the numbers come up, from where his ball lies: shorter from the rough or the sand, a low punch from the trees, uphill, downhill, and through Edgewood's thin air. The title gives the launch monitor's own carry and total. When the hole changed how far it went, a line under it says so (`GolfGame.hereSays`): "Here it carried 161, from the rough." There's no swing clip, because he's just made the swing.
-- **The shot's numbers** show big under the picture: three on a phone held upright, six on a computer (a phone on its side has no room for them).
+- **The shot's numbers** show big under the picture: three on a phone held upright, six on a computer (a phone on its side has no room for them). The words on the picture itself are bigger here too: how far to the aim, and how far and how high the ball is while it flies (`GolfFlight.labels`).
 - **His club** is the one the game suggests, to change with − and + (↑ and ↓ on a keyboard), and ◀ ▶ move the aim.
 - **His putts are counted for him,** because a launch monitor doesn't see them (`GolfGame.autoPutts`): one from inside 8 ft, two from inside 40, three from farther. **Putt it myself** gives him the meter for that green instead.
 - **It goes on by itself:** 8 s after the hole's over, to the next one, or at once when he hits his next ball. **Wait** stops it. In [Play together](#game) it goes on to the next player the same way, and each player's shots are kept as his own.
@@ -651,7 +651,7 @@ node scripts/cards-check.js    # one phone keeping everyone's cards for a round,
 node scripts/short-check.js    # the short-game tests, end to end, with a pretend GitHub
 node scripts/swing-check.js    # swing videos, end to end, with a made-up one
 node scripts/track-check.js    # the live swing tracker, end to end, with a pretend camera filming a drawn golfer (under a minute)
-node scripts/scene-check.js    # the Game tab and the shot replay in 3D, end to end, drawn in software (a minute or two)
+node scripts/scene-check.js    # the Game tab, the big screen and the shot replay in 3D, end to end, drawn in software (a minute or two)
 node scripts/ui-check.js       # every player and tab, the goals, each club's shot shape, the year's picture, a swing video, the short-game tests and a session's page at 320, 390 and 1280 px: errors, overflow, text size, tap targets, contrast
 node scripts/offline-check.js  # the service worker: offline opening and a new deploy
 ```
