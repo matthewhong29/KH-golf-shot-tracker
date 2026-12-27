@@ -250,7 +250,7 @@
   let refreshTimer = 0, refreshAll = false;
   function userBusy() {
     const a = document.activeElement;
-    if (fv || duo) return true; // a swing video's open over the page
+    if (fvOn()) return true; // a swing video or the live tracker's open over the page
     if (a && (/^(TEXTAREA|SELECT)$/.test(a.tagName) || (a.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|range)$/.test(a.type)))) return true;
     return !!gm && (gm.busy || gmSwinging() || (!!gmMo && !!gmMo.phase && gmMo.phase !== 'idle'));
   }
@@ -377,7 +377,10 @@
     angle: '<path d="M20 19.5H4.5L14.5 4.5"/><path d="M12 19.5a7.6 7.6 0 0 0-3.3-6.3"/>',
     body: '<circle cx="12" cy="5" r="2.6"/><path d="M12 7.8v7M6.8 11.6 12 9.6l5.2 2M12 14.8 8.6 21M12 14.8l3.4 6.2"/>',
     mirror: '<path d="M12 3.5v17" stroke-dasharray="2.2 3.2"/><path d="M9 7 3.5 17H9zM15 7l5.5 10H15z"/>',
-    pair: '<rect x="3" y="4" width="7.6" height="16" rx="2"/><rect x="13.4" y="4" width="7.6" height="16" rx="2"/>'
+    pair: '<rect x="3" y="4" width="7.6" height="16" rx="2"/><rect x="13.4" y="4" width="7.6" height="16" rx="2"/>',
+    flip: '<path d="M4 10.5a8 8 0 0 1 14.4-3.3"/><path d="M19 3.2v4.3h-4.3"/><path d="M20 13.5a8 8 0 0 1-14.4 3.3"/><path d="M5 20.8v-4.3h4.3"/>',
+    sound: '<path d="M4 9.5v5h3.4l4.6 4v-13l-4.6 4z"/><path d="M15.4 9.2a4.2 4.2 0 0 1 0 5.6"/><path d="M18 6.6a7.8 7.8 0 0 1 0 10.8"/>',
+    mute: '<path d="M4 9.5v5h3.4l4.6 4v-13l-4.6 4z"/><path d="M16 9.7l4.6 4.6M20.6 9.7 16 14.3"/>'
   };
   function icon(name, cls) {
     return `<svg class="ico${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
@@ -1183,7 +1186,7 @@
   const PAGE_HEADS = {
     stats: ['Stats', 'Every number from the range screens, club by club.'],
     progress: ['Progress', 'How each club has changed since the baseline.'],
-    tips: ['Practice', 'What to aim for at the range, your swing on video, and drills.'],
+    tips: ['Practice', 'What to aim for at the range, your swing live and on video, and drills.'],
     rounds: ['Rounds', 'Your stat book on the course, and how far everyone hits each club, wind and all.'],
     game: ['Game', 'Play a real course with your own range shots.'],
     sessions: ['Sessions', 'Every range session, and the numbers behind it.']
@@ -4229,7 +4232,7 @@
       <ul class="sw-notes">${list.map((x) => `<li><span>${esc(x.note)}${x.source || x.date ? `<span class="muted"> (${esc([when(x.date), x.source].filter(Boolean).join(', '))})</span>` : ''}</span></li>`).join('')}</ul></div>`;
   }
   function swingView() {
-    const list = data.reviews || [], mine = fvCard();
+    const list = data.reviews || [], mine = ltCard() + fvCard();
     fvLoad(); // (his kept swings come in when they've been read)
     if (list.length) return mine + swingNotesHtml() + list.map(reviewCard).join('') + filmGuide(false);
     const ex = exampleReview();
@@ -4326,7 +4329,7 @@
   }
   function fvCardPaint() {
     const el = $('#fvCard');
-    if (!el || fv || duo) return;
+    if (!el || fvOn()) return;
     const spot = focusSpot(document.activeElement);
     el.outerHTML = fvCard();
     keepFocus(spot);
@@ -4509,7 +4512,8 @@
     }, { passive: false });
   }
 
-  // ----- The window both use: it fills the screen over the page, and Back closes it -----
+  // ----- The window they all use: it fills the screen over the page, and Back closes it -----
+  function fvOn() { return fv || duo || lt; }
   function fvShell(label, html) {
     const el = document.createElement('div');
     el.id = 'fv';
@@ -4540,10 +4544,10 @@
     try { pushed = !!(history.state && history.state.swing); } catch (e) { /* sandboxed */ }
     if (pushed) history.back(); else fvShut();
   }
-  // Back, with one open: a sheet over it closes first, and a swing he'd be losing is asked about.
-  // (gone: he's said so already, or deleted it)
+  // Back, with one open: a sheet over it closes first, and a swing he'd be losing is asked about; the live
+  // tracker says what the session came to. (gone: he's said so already, or deleted it)
   function fvBack() {
-    const o = fv || duo, stay = o.gone ? null : o.sheet && o.sheet !== 'leave' ? '' : fv && !fv.sheet && fvUnkept() ? 'leave' : null;
+    const o = fvOn(), last = lt ? 'ltdone' : 'leave', stay = o.gone ? null : o.sheet && o.sheet !== last ? '' : !o.sheet && (fv ? fvUnkept() : lt && lt.swings.length) ? last : null;
     if (stay == null) { fvShut(); return; }
     try { history.pushState({ swing: 1 }, ''); } catch (e) { /* sandboxed */ }
     fvSheet(stay);
@@ -4551,24 +4555,27 @@
   function fvShut() {
     if (fv) { fvPause(); fvSaveNow(); if (fv.ro) fv.ro.disconnect(); if (fv.eyes) fv.eyes(); vpShut(fv.p); if (fv.pic) URL.revokeObjectURL(fv.pic.url); }
     if (duo) { duoPause(); if (duo.ro) duo.ro.disconnect(); duo.s.forEach((x) => { if (x) vpShut(x.p); }); if (duo.pic) URL.revokeObjectURL(duo.pic.url); }
-    const back = (fv || duo || {}).back;
+    if (lt) ltEnd();
+    const back = (fvOn() || {}).back, next = lt && lt.next;
     fv = null;
     duo = null;
+    lt = null;
     fvUnshell();
-    if (ui.tab === 'tips' && ui.practiceView === 'swing') fvCardPaint(); else fvShotsPaint();
+    if (ui.tab === 'tips' && ui.practiceView === 'swing') { fvCardPaint(); ltCardPaint(); } else fvShotsPaint();
     keepFocus(back);
+    if (next) actions['goto-tip']({ dataset: next }); // a drill he tapped in the tracker
   }
   // A sheet over it: keeping it, the tempo, what to check, a picture, or leaving without keeping it.
   const FV_SHEETS = {
-    keep: () => fvKeepSheet(), tempo: () => fvTempoSheet(), check: () => fvCheckSheet(), pic: () => fvPicSheet(),
+    keep: () => fvKeepSheet(), tempo: () => fvTempoSheet(), check: () => fvCheckSheet(), pic: () => fvPicSheet(), ltswing: () => ltSwingSheet(), ltdone: () => ltDoneSheet(),
     leave: () => `${fvSheetTop('Keep this swing?')}<p class="note">If you close it now, the moments and lines you marked are gone.</p>
       <div class="row-actions"><button type="button" class="btn" data-action="fv-sheet" data-v="keep">Keep it</button><button type="button" class="btn ghost" data-action="fv-drop">Close without keeping</button></div>`
   };
   function fvSheetTop(title) { return `<div class="fv-sh-top"><h2 id="fvShT" tabindex="-1">${esc(title)}</h2><button type="button" class="fv-x" data-action="fv-sheet" data-v="" aria-label="Close this">${icon('close')}</button></div>`; }
   function fvSheet(name) {
-    const o = fv || duo, box = $('#fvSheet');
+    const o = fvOn(), box = $('#fvSheet');
     if (!o || !box) return;
-    if (fv) fvPause(); else duoPause();
+    if (fv) fvPause(); else if (duo) duoPause();
     const was = o.sheet;
     o.sheet = name || null;
     if (!name && fv) fv.form = null;
@@ -4603,7 +4610,7 @@
     }).catch(() => toast('That video isn’t on this phone any more'));
   }
   function fvOpen(file, kept, id) {
-    if (fv || duo) return;
+    if (fvOn()) return;
     const back = focusSpot(document.activeElement);
     const el = fvShell('Swing video', `<div class="fv-top">
         <button type="button" class="fv-x" data-action="fv-close" aria-label="Close the video">${icon('close')}</button>
@@ -5028,6 +5035,11 @@
     ['pointerup', 'pointercancel', 'pointerout'].forEach((t) => el.addEventListener(t, () => clearTimeout(timer)));
   }
   function fvKey(e) {
+    if (lt) {
+      if (e.key === 'Escape') { e.preventDefault(); if (lt.sheet) fvSheet(''); else fvLeave(); }
+      else if (e.key === ' ' && lt.rep && !lt.sheet && e.target.tagName !== 'BUTTON') { e.preventDefault(); lt.rep.on = !lt.rep.on; }
+      return;
+    }
     const o = fv || duo, step = fv ? fvStep : duoStep, field = /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
     if (e.key === 'Escape') { e.preventDefault(); if (o.sheet) fvSheet(''); else if (fv && (fv.tool || fv.p.sel >= 0)) { fv.tool = null; fv.p.sel = -1; fv.cap = ''; fvPaint(); } else fvLeave(); return; }
     if (field || o.sheet || !o.ready || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -5198,7 +5210,8 @@
       x.fillStyle = '#fff'; x.fillText(t, at[0], at[1]);
     });
   }
-  // rows: [{ p, marks, slow, lines, fps, flip, title, sub }] → a JPEG
+  // rows: [{ p, marks, slow, lines, fps, flip, title, sub }], or from the live tracker { p: its size, sw: its
+  // moments, tempo, times, still(moment) → a canvas of it, title, sub } → a JPEG
   async function fvPicture(rows) {
     if (document.fonts && document.fonts.load) await Promise.all(['700 20px Inter', '500 20px Inter'].map((f) => document.fonts.load(f).catch(() => {})));
     const W = 1200, pad = 44, gap = 14, tall = rows.every((r) => r.p.h >= r.p.w), n = tall ? 4 : 2, w = (W - pad * 2 - gap * (n - 1)) / n;
@@ -5209,15 +5222,15 @@
     x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
     let y = pad;
     for (let r = 0; r < rows.length; r++) {
-      const o = rows[r], m = SWING.whole(o.marks, o.slow, o.p.dur), t = SWING.tempo(o.marks, o.slow, o.fps);
+      const o = rows[r], m = o.sw || SWING.whole(o.marks, o.slow, o.p.dur), t = !o.sw && SWING.tempo(o.marks, o.slow, o.fps), slow = o.slow || 1;
       text(o.title, pad, y + 42, '750 44px', '#0d1117');
       text(o.sub, pad, y + 88, '500 28px', '#363e48');
-      text(SWING.tempoTitle(t), W - pad, y + 42, '750 44px', '#0b7a4b', 'right');
-      text(SWING.tempoTimes(t), W - pad, y + 88, '500 28px', '#363e48', 'right');
+      text(o.tempo || SWING.tempoTitle(t), W - pad, y + 42, '750 44px', '#0b7a4b', 'right');
+      text(o.times || SWING.tempoTimes(t), W - pad, y + 88, '500 28px', '#363e48', 'right');
       for (let i = 0; i < 4; i++) {
-        const k = SWING.MOMENTS[i], X = pad + (i % n) * (w + gap), Y = y + 116 + Math.floor(i / n) * (hs[r] + 52), s = Math.round((m[k] - m.hit) / o.slow * 100) / 100;
-        await vpShow(o.p, vpFrame(o.p, SWING.frameAt(o.p.times, m[k])));
-        fvDrawOn(x, o.p, X, Y, w, hs[r], o.lines, o.flip);
+        const k = SWING.MOMENTS[i], X = pad + (i % n) * (w + gap), Y = y + 116 + Math.floor(i / n) * (hs[r] + 52), s = Math.round((m[k] - m.hit) / slow * 100) / 100;
+        if (o.still) x.drawImage(await o.still(k), X, Y, w, hs[r]);
+        else { await vpShow(o.p, vpFrame(o.p, SWING.frameAt(o.p.times, m[k]))); fvDrawOn(x, o.p, X, Y, w, hs[r], o.lines, o.flip); }
         text(SWING.NAMES[k], X, Y + hs[r] + 34, '700 26px', '#0d1117');
         if (k !== 'hit') text((s < 0 ? '−' : '+') + Math.abs(s).toFixed(2) + ' s', X + x.measureText(SWING.NAMES[k]).width + 12, Y + hs[r] + 34, '500 26px', '#5b6470');
       }
@@ -5235,13 +5248,13 @@
   }
   function fvSub(k) { return [C.fmtDate(k.date), SR && SR.VIEWS[k.view]].filter(Boolean).join(' · '); }
   function fvPicSheet() {
-    const o = fv || duo, pic = o.pic, can = pic && pic.file && navigator.canShare && navigator.canShare({ files: [pic.file] });
+    const o = fvOn(), pic = o.pic, can = pic && pic.file && navigator.canShare && navigator.canShare({ files: [pic.file] });
     return `${fvSheetTop('Picture')}${pic === 'bad' ? '<p class="note">The picture couldn’t be made on this browser.</p>' : !pic ? '<p class="note" role="status">Making the picture…</p>'
       : `<img class="fv-made" src="${pic.url}" alt="${esc(pic.alt)}"><div class="row-actions">${can ? '<button type="button" class="btn" data-action="fv-share">Share</button>' : ''}<button type="button" class="btn${can ? ' ghost' : ''}" data-action="fv-savepic">Save it</button></div>`}`;
   }
   // Makes it and shows it, before anything is shared.
   function fvMakePic(rows, name, alt, after) {
-    const o = fv || duo;
+    const o = fvOn();
     if (o.pic && o.pic.url) URL.revokeObjectURL(o.pic.url);
     o.pic = null;
     fvSheet('pic');
@@ -5250,7 +5263,7 @@
       try { file = new File([blob], name, { type: 'image/jpeg' }); } catch (e) { /* an older browser: save only */ }
       o.pic = { url: URL.createObjectURL(blob), blob, file, name, alt };
     }, () => { o.pic = 'bad'; }).then(() => {
-      if ((fv || duo) !== o) { if (o.pic && o.pic.url) URL.revokeObjectURL(o.pic.url); return; }
+      if (fvOn() !== o) { if (o.pic && o.pic.url) URL.revokeObjectURL(o.pic.url); return; }
       after();
       if (o.sheet === 'pic') { const box = $('.fv-sheet', o.el); if (box) { box.innerHTML = fvPicSheet(); $('#fvShT').focus({ preventScroll: true }); } }
     });
@@ -5260,7 +5273,7 @@
   // The one on the right follows the one on the left (GolfSwing.across): moment for moment, or both at
   // real speed from impact. s: [{ rec, p, m: its moments with the finish filled in }].
   function duoOpen(right) {
-    if (fv || duo) return;
+    if (fvOn()) return;
     const list = fvMine().filter(fvWhole);
     if (list.length < 2) { toast('Mark the start, the top and impact on two swings and keep them first'); return; }
     const b = list.find((s) => s.id === right) || list[0], rest = list.filter((s) => s !== b), a = rest.find((s) => s.view === b.view && s.club === b.club) || rest.find((s) => s.view === b.view) || rest[0];
@@ -5402,6 +5415,618 @@
     const a = duo.s[0], x = duoSpan();
     $('#duoTicks').innerHTML = a ? SWING.MOMENTS.filter((k) => a.m[k] >= x[0] && a.m[k] <= x[1]).map((k) => `<i class="${k}" style="left:${((a.m[k] - x[0]) / (x[1] - x[0]) * 100).toFixed(2)}%"></i>`).join('') : '';
     duoAt();
+  }
+
+  // ----- Practice: the live swing tracker -----
+  // The phone stands where it can see him. js/tracker.js (window.GolfTracker) finds his joints in its
+  // camera's pictures, and js/track.js (window.GolfTrack) makes a swing of them: lines on him as he moves,
+  // and right after each swing his tempo, what his head, hips and back did, and what to work on.
+  // No picture ever leaves the phone, and none is kept once the window's closed: only what each session came
+  // to, in numbers, on this phone (key('track')), and those aren't in the data files or the backup.
+  const TRACK = window.GolfTrack, BODY = window.GolfTracker;
+  let lt = null; // the window, when it's open
+  // The camera's last few seconds are kept, small, so that a swing can be gone back to once it's over.
+  const LT_LONG = 3.4, LT_MOST = 210, LT_SIDE = 324, LT_CLIPS = 10, LT_SESSIONS = 30;
+  const LT_SOUNDS = [['off', 'Off', 'No sound.'], ['beeps', 'Beeps', 'A beep when it can see you’re set, and two when it’s read your swing.'], ['voice', 'Voice', 'The beeps, then your tempo and the thing to work on, out loud.']];
+  // (an iPhone on silent keeps a page quiet too)
+  function ltSoundSay() { return LT_SOUNDS.find((x) => x[0] === lt.sound)[2] + (lt.sound !== 'off' && 'standalone' in navigator && navigator.maxTouchPoints > 0 ? ' Take your iPhone off silent to hear it.' : ''); }
+  const LT_CANT = { camera: 'This browser doesn’t let a page use the camera. Open the tracker in Safari or Chrome instead.', old: 'This needs a newer phone or browser: an iPhone with iOS 16.4 or later, or an up-to-date Chrome.' };
+  const LT_CAM = {
+    blocked: ['Camera’s off', navigator.standalone ? 'Close the tracker and open it again, then tap Allow when it asks for the camera.' : 'Tap the button beside the page’s address, open this website’s settings and allow the camera. Then try again.'],
+    none: ['No camera', 'There’s no camera here that a page can use.'],
+    busy: ['Camera’s busy', 'Another app or tab is using it. Close that, then try again.'],
+    gone: ['Camera stopped', 'Something else took it, or it was unplugged.'],
+    idle: ['Still there?', 'Nobody’s been in the picture for a while, so the camera’s off to save your battery.']
+  };
+  const LT_IDLE = 240; // seconds with nobody there before it's turned off
+
+  // ----- What this phone remembers of it -----
+  function ltSaved() {
+    const s = loadJSON(key('track')), o = s && typeof s === 'object' ? s : {};
+    return Object.assign({}, o, { sessions: Array.isArray(o.sessions) ? o.sessions.filter((x) => x && x.n > 0 && x.date) : [] });
+  }
+  function ltSave(more) { saveJSON(key('track'), Object.assign(ltSaved(), more)); }
+  // His height: what he's picked on this phone, until the one in his data file changes.
+  function ltFileTall() { const h = data.player && data.player.height_in; return C.isNum(h) ? h : null; }
+  function ltTall() { const s = ltSaved(), of = ltFileTall(); return s.tall > 0 && (s.of || null) === of ? s.tall : of; }
+
+  // ----- Its card on Practice's Swing page -----
+  function ltPast(s) {
+    return [`${C.fmtDate(s.date)}: ${s.n} swing${s.n === 1 ? '' : 's'}`, s.tempo ? `, ${s.tempo.mean.toFixed(1)} to 1${s.timed > 1 ? ' on average' : ''}` : '', '.', s.most ? ` ${s.most.title} in ${s.most.n} of them.` : ''].join('');
+  }
+  function ltCard() {
+    if (!TRACK || !BODY) return '';
+    const no = BODY.can(), past = ltSaved().sessions.slice(-3).reverse();
+    return `<div class="card" id="ltCard"><div class="card-head"><span class="head-ico">${icon('body')}</span><h3 class="card-title">Track your swing live</h3></div>
+      <p class="note">Stand your phone where it can see you, and swing. It draws lines on your body as you move. Right after each swing it tells you your tempo, what your head and hips did, and what to work on.</p>
+      ${no ? `<p class="hint">${esc(LT_CANT[no])}</p>` : `<button type="button" class="btn block fv-pick" data-action="lt-open">${icon('body')}Track my swing</button>`}
+      ${past.length ? `<ul class="lt-past">${past.map((s) => `<li>${esc(ltPast(s))}</li>`).join('')}</ul>` : ''}
+      <p class="hint">It all happens on this phone. Nothing is sent, and no picture is kept.</p></div>`;
+  }
+  function ltCardPaint() {
+    const el = $('#ltCard');
+    if (!el || fvOn()) return;
+    const spot = focusSpot(document.activeElement);
+    el.outerHTML = ltCard();
+    keepFocus(spot);
+  }
+
+  // ----- The window: first, where to stand the phone -----
+  function ltOpen() {
+    if (fvOn() || !TRACK || !BODY || BODY.can()) return;
+    const back = focusSpot(document.activeElement), saved = ltSaved();
+    const el = fvShell('Track your swing live', `<div class="fv-top">
+        <button type="button" class="fv-x" data-action="fv-close" aria-label="Close the tracker">${icon('close')}</button>
+        <h2>Swing tracker</h2>
+        <button type="button" class="lt-snd lt-only" id="ltSnd" data-action="lt-sound"></button>
+        <button type="button" class="fv-x lt-only" id="ltFlip" data-action="lt-flip" aria-label="Use the other camera" hidden>${icon('flip')}</button></div>
+      <div class="lt-setup" id="ltSetup"></div>
+      <div class="fv-stage lt-stage" id="ltStage"><video id="ltVideo" muted playsinline autoplay disablepictureinpicture tabindex="-1" aria-hidden="true"></video><canvas id="ltInk" aria-hidden="true"></canvas>
+        <canvas class="lt-show" id="ltShow" role="img" aria-label="" hidden></canvas><p class="lt-tag" id="ltTag" hidden></p>
+        <p class="fv-wait" id="ltWait" role="status">Starting the camera…</p></div>
+      <div class="fv-panel lt-panel" id="ltPanel" aria-live="polite"></div>`);
+    el.classList.add('lt', 'setup', 'ready');
+    lt = { el, back, id: Date.now(), sheet: null, pic: null, gone: false, next: null, v: $('#ltVideo'), tall: ltTall(), sound: LT_SOUNDS.some((x) => x[0] === saved.sound) ? saved.sound : 'beeps', cam: saved.cam === 'environment' ? 'environment' : 'user',
+      on: false, turn: 0, stream: null, flip: true, camBad: '', eng: null, got: 0, bad: '', ring: [], pool: [], live: [], vw: 0, vh: 0, w: 0, h: 0, px: null, hold: false, asking: false, asked: 0, after: 0,
+      words: null, nextIs: '', nextAt: 0, set: null, offAt: 0, beeped: -9, to: 0, swings: [], count: 0, show: null, shownAt: 0, rep: null, ac: null, lock: null };
+    lt.v.muted = true;
+    lt.v.addEventListener('resize', () => ltFit());
+    if (window.ResizeObserver) { lt.ro = new ResizeObserver(() => ltFit()); lt.ro.observe($('#ltStage')); }
+    ltTouch();
+    ltSetup();
+  }
+  function ltSetup() {
+    const way = (i, name, text) => `<li><span class="lt-way" aria-hidden="true">${DA ? DA.render(FILM_ART, i, { thumb: true }) : ''}</span><span><strong>${name}</strong> ${text}</span></li>`, tall = [];
+    for (let h = 42; h <= 82; h++) tall.push(`<option value="${h}"${h === lt.tall ? ' selected' : ''}>${esc(C.fmtHeight(h))}</option>`);
+    $('#ltSetup').innerHTML = `<div class="lt-setin">
+      <p class="note">Stand the phone up 8 to 10 feet from you, screen toward you, leaning on your bag or a chair. It works from either side:</p>
+      <ul class="lt-ways">${way(0, 'Face-on', 'looks at your chest. Best for tempo, and it follows your head and hips. Start with this one.')}${way(2, 'Down the line', 'looks past your hands at the target. It shows if you keep the angle of your back and stay back from the ball.')}</ul>
+      <div class="field"><label for="ltTall">How tall are you?</label><select id="ltTall" data-change="lt-tall"><option value="">Not sure</option>${tall.join('')}</select><p class="hint">It measures how far you move by your height.</p></div>
+      <div class="field"><span class="label" id="ltSoundL">Sound</span><div class="seg fv-views" role="group" aria-labelledby="ltSoundL">${LT_SOUNDS.map((x) => `<button type="button" data-action="lt-sound" data-v="${x[0]}" aria-pressed="${lt.sound === x[0]}">${x[1]}</button>`).join('')}</div><p class="hint" id="ltSoundH">${esc(ltSoundSay())}</p></div>
+      <p class="hint">Every swing counts, practice ones too. It all happens on this phone: nothing is sent, and the pictures are gone when you close it. The first time, it fetches the body tracker (${mb(BODY.SIZE)}).</p>
+      <div class="lt-go"><button type="button" class="btn block" data-action="lt-go">Start the camera</button></div></div>`;
+  }
+  function ltGo() {
+    lt.el.classList.remove('setup');
+    lt.el.focus({ preventScroll: true }); // (the button he tapped is gone, and the keys work from in here)
+    ltAudio();
+    ltVoice('Step back until I can see all of you.');
+    ltSndPaint();
+    ltCamera();
+    ltEngine();
+    ltPaint();
+  }
+
+  // ----- The camera -----
+  function ltCamera() {
+    const me = lt, turn = ++lt.turn, wait = $('#ltWait');
+    ltCamOff();
+    Object.assign(lt, { camBad: '', set: null, words: null, live: [], here: 0 });
+    wait.hidden = false;
+    ltAwake();
+    ltPaint();
+    const bad = (why) => { if (lt === me && turn === me.turn) ltCamBad(why); };
+    return navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: lt.cam, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } } }).then((stream) => {
+      if (lt !== me || turn !== me.turn) { stream.getTracks().forEach((t) => t.stop()); return; }
+      const track = stream.getVideoTracks()[0], set = track.getSettings ? track.getSettings() : {};
+      me.stream = stream;
+      me.flip = (set.facingMode || me.cam) !== 'environment'; // (his own camera shows him as a mirror does)
+      track.addEventListener('ended', () => bad('gone'));
+      me.v.classList.toggle('flip', me.flip);
+      me.v.srcObject = stream;
+      me.on = true;
+      me.v.play().catch(() => { /* it plays by itself once it has a picture */ });
+      ltNext();
+      navigator.mediaDevices.enumerateDevices().then((l) => { const b = $('#ltFlip'); if (b && lt === me) b.hidden = l.filter((d) => d.kind === 'videoinput').length < 2; }, () => {});
+    }, (e) => bad({ NotAllowedError: 'blocked', SecurityError: 'blocked', NotReadableError: 'busy', AbortError: 'busy' }[e && e.name] || 'none'));
+  }
+  function ltCamBad(why) {
+    ltCamOff();
+    ltDoze();
+    Object.assign(lt, { camBad: why, set: null });
+    $('#ltWait').hidden = true;
+    ltInk(null);
+    ltPaint();
+  }
+  function ltCamOff() {
+    lt.on = false;
+    if (lt.v.cancelVideoFrameCallback && lt.vf) lt.v.cancelVideoFrameCallback(lt.vf);
+    cancelAnimationFrame(lt.raf);
+    if (lt.stream) lt.stream.getTracks().forEach((t) => t.stop());
+    lt.stream = null;
+    lt.v.srcObject = null;
+  }
+  // The body tracker's own files come in while he's standing the phone up.
+  function ltEngine() {
+    const me = lt;
+    Object.assign(lt, { eng: null, got: 0, bad: '' });
+    ltPaint();
+    BODY.start((k) => { if (lt === me) { me.got = k; ltPaint(); } }).then((eng) => {
+      if (lt !== me) { eng.stop(); return; }
+      me.eng = eng;
+      ltPaint();
+      ltLook();
+    }, (e) => { if (lt === me) { me.bad = e.message === 'net' ? 'net' : 'broken'; ltPaint(); } });
+  }
+  function ltEngBad() {
+    if (!lt || !lt.eng) return;
+    lt.eng.stop();
+    Object.assign(lt, { eng: null, bad: 'broken' });
+    ltPaint();
+  }
+  // The screen stays on while it's watching. (The phone lets go of that by itself when the page is hidden.)
+  function ltAwake() {
+    const me = lt, held = () => me.lock && !me.lock.released, free = (w) => w.release().catch(() => {});
+    if (!navigator.wakeLock || held()) return;
+    try { navigator.wakeLock.request('screen').then((w) => { if (lt !== me || !me.on && me.camBad || held()) free(w); else me.lock = w; }, () => {}); } catch (e) { /* not offered here */ }
+  }
+  function ltDoze() { const w = lt.lock; lt.lock = null; if (w) w.release().catch(() => {}); }
+  // Out of sight, the camera's let go; back again, it starts where it was.
+  function ltSeen() {
+    if (lt.el.classList.contains('setup')) return;
+    if (document.hidden) { if (lt.on) { ltCamOff(); lt.asleep = true; } return; }
+    if (!lt.asleep) return;
+    lt.asleep = false;
+    if (lt.ac && lt.ac.state !== 'running') lt.ac.resume().catch(() => {});
+    ltCamera();
+  }
+
+  // ----- Its pictures -----
+  function ltNext() {
+    const v = lt.v;
+    if (v.requestVideoFrameCallback) lt.vf = v.requestVideoFrameCallback(ltFrame);
+    else lt.raf = requestAnimationFrame((now) => { if (!lt || !lt.on) return; if (v.currentTime === lt.vt) ltNext(); else { lt.vt = v.currentTime; ltFrame(now, null); } });
+  }
+  // One picture: kept, small, with when it was taken by the phone's clock and by the camera's.
+  function ltFrame(now, meta) {
+    if (!lt || !lt.on) return;
+    ltNext();
+    const v = lt.v, t = (meta && meta.presentationTime || now) / 1000;
+    if (!v.videoWidth) return;
+    if (lt.vw !== v.videoWidth || lt.vh !== v.videoHeight) ltSize();
+    const wait = $('#ltWait');
+    if (!wait.hidden) wait.hidden = true;
+    if (!lt.hold) ltKeep(t, !meta ? null : meta.captureTime != null ? meta.captureTime / 1000 : meta.mediaTime);
+    ltLook();
+  }
+  // The picture's size, at the start and when the phone's turned on its side: what came before doesn't fit it.
+  function ltSize() {
+    const v = lt.v, k = LT_SIDE / Math.min(v.videoWidth, v.videoHeight), c = document.createElement('canvas');
+    ltDrop(lt.ring.map((e) => e.c).concat(lt.pool));
+    Object.assign(lt, { vw: v.videoWidth, vh: v.videoHeight, w: Math.round(v.videoWidth * k), h: Math.round(v.videoHeight * k), ring: [], pool: [], live: [], set: null, px: c });
+    c.width = lt.w; c.height = lt.h;
+    ltFit();
+  }
+  // (a canvas made tiny gives its memory back at once; Safari would hold on to it)
+  function ltDrop(list) { list.forEach((c) => { if (c) c.width = c.height = 0; }); }
+  function ltKeep(t, cam) {
+    const r = lt.ring;
+    while (r.length && (t - r[0].t > LT_LONG || r.length >= LT_MOST)) { const e = r.shift(); if (e.c) lt.pool.push(e.c); e.c = null; }
+    let c = lt.pool.pop();
+    if (!c) { c = document.createElement('canvas'); c.width = lt.w; c.height = lt.h; }
+    c.getContext('2d', { alpha: false }).drawImage(lt.v, 0, 0, lt.w, lt.h);
+    r.push({ t, cam, c, p: null, w: null, seen: false });
+  }
+  function ltPixels(e) {
+    const x = lt.px.getContext('2d', { alpha: false, willReadFrequently: true });
+    x.drawImage(e.c, 0, 0);
+    return x.getImageData(0, 0, lt.w, lt.h);
+  }
+  // The newest one, looked at whenever the tracker's free: about ten a second until he's set up, then as
+  // many as the phone can do.
+  function ltLook() {
+    const me = lt, e = me && me.ring[me.ring.length - 1];
+    if (!e || !me.eng || me.asking || me.hold || me.sheet || e.seen || document.hidden) return;
+    if (e.t - me.asked < (me.eng.where === 'page' ? 0.12 : me.set ? 0.025 : 0.09)) return;
+    me.asking = true;
+    me.asked = e.t;
+    e.seen = true;
+    me.eng.read(ltPixels(e)).then((r) => {
+      me.asking = false;
+      if (lt !== me || me.hold) return;
+      if (r) { e.p = r.p; e.w = r.w; }
+      ltSaw(e);
+      ltLook();
+    }, () => { me.asking = false; if (lt === me) ltEngBad(); });
+  }
+  function ltSaw(e) {
+    const now = e.t, me = lt, o = { height: me.tall };
+    if (e.p && e.p.length) me.live.push(e);
+    while (me.live.length && me.live[0].t < now - 6.5) me.live.shift();
+    if (e.p || !me.here) me.here = now;
+    if (now - me.here > LT_IDLE) { ltCamBad('idle'); return; }
+    const rough = TRACK.swung(me.live, now, { height: me.tall, after: me.after });
+    if (rough) { ltRead(rough); return; }
+    ltCue(TRACK.cue(me.live, Object.assign(o, { now, w: me.w, h: me.h })), now);
+    ltInk(e.p ? e : null);
+  }
+
+  // ----- What to tell him before he swings -----
+  // Once he's set, his lines go on and stay through his waggle and his swing, until he walks off.
+  function ltCue(c, now) {
+    const me = lt, a = c.k === 'ready' ? TRACK.stance(c.still, me.tall, me.to) : null;
+    if (a) {
+      if (!me.set) { me.set = { a, at: now, since: now, st: {} }; if (now - me.beeped > 3) { me.beeped = now; ltBeep(1); } }
+      else if (!me.set.st.up || me.set.st.past) Object.assign(me.set, { a, at: now, st: {} }); // (he may have shuffled his feet)
+      me.offAt = 0;
+    } else if (me.set) {
+      const f = me.live[me.live.length - 1], far = f && f.p ? Math.abs(TRACK.moved(f, me.set.a).hips) > 16 : true;
+      if (!far && !/nobody|back|near|side/.test(c.k)) me.offAt = 0; else if (!me.offAt) me.offAt = now;
+      if ((me.offAt && now - me.offAt > 0.8) || now - me.set.at > 9) me.set = null;
+    }
+    if (me.set) c = { k: 'ready', big: 'Swing', small: 'Whenever you’re ready.' };
+    // (what it says has to hold for a moment, or it'd flicker as he walks in)
+    const id = c.k + c.small;
+    if (id !== me.nextIs) { me.nextIs = id; me.nextAt = now; }
+    if (!me.words || c.k === 'ready' || now - me.nextAt > 0.35) me.words = { k: c.k, big: c.big, small: c.small };
+    // a swing on the screen gives way to the camera when he's set up for the next one
+    if (me.show && me.set && now - me.shownAt > 5 && now - me.set.since > 0.8) ltShow(null);
+    ltPaint();
+  }
+
+  // ----- A swing: back over the camera's pictures of it -----
+  async function ltRead(rough) {
+    const me = lt;
+    Object.assign(me, { hold: true, set: null, words: null });
+    ltInk(null);
+    ltShow(null);
+    const all = Array.from(new Set(me.live.concat(me.ring))).filter((e) => e.t > rough.start - 1.2).sort((a, b) => a.t - b.t);
+    const ts = TRACK.clock(all.map((e) => ({ now: e.t, cam: e.cam }))), last = all[all.length - 1].t;
+    let bad = 0, r = null, clip = [];
+    // two at a time, so the tracker's never waiting for the page
+    const see = async (list) => {
+      const one = async () => {
+        while (list.length && lt === me && me.eng) {
+          const e = list.shift();
+          if (e.seen || !e.c) continue;
+          e.seen = true;
+          const x = await me.eng.read(ltPixels(e)).catch(() => { bad++; return null; });
+          if (x) { e.p = x.p; e.w = x.w; }
+        }
+      };
+      await Promise.all([one(), one()]);
+    };
+    const read = () => TRACK.read(all.map((e, i) => (e.p ? { t: ts[i], p: e.p, w: e.w } : null)).filter(Boolean), { height: me.tall });
+    const among = (a, b) => all.filter((e, i) => ts[i] > a && ts[i] < b);
+    try {
+      const pics = ltClip(among(rough.start - 0.5, rough.end + 0.5));
+      await see(TRACK.wanted(ts, rough).map((i) => all[i]));
+      if (lt !== me) return;
+      r = read();
+      if (!r) { await see(among(rough.start - 0.8, rough.end + 0.4)); if (lt !== me) return; r = read(); }
+      clip = await pics;
+    } catch (e) { r = null; }
+    if (lt !== me) return;
+    me.ring.forEach((e) => { if (e.c) me.pool.push(e.c); e.c = null; });
+    Object.assign(me, { ring: [], live: [], hold: false, after: last });
+    if (bad > 3) { ltEngBad(); return; }
+    if (!r) { ltPaint(); return; } // it wasn't one after all: on to the next
+    const w = r.swing, s = { n: ++me.count, m: r.m, checks: r.checks, fixes: r.fixes, sw: { start: w.start, top: w.top, hit: w.hit, end: w.end }, frames: w.frames.map((f) => ({ t: f.t, p: f.p })), w: me.w, h: me.h, clip: null };
+    const list = clip.map((x) => ({ t: ts[all.indexOf(x.e)], blob: x.blob })).filter((x) => x.t > w.start - 0.3 && x.t < w.end + 0.25).sort((a, b) => a.t - b.t);
+    if (list.length > 5) s.clip = list;
+    if (r.m.view === 'face' && r.m.address) me.to = r.m.address.to;
+    me.swings.push(s);
+    me.swings.slice(0, -LT_CLIPS).forEach((x) => { x.clip = null; });
+    ltNumbers();
+    ltShow(s);
+    ltBeep(2);
+    ltVoice(TRACK.speak(r));
+  }
+  // The pictures its replay needs, as JPEGs, which take a tenth of the room.
+  async function ltClip(list) {
+    const out = [], one = async () => { while (list.length) { const e = list.shift(), blob = e.c && await new Promise((yes) => e.c.toBlob(yes, 'image/jpeg', 0.82)); if (blob) out.push({ e, blob }); } };
+    await Promise.all([one(), one(), one()]);
+    return out;
+  }
+  // What the session's come to, kept as it goes in case the page is shut under it.
+  function ltNumbers() {
+    const s = TRACK.session(lt.swings), rest = ltSaved().sessions.filter((x) => x.id !== lt.id), t = s.tempo, r1 = (v) => Math.round(v * 100) / 100;
+    if (s.n) rest.push({ id: lt.id, date: lt.date = lt.date || todayISO(), n: s.n, timed: s.timed, tempo: t && { mean: r1(t.mean), low: r1(t.low), high: r1(t.high) }, most: s.most, rows: s.rows });
+    ltSave({ sessions: rest.slice(-LT_SESSIONS) });
+  }
+
+  // ----- Lines on him -----
+  function ltFit() {
+    if (!lt || !lt.vw) return;
+    const st = $('#ltStage'), k = Math.min(st.clientWidth / lt.vw, st.clientHeight / lt.vh), d = Math.min(2, window.devicePixelRatio || 1), c = $('#ltInk');
+    if (!(k > 0)) return;
+    c.width = Math.max(1, Math.round(lt.vw * k * d));
+    c.height = Math.max(1, Math.round(lt.vh * k * d));
+    lt.d = d;
+    ltInk(lt.last);
+    if (lt.rep) ltRoom();
+  }
+  // The live picture's: his body, and once he's set the lines he's measured against, orange when he's outside them.
+  function ltInk(e) {
+    const c = $('#ltInk'), x = c.getContext('2d'), set = lt.set, out = e && set ? TRACK.live(e, set.a, set.st) : null;
+    lt.last = e;
+    x.clearRect(0, 0, c.width, c.height);
+    if (e || set) ltDraw(x, c.width, { w: lt.w, u: lt.d || 1, flip: lt.flip, p: e && e.p, a: set && set.a, out });
+    if (!lt.show) ltTag(out ? out.say : '', true);
+  }
+  function ltTag(words, out) {
+    const el = $('#ltTag');
+    el.hidden = !words;
+    el.classList.toggle('out', !!out);
+    if (el.textContent !== words) el.textContent = words;
+  }
+  // The part of a swing's picture to show him in: all of him, with room for his hands at the top, as wide as
+  // the place it's going (shape: wide by high). With nobody measured in it, all of it.
+  function ltBox(s, shape) {
+    const a = s.m.address, tall = a && a.height * a.ppi, in01 = (v, most) => Math.max(0, Math.min(most, v));
+    if (!a) return { x: 0, y: 0, w: s.w, h: s.h };
+    const h = Math.min(s.h, a.feet[1] - a.head[1] + 0.6 * tall), w = Math.min(s.w, h * shape);
+    return { x: in01(a.hips[0] + (a.view === 'line' ? a.to * 0.1 * tall : 0) - w / 2, s.w - w), y: in01(a.head[1] - 0.45 * tall, s.h - h), w, h };
+  }
+  // On a canvas W wide of a picture w wide, or of the part of it in box. u: the canvas's dots in one of the
+  // screen's; p: his points; a: him at address; out: which lines he's outside; pic: the picture itself, when
+  // it's a replay.
+  function ltDraw(x, W, o) {
+    const b = o.box || { x: 0, y: 0, w: o.w }, k = W / b.w, u = o.u, X = (v) => ((o.flip ? o.w - v : v) - b.x) * k, Y = (v) => (v - b.y) * k, a = o.a, out = o.out || {}, p = o.p;
+    if (o.pic) x.drawImage(o.pic, b.x, b.y, b.w, b.h, 0, 0, x.canvas.width, x.canvas.height);
+    x.save();
+    x.lineCap = x.lineJoin = 'round';
+    const stroke = (ink, wide, path, dash) => [['rgba(0,0,0,.5)', wide + 2.4], [ink, wide]].forEach(([c, n], i) => { x.strokeStyle = c; x.lineWidth = n * u; x.setLineDash(dash && i ? [9 * u, 8 * u] : []); x.beginPath(); path(); x.stroke(); });
+    const line = (ink, wide, A, B, dash) => stroke(ink, wide, () => { x.moveTo(X(A[0]), Y(A[1])); x.lineTo(X(B[0]), Y(B[1])); }, dash);
+    const dot = (P, r, ink) => { x.setLineDash([]); x.beginPath(); x.arc(X(P[0]), Y(P[1]), r * u, 0, 7); x.fillStyle = ink; x.fill(); x.lineWidth = 1.5 * u; x.strokeStyle = 'rgba(0,0,0,.55)'; x.stroke(); };
+    if (a) {
+      const ink = (bad) => (bad ? FV_INK.issue : FV_INK.ref), tall = a.height * a.ppi, wide = (bad) => (bad ? 4.5 : 2.6);
+      if (a.view === 'face') [-1, 1].forEach((d) => line(ink(out.hips), wide(out.hips), [a.hips[0] + d * a.wide, a.hips[1] - 0.1 * tall], [a.hips[0] + d * a.wide, a.feet[1]], true));
+      else {
+        line(ink(out.hips), wide(out.hips), [a.seat, a.hips[1] - 0.12 * tall], [a.seat, a.feet[1]], true);
+        line(ink(out.back), wide(out.back), a.hips, [a.head[0] + (a.head[0] - a.hips[0]) * 0.2, a.head[1] + (a.head[1] - a.hips[1]) * 0.2], true);
+      }
+      stroke(ink(out.head), wide(out.head), () => x.arc(X(a.head[0]), Y(a.head[1]), a.r * 1.1 * k, 0, 7));
+    }
+    if (p) {
+      TRACK.BONES.forEach(([i, j]) => { const s = Math.min(p[i][2], p[j][2]); if (s < 0.3) return; x.globalAlpha = s < 0.6 ? 0.45 : 1; line(FV_INK.fix, 3.6, p[i], p[j]); });
+      x.globalAlpha = 1;
+      [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28].forEach((i) => { if (p[i][2] >= 0.6) dot(p[i], 3.2, '#fff'); });
+      dot(TRACK.mid(p, [7, 8]), 5, out.head ? FV_INK.issue : FV_INK.fix);
+      dot(TRACK.mid(p, [23, 24]), 5, out.hips ? FV_INK.issue : FV_INK.fix);
+    }
+    if (a && a.view === 'face' && a.to && !o.bare) {
+      // which way the target is: under his feet, or over them when there's no room
+      const d = o.flip ? -a.to : a.to, s = 17 * u, y = Math.min(x.canvas.height - 1.1 * s, Y(a.feet[1]) + 2.6 * s), cx = X(a.hips[0]) + d * 0.2 * a.height * a.ppi * k;
+      x.font = `700 ${s}px Inter, system-ui, sans-serif`;
+      x.textBaseline = 'middle'; x.textAlign = 'center';
+      const w = x.measureText('Target').width, L = 2.2 * s, all = w + 0.6 * s + L, x0 = Math.max(0.6 * s, Math.min(x.canvas.width - all - 0.6 * s, cx - all / 2)), tx = d > 0 ? x0 + w / 2 : x0 + L + 0.6 * s + w / 2, a0 = d > 0 ? x0 + w + 0.6 * s : x0 + L, a1 = a0 + d * L;
+      x.fillStyle = 'rgba(16,24,40,.72)'; x.beginPath(); if (x.roundRect) x.roundRect(x0 - 0.6 * s, y - 0.85 * s, all + 1.2 * s, 1.7 * s, 0.85 * s); else x.rect(x0 - 0.6 * s, y - 0.85 * s, all + 1.2 * s, 1.7 * s); x.fill();
+      x.fillStyle = '#fff'; x.fillText('Target', tx, y);
+      x.setLineDash([]); x.strokeStyle = '#fff'; x.lineWidth = 2.6 * u; x.beginPath(); x.moveTo(a0, y); x.lineTo(a1, y); x.moveTo(a1 - d * 0.45 * s, y - 0.4 * s); x.lineTo(a1, y); x.lineTo(a1 - d * 0.45 * s, y + 0.4 * s); x.stroke();
+    }
+    x.restore();
+  }
+
+  // ----- A swing on the screen: its replay, round and round -----
+  function ltShow(s) {
+    const c = $('#ltShow');
+    ltHalt();
+    lt.show = s;
+    lt.shownAt = lt.ring.length ? lt.ring[lt.ring.length - 1].t : performance.now() / 1000;
+    c.hidden = !(s && s.clip);
+    ltTag(s && !s.clip ? 'Only your last ' + LT_CLIPS + ' swings keep their pictures' : '');
+    ltPaint();
+    if (!s || !s.clip) return;
+    const reel = TRACK.reel(s.sw);
+    c.setAttribute('aria-label', `Your swing ${s.n}, slowly, with lines on your body`);
+    lt.rep = { s, reel, on: !REDUCED, u: REDUCED ? reel.to(s.sw.hit) : 0, was: 0, i: -1, got: new Map(), raf: 0 };
+    ltRoom();
+    lt.rep.raf = requestAnimationFrame(ltTick);
+  }
+  // As much of the picture as there's room for.
+  function ltRoom() {
+    const c = $('#ltShow'), st = $('#ltStage'), q = lt.rep, b = q.box = ltBox(q.s, st.clientWidth / Math.max(1, st.clientHeight)), k = Math.min(st.clientWidth / b.w, st.clientHeight / b.h) * (lt.d || 1);
+    if (!(k > 0)) return;
+    c.width = Math.round(b.w * k); c.height = Math.round(b.h * k);
+    q.i = -1;
+    ltPic();
+  }
+  function ltHalt() {
+    const q = lt.rep;
+    if (!q) return;
+    lt.rep = null;
+    cancelAnimationFrame(q.raf);
+    q.got.forEach((g) => { if (g.pic && g.pic.close) g.pic.close(); g.gone = true; });
+  }
+  function ltTick(now) {
+    const q = lt && lt.rep;
+    if (!q) return;
+    q.raf = requestAnimationFrame(ltTick);
+    if (q.on && !lt.sheet) q.u = (q.u + Math.min(100, now - (q.was || now)) / 1000) % q.reel.len;
+    q.was = now;
+    ltPic();
+  }
+  // The picture for where the replay is, once it's been unpacked; the next few are got ready.
+  function ltPic() {
+    const q = lt.rep, l = q.s.clip, t = q.reel.at(q.u);
+    let i = 0;
+    while (i < l.length - 1 && l[i + 1].t + l[i].t <= 2 * t) i++;
+    if (q.i >= 0) ltTag(`Swing ${q.s.n}: ${TRACK.moment(q.s.sw, t)}`);
+    q.got.forEach((g, j) => { if (j < i - 1 || j > i + 8) { if (g.pic && g.pic.close) g.pic.close(); g.gone = true; q.got.delete(j); } });
+    for (let j = i; j < Math.min(l.length, i + (q.on ? 6 : 2)); j++) if (!q.got.has(j)) {
+      const g = {};
+      q.got.set(j, g);
+      createImageBitmap(l[j].blob).then((pic) => { if (g.gone) { if (pic.close) pic.close(); return; } g.pic = pic; if (lt && lt.rep === q && !q.on) { q.i = -1; ltPic(); } }, () => {});
+    }
+    const g = q.got.get(i);
+    if (!g || !g.pic || i === q.i) return;
+    q.i = i;
+    const c = $('#ltShow'), s = q.s;
+    ltDraw(c.getContext('2d'), c.width, Object.assign(ltOn(s, l[i].t), { pic: g.pic, box: q.box, u: lt.d || 1 }));
+    ltTag(`Swing ${s.n}: ${TRACK.moment(s.sw, t)}`);
+  }
+  // His points at a moment of a swing, and which lines he was outside then (up to the strike: after it, his
+  // head and hips are free to go).
+  function ltOn(s, t) {
+    const p = TRACK.between(s.frames, t), a = s.m.address;
+    return { w: s.w, p, a, out: a && t <= s.sw.hit + 0.04 ? TRACK.live({ p }, a) : null };
+  }
+  // A tap stops it and starts it; a finger across it steps through it.
+  function ltTouch() {
+    const c = $('#ltShow');
+    let from = null;
+    c.addEventListener('pointerdown', (e) => { const q = lt && lt.rep; if (!q || (e.pointerType === 'mouse' && e.button)) return; try { c.setPointerCapture(e.pointerId); } catch (err) { /* not every browser */ } from = { x: e.clientX, u: q.u, far: false }; });
+    c.addEventListener('pointermove', (e) => {
+      const q = lt && lt.rep;
+      if (!q || !from) return;
+      const dx = e.clientX - from.x;
+      if (!from.far && Math.abs(dx) < 6) return;
+      from.far = true;
+      q.on = false;
+      q.u = Math.max(0, Math.min(q.reel.len - 0.01, from.u + dx / Math.max(200, c.clientWidth) * q.reel.len * 0.8));
+      ltPic();
+    });
+    c.addEventListener('pointerup', () => { const q = lt && lt.rep; if (q && from && !from.far) q.on = !q.on; from = null; });
+    c.addEventListener('pointercancel', () => { from = null; });
+  }
+
+  // ----- Under the picture: big enough to read from where he stands -----
+  function ltTone(s) { return s.fixes.length ? 'fix' : 'good'; }
+  function ltVerdict(s) {
+    if (s.fixes.length) return s.fixes[0].title;
+    return !s.checks.length ? 'Tempo only' : s.checks.some((c) => c.tone === 'ok') ? 'Nothing to fix' : 'All good';
+  }
+  function ltTempo(s) { return s.m.slow ? 'a slow one' : TRACK.ratio(s.m); }
+  const LT_ICO = { good: 'check', ok: 'check', fix: 'alert' };
+  // Every swing so far, the newest first, after the way back to the camera.
+  function ltStrip() {
+    if (!lt.swings.length) return '';
+    return `<div class="lt-strip" role="group" aria-label="Your swings"><button type="button" class="lt-tab" data-action="lt-live" aria-pressed="${!lt.show}">Live</button>${lt.swings.slice().reverse().map((s) => `<button type="button" class="lt-tab ${ltTone(s)}" data-action="lt-swing" data-n="${s.n}" aria-pressed="${lt.show === s}" aria-label="${esc(`Swing ${s.n}: ${ltTempo(s)}, ${ltVerdict(s)}`)}">${s.n}<i aria-hidden="true"></i></button>`).join('')}</div>`;
+  }
+  function ltBand(k, big, small, more) { return `<div class="lt-cue ${k}"><strong>${esc(big)}</strong><span>${esc(small)}</span>${more || ''}</div>`; }
+  function ltResult(s) {
+    const m = s.m;
+    return `<div class="lt-res"><div class="lt-num">${m.slow ? '<strong class="w">Slow swing</strong>' : `<strong>${m.tempo.ratio.toFixed(1)}</strong><span>to 1</span>`}<small>${m.slow ? 'Its tempo<br>doesn’t count' : esc(TRACK.tempoTimes(m)).replace(', ', '<br>')}</small></div>
+      <p class="lt-verdict ${ltTone(s)}">${icon(LT_ICO[ltTone(s)])}<span>${esc(ltVerdict(s))}</span></p>
+      ${s.checks.length ? `<ul class="lt-chks">${s.checks.map((c) => `<li class="${c.tone}">${icon(LT_ICO[c.tone])}<span>${esc(c.name)}</span><strong>${esc(cap(c.short))}</strong></li>`).join('')}</ul>` : '<p class="lt-why">Turn the phone to look straight at your chest, or straight down your target line, and it can check your body too.</p>'}
+      <div class="lt-acts"><button type="button" class="btn small" data-action="lt-more">${s.fixes.length ? 'What to do' : 'See it all'}</button>${ltStrip()}</div></div>`;
+  }
+  function ltPanel() {
+    const again = (what) => `<button type="button" class="btn" data-action="lt-again" data-v="${what}">${lt.camBad === 'idle' ? 'Start again' : 'Try again'}</button>`, w = lt.words;
+    if (lt.camBad) return ltBand('bad', LT_CAM[lt.camBad][0], LT_CAM[lt.camBad][1], again('cam'));
+    if (lt.bad) return ltBand('bad', lt.bad === 'net' ? 'No signal' : 'It stopped', lt.bad === 'net' ? 'The body tracker didn’t come in. Check your signal, then try again.' : 'This phone couldn’t run the body tracker. Closing other apps and tabs can help.', again('eng'));
+    if (lt.hold) return ltBand('busy', 'One second', 'Reading your swing.');
+    if (lt.show) return ltResult(lt.show);
+    if (!lt.eng) { const n = Math.floor(lt.got * 100); return ltBand('', 'Getting ready', n >= 100 ? 'Nearly there. Stand the phone up where it can see all of you.' : `Stand the phone up where it can see all of you. The body tracker’s ${n}% in.`, `<i class="lt-bar" aria-hidden="true" style="--at:${n}%"></i>`); }
+    return (w ? ltBand(w.k, w.big, w.small) : ltBand('', 'One second', 'Looking for you.')) + ltStrip();
+  }
+  function ltPaint() {
+    if (!lt || lt.el.classList.contains('setup')) return;
+    const box = $('#ltPanel'), html = ltPanel();
+    if (lt.html === html) return;
+    const spot = focusSpot(document.activeElement);
+    lt.html = html;
+    box.classList.toggle('res', !!lt.show && !lt.hold);
+    box.innerHTML = html;
+    keepFocus(spot);
+  }
+
+  // ----- Sound -----
+  // (made on a tap, because a phone won't let a page make any before one)
+  function ltAudio() {
+    if (lt.sound === 'off') return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!lt.ac) lt.ac = new AC();
+      if (lt.ac.state !== 'running') lt.ac.resume().catch(() => {});
+    } catch (e) { lt.ac = null; }
+  }
+  function ltBeep(n) {
+    if (lt.sound === 'off' || !lt.ac) return;
+    for (let i = 0; i < n; i++) {
+      const c = lt.ac, t = c.currentTime + 0.02 + i * 0.16, o = c.createOscillator(), g = c.createGain();
+      o.frequency.value = n > 1 && !i ? 660 : 880;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.3, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+      o.connect(g); g.connect(c.destination);
+      o.start(t); o.stop(t + 0.16);
+    }
+  }
+  function ltVoice(words) {
+    if (lt.sound !== 'voice' || !window.speechSynthesis || !words) return;
+    try {
+      const u = new SpeechSynthesisUtterance(words);
+      u.lang = 'en-US';
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(u);
+      lt.said = u; // (held, or Chrome can lose it halfway)
+    } catch (e) { /* no voice here */ }
+  }
+  function ltSndPaint() {
+    const b = $('#ltSnd'), i = LT_SOUNDS.findIndex((x) => x[0] === lt.sound);
+    b.innerHTML = icon(lt.sound === 'off' ? 'mute' : 'sound') + LT_SOUNDS[i][1];
+    b.setAttribute('aria-label', `Sound: ${LT_SOUNDS[i][1]}. Change it`);
+  }
+
+  // ----- Its sheets: one swing in full, and what the session came to -----
+  // The drills for a fault, by name, that this player has.
+  function ltDrills(names) {
+    const t = TIPS[playerId], out = [];
+    if (t) names.forEach((n) => t.focus.forEach((f) => f.drills.forEach((d, i) => { if (out.length < 2 && d.name === n && !out.some((x) => x.name === n)) out.push({ name: n, go: f.id, drill: f.id + ':' + i }); })));
+    return out;
+  }
+  function ltDrillBtns(names) { return ltDrills(names).map((d) => `<button type="button" class="btn small ghost" data-action="lt-drill" data-goto="${esc(d.go)}" data-drill="${esc(d.drill)}">Drill: ${esc(fillText(d.name))} →</button>`).join(''); }
+  function ltSwingSheet() {
+    const s = lt.show, m = s.m, moments = [['start', 'Address'], ['top', 'Top'], ['hit', 'Impact'], ['end', 'Finish']], b = ltBox(s, 0.6), rest = s.checks.filter((c) => !s.fixes.some((f) => f.id === c.id));
+    return `${fvSheetTop('Swing ' + s.n)}
+      ${s.clip ? `<div class="lt-stills">${moments.map(([k, name]) => `<figure><canvas data-k="${k}" width="${Math.round(b.w * 1.2)}" height="${Math.round(b.h * 1.2)}" role="img" aria-label="You at ${name.toLowerCase()}"></canvas><figcaption>${name}</figcaption></figure>`).join('')}</div>` : ''}
+      <p class="fv-big">${m.slow ? 'Slow swing' : esc(TRACK.ratio(m))}</p><p class="note">${m.slow ? esc(TRACK.tempoSay(m)) : `${esc(TRACK.tempoTimes(m))}. ${esc(TRACK.tempoTrust(m))}`}</p>${m.slow ? '' : `<p class="note">${esc(TRACK.tempoSay(m))}</p>`}
+      ${s.fixes.map((f) => `<div class="lt-fix"><h3>${esc(f.title)}</h3><p>${esc(f.text)} ${esc(f.why)}</p><p><strong>${esc(f.go)}</strong></p>${ltDrillBtns(f.drills)}</div>`).join('')}
+      ${rest.length ? `<h3 class="fv-chk-h">${s.fixes.length ? 'The rest of it' : 'What it saw'}</h3><ul class="lt-saw">${rest.map((c) => `<li class="${c.tone}">${icon(LT_ICO[c.tone])}<span><strong>${esc(c.name)}</strong> ${esc(c.text)}</span></li>`).join('')}</ul>` : ''}
+      ${s.checks.length ? `<p class="hint">${lt.tall ? 'Its inches are usually good to about one either way.' : 'Without your height, its inches can be 15% out.'} It can’t see the club, or how far you turn.</p>` : ''}
+      <div class="row-actions">${s.clip ? '<button type="button" class="btn" data-action="lt-pic">Make a picture of it</button>' : ''}<button type="button" class="btn ghost" data-action="lt-drop">Leave this one out</button></div>`;
+  }
+  // The four stills, once the sheet's up.
+  function ltStills(s) {
+    if (!s.clip) return Promise.resolve();
+    return Promise.all($$('.lt-stills canvas', lt.el).map((c) => ltStill(s, s.sw[c.dataset.k]).then((o) => { ltDraw(c.getContext('2d'), c.width, Object.assign(o, { box: ltBox(s, 0.6), u: c.width / Math.max(60, c.clientWidth) * 0.62, bare: true })); }, () => {})));
+  }
+  function ltStill(s, t) {
+    const x = s.clip.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a));
+    return createImageBitmap(x.blob).then((pic) => Object.assign(ltOn(s, x.t), { pic }));
+  }
+  function ltDoneSheet() {
+    const s = TRACK.session(lt.swings), f = s.most && TRACK.WHY[s.most.k];
+    return `${fvSheetTop('Your session')}
+      <p class="fv-big">${s.tempo ? esc(s.tempo.mean.toFixed(1)) + ' to 1' : s.n + (s.n === 1 ? ' swing' : ' swings')}</p><p class="note">${s.tempo ? `${s.n === 1 ? 'One swing' : `Your average over ${s.timed === s.n ? s.n : s.timed + ' of ' + s.n} swings`}. ${s.timed > 1 ? esc(s.say) : ''}` : 'All slow ones, so there’s no tempo.'}</p>
+      ${s.rows.length ? `<ul class="lt-rows">${s.rows.map((r) => `<li><span>${esc(r.name)}</span><i aria-hidden="true"><b style="width:${Math.round(100 * r.good / r.of)}%"></b></i><strong>${r.good} of ${r.of}</strong></li>`).join('')}</ul>` : ''}
+      ${f ? `<div class="lt-fix"><h3>${esc(f[0])}: ${s.most.n} of ${s.most.of}</h3><p>${esc(f[1])}</p><p><strong>${esc(f[2])}</strong></p>${ltDrillBtns(f[3])}</div>` : s.rows.length ? '<p class="note">Nothing came up more than once.</p>' : ''}
+      <p class="hint">These numbers stay on this phone, on Practice’s Swing page. The pictures go when you close it.</p>
+      <div class="row-actions"><button type="button" class="btn" data-action="lt-done">Done</button><button type="button" class="btn ghost" data-action="fv-sheet" data-v="">Keep going</button></div>`;
+  }
+  function ltEnd() {
+    const me = lt;
+    ltHalt();
+    ltCamOff();
+    if (me.eng) me.eng.stop();
+    if (me.ro) me.ro.disconnect();
+    ltDoze();
+    if (me.ac) me.ac.close().catch(() => {});
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    if (me.pic && me.pic.url) URL.revokeObjectURL(me.pic.url);
+    ltDrop(me.ring.map((e) => e.c).concat(me.pool, me.px));
   }
 
   function focusCard(f, i, openFirst) {
@@ -12303,6 +12928,43 @@
       const hero = $('#view-tips .hero');
       if (hero && hero.getBoundingClientRect().top < 0) hero.scrollIntoView({ block: 'start' });
     },
+    // ----- The live swing tracker -----
+    'lt-open'() { ltOpen(); },
+    'lt-go'() { ltGo(); },
+    // one of the three on the first page; the next one along from the button on the camera's
+    'lt-sound'(b) {
+      const all = LT_SOUNDS.map((x) => x[0]);
+      lt.sound = b.dataset.v || all[(all.indexOf(lt.sound) + 1) % all.length];
+      ltSave({ sound: lt.sound });
+      ltAudio();
+      if (b.dataset.v) {
+        $$('#ltSetup [data-action="lt-sound"]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === lt.sound)));
+        $('#ltSoundH').textContent = ltSoundSay();
+      } else ltSndPaint();
+      if (lt.sound === 'voice') ltVoice('Like this.'); else ltBeep(1);
+    },
+    'lt-flip'() { lt.cam = lt.cam === 'user' ? 'environment' : 'user'; ltSave({ cam: lt.cam }); return ltCamera(); },
+    'lt-again'(b) { return b.dataset.v === 'cam' ? ltCamera() : ltEngine(); },
+    'lt-live'() { ltShow(null); },
+    'lt-swing'(b) { const s = lt.swings.find((x) => x.n === +b.dataset.n); if (s) ltShow(s); },
+    'lt-more'() { const s = lt.show; if (!s) return; fvSheet('ltswing'); return ltStills(s); },
+    'lt-pic'() {
+      const s = lt.show, title = `${playerName()}: swing`, sub = `${C.fmtDate(todayISO())} · ${ltVerdict(s)}`, slow = s.m.slow, box = ltBox(s, 0.6);
+      const still = (k) => ltStill(s, s.sw[k]).then((o) => { const c = document.createElement('canvas'); c.width = 540; c.height = Math.round(540 * box.h / box.w); ltDraw(c.getContext('2d'), c.width, Object.assign(o, { box, u: 2, bare: true })); return c; });
+      return fvMakePic([{ p: { w: box.w, h: box.h }, sw: s.sw, tempo: slow ? 'Slow swing' : TRACK.ratio(s.m), times: TRACK.tempoTimes(s.m), still, title, sub }], `swing-${playerId}-${todayISO()}-${s.n}.jpg`, `${title}, ${sub}: the start, the top, impact and the finish, with lines on the body`, () => {});
+    },
+    // one that shouldn't count: someone else's, or a swish of the club
+    'lt-drop'() {
+      const s = lt.show;
+      fvSheet('');
+      if (!s) return;
+      lt.swings = lt.swings.filter((x) => x !== s);
+      ltNumbers();
+      ltShow(null);
+      toast(`Swing ${s.n} left out`);
+    },
+    'lt-done'() { lt.gone = true; fvLeave(); },
+    'lt-drill'(b) { lt.gone = true; lt.next = { goto: b.dataset.goto, drill: b.dataset.drill }; fvLeave(); },
     // ----- Swing videos: the one that's open, and two side by side -----
     'fv-pick'() { $('#fvFile').click(); },
     'fv-kept'(b) { fvOpenKept(b.dataset.id); },
@@ -12385,8 +13047,8 @@
     'fv-view'(b) { const f = fvForm(); f.view = f.view === b.dataset.v ? '' : b.dataset.v; $$('.fv-views button', fv.el).forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === f.view))); },
     'fv-save'() { return fvSave(); },
     'fv-delete'() { if (window.confirm('Delete this swing from this phone? Its video goes too, unless you’ve kept another swing from it.')) return fvDelete(); },
-    'fv-share'() { const pic = (fv || duo).pic; navigator.share({ files: [pic.file] }).catch(() => { /* he changed his mind */ }); },
-    'fv-savepic'() { const pic = (fv || duo).pic; download(pic.name, pic.blob, 'image/jpeg'); },
+    'fv-share'() { const pic = fvOn().pic; navigator.share({ files: [pic.file] }).catch(() => { /* he changed his mind */ }); },
+    'fv-savepic'() { const pic = fvOn().pic; download(pic.name, pic.blob, 'image/jpeg'); },
     'duo-open'() { duoOpen(); },
     'duo-play'() { if (duo.playing) duoPause(); else duoPlay(); },
     'duo-speed'() {
@@ -12659,6 +13321,7 @@
     }
   };
   const changes = {
+    'lt-tall'(el) { lt.tall = +el.value || null; ltSave({ tall: lt.tall, of: ltFileTall() }); },
     'goal-check'(el) { setGoalCheck(el.dataset.id, el.checked); },
     // keeping a swing: another day or club changes which shots it could have been
     'fv-form'(el) {
@@ -12965,7 +13628,7 @@
   // entry's state which session's details are open.
   window.addEventListener('popstate', () => {
     if (C.setupKeyFrom(window.location.hash)) return; // a setup link: the hashchange below takes it
-    if (fv || duo) { fvBack(); return; } // a swing video's open: Back closes it
+    if (fvOn()) { fvBack(); return; } // a swing video or the live tracker's open: Back closes it
     const want = urlPlayer();
     if (want && want !== playerId && players.some((p) => p.id === want)) { switchPlayer(want); return; }
     const tab = hashTab() || ui.tab, sid = pushedSession();
@@ -12988,6 +13651,7 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && fv) { fvPause(); fvSaveNow(); }
     if (document.hidden && duo) duoPause();
+    if (lt) ltSeen();
     if (document.hidden && gm) gmMeterReset();
     if (document.hidden && gmMo) gmMotionStop();  // no reading the phone's motion in a pocket
     if (!document.hidden && ui.tab === 'tips' && plRunning() && !tripGoing()) renderTips(); // a range plan left for hours is over (plTidy)

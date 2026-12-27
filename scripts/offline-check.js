@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Checks the service worker (sw.js) end to end in a browser, on a copy of the site: the page
 // opens with no signal after one visit (a reload, and opening it from the home screen), says
-// "No signal" in plain words, and a new deploy is picked up as soon as there's signal again
-// (never an out-of-date page when online). Needs Playwright (preinstalled in Claude's cloud
+// "No signal" in plain words, the live swing tracker starts with none once it's been used, and a
+// new deploy is picked up as soon as there's signal again (never an out-of-date page when online).
+// Needs Playwright (preinstalled in Claude's cloud
 // sessions). Usage: node scripts/offline-check.js   (PORT=8815 to choose the port)
 'use strict';
 const fs = require('fs');
@@ -16,7 +17,7 @@ const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`;
 const SITE = fs.mkdtempSync(path.join(os.tmpdir(), 'offline-check-'));
 // the copy: the page and what it loads (not the OCR's vendor files, the swing frames or git)
-['index.html', 'sw.js', 'manifest.webmanifest', 'favicon.svg', 'apple-touch-icon.png', 'icons', 'js', 'data', 'scripts']
+['index.html', 'sw.js', 'manifest.webmanifest', 'favicon.svg', 'apple-touch-icon.png', 'icons', 'js', 'data', 'scripts', 'vendor/mediapipe']
   .forEach((f) => fs.cpSync(path.join(ROOT, f), path.join(SITE, f), { recursive: true }));
 
 let srv = null;
@@ -35,7 +36,7 @@ function unserve() { return new Promise((res) => { if (!srv) return res(); srv.o
   let fails = 0;
   const check = (ok, msg) => { console.log(`${ok ? '✓' : '✗'} ${msg}`); if (!ok) fails++; };
   await serve();
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }); // (the swing tracker needs WebGL)
   try {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'allow' });
     await ctx.route(/fonts\.googleapis\.com|fonts\.gstatic\.com|i\.ytimg\.com|youtube|api\.github\.com/, (r) => r.abort());
@@ -63,6 +64,16 @@ function unserve() { return new Promise((res) => { if (!srv) return res(); srv.o
     check(all.some((u) => /js\/courses\/[\w-]+\.js\?v=/.test(u)), 'a course’s files are kept once used (the prefetch)');
     check(!all.some((u) => /^https?:/.test(u)), 'nothing from another site is kept (GitHub, fonts, YouTube)');
 
+    // The swing tracker's 13 MB: not fetched until it's used, then kept (one copy of each, an older one's gone).
+    const body = () => page.evaluate(async () => { const e = await GolfTracker.start(() => {}); const out = { where: e.where, open: e.open, sees: await e.read(new ImageData(32, 32)) }; e.stop(); return out; }).catch((e) => ({ bad: e.message.split('\n')[0] }));
+    check(!all.some((u) => /mediapipe/.test(u)), 'the swing tracker’s files aren’t fetched until it’s used');
+    await page.evaluate(async () => (await caches.open((await caches.keys()).find((k) => /:courses$/.test(k)).replace(/courses$/, 'body'))).put('vendor/mediapipe/vision_bundle.js?v=0.9.9', new Response('old')));
+    let b = await body();
+    const kept = async () => (await caches())[names.find((k) => /:courses$/.test(k)).replace(/courses$/, 'body')] || [];
+    for (let t0 = Date.now(); Date.now() - t0 < 10000 && (await kept()).filter((u) => /v=0\.10\.35$/.test(u)).length < 4;) await page.waitForTimeout(100);
+    const four = (await kept()).map((u) => u.replace(/.*\//, '')).sort();
+    check(b.where === 'worker' && b.open && !b.open.length && four.length === 4 && four.every((u) => /v=0\.10\.35$/.test(u)), `used once, they’re kept: ${four.join(', ')} ${b.bad || ''}`);
+
     // 2. No signal (the browser's offline switch): a reload, and opening it from the home screen.
     await ctx.setOffline(true);
     await page.reload(); await page.waitForTimeout(1500);
@@ -81,6 +92,8 @@ function unserve() { return new Promise((res) => { if (!srv) return res(); srv.o
     await page.goto(BASE + '?player=dad'); await page.waitForTimeout(1500);
     s = await state();
     check(/Dad/.test(s.title) && s.stats > 100, 'with the site unreachable, it still opens from the worker');
+    b = await body();
+    check(b.where === 'worker' && b.sees === null, `and so does the swing tracker ${b.bad || ''}`);
 
     // 4. A new deploy: a script changes, stamp.js restamps. With signal, the very next load is the
     //    new page (never the kept one), the new worker replaces the old and drops its caches.

@@ -104,6 +104,8 @@ function audit(W) {
   }
   return out;
 }
+module.exports = { audit }; // (track-check.js uses it on the live tracker's screens)
+if (require.main !== module) return;
 
 (async () => {
   const { chromium } = require('playwright');
@@ -132,6 +134,8 @@ function audit(W) {
         // the first player has a range plan that fits the made-up photos, for their review
         const plans = pid === PLAYERS[0] ? [PLAN] : [];
         await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [`golfTracker.v3.${pid}.local`, JSON.stringify({ sessions: [], plans, goals: { added: GOALS, edits: {}, removed: [] } })]);
+        // and two sessions with the live swing tracker, for its card
+        await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [`golfTracker.v3.${pid}.track`, JSON.stringify({ sessions: [{ id: 1, date: '2026-12-19', n: 1, timed: 1, tempo: { mean: 3.4, low: 3.4, high: 3.4 }, most: null, rows: [] }, { id: 2, date: '2026-12-20', n: 14, timed: 12, tempo: { mean: 2.86, low: 2.5, high: 3.3 }, most: { k: 'thrust', title: 'Hips moved in', n: 6, of: 14 }, rows: [] }] })]);
         // the yardages on a phone that couldn't load the others' files: his own, and who's missing by name
         if (TABS.includes('rounds')) {
           const others = FAMILY.filter((p) => p.id !== pid), names = others.map((p) => p.name), where = `${pid} rounds (yardages, no signal) @${w}`;
@@ -251,6 +255,11 @@ function audit(W) {
             const act = (name, v) => click(`#fv [data-action="${name}"]${v === undefined ? '' : `[data-v="${v}"]`}`), film = path.join(ROOT, 'tests', 'fixtures', 'swing.mp4');
             await click('[data-action="practice-view"][data-view="swing"]');
             await look('');
+            // the live tracker's card and its first page (track-check.js does the rest, with a pretend camera)
+            if ((await page.$$('#ltCard .lt-past li')).length !== 2) bad('the live tracker’s card doesn’t list his last times');
+            await click('[data-action="lt-open"]'); await look('the live tracker', 150);
+            if (!(await page.$('#fv.setup [data-action="lt-go"]'))) bad('the live tracker didn’t open');
+            await click('#fv [data-action="fv-close"]'); await page.waitForSelector('#fv', { state: 'detached', timeout: 5000 }).catch(() => bad('the live tracker didn’t close'));
             if (pid === PLAYERS[0] && await page.$('#fvFile')) {
               const ready = () => page.waitForFunction(() => { const s = document.querySelector('#fvSay'); return s && document.querySelector('.fv.ready') && !/Listening|Looking for/.test(s.textContent); }, null, { timeout: 15000 });
               const mark = async (k, frame) => { await ready(); await page.evaluate((n) => { const d = n - document.querySelector('#fvBar').getAttribute('aria-valuenow'); for (let i = 0; i < Math.abs(d); i++) document.querySelector(`#fv [data-action="fv-step"][data-v="${d < 0 ? -1 : 1}"]`).click(); }, frame); await act('fv-mom', k); };

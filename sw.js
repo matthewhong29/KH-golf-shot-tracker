@@ -8,14 +8,15 @@
      copy comes marked X-Offline-Copy, so the page says "No signal".
    - The stamped scripts (js/app.js?v=1a2b3c4d): from the cache, since a changed script has a
      new address.
-   - A course's map and heights (js/courses/*): cached the first time they're used.
+   - A course's map and heights (js/courses/*), and the live swing tracker's own files (13 MB, in
+     vendor/mediapipe): cached the first time they're used.
    - Anything from another site (GitHub's API, Google Fonts, YouTube) and everything else goes
      straight to the network and is never cached.
    The versioned cache (this version's page and scripts) is opened only when the worker installs
    (reads use caches.match with its name, which never creates it): an old worker still answering
    during an update writes only to the shared caches, so it can't bring back one that's dropped. */
 'use strict';
-const VERSION = 'c9a1137f';
+const VERSION = 'cc031735';
 const SHELL = [
   'index.html',
   'js/core.js?v=109257b7',
@@ -32,17 +33,19 @@ const SHELL = [
   'js/wind.js?v=417ae426',
   'js/shape.js?v=ef3898dd',
   'js/swing.js?v=1eafd34d',
+  'js/track.js?v=3c443213',
+  'js/tracker.js?v=ab8382ce',
   'js/club.js?v=8e4a6c81',
   'js/live.js?v=aa9bcfe3',
   'js/photo-net.js?v=9256c559',
   'js/photo.js?v=ccec2fee',
-  'js/app.js?v=918a56a7'
+  'js/app.js?v=79819587'
 ];
 
 // This site's caches only (other sites on the same github.io origin share the cache storage).
 const PREFIX = 'hgolf:' + new URL(self.registration.scope).pathname + ':';
-const SHELL_CACHE = PREFIX + 'shell-' + VERSION, RUNTIME_CACHE = PREFIX + 'runtime', DATA_CACHE = PREFIX + 'data', COURSE_CACHE = PREFIX + 'courses';
-const KEEP = [SHELL_CACHE, RUNTIME_CACHE, DATA_CACHE, COURSE_CACHE];
+const SHELL_CACHE = PREFIX + 'shell-' + VERSION, RUNTIME_CACHE = PREFIX + 'runtime', DATA_CACHE = PREFIX + 'data', COURSE_CACHE = PREFIX + 'courses', BODY_CACHE = PREFIX + 'body';
+const KEEP = [SHELL_CACHE, RUNTIME_CACHE, DATA_CACHE, COURSE_CACHE, BODY_CACHE];
 const at = (p) => new URL(p, self.registration.scope).href;
 
 self.addEventListener('install', (e) => {
@@ -69,7 +72,8 @@ self.addEventListener('fetch', (e) => {
   const path = url.pathname.slice(scope.pathname.length);
   if (path === 'index.html' || (req.mode === 'navigate' && path === '')) e.respondWith(page(req));
   else if (/^data\/[\w.-]+\.json$/.test(path)) e.respondWith(dataFile(req, url));
-  else if (/^js\/courses\/[\w.-]+\.js$/.test(path)) e.respondWith(courseFile(req, url));
+  else if (/^js\/courses\/[\w.-]+\.js$/.test(path)) e.respondWith(oneCopy(e, COURSE_CACHE, url));
+  else if (/^vendor\/mediapipe\/[\w.-]+$/.test(path) && url.searchParams.has('v')) e.respondWith(oneCopy(e, BODY_CACHE, url));
   else if (/^js\/[\w.-]+\.js$/.test(path) && url.searchParams.has('v')) e.respondWith(script(req));
   // anything else: the network, as if there were no worker
 });
@@ -104,16 +108,19 @@ async function dataFile(req, url) {
   }
   return r;
 }
-// A course's file: kept the first time it's used, one copy of each (an older version goes).
-async function courseFile(req, url) {
-  const c = await caches.open(COURSE_CACHE);
-  const hit = await c.match(req.url);
+// A course's file, or one of the swing tracker's: kept the first time it's used, one copy of each (an
+// older version goes). The page gets it as it comes in, so it can say how far along a big one is.
+async function oneCopy(e, name, url) {
+  const c = await caches.open(name), hit = await c.match(url.href);
   if (hit) return hit;
-  const r = await fetch(req);
+  const r = await fetch(e.request);
   if (r.ok) {
-    const old = (await c.keys()).filter((k) => new URL(k.url).pathname === url.pathname && k.url !== req.url);
-    await Promise.all(old.map((k) => c.delete(k)));
-    await c.put(req.url, r.clone());
+    const copy = r.clone(), keep = async () => {
+      const old = (await c.keys()).filter((k) => new URL(k.url).pathname === url.pathname && k.url !== url.href);
+      await Promise.all(old.map((k) => c.delete(k)));
+      await c.put(url.href, copy);
+    };
+    e.waitUntil(keep().catch(() => { /* cut off, or no room: it's fetched again next time */ }));
   }
   return r;
 }

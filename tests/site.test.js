@@ -202,6 +202,31 @@ ok(/if \(typeof j\.content !== 'string' \|\| !j\.content \|\| j\.encoding === 'n
   ok(/\.qr-bg\{fill:var\(--surface\)\}/.test(css) && /\.qr-ink\{fill:var\(--ink\)\}/.test(css) && /role="img" aria-label="Setup code with this phone’s GitHub key"/.test(app), 'the code is drawn in the tokens’ white and ink, and is labelled for screen readers');
 }
 
+// The live swing tracker: Google's body tracker is kept here unchanged, in the last version that doesn't
+// report to Google, and nothing the camera sees can leave the phone. (node scripts/track-check.js films a
+// drawn golfer with a pretend camera and checks the same thing from outside.)
+{
+  const dir = path.join(root, 'vendor', 'mediapipe'), sha = (b) => require('crypto').createHash('sha256').update(b).digest('hex'), read = (f) => fs.readFileSync(path.join(dir, f));
+  const js = fs.readFileSync(path.join(root, 'js', 'tracker.js'), 'utf8'), mine = app.slice(app.indexOf('  // ----- Practice: the live swing tracker -----'), app.indexOf('  function focusCard('));
+  eq(Object.fromEntries(fs.readdirSync(dir).sort().map((f) => [f, sha(read(f))])), {
+    LICENSE: '8707eef0533987efc5b155d64761eeb6e20793f50b9bd1a68dad1cf4719d0ed8',
+    'pose_landmarker_full.task': '5134a3aad27a58b93da0088d431f366da362b44e3ccfbe3462b3827a839011b1',
+    'vision_bundle.js': '7fba4f9807297e229371318df577e96fc9f1b3d93e79075e3798ade2fc790c9e',
+    'vision_wasm_internal.js': 'e7fd9858e8e8f221d9b96eddc11f8e077f263e0b7bbd79d3cbe882b134274f8c',
+    'vision_wasm_internal.wasm.gz': '957195809120a42386a60b247fd32b3f3db4b3f09273289b47cc0c4c83d9f52e'
+  }, 'vendor/mediapipe is MediaPipe Tasks Vision 0.10.35 and its full pose model, unchanged');
+  const wasm = require('zlib').gunzipSync(read('vision_wasm_internal.wasm.gz'));
+  eq(sha(wasm), '6a5c64584c2ab61c763b6e204afbdbc7ce1caf7f5216187322bca8df94f646bc', 'its program is npm’s own, zipped');
+  ok(/Apache License\s+Version 2\.0/.test(String(read('LICENSE'))), 'with its Apache 2.0 licence');
+  ok(![read('vision_bundle.js'), read('vision_wasm_internal.js'), wasm].some((b) => /odml\.pa|https?:\/\/[\w.-]*google(apis|-analytics)|\/v1\/log/.test(b.toString('latin1'))), 'none of it knows where Google’s usage reports go');
+  ok(/var VERSION = '0\.10\.35'/.test(js) && +(/wasm: (\d+)/.exec(js) || [])[1] === read('vision_wasm_internal.wasm.gz').length && +(/model: (\d+)/.exec(js) || [])[1] === read('pose_landmarker_full.task').length, 'js/tracker.js asks for that version, and knows how big it is');
+  ok(/lm = x; shut\(\); self\.postMessage\(\{ ready: true/.test(js) && ['fetch', 'XMLHttpRequest', 'WebSocket', 'WebTransport', 'EventSource', 'importScripts'].every((k) => js.slice(js.indexOf('var shut'), js.indexOf('self.onmessage')).includes(`'${k}'`)), 'its worker shuts every way out before it says it’s ready');
+  eq((js.match(/fetch\(/g) || []).length, 1, 'and only ever fetches its own files');
+  ok(mine.length > 20000 && !/fetch\(|XMLHttpRequest|sendBeacon|WebSocket|indexedDB|gh[A-Z]\w*\(|saveLocal|\blocal\./.test(mine), 'the page’s part of it sends nothing, and puts nothing with his shots, goals and rounds');
+  ok(/getUserMedia\(\{ audio: false,/.test(mine) && (mine.match(/getUserMedia\(\{/g) || []).length === 1, 'it never asks for the microphone');
+  ok(!/vendor\/mediapipe/.test(html) && /var BASE = 'vendor\/mediapipe\/'/.test(js) && !/BODY\.start/.test(app.replace(mine, '')), 'its 13 MB come only when he starts the camera');
+}
+
 // Persistent storage (a Safari tab can lose a site's data after 7 days without a visit): asked for
 // when a key is saved, and at start when this phone holds goals, rounds or sessions saved nowhere else.
 ok(/localStorage\.setItem\(GH_TOKEN, token\); \} catch \(e\) \{ throw new Error\('storage'\); \}\s*keepStorage\(\);/.test(app) && /if \(unsavedHere\(\)\) keepStorage\(\);/.test(app) && /st\.persisted\(\)\.then\(\(yes\) => yes \|\| st\.persist\(\)\)/.test(app),
@@ -210,7 +235,8 @@ ok(/localStorage\.setItem\(GH_TOKEN, token\); \} catch \(e\) \{ throw new Error\
 // The service worker: stamp.js keeps its list (index.html and each stamped script) and version in
 // step with index.html, so a deploy that changes a script installs a new worker. Its rules: the page
 // and the data files from the network first (the last copy only with no signal, a data file's marked),
-// stamped scripts from the cache, a course's files kept once used, other sites never touched.
+// stamped scripts from the cache, a course's files and the swing tracker's kept once used, other sites
+// never touched.
 // (node scripts/offline-check.js runs it in a browser: no signal, and a new deploy.)
 {
   const { swStamped, shellList } = require('../scripts/stamp.js');
@@ -224,4 +250,5 @@ ok(/localStorage\.setItem\(GH_TOKEN, token\); \} catch \(e\) \{ throw new Error\
   ok(/fetch\(req\.url, \{ cache: 'no-cache'/.test(sw) && /headers\.set\('X-Offline-Copy', '1'\)/.test(sw) && /k\.indexOf\(PREFIX\) === 0 && KEEP\.indexOf\(k\) < 0/.test(sw) && !/caches\.open\(SHELL_CACHE\)\)\.put|await c\.put[^\n]*\n[^\n]*SHELL_CACHE/.test(sw),
     'the page is revalidated with the site every time; old caches (only this site’s) go when a new worker takes over');
   ok(/navigator\.serviceWorker\.register\('sw\.js'\)/.test(app) && /worker-src 'self'/.test(html), 'app.js registers it, and the CSP allows a worker from the site');
+  ok(['courses', 'body'].every((k) => new RegExp(`PREFIX \\+ '${k}'`).test(sw)) && /KEEP = \[[^\]]*COURSE_CACHE, BODY_CACHE\]/.test(sw) && !listed.some((f) => /vendor|courses\//.test(f)), 'a new version keeps the courses and the swing tracker’s files he has, and never fetches them all to install');
 }

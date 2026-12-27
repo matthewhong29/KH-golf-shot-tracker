@@ -1,0 +1,200 @@
+// Tests for the live swing tracker (js/track.js): finding a swing in what the phone's camera saw, its tempo,
+// how far his head and hips moved, his back angle, what's said about it, and what he's told before he
+// swings. The golfer is made by numbers (tests/golfer.js), so what really happened is known.
+// Loaded by tests/core.test.js, which runs them all: node tests/core.test.js
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const { eq, ok, section } = global.T;
+const K = require('../js/track.js');
+const G = require('./golfer.js');
+const TIPS = require('../js/tips.js');
+
+const near = (got, want, by, label) => ok(Math.abs(got - want) <= by, `${label}: ${got == null ? got : +got.toFixed(3)}, not within ${by} of ${want}`);
+let seed = 11;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const bell = () => (rnd() + rnd() + rnd() + rnd() - 2) * 1.73; // about a normal spread of 1
+// What the tracker makes of a golfer: his 33 points in each picture, each a dot or so out, 60 a second.
+function film(g, cam, o) {
+  o = Object.assign({ fps: 60, from: 0, to: g.dur, rough: 1.2 }, o);
+  const out = [];
+  for (let i = Math.ceil(o.from * o.fps); i / o.fps < o.to; i++) {
+    const t = i / o.fps, q = G.points(g.pose(t), cam);
+    out.push({ t: t, p: q.marks.map((m) => [m.x * cam.w + bell() * o.rough, m.y * cam.h + bell() * o.rough, 0.95]), w: q.world.map((m) => [m.x, m.y, m.z]) });
+  }
+  return out;
+}
+const INCH = 0.0254, man = (o) => G.make(Object.assign({ h: 1.8, fidget: 0.2 }, o)), H = (g) => ({ height: g.h / INCH });
+const swing = (o, view, f) => { const g = man(o); return { g, r: K.read(film(g, view === 'line' ? G.downLine({ left: g.g.left }) : G.faceOn({ left: g.g.left }), f), H(g)) }; };
+
+section('live swing tracker: finding a swing and timing it');
+[['face', 60], ['line', 60], ['face', 30], ['line', 30]].forEach(([view, fps]) => {
+  [[0.9, 0.3], [0.75, 0.25], [1.05, 0.24]].forEach(([back, down]) => {
+    const { g, r } = swing({ back, down }, view, { fps }), l = `${view === 'face' ? 'face-on' : 'down the line'}, ${fps} pictures a second, ${back} s back and ${down} s down`;
+    ok(r, l + ': found'); if (!r) return;
+    near(r.swing.hit, g.hit, 0.02, l + ': impact');
+    near(r.swing.top, g.top, 0.05, l + ': the top');
+    near(r.swing.start, g.start, view === 'face' ? 0.09 : 0.22, l + ': the start (from down the line his hands go straight at the phone first, so it shows later)');
+    eq(r.m.view, view, l + ': which side the phone’s on');
+    near(r.m.tempo.ratio, back / down, 0.2 * back / down, l + ': the tempo');
+  });
+});
+{
+  const { g, r } = swing({ left: true }, 'face');
+  near(r.swing.hit, g.hit, 0.02, 'a left-hander’s impact');
+  eq([r.m.address.to, swing({}, 'face').r.m.address.to], [-1, 1], 'the target is the way his hands don’t go first: the picture’s left for a left-hander, right for a right-hander');
+  eq(r.fixes, [], 'and nothing’s wrong with it');
+}
+{
+  // pictures missing here and there, and the odd one of somebody else
+  const g = man({}), cam = G.faceOn({}), fr = film(g, cam).filter(() => rnd() > 0.25);
+  for (let i = 9; i < fr.length; i += 23) fr[i] = Object.assign({}, fr[i], { p: fr[i].p.map((q) => [q[0] * 0.3 + 10, q[1] * 0.3 + 300, 0.9]) });
+  const r = K.read(fr, H(g));
+  ok(r && Math.abs(r.swing.hit - g.hit) < 0.02 && Math.abs(r.m.tempo.ratio - 3.4) < 0.7, 'a quarter of the pictures missing, and somebody else in a few of the rest: still found and timed');
+}
+{
+  const { r } = swing({ back: 2.2, down: 0.9, thru: 1.4 }, 'face');
+  ok(r && r.m.slow && r.checks.length > 2, 'a slow rehearsal: his body’s checked');
+  ok(!/to 1/.test(K.speak(r)) && /doesn’t count/.test(K.tempoSay(r.m)), 'but its tempo doesn’t count');
+}
+{
+  const { r } = swing({ top: 85 }, 'face');
+  ok(r && r.m.short && r.checks.every((c) => c.id === 'head'), 'a half swing: his head only, because his hips needn’t go as far');
+  eq(swing({ top: 50 }, 'face').r, null, 'a chip isn’t a swing');
+}
+eq(K.read([], {}), null, 'no pictures, no swing');
+
+section('live swing tracker: what isn’t a swing');
+const still = (g, cam, secs, move) => { // him at address, moved about
+  const q = G.points(g.pose(0), cam), out = [];
+  for (let i = 0; i < secs * 60; i++) { const t = i / 60; out.push({ t, p: q.marks.map((m, k) => { const d = move ? move(t, k) : [0, 0]; return [m.x * cam.w + d[0] + bell(), m.y * cam.h + d[1] + bell(), 0.95]; }), w: q.world.map((m) => [m.x, m.y, m.z]) }); }
+  return out;
+};
+const ARMS = [13, 14, 15, 16, 17, 18, 19, 20, 21, 22], front = G.faceOn({}), side = G.downLine({}), he = man({});
+[['standing there', null], ['a waggle', (t, k) => (ARMS.includes(k) ? [9 * Math.sin(t * 9), 0] : [0, 0])], ['walking across', (t) => [Math.max(0, t - 1) * 90 - 120, 0]],
+  ['hands up and slowly down', (t, k) => (ARMS.includes(k) ? [0, -130 * Math.exp(-Math.pow((t - 2) / 0.8, 2))] : [0, 0])],
+  ['bending down to tee it up', (t, k) => { const b = Math.exp(-Math.pow((t - 2) / 0.35, 2)); return k < 23 ? [0, (ARMS.includes(k) ? 150 : 90) * b] : [0, 0]; }]].forEach(([what, move]) => {
+  [front, side].forEach((cam) => { const fr = still(he, cam, 4, move); eq([K.find(fr, H(he)), K.swung(fr, 4, H(he))], [null, null], `${what}: no swing`); });
+});
+
+section('live swing tracker: how far he moved');
+[[{ sway: -5.5, hipTop: -4 }, 'back', 5.5], [{ sway: -1, hipTop: 0 }, 'back', 1], [{ hipHit: 5 }, 'hit', 5], [{ hipHit: 1 }, 'hit', 1], [{ hipHit: -1.5 }, 'hit', -1.5]].forEach(([o, k, want]) => near(swing(o, 'face').r.m.hips[k], want, 0.9, `hips ${k}, ${JSON.stringify(o)}`));
+[[{ headTop: -5 }, 'top', -5], [{ headTop: 3 }, 'top', 3], [{ headHit: -3 }, 'hit', -3], [{ headHit: 4 }, 'hit', 4]].forEach(([o, k, want]) => near(swing(o, 'face').r.m.head[k], want, 0.8, `head ${k}, ${JSON.stringify(o)}`));
+near(swing({ liftHit: 4 }, 'face').r.m.head.up, 4.4, 1, 'his head coming up 4 inches');
+[[{ rise: 14 }, 'hit', 14], [{ rise: 14, riseTop: 9 }, 'top', 9], [{}, 'hit', 0]].forEach(([o, k, want]) => near(swing(o, 'line').r.m.lean[k], want, 2.6, `back angle ${k}, ${JSON.stringify(o)}`));
+[[{ thrustHit: 5 }, 5], [{ thrustHit: 0 }, 0], [{ thrustHit: 5, left: true }, 5]].forEach(([o, want]) => near(swing(o, 'line').r.m.seat, want, 0.9, `hips toward the ball, ${JSON.stringify(o)}`));
+{
+  // the inches come from his height; without it, from the tracker's idea of an average man
+  const g = man({ h: 1.52 }), fr = film(g, front, { to: 1 }), dots = Math.hypot(...[0, 1].map((i) => { const a = G.see(front, [0, 1, 0.1]), b = G.see(front, [0, 1 + 10 * INCH, 0.1]); return a[i] - b[i]; })) / 10;
+  near(K.scale(fr, 60) / dots, 1, 0.08, 'a boy of 5 feet: the picture’s dots in an inch');
+  near(K.scale(fr) / dots, 1, 0.2, 'and without his height');
+}
+
+section('live swing tracker: what’s said about it');
+const FAULTS = [['a good one', {}, 'face', []], ['a good one', {}, 'line', []],
+  ['a big sway', { sway: -6.5, hipTop: -5 }, 'face', ['sway']], ['hips hung back', { hipHit: -1, hipEnd: 5.5 }, 'face', ['hang']], ['hung back, and finished there', { hipHit: -1, hipEnd: -1.5 }, 'face', ['hang']],
+  ['a slide', { hipHit: 11.5, hipEnd: 11.5, stance: 0.14 }, 'face', ['slide']], ['the finish short', { hipHit: 3, hipEnd: 1 }, 'face', ['fall']],
+  ['head up', { liftHit: 5 }, 'face', ['up']], ['head dropped', { liftHit: -7, dipTop: -4 }, 'face', ['dip']], ['head ahead', { headHit: 5.5 }, 'face', ['ahead']], ['head drifted back', { headTop: -7.5, headHit: -2 }, 'face', ['drift']], ['a reverse pivot', { headTop: 5, headHit: 1 }, 'face', ['over']],
+  ['stood up', { rise: 17 }, 'line', ['stood']], ['stood up going back', { riseTop: 15, rise: 3 }, 'line', ['stoodTop']], ['early extension', { thrustHit: 6 }, 'line', ['thrust']]];
+FAULTS.forEach(([what, o, view, want]) => { const { r } = swing(o, view); eq(r && r.fixes.map((f) => f.k), want, `${what}, ${view === 'face' ? 'face-on' : 'down the line'}`); });
+{
+  const seen = new Set(), names = {};
+  ['dad', 'brother'].forEach((who) => { names[who] = new Set([].concat(...TIPS[who].focus.map((f) => f.drills.map((d) => d.name)))); });
+  FAULTS.concat(FAULTS.map((f) => [f[0], Object.assign({ left: true }, f[1]), f[2]])).forEach(([, o, view]) => {
+    const { r } = swing(o, view); if (!r) return;
+    r.checks.forEach((c) => {
+      ok(/^[A-Z].*[.]$/.test(c.text) && !/undefined|NaN|null|-\d/.test(c.text + c.short) && c.short.length <= 22 && ['good', 'ok', 'fix'].includes(c.tone), `a check’s words: ${c.short} | ${c.text}`);
+    });
+    r.fixes.forEach((f) => seen.add(f.k));
+    ok(!/undefined|NaN|″|°/.test(K.speak(r)) && K.speak(r).length < 60, `out loud: ${K.speak(r)}`);
+    ok(/[.]$/.test(K.tempoSay(r.m)), 'and its tempo, in a line');
+  });
+  eq(Object.keys(K.WHY).filter((k) => !seen.has(k)), [], 'every fault there’s advice for can come up');
+  Object.keys(K.WHY).forEach((k) => {
+    const w = K.WHY[k];
+    ok(w[0].length <= 24 && w[1].length <= 110 && w[2].length <= 130 && /[.]$/.test(w[1]) && /[.]$/.test(w[2]), `${k}: a title, why, and what to do, short enough to read`);
+    ['dad', 'brother'].forEach((who) => ok(w[3].some((d) => names[who].has(d)), `${k}: a drill ${who} has (${w[3].join(', ')})`));
+    ok(w[3].every((d) => names.dad.has(d) || names.brother.has(d)), `${k}: no drill that isn’t in tips.js`);
+  });
+  eq(K.speak(swing({ hipHit: -1, hipEnd: 5.5 }, 'face').r).replace(/^[\d.]+/, 'N'), 'N to 1. Hips hung back.', 'the tempo, then the one thing to work on');
+  eq(K.speak(swing({ sway: -6.5, hipTop: -5 }, 'face').r).replace(/^[\d.]+/, 'N').replace(/about \d+/, 'about N'), 'N to 1. Hips swayed back, about N inches.', 'with how far, in words a voice can say');
+}
+{
+  const list = [{}, {}, { hipHit: -1, hipEnd: 5.5 }, { hipHit: -1, hipEnd: 5.5 }, { back: 2.2, down: 0.9, thru: 1.4 }].map((o) => swing(o, 'face').r), s = K.session(list);
+  eq([s.n, s.timed, s.most && [s.most.k, s.most.n, s.most.of]], [5, 4, ['hang', 2, 5]], 'a session of five: four timed, and what came up most');
+  near(s.tempo.mean, 3.6, 0.5, 'its tempo');
+  eq(s.rows.map((r) => [r.id, r.good, r.of]), [['head', 5, 5], ['back', 5, 5], ['hit', 3, 5], ['end', 5, 5]], 'how each check has gone');
+  eq(K.session([]), { n: 0, timed: 0, tempo: null, say: '', rows: [], most: null }, 'and an empty one');
+  ok(/steady/.test(s.say) && /One swing/.test(K.session(list.slice(0, 1)).say), 'how steady, in words');
+}
+
+section('live swing tracker: seeing one live, from a few pictures a second');
+[8, 12, 20].forEach((hz) => ['face', 'line'].forEach((view) => {
+  const g = man({ wait: 2 }), cam = view === 'face' ? front : side, all = film(g, cam), ts = all.map((f) => f.t), few = [], got = new Set();
+  let next = 0, sw = null, at = 0, early = false;
+  for (let i = 0; i < all.length && !sw; i++) if (ts[i] >= next) { next = ts[i] + (0.75 + 0.5 * rnd()) / hz; few.push(all[i]); got.add(i); sw = K.swung(few, ts[i], H(g)); at = ts[i]; if (sw && at < g.hit + 0.3) early = true; }
+  const l = `${view === 'face' ? 'face-on' : 'down the line'} at ${hz} a second`;
+  ok(sw && !early && at < g.hit + 1, `${l}: seen, once he’s finished`); if (!sw) return;
+  near(sw.hit, g.hit, 0.12, `${l}: roughly when`);
+  const w = K.wanted(ts.filter((t) => t <= at), sw), extra = w.filter((i) => !got.has(i)).length; w.forEach((i) => got.add(i));
+  ok(extra < 80 && new Set(w).size === w.length, `${l}: ${extra} more pictures to read of ${ts.length}`);
+  const r = K.read([...got].sort((a, b) => a - b).map((i) => all[i]), H(g)), full = K.read(all, H(g));
+  ok(r && Math.abs(r.swing.hit - full.swing.hit) < 0.012 && Math.abs(r.swing.top - full.swing.top) < 0.03, `${l}: then timed as well as from every picture`);
+  eq(K.swung(few, at, Object.assign({ after: at }, H(g))), null, `${l}: and it isn’t seen twice`);
+}));
+
+section('live swing tracker: what he’s told before he swings');
+{
+  const cam = { w: 360, h: 640 }, at = (g, c, t, move) => still(g, c, t, move), say = (fr, more) => K.cue(fr, Object.assign({ now: fr.length ? fr[fr.length - 1].t : 0, w: cam.w, h: cam.h }, H(he), more)).k;
+  const by = (x, y, k) => { const fr = at(he, front, 1); const m = [180, 320]; return fr.map((f) => Object.assign({}, f, { p: f.p.map((q) => [m[0] + (q[0] - m[0]) * (k || 1) + x, m[1] + (q[1] - m[1]) * (k || 1) + y, q[2]]) })); };
+  eq([say([]), say(at(he, front, 1), { now: 5 })], ['nobody', 'nobody'], 'nobody there, or not any more');
+  eq([say(at(he, front, 1)), say(at(he, side, 1))], ['ready', 'ready'], 'set up and still, from either side: swing');
+  eq([say(by(0, 190)), say(by(0, -190)), say(by(0, 0, 2))], ['back', 'back', 'back'], 'his feet or his head out of the picture, or too close: step back');
+  eq([say(by(0, 0, 0.4)), say(by(130, 0))], ['near', 'side'], 'too small: come closer. Off to one side: move to the middle');
+  eq(say(at(he, G.faceOn({ turn: 45 }), 1)), 'turn', 'the phone at neither his chest nor his line: turn it');
+  eq(say(at(he, front, 1, (t, k) => (ARMS.includes(k) ? [14 * Math.sin(t * 12), 0] : [0, 0]))), 'still', 'waggling: hold still');
+  eq([say(at(he, front, 1, (t, k) => (k > 12 && k < 23 ? [k % 2 ? 70 : -70, 0] : [0, 0]))), say(film(he, front, { from: he.end + 0.4, to: he.end + 1.4 }))], ['stand', 'stand'], 'his hands apart, or up in his finish: set up');
+  const c = K.cue(at(he, front, 1), Object.assign({ now: 0.99, w: 360, h: 640 }, H(he))), a = K.stance(c.still, he.h / INCH, 0), b = K.stance(at(he, side, 1), he.h / INCH, 0), bl = K.stance(at(man({ left: true }), G.downLine({ left: true }), 1), he.h / INCH, 0);
+  eq([a.view, a.to, b.view, b.to, bl.to], ['face', 0, 'line', 1, -1], 'the lines: face-on nobody knows the target’s side yet; down the line the ball’s is where his hands hang');
+  ok(['nobody', 'back', 'near', 'side', 'stand', 'still', 'turn', 'ready'].every((k) => fs.readFileSync(path.join(__dirname, '../js/track.js'), 'utf8').includes(`say('${k}'`)), 'every one of them is there to be said');
+  // a slow swing against the lines
+  const slow = man({ sway: -7, hipTop: -6, back: 2.5, down: 1.2 }), up = man({ rise: 16, thrustHit: 6, back: 2.5, down: 1.2 });
+  const one = (g, cm, t, to) => { const s = K.stance(film(g, cm, { to: 1 }), g.h / INCH, to); return K.live(film(g, cm, { from: t, to: t + 0.02 })[0], s); };
+  eq([one(slow, front, 0.5, 1).say, one(slow, front, slow.start + 1.5, 1)], ['', { head: false, hips: true, back: false, say: 'Hips 7″ back' }], 'inside the lines at address; his hips past the back one going back');
+  ok(/Hips 7″ over/.test(one(slow, front, slow.start + 1.5, 0).say) || one(slow, front, slow.start + 1.5, 0).say === '', 'not knowing the target’s side, it doesn’t say back or forward');
+  const lost = one(up, side, up.hit, 1); ok(lost.back && lost.hips && lost.say, 'down the line: standing up and moving in turn both lines');
+  // through a whole one: his head comes up at the finish, as it should, and by then nobody's counting
+  [[front, 'face-on'], [side, 'down the line']].forEach(([cm, name]) => {
+    const g = man({ back: 2.2, down: 1, thru: 1.6 }), fr = film(g, cm, { hz: 15 }), s = K.stance(fr.filter((f) => f.t < 0.9), g.h / INCH, 1), st = {}, out = fr.filter((f) => f.t >= g.start).map((f) => ({ t: f.t, r: K.live(f, s, st), free: K.live(f, s) }));
+    eq(out.filter((x) => x.r.say).length, 0, `${name}: a good slow swing turns nothing orange, start to finish`);
+    ok(st.up && st.past && out.some((x) => x.t > g.hit + 0.3 && x.free.say), `${name}: though his head's well out of its circle by the finish`);
+    // a real one on a slow phone, which never sees his hands at the ball
+    [8, 12, 20].forEach((hz) => {
+      const f = man({ rise: 14 }), all = film(f, cm, { hz }), s2 = K.stance(all.filter((x) => x.t < 0.9), f.h / INCH, 1), s3 = {}, seen = all.filter((x) => x.t >= f.start && Math.abs(x.t - f.hit) > 0.07).map((x) => ({ t: x.t, r: K.live(x, s2, s3) }));
+      eq(seen.filter((x) => x.r.say && x.t > f.hit + 0.08 + 1 / hz).length, 0, `${name}, ${hz} pictures a second and none at the strike: nothing’s said once the ball’s gone`);
+    });
+  });
+}
+
+section('live swing tracker: playing it back');
+[{ start: 10, top: 10.9, hit: 11.2, end: 12 }, { start: 3, top: 5.4, hit: 6.3, end: 7.8 }].forEach((s, slow) => {
+  const r = K.reel(s), at = []; for (let u = 0; u < r.len; u += 0.02) at.push(r.at(u));
+  ok(at.every((t, i) => !i || t >= at[i - 1]) && at[0] === s.start - 0.25 && Math.abs(at[at.length - 1] - s.end - 0.2) < 0.01, 'from just before he starts to just after he finishes, never backward');
+  const spent = (a, b) => at.filter((t) => t >= a && t <= b).length * 0.02;
+  near(spent(s.top - 1e-9, s.top + 1e-9), 0.6, 0.05, 'it stops at the top'); near(spent(s.hit - 1e-9, s.hit + 1e-9), 1, 0.05, 'and at impact');
+  near(r.len, slow ? 8 : 10.8, 1.5, slow ? 'a slow swing isn’t slowed much more' : 'about ten seconds in all');
+  ok([s.start, s.top - 0.1, s.hit - 0.1, s.hit + 0.2, s.end].every((t) => Math.abs(r.at(r.to(t)) - t) < 1e-6) && r.to(99) === r.len, 'and back from a moment to when it’s shown');
+  eq([s.start - 0.2, s.start + 0.3, s.top, s.hit - 0.1, s.hit, s.hit + 0.3, s.end].map((t) => K.moment(s, t)), ['Address', 'Going back', 'Top', 'Coming down', 'Impact', 'Following through', 'Finish'], 'each part of it named');
+});
+
+section('live swing tracker: pictures in between, and the camera’s clock');
+{
+  const fr = [{ t: 1, p: [[0, 0, 0.9], [10, 0, 1]] }, { t: 2, p: [[10, 20, 0.5], [10, 40, 1]] }];
+  eq([K.between(fr, 1.5), K.between(fr, 0), K.between(fr, 9)], [[[5, 10, 0.5], [10, 20, 1]], fr[0].p, fr[1].p].map((x, i) => (i === 1 ? x.map((q, j) => [q[0], q[1], Math.min(q[2], fr[1].p[j][2])]) : x)), 'halfway between two pictures, and the ends');
+  eq(K.between([], 1), null, 'none to go between');
+  const jit = [0, 0.018, 0.031, 0.052, 0.066], c = [5, 5.0167, 5.0333, 5.05, 5.0667];
+  eq(K.clock(jit.map((n, i) => ({ now: n, cam: c[i] }))).map((t) => Math.round((t - K.clock(jit.map((n, i) => ({ now: n, cam: c[i] })))[0]) * 1e4)), [0, 167, 333, 500, 667], 'the camera’s own times, when they run like the phone’s');
+  eq(K.clock(jit.map((n) => ({ now: n, cam: 5 }))), jit, 'standing still: the phone’s');
+  eq(K.clock(jit.map((n, i) => ({ now: n, cam: i ? c[i] : undefined }))), jit, 'left out: the phone’s');
+  eq(K.clock([0, 1, 2].map((n) => ({ now: n, cam: n * 2 }))), [0, 1, 2], 'running at another speed: the phone’s');
+}

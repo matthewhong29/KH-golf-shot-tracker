@@ -1,0 +1,425 @@
+#!/usr/bin/env node
+// Checks the live swing tracker (Practice → Swing → Track your swing live) end to end in a browser, with a
+// pretend camera: it films a golfer drawn by a program (tests/golfer.js), so what he really did is known.
+// The real body tracker (vendor/mediapipe) follows him.
+// It checks what the page tells him before he swings, that each swing is seen and timed about right, what's
+// said of his head, hips and back, the replay, the sheets, the picture and what's kept; a camera that's
+// refused, taken away or left running with nobody there; no signal; a phone whose workers can't draw; every
+// screen at four sizes, for errors, text under 16px, small tap targets, contrast and anything off the edge;
+// and that no picture ever leaves the phone.
+// The film plays in real time and the tracker runs on this computer's CPU, so times are looser here than in
+// tests/track.test.js. Needs Playwright (preinstalled in Claude's cloud sessions).
+// Usage: node scripts/track-check.js [dir for screenshots]   (PORT=8815 to choose the port, ONLY=camera for
+// the checks with that in their name)
+'use strict';
+const fs = require('fs');
+const os = require('os');
+const http = require('http');
+const path = require('path');
+const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
+const ROOT = path.join(__dirname, '..');
+const G = require('../tests/golfer.js');
+const FPS = 30;
+
+// ----- The films: he walks out of the picture between swings, and it goes round and round -----
+const MEN = {
+  // face-on: a good swing, then one with his hips left behind him
+  face: [{ h: 1.85, wait: 2.4, back: 0.93, down: 0.3, thru: 0.6, hold: 1.7 }, { h: 1.85, wait: 2.4, back: 0.75, down: 0.3, thru: 0.6, hold: 1.7, hipTop: -3, hipHit: -1.5, hipEnd: 1 }],
+  // down the line: one good, then one who stands up and moves in to the ball
+  line: [{ h: 1.85, wait: 2.4, back: 0.9, down: 0.3, thru: 0.6, hold: 1.7 }, { h: 1.85, wait: 2.4, back: 0.9, down: 0.3, thru: 0.6, hold: 1.7, rise: 17, thrustHit: 6 }],
+  // a computer's camera, which sees wide instead of tall: a left-hander, face-on
+  wide: [{ h: 1.6, left: true, wait: 2.4, back: 0.9, down: 0.3, thru: 0.6, hold: 1.7 }]
+};
+const GAP = 1; // seconds with nobody there before each
+const CAMS = { face: () => G.faceOn({ away: 2.9, long: 64, w: 360, h: 640 }), line: () => G.downLine({ away: 3.1, long: 64, w: 360, h: 640 }), wide: () => G.faceOn({ away: 3, long: 72, w: 640, h: 360 }) };
+// Every picture of a film: { g: which swing (or -1), t: the moment of it }.
+function reel(view) {
+  const out = [];
+  MEN[view].forEach((o, g) => {
+    const dur = G.make(o).dur;
+    for (let i = 0; i < Math.round(GAP * FPS); i++) out.push({ g: -1, t: 0 });
+    for (let i = 0; i < Math.round(dur * FPS); i++) out.push({ g, t: i / FPS });
+  });
+  return out;
+}
+if (!isMainThread) {
+  // one of the painters: pictures from..to of a film, each as the camera's I420
+  const { view, from, to } = workerData, cam = CAMS[view](), W = cam.w, H = cam.h, back = G.scenery(cam), men = MEN[view].map((o) => G.make(o)), all = reel(view), out = Buffer.alloc((to - from) * W * H * 3 / 2);
+  let still = null;
+  for (let i = from; i < to; i++) {
+    const f = all[i], m = f.g < 0 ? null : men[f.g], at = (i - from) * W * H * 3 / 2, quiet = !m || f.t < m.start - 0.1 || f.t > m.end + 0.2, id = quiet ? `${f.g} ${m && f.t > m.end}` : '';
+    if (quiet && still && still.id === id) { still.yuv.copy(out, at); continue; }
+    let px;
+    if (!m) { px = new Uint8ClampedArray(W * H * 4); for (let a = 0, b = 0; a < back.length; a += 3, b += 4) { px[b] = back[a]; px[b + 1] = back[a + 1]; px[b + 2] = back[a + 2]; } } else px = G.paint(m, f.t, cam, back, quiet ? {} : { shut: 1 / 240, n: 3 });
+    const yuv = Buffer.alloc(W * H * 3 / 2), U = W * H, V = U + U / 4;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const j = (y * W + x) * 4, r = px[j], g = px[j + 1], b = px[j + 2];
+      yuv[y * W + x] = 16 + 0.257 * r + 0.504 * g + 0.098 * b;
+      if (!(x & 1) && !(y & 1)) { const k = (y >> 1) * (W >> 1) + (x >> 1); yuv[U + k] = 128 - 0.148 * r - 0.291 * g + 0.439 * b; yuv[V + k] = 128 + 0.439 * r - 0.368 * g - 0.071 * b; }
+    }
+    yuv.copy(out, at);
+    still = quiet ? { id, yuv } : null;
+  }
+  parentPort.postMessage(out);
+  return;
+}
+// A film as a file the browser's pretend camera plays: .y4m, painted by every CPU at once.
+async function film(view, dir) {
+  const n = reel(view).length, cut = Math.max(2, Math.min(4, os.cpus().length)), parts = await Promise.all(Array.from({ length: cut }, (_, k) => new Promise((yes, no) => {
+    const w = new Worker(__filename, { workerData: { view, from: Math.round(n * k / cut), to: Math.round(n * (k + 1) / cut) } });
+    w.on('message', (b) => yes(Buffer.from(b)));
+    w.on('error', no);
+  })));
+  const { w: W, h: H } = CAMS[view](), all = Buffer.concat(parts), one = W * H * 3 / 2, file = path.join(dir, view + '.y4m'), out = fs.openSync(file, 'w');
+  fs.writeSync(out, `YUV4MPEG2 W${W} H${H} F${FPS}:1 Ip A1:1 C420jpeg\n`);
+  for (let i = 0; i < n; i++) { fs.writeSync(out, 'FRAME\n'); fs.writeSync(out, all, i * one, one); }
+  fs.closeSync(out);
+  return file;
+}
+module.exports = { film, reel, MEN, CAMS, FPS };
+if (require.main !== module) return;
+
+// ----- The site, on this computer: it notes what's asked of it, and can lose the tracker's files -----
+const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
+const BASE = `http://localhost:${PORT}/`, OUT = process.argv[2] || '';
+const { audit } = require('./ui-check.js');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const asked = [];
+// Each phone says which it is in a cookie: how its tracker's files come ('' as usual, 'lost', 'cut' off
+// halfway or 'slow'), and whether its workers can draw.
+const phones = {};
+const site = http.createServer((q, r) => {
+  const id = (/phone=(\w+)/.exec(q.headers.cookie || '') || [])[1], me = phones[id] || {}, url = new URL(q.url, BASE), f = path.join(ROOT, decodeURIComponent(url.pathname) === '/' ? 'index.html' : decodeURIComponent(url.pathname));
+  asked.push({ id, method: q.method, url: q.url, bytes: +q.headers['content-length'] || (q.headers['transfer-encoding'] ? 1 : 0), at: Date.now() });
+  const body = f.indexOf(ROOT + path.sep) === 0 && fs.existsSync(f) && fs.statSync(f).isFile() ? fs.readFileSync(f) : null, big = /vendor\/mediapipe\//.test(q.url);
+  if (!body || big && me.files === 'lost') { r.writeHead(404); r.end(); return; }
+  const head = { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store', 'content-length': body.length };
+  if (/js\/tracker\.js/.test(q.url) && me.noDraw && q.headers['sec-fetch-dest'] === 'worker') { const b = Buffer.concat([Buffer.from('self.OffscreenCanvas = undefined;\n'), body]); r.writeHead(200, Object.assign(head, { 'content-length': b.length })); r.end(b); return; }
+  r.writeHead(200, head);
+  if (big && me.files === 'cut') { r.write(body.subarray(0, body.length / 2), () => r.destroy()); return; }
+  if (big && me.files === 'slow' && body.length > 1e6) { let i = 0; const next = () => { r.write(body.subarray(body.length * i / 12, body.length * (i + 1) / 12)); if (++i < 12) setTimeout(next, 60); else r.end(); }; next(); return; }
+  r.end(body);
+});
+
+let bad = 0, good = 0;
+function ok(cond, msg, more) { if (cond) good++; else { bad++; console.error(`  ✗ ${msg}${more === undefined ? '' : `: ${JSON.stringify(more).slice(0, 500)}`}`); } }
+async function until(fn, ms = 6000) { for (const t0 = Date.now(); Date.now() - t0 < ms; await new Promise((r) => setTimeout(r, 40))) if (await fn()) return true; return false; }
+const near = (a, b, by) => Math.abs(a - b) <= by;
+const snap = async (p, name) => { if (OUT) await p.screenshot({ path: path.join(OUT, name + '.png') }); };
+
+// ----- A phone in front of him -----
+// In the page before its own scripts: what it beeps, says and shows are written down; the camera can be
+// refused; the page can be put out of sight; and its clock can jump.
+function spy(o) {
+  if (o.iphone) Object.defineProperty(navigator, 'standalone', { value: o.iphone === 'home', configurable: true }); // (only Safari has it)
+  const w = window, h = w.spy = { beeps: [], said: [], heard: [], tags: [], streams: [], asks: [], no: o.no || [], skip: 0, hidden: false, awake: 0 };
+  const now = () => performance.now() / 1000;
+  const osc = AudioContext.prototype.createOscillator;
+  AudioContext.prototype.createOscillator = function () { h.beeps.push(now()); return osc.call(this); };
+  if (w.speechSynthesis) w.speechSynthesis.speak = (u) => h.said.push(u.text);
+  const md = navigator.mediaDevices, get = md.getUserMedia.bind(md);
+  md.getUserMedia = (c) => {
+    h.asks.push(c);
+    const why = h.no.shift();
+    return why ? Promise.reject(new DOMException('no', why)) : get(c).then((s) => { h.streams.push(s); return s; });
+  };
+  if (o.cams) md.enumerateDevices = () => Promise.resolve(Array.from({ length: o.cams }, (_, i) => ({ kind: 'videoinput', deviceId: String(i) })));
+  const rv = HTMLVideoElement.prototype.requestVideoFrameCallback;
+  HTMLVideoElement.prototype.requestVideoFrameCallback = function (fn) { return rv.call(this, (t, m) => fn(t + h.skip, Object.assign({}, { presentationTime: m.presentationTime + h.skip, mediaTime: m.mediaTime, captureTime: m.captureTime }))); };
+  Object.defineProperty(document, 'hidden', { get: () => h.hidden });
+  h.hide = (v) => { h.hidden = v; if (v && h.lock) h.lock.release(); document.dispatchEvent(new Event('visibilitychange')); };
+  if (navigator.wakeLock) navigator.wakeLock.request = () => { h.awake++; const w = { released: false, release: () => { if (!w.released) h.awake--; w.released = true; return Promise.resolve(); } }; h.lock = w; return Promise.resolve(w); };
+  // every change of what's under the picture, and of the label on it
+  new MutationObserver(() => {
+    const p = document.querySelector('#ltPanel'), t = document.querySelector('#ltTag');
+    if (!p) return;
+    const big = p.querySelector('.lt-cue strong, .lt-num strong'), words = big ? big.textContent : '', tag = t.hidden ? '' : t.textContent;
+    if (words && (!h.heard.length || h.heard[h.heard.length - 1].words !== words)) h.heard.push({ t: now(), words });
+    if (!h.tags.length || h.tags[h.tags.length - 1].tag !== tag) h.tags.push({ t: now(), tag });
+  }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
+}
+let many = 0;
+async function phone({ film: view, player = 'dad', width = 390, height = 844, open = true, motion = 'no-preference', no, cams, iphone, files = '', noDraw = false } = {}) {
+  const { chromium } = require('playwright'), id = 'p' + ++many, touch = width < 1000;
+  phones[id] = { files, noDraw };
+  // (a browser of its own, so that the film starts when his camera does)
+  const b = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'].concat(view ? ['--use-file-for-fake-video-capture=' + await films[view]] : []) });
+  const c = await b.newContext({ viewport: { width, height }, deviceScaleFactor: 1, serviceWorkers: 'block', isMobile: touch, hasTouch: touch, reducedMotion: motion, acceptDownloads: true });
+  await c.addCookies([{ name: 'phone', value: id, url: BASE }]);
+  const p = await c.newPage(), errors = [], sent = [];
+  p.setDefaultTimeout(8000);
+  p.on('pageerror', (e) => errors.push(e.message));
+  p.on('console', (m) => { if (m.type() === 'error' && !/ERR_FAILED|ERR_ABORTED/.test(m.text()) && !(phones[id].files && /404|ERR_|Failed to load/.test(m.text()))) errors.push(m.text()); });
+  c.on('request', (r) => { if (r.method() !== 'GET' || r.postData() || !/^(blob:|data:)/.test(r.url()) && r.url().indexOf(BASE) !== 0 && !/fonts\.(googleapis|gstatic)\.com|i\.ytimg\.com\/vi\/[\w-]+\/\w+\.jpg$/.test(r.url())) sent.push(r.method() + ' ' + r.url().slice(0, 120)); });
+  await c.route(/fonts\.(googleapis|gstatic)\.com|ytimg/, (r) => r.abort());
+  await c.addInitScript(spy, { no, cams, iphone });
+  await p.goto(`${BASE}?player=${player}#tips`);
+  await p.click('[data-action="practice-view"][data-view="swing"]');
+  await p.waitForSelector('#ltCard');
+  if (open) await p.click('[data-action="lt-open"]');
+  p.is = phones[id];
+  p.spy = (k) => p.evaluate((x) => window.spy[x], k);
+  // done: what the site was asked, and by whom, comes to nothing but its own files
+  p.done = async () => {
+    ok(!errors.length, 'no errors on the page', errors);
+    ok(!sent.length && !asked.some((x) => x.id === id && (x.method !== 'GET' || x.bytes)), 'nothing was sent anywhere', sent);
+    await b.close();
+  };
+  return p;
+}
+const text = (p, q) => p.locator(q).first().textContent({ timeout: 3000 }).then((t) => t.replace(/\s+/g, ' ').trim()).catch(() => '');
+const act = (p, name, v) => p.click(`#fv [data-action="${name}"]${v === undefined ? '' : `[data-v="${v}"]`}`);
+const big = (p) => text(p, '#ltPanel .lt-cue strong');
+const says = (p, words, ms) => until(async () => (await big(p)) === words, ms);
+// The swing on the screen: its number, its tempo, the verdict and each check.
+const result = (p) => p.evaluate(() => {
+  const q = (s) => { const e = document.querySelector(s); return e ? e.textContent.replace(/\s+/g, ' ').trim() : ''; }, times = /([\d.]+) s back ?([\d.]+) s down/.exec(q('.lt-num small')) || [];
+  return { n: q('.lt-strip [aria-pressed="true"]'), ratio: parseFloat(q('.lt-num strong')), back: +times[1], down: +times[2], says: q('.lt-verdict'), of: Object.fromEntries(Array.from(document.querySelectorAll('.lt-chks li'), (l) => [l.querySelector('span').textContent, [l.className, l.querySelector('strong').textContent]])) };
+});
+const swing = (p, n, ms = 24000) => until(async () => (await result(p)).n === String(n), ms);
+// What's on a canvas: a number for its picture, and how many different shades there are in it.
+const look = (p, q) => p.evaluate((s) => Array.from(document.querySelectorAll(s), (c) => {
+  const s2 = document.createElement('canvas'); s2.width = 40; s2.height = 60; const x = s2.getContext('2d'); x.drawImage(c, 0, 0, 40, 60);
+  const d = x.getImageData(0, 0, 40, 60).data, seen = new Set(); let h = 7;
+  for (let i = 0; i < d.length; i += 4) { h = (h * 31 + d[i] * 7 + d[i + 1] * 3 + d[i + 2]) % 1000003; seen.add(d[i] >> 4 << 8 | d[i + 1] >> 4 << 4 | d[i + 2] >> 4); }
+  return { h, shades: seen.size, w: c.width };
+}), q);
+// The screen as it is, at each of four sizes: a small phone, a phone, one on its side, and a computer.
+async function sizes(p, name) {
+  const was = p.viewportSize();
+  for (const [w, h] of [[320, 640], [844, 390], [1280, 800], [390, 844]]) {
+    await p.setViewportSize({ width: w, height: h });
+    await p.waitForTimeout(120);
+    const a = await p.evaluate(audit, w), mine = (l) => l.filter((x) => !/^(nav|header|main)/.test(x[0]));
+    const out = await p.evaluate(() => { const f = document.querySelector('#fv').getBoundingClientRect(), s = document.querySelector('#ltShow:not([hidden])') || document.querySelector('#ltInk'), b = s && s.getBoundingClientRect(), st = document.querySelector('#ltStage').getBoundingClientRect(); return { fits: f.width <= innerWidth && f.height <= innerHeight + 1, pic: !b || !b.width || b.left >= st.left - 1 && b.right <= st.right + 1 && b.top >= st.top - 1 && b.bottom <= st.bottom + 1 }; });
+    ok(a.scroll <= 1 && !a.off.length && !a.small.length && !a.taps.length && !a.contrast.length && out.fits && out.pic, `${name} at ${w}×${h}: everything fits, is big enough to read and tap, and stands out`, { scroll: a.scroll, off: mine(a.off), small: a.small, taps: a.taps, contrast: a.contrast, out });
+    await snap(p, `${name.replace(/\W+/g, '-')}-${w}`);
+  }
+  await p.setViewportSize(was);
+}
+const saved = (p, id = 'dad') => p.evaluate((k) => JSON.parse(localStorage.getItem(`golfTracker.v3.${k}.track`) || '{}'), id);
+
+const CHECKS = {
+  async 'face-on, from the card to what’s kept'() {
+    const p = await phone({ film: 'face', open: false }), him = MEN.face;
+    ok(/Nothing is sent, and no picture is kept/.test(await text(p, '#ltCard')) && !(await p.locator('.lt-past').count()), 'the card says where it happens, with no sessions yet');
+    await p.click('[data-action="lt-open"]');
+    ok(await p.inputValue('#ltTall') === '73' && await p.getAttribute('[data-action="lt-sound"][data-v="beeps"]', 'aria-pressed') === 'true', 'where to stand the phone, his height from his numbers, and beeps to start with');
+    await sizes(p, 'before the camera');
+    await act(p, 'lt-sound', 'off');
+    ok(/^No sound/.test(await text(p, '#ltSoundH')) && !(await p.spy('beeps')).length, 'sound off');
+    await act(p, 'lt-sound', 'beeps');
+    await until(async () => (await p.spy('beeps')).length === 1);
+    await p.evaluate(() => { window.spy.beeps = []; });
+    await act(p, 'lt-go');
+    // before he swings
+    ok(await says(p, 'Swing', 9000), 'set up and still: it says swing', await p.spy('heard'));
+    const set = await p.spy('beeps');
+    ok(set.length === 1, 'and beeps once', set);
+    await snap(p, 'swing-1-ready');
+    const live = await look(p, '#ltInk');
+    ok(live[0].shades > 3, 'with his body and the lines drawn over the camera', live);
+    // the first: a good one
+    ok(await swing(p, 1), 'his first swing is seen', await p.spy('heard'));
+    let r = await result(p);
+    const true1 = him[0].back / him[0].down;
+    ok(near(r.ratio, true1, 0.25 * true1) && near(r.back, him[0].back, 0.13) && near(r.down, him[0].down, 0.06), `his tempo is about ${true1.toFixed(1)} to 1`, r);
+    ok(r.says === 'All good' && ['Head', 'Hips going back', 'Hips at impact', 'Finish'].every((k) => r.of[k] && r.of[k][0] === 'good'), 'and nothing to fix', r);
+    ok(await until(async () => (await p.spy('beeps')).length === 3, 2000), 'two beeps when it’s read', await p.spy('beeps'));
+    const heard = (await p.spy('heard')).map((x) => x.words);
+    ok(heard[0] === 'Getting ready' && /Step in.*,Swing,One second,\d\.\d$/.test(heard.join()), 'in order: getting ready, step in, swing, one second, and his numbers', heard);
+    // its replay, over and over: a tap stops it, a finger steps through it
+    const moves = async (ms) => { const a = await look(p, '#ltShow'); await p.waitForTimeout(ms); return a[0].h !== (await look(p, '#ltShow'))[0].h; };
+    ok(await until(() => moves(120), 3000), 'the swing plays again, slowly');
+    ok((await look(p, '#ltShow'))[0].shades > 40, 'with him in it');
+    const box = await p.locator('#ltShow').boundingBox(), mid = [box.x + box.width / 2, box.y + box.height / 2], tag = () => text(p, '#ltTag');
+    await p.mouse.click(mid[0], mid[1]);
+    ok(!(await moves(350)), 'a tap stops it');
+    const drag = async (dx) => { await p.mouse.move(mid[0], mid[1]); await p.mouse.down(); await p.mouse.move(mid[0] + dx / 2, mid[1], { steps: 3 }); await p.mouse.move(mid[0] + dx, mid[1], { steps: 3 }); await p.mouse.up(); await p.waitForTimeout(250); };
+    await drag(-190); await drag(-190);
+    ok(/^Swing 1: Address/.test(await tag()), 'a finger to the left goes back to the start', await tag());
+    await drag(190); await drag(190);
+    ok(/^Swing 1: (Finish|Following through)/.test(await tag()), 'and to the right, on to the end', await tag());
+    await p.mouse.click(mid[0], mid[1]);
+    ok(await until(() => moves(150), 3000), 'and another tap starts it again');
+    // all of it, on a sheet
+    await act(p, 'lt-more');
+    ok(await until(async () => { const s = await look(p, '.lt-stills canvas'); return s.length === 4 && s.every((x) => x.shades > 40) && new Set(s.map((x) => x.h)).size === 4; }), 'its sheet has him at address, the top, impact and the finish', await look(p, '.lt-stills canvas'));
+    ok((await text(p, '.fv-sheet .fv-big')) === `${r.ratio.toFixed(1)} to 1` && /half a point out/.test(await text(p, '.fv-sheet')) && /can’t see the club/.test(await text(p, '.fv-sheet')), 'with his tempo, how far to trust it, and what it can’t see', await text(p, '.fv-sheet'));
+    await sizes(p, 'a swing’s sheet');
+    await act(p, 'lt-pic');
+    await p.waitForSelector('.fv-made');
+    const pic = await p.evaluate(async () => { const i = document.querySelector('.fv-made'); await i.decode(); return { w: i.naturalWidth, h: i.naturalHeight, alt: i.alt }; });
+    const [file] = await Promise.all([p.waitForEvent('download'), act(p, 'fv-savepic')]), jpg = fs.readFileSync(await file.path());
+    ok(pic.w >= 1000 && /start, the top, impact and the finish/.test(pic.alt) && /^swing-dad-.*\.jpg$/.test(file.suggestedFilename()) && jpg[0] === 0xff && jpg[1] === 0xd8 && jpg.length > 40000, 'a picture of it to save', [pic, file.suggestedFilename(), jpg.length]);
+    if (OUT) fs.writeFileSync(path.join(OUT, 'picture.jpg'), jpg);
+    await p.goBack();
+    ok(await until(async () => !(await p.locator('.fv-sheet').count())) && await p.locator('#fv').count() === 1, 'Back closes the sheet, and only that');
+    // the second: his hips stay behind
+    ok(await swing(p, 2, 30000), 'his second swing is seen', await p.spy('heard'));
+    r = await result(p);
+    const true2 = him[1].back / him[1].down;
+    ok(near(r.ratio, true2, 0.25 * true2), `his tempo is about ${true2.toFixed(1)} to 1`, r);
+    ok(r.says === 'Hips hung back' && (r.of['Hips at impact'] || [])[0] === 'fix' && (r.of.Head || [])[0] !== 'fix', 'and it says his hips hung back', r);
+    await sizes(p, 'a swing');
+    ok(await p.locator('.lt-strip button').count() === 3, 'both are on the strip, after the camera');
+    await act(p, 'lt-live');
+    ok(await p.locator('#ltShow').isHidden(), 'Live goes back to the camera');
+    await p.click('.lt-strip [data-n="1"]');
+    ok((await result(p)).says === 'All good' && await until(() => moves(120), 3000), 'and a swing’s number shows it again');
+    // one that shouldn't count
+    await act(p, 'lt-more'); await act(p, 'lt-drop');
+    ok(await p.locator('.lt-strip button').count() === 2 && (await saved(p)).sessions[0].n === 1, 'one left out is gone from the strip and the numbers', await saved(p));
+    // Back: what the session came to, then out
+    await p.goBack();
+    ok(await until(async () => /^Your session/.test(await text(p, '.fv-sheet'))) && /One swing/.test(await text(p, '.fv-sheet')), 'Back says what the session came to', await text(p, '.fv-sheet'));
+    await sizes(p, 'the session');
+    await p.click('.fv-sheet .row-actions [data-action="fv-sheet"]');
+    ok(await p.locator('#fv').count() === 1 && !(await p.locator('.fv-sheet').count()), 'which he can carry on from');
+    await p.goBack(); await p.waitForSelector('.fv-sheet'); await p.goBack();
+    ok(await until(async () => !(await p.locator('#fv').count())), 'and Back again closes it');
+    ok(await p.evaluate(() => window.spy.streams.every((s) => s.getTracks().every((t) => t.readyState === 'ended'))) && await until(() => p.workers().length === 0) && !(await p.spy('awake')), 'the camera, the tracker and the screen’s hold are all let go', [p.workers().length, await p.spy('awake')]);
+    // what's kept
+    const s = (await saved(p)).sessions, all = await p.evaluate(() => JSON.stringify(Object.keys(localStorage).filter((k) => !/\.track$|bundle/.test(k)).map((k) => localStorage[k])));
+    ok(s.length === 1 && s[0].n === 1 && near(s[0].tempo.mean, true2, 0.25 * true2) && JSON.stringify(s).length < 900, 'only the numbers are kept, on this phone', s);
+    ok(!/tempo|hang/.test(all) && !JSON.stringify(require('../data/dad_golf_data.json')).includes('"tempo"'), 'and nothing of it with his shots, goals and rounds, which are what’s saved to GitHub');
+    ok(/: 1 swing, 2\.\d to 1\./.test(await text(p, '.lt-past')), 'the card has it as his last time', await text(p, '.lt-past'));
+    await p.done();
+  },
+  async 'down the line, on its side, with the voice'() {
+    const p = await phone({ film: 'line', width: 844, height: 390 }), him = MEN.line;
+    await act(p, 'lt-sound', 'voice');
+    ok((await p.spy('said')).join() === 'Like this.', 'the voice says what it sounds like', await p.spy('said'));
+    await act(p, 'lt-go');
+    ok(await swing(p, 1), 'his first swing is seen', await p.spy('heard'));
+    let r = await result(p);
+    const is = him[0].back / him[0].down;
+    ok(near(r.ratio, is, 0.36 * is) && r.says === 'All good' && ['Back angle', 'Hips to the ball', 'Head height'].every((k) => r.of[k] && r.of[k][0] === 'good'), 'a good one, with his back, hips and head all where they should be', r);
+    let said = await p.spy('said');
+    ok(/^Step back/.test(said[1]) && said[2] === `${r.ratio.toFixed(1)} to 1. Body looks good.`, 'and it says so out loud', said);
+    ok(await swing(p, 2, 30000), 'his second swing is seen', await p.spy('heard'));
+    r = await result(p);
+    said = await p.spy('said');
+    ok(r.says === 'Stood up' && (r.of['Back angle'] || [])[0] === 'fix' && /^Up 1\d°$/.test(r.of['Back angle'][1]) && (r.of['Hips to the ball'] || [])[0] === 'fix', 'and it says he stood up, about 15°, and moved in', r);
+    ok(/ to 1\. Stood up, about 1\d degrees\.$/.test(said[3]), 'out loud too', said);
+    const tags = (await p.spy('tags')).map((x) => x.tag);
+    ok(!tags.some((t) => /^(Head|Hips|Standing)/.test(t)) || (await p.spy('tags')).filter((x) => /^(Head|Hips|Standing)/.test(x.tag)).length < 4, 'no warning hangs about once the ball’s gone', tags);
+    // the fix, and its drill
+    await act(p, 'lt-more');
+    const sheet = await text(p, '.fv-sheet'), drill = p.locator('.fv-sheet [data-action="lt-drill"]').first();
+    ok(/Stood up/.test(sheet) && await drill.count() === 1, 'what to do, with a drill for it', sheet);
+    const name = (await drill.textContent()).replace(/^Drill: | →$/g, ''), at = await drill.getAttribute('data-drill');
+    await drill.click();
+    ok(await until(async () => !(await p.locator('#fv').count())) && await until(() => p.locator(`#drill-${at.replace(':', '-')}`).isVisible()) && (await text(p, `#drill-${at.replace(':', '-')} h4`)) === name, 'its button closes the tracker and opens the drill', [name, at]);
+    ok((await saved(p)).sessions[0].n === 2, 'and the session’s kept', await saved(p));
+    await p.done();
+  },
+  async 'a computer’s camera, a left-hander, on a phone whose workers can’t draw'() {
+    // (an iPhone before iOS 17: the tracker runs in the page. And with less motion asked for)
+    const p = await phone({ film: 'wide', player: 'brother', width: 1280, height: 800, noDraw: true, motion: 'reduce' }), him = MEN.wide[0];
+    ok(await p.inputValue('#ltTall') === '60', 'M3’s height is his own', await p.inputValue('#ltTall'));
+    await p.selectOption('#ltTall', '63');
+    await act(p, 'lt-sound', 'off');
+    await act(p, 'lt-go');
+    ok(await says(p, 'Swing', 15000), 'it still sees him set up', await p.spy('heard'));
+    ok(await swing(p, 1, 28000) && p.workers().length === 0, 'and his swing, with no worker', [await p.spy('heard'), p.workers().length]);
+    const r = await result(p), is = him.back / him.down;
+    ok(near(r.ratio, is, 0.3 * is) && r.says === 'All good' && (r.of['Hips at impact'] || [])[0] === 'good', 'a left-hander’s good swing, timed about right', r);
+    ok(/Impact$/.test(await text(p, '#ltTag')) && !(await p.spy('beeps')).length, 'with less motion asked for, its replay waits at impact; with sound off, no beeps', [await text(p, '#ltTag'), await p.spy('beeps')]);
+    await p.waitForTimeout(300);
+    ok(/Impact$/.test(await text(p, '#ltTag')), 'and stays there');
+    await p.keyboard.press('Space');
+    ok(await until(async () => !/Impact$/.test(await text(p, '#ltTag')), 4000), 'the space bar plays it', await text(p, '#ltTag'));
+    await snap(p, 'computer');
+    await p.keyboard.press('Escape');
+    ok(await until(async () => /^Your session/.test(await text(p, '.fv-sheet'))), 'Escape says what the session came to');
+    await act(p, 'lt-done');
+    ok(await until(async () => !(await p.locator('#fv').count())) && (await saved(p, 'brother')).tall === 63 && !(await saved(p, 'dad')).sessions, 'Done closes it, and it’s kept as his, height and all', await saved(p, 'brother'));
+    await p.click('[data-action="lt-open"]');
+    ok(await p.inputValue('#ltTall') === '63', 'the height he picked is there next time');
+    await p.done();
+  },
+  async 'a camera that’s refused, busy, missing, taken away, out of sight, or watching nobody'() {
+    const p = await phone({ player: 'matthew', cams: 2, no: ['NotAllowedError', 'NotReadableError', 'NotFoundError'] });
+    ok(await p.inputValue('#ltTall') === '', 'nobody’s told it M2’s height', await p.inputValue('#ltTall'));
+    await act(p, 'lt-go');
+    for (const [words, how] of [['Camera’s off', /allow the camera/], ['Camera’s busy', /Close that/], ['No camera', /no camera here/]]) {
+      ok(await says(p, words) && how.test(await text(p, '#ltPanel .lt-cue span')), `${words}, and what to do about it`, await text(p, '#ltPanel'));
+      if (words === 'Camera’s off') await sizes(p, 'no camera');
+      await act(p, 'lt-again', 'cam');
+    }
+    ok(await says(p, 'Step in', 12000), 'then it’s let in, with nobody there yet', await text(p, '#ltPanel'));
+    await sizes(p, 'nobody there');
+    const streams = () => p.evaluate(() => window.spy.streams.map((s) => s.getVideoTracks()[0].readyState));
+    ok(await p.evaluate(() => { const v = window.spy.asks[3].video; return v.facingMode === 'user' && window.spy.asks[3].audio === false && document.querySelector('#ltVideo').classList.contains('flip'); }), 'the camera on the screen’s side, seen as in a mirror, and never the microphone');
+    // the other one
+    await act(p, 'lt-flip');
+    ok(await until(async () => (await streams()).join() === 'ended,live') && await p.evaluate(() => window.spy.asks[4].video.facingMode === 'environment' && !document.querySelector('#ltVideo').classList.contains('flip')) && (await saved(p, 'matthew')).cam === 'environment', 'the back camera, not mirrored, and remembered', await streams());
+    // out of sight and back
+    await p.evaluate(() => window.spy.hide(true));
+    ok((await streams()).every((s) => s === 'ended'), 'out of sight, the camera’s off', await streams());
+    await p.evaluate(() => window.spy.hide(false));
+    ok(await until(async () => (await streams()).join() === 'ended,ended,live') && await says(p, 'Step in', 8000), 'and back on again', await streams());
+    // unplugged
+    await p.evaluate(() => { const t = window.spy.streams[2].getVideoTracks()[0]; t.stop(); t.dispatchEvent(new Event('ended')); });
+    ok(await says(p, 'Camera stopped'), 'taken away, it says so', await text(p, '#ltPanel'));
+    await act(p, 'lt-again', 'cam');
+    ok(await says(p, 'Step in', 8000), 'and starts again');
+    // left running
+    await p.evaluate(() => { window.spy.skip = 241000; });
+    ok(await says(p, 'Still there?') && (await streams()).every((s) => s === 'ended') && await p.spy('awake') === 0, 'four minutes with nobody there: the camera’s off, and the screen can sleep', [await text(p, '#ltPanel'), await streams(), await p.spy('awake')]);
+    await act(p, 'lt-again', 'cam');
+    ok(await says(p, 'Step in', 8000) && await p.spy('awake') === 1, 'until he starts it again', [await big(p), await p.spy('awake')]);
+    await act(p, 'fv-close');
+    ok(await until(async () => !(await p.locator('#fv').count())) && !(await saved(p, 'matthew')).sessions.length && !(await p.locator('.lt-past').count()), 'with no swings, it just closes, and there’s nothing to keep');
+    await p.done();
+  },
+  async 'no signal, then a slow one, and nothing goes out'() {
+    const p = await phone({ files: 'lost', iphone: 'home', no: ['NotAllowedError'] });
+    ok(/off silent to hear it/.test(await text(p, '#ltSoundH')), 'on an iPhone, it says silent mode keeps it quiet', await text(p, '#ltSoundH'));
+    await act(p, 'lt-go');
+    ok(await says(p, 'Camera’s off') && /open it again, then tap Allow/.test(await text(p, '#ltPanel')), 'refused on the home screen, where there’s no address bar: how to be asked again', await text(p, '#ltPanel'));
+    await act(p, 'lt-again', 'cam');
+    ok(await says(p, 'No signal') && /Check your signal/.test(await text(p, '#ltPanel')), 'its files don’t come: it says so', await text(p, '#ltPanel'));
+    await sizes(p, 'no signal');
+    p.is.files = 'cut';
+    await act(p, 'lt-again', 'eng');
+    ok(await until(async () => (await p.spy('heard')).filter((x) => x.words === 'No signal').length === 2), 'cut off halfway: the same', await p.spy('heard'));
+    p.is.files = 'slow';
+    const seen = new Set();
+    await act(p, 'lt-again', 'eng');
+    ok(await until(async () => { const n = /(\d+)% in/.exec(await text(p, '#ltPanel')); if (n) seen.add(+n[1]); return (await big(p)) === 'Step in'; }, 12000) && seen.size > 4 && Math.max(...seen) > 60, 'a slow one says how far along it is', [...seen]);
+    // the tracker's way out is shut once it's in
+    p.is.files = '';
+    const w = p.workers()[0], shut = await w.evaluate(async () => { const no = []; for (const k of ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'WebTransport', 'BroadcastChannel', 'importScripts', 'indexedDB', 'caches', 'Worker']) if (typeof self[k] !== 'undefined') no.push(k); return no; });
+    ok(!shut.length, 'the tracker has no way left to send anything', shut);
+    const from = Date.now(); await p.waitForTimeout(1500);
+    ok(!asked.some((x) => x.at > from && /mediapipe|tracker/.test(x.url)), 'and asks for nothing more while it watches', asked.filter((x) => x.at > from));
+    ok(await p.evaluate(() => document.querySelector('#ltWait').hidden && document.querySelector('#ltVideo').videoWidth > 0), 'the camera’s on all the while');
+    await act(p, 'fv-close');
+    await until(async () => !(await p.locator('#fv').count()));
+    await p.done();
+  }
+};
+
+const films = {};
+(async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'track-check-')), only = process.env.ONLY, names = Object.keys(CHECKS).filter((n) => !only || n.includes(only)), took = {};
+  if (OUT) fs.mkdirSync(OUT, { recursive: true });
+  await new Promise((yes, no) => { site.on('error', no); site.listen(PORT, yes); });
+  try {
+    // the films, one after another, each with every CPU; what needs none starts meanwhile
+    const run = async (n) => { const t0 = Date.now(), was = bad; try { await CHECKS[n](); } catch (e) { ok(false, `${n}: ${e.message.split('\n').slice(0, 3).join(' ')} ${(/track-check\.js:\d+/.exec(e.stack.split('\n').filter((l) => /CHECKS|Object\./.test(l)).join()) || [''])[0]}`); } took[n] = Date.now() - t0; console.log(`${bad > was ? '✗' : '✓'} ${n} (${(took[n] / 1000).toFixed(1)} s)`); };
+    let last = Promise.resolve();
+    ['face', 'line', 'wide'].forEach((v) => { films[v] = last = last.then(() => film(v, dir)); });
+    await last;
+    const queue = names.slice();
+    // two phones at a time: each keeps a CPU and a half busy following him
+    await Promise.all([1, 2].map(async () => { for (let n; (n = queue.shift());) await run(n); }));
+  } finally {
+    site.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  console.log(`\n${good} passed, ${bad} failed`);
+  process.exit(bad ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
