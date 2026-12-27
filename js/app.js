@@ -7,6 +7,7 @@
   const GG = window.GolfGoals || null;
   const SG = window.GolfShort || null;
   const SHAPE = window.GolfShape || null;
+  const YR = window.GolfYear || null;
   const LS = 'golfTracker.v3';
   const REGISTRY_URL = 'data/players.json';
   const OPTIONAL_KEYS = ['club_speed_mph', 'smash_factor', 'spin_rpm'];
@@ -114,7 +115,7 @@
       plan: { open: false, hole: 1, club: null, off: 0 },
       trip: { open: going, done: null, ending: false },
       book: { setup: false, open: null, set: null, home: false, kept: null, gps: false, yards: false, fix: false, as: null, fam: null, from: null, who: false },
-      goalsEdit: false, goalsAll: false, goalSrc: 'me', practiceClub: null, check: {}, practiceView: 'range', sgFold: {}, rvFrame: {}, rvMarks: true,
+      goalsEdit: false, goalsAll: false, goalSrc: 'me', practiceClub: null, check: {}, practiceView: 'range', sgFold: {}, year: null, rvFrame: {}, rvMarks: true,
       sessionsView: 'list', sessionId: null, newSession: false, addMode: null, editNotes: false,
       entry: { club: null, other: false, swing: '', target: null, dir: { curve_ft: null, offline_ft: null } },
       imp: { text: '', parsed: null, columns: null, sig: '', include: {}, flips: {}, defaultClub: '', lateralUnit: 'ft', apexUnit: 'ft' }
@@ -1189,7 +1190,7 @@
   // The page's title on a computer (the tab bar does this job on a phone).
   const PAGE_HEADS = {
     stats: ['Stats', 'Every number from the range screens, club by club.'],
-    progress: ['Progress', 'How each club has changed since the baseline.'],
+    progress: ['Progress', 'How each club has changed, your personal bests, and your year in one picture.'],
     tips: ['Practice', 'What to aim for at the range, your swing live and on video, your short game, and drills.'],
     rounds: ['Rounds', 'Your stat book on the course, and how far everyone hits each club, wind and all.'],
     game: ['Game', 'Play a real course with your own range shots.'],
@@ -3189,7 +3190,7 @@
     // a club hit only with half swings (the wedge matrix's) has nothing to follow here
     const clubs = hit.filter((c) => metricsOf(PF[c]).length);
     if (!clubs.length) {
-      el.innerHTML = `<div class="card"><p class="note">Progress follows your full swings, and so far your sessions have only half swings (the wedge swings are in Practice’s wedge matrix). It shows up after a session of full swings.</p></div>${progBestsHtml()}${progLogHtml()}`;
+      el.innerHTML = `<div class="card"><p class="note">Progress follows your full swings, and so far your sessions have only half swings (the wedge swings are in Practice’s wedge matrix). It shows up after a session of full swings.</p></div>${progBestsHtml()}${yrHtml()}${progLogHtml()}`;
       return;
     }
     if (clubs.indexOf(ui.progClub) < 0) ui.progClub = clubs.find((c) => PF[c].rows.length >= 2) || clubs[0];
@@ -3207,7 +3208,10 @@
     const day = (r) => whenOf(r.session);
     const cmpSeg = cmp.opts.length > 1 ? `<span class="label" id="progCmpL" style="margin-top:6px">Compare with</span>
         <div class="seg prog-cmp" role="group" aria-labelledby="progCmpL">${cmp.opts.map((o) => `<button type="button" data-action="prog-cmp" data-cmp="${o.id}" aria-pressed="${o === pk}">${esc(o.word)} · ${esc(day(o.row))}</button>`).join('')}</div>` : '';
+    // his year in a picture comes first at the turn of the year, when it's wanted
+    const year = yrHtml(), first = /-(12|01)-/.test(todayISO());
     el.innerHTML = `
+      ${first ? year : ''}
       <div class="filters">
         <span class="label">Club</span>
         <div class="chips" role="group" aria-label="Club">${clubs.map((c) => {
@@ -3234,6 +3238,7 @@
         ? `<div class="card"><p class="note">${P.rows.length < 2 ? `Only one session with the ${esc(club)} so far.` : `Only one session with ${C.PROGRESS_MIN} or more shots of the ${esc(club)} so far.`} Progress shows up after the next one.</p></div>`
         : `<h2>Since ${esc(C.fmtDate(pk.row.session.date))}</h2><div class="card">${progTable(PC, pk.word)}</div>`}
       ${progBestsHtml()}
+      ${first ? '' : year}
       ${progLogHtml()}
     `;
     // measure every chart first, then draw them, so the page is laid out once
@@ -3267,6 +3272,52 @@
           <tbody>${clubs.map((c) => `<tr><th scope="row" title="${esc(C.clubName(c, data.clubs))}">${esc(c)}</th>${cell(B.clubs[c].carry)}${cell(B.clubs[c].speed)}</tr>`).join('')}</tbody></table></div>` : ''}
         <p class="hint">From solid, full swings: likely mis-hits, outliers and half swings don’t count. Straightest day and best contact need a day of ${GG.BEST_DAY} full swings or more.</p>
       </div>`;
+  }
+  // ----- Progress: his year as one picture, to text (js/year.js) -----
+  // The picture's made when he asks, and shown before it's shared. yrPic: the one made here, { key (what
+  // it says, so one with old numbers goes), url, blob, file, name }, or { key, bad } when it couldn't be.
+  let yrPic = null;
+  function yrNow() {
+    const list = YR ? YR.years(data.sessions) : [], today = todayISO(), year = list.indexOf(ui.year) >= 0 ? ui.year : YR && YR.pick(list, today);
+    const R = year ? YR.of(data.sessions, year, logRounds()) : null;
+    if (!R) return null;
+    const asOf = +today.slice(0, 4) === year ? today : '', alt = YR.alt(R, playerName(), data.clubs);
+    return { list, R, asOf, alt, key: [alt, R.map.length, asOf].join('|') };
+  }
+  function yrHtml() {
+    const y = yrNow();
+    return y ? `<h2 id="yearSection">Your ${y.R.year}</h2><div class="card yr" id="yrCard">${yrCardHtml(y)}</div>` : '';
+  }
+  function yrCardHtml(y) {
+    const R = y.R, pic = yrPic && yrPic.key === y.key ? yrPic : null, can = pic && pic.file && navigator.canShare && navigator.canShare({ files: [pic.file] });
+    return `${y.list.length > 1 ? `<div class="chips" role="group" aria-label="Year">${y.list.map((v) => `<button type="button" class="chip" data-action="yr-year" data-v="${v}" aria-pressed="${v === R.year}">${v}</button>`).join('')}</div>` : ''}
+      ${pic && pic.url ? `<img class="yr-pic" src="${pic.url}" alt="${esc(y.alt)}">
+        <div class="row-actions">${can ? '<button type="button" class="btn primary" data-action="yr-share">Share</button>' : ''}<button type="button" class="btn ${can ? 'ghost' : 'primary'}" data-action="yr-save">Save it</button></div>`
+      : `<p class="note">${esc(plural(R.shots, 'shot'))} in ${esc(YR.when(R))}. Put it in one picture to text: your best run${R.map.length >= YR.MAP_MIN ? ', your longest shot and where the balls finished' : ' and your longest shot'}.</p>
+        ${pic ? '<p class="note" role="status">The picture couldn’t be made on this browser.</p>' : ''}
+        <div class="row-actions"><button type="button" class="btn primary" data-action="yr-make">Make the picture</button></div>`}
+      ${R.bare.length ? `<p class="hint">The shots from ${esc(R.bare.map(whenOf).join(' and '))} weren’t saved one by one, so they aren’t counted.</p>` : ''}`;
+  }
+  function yrPaint() {
+    const box = $('#yrCard'), y = box && yrNow();
+    if (y) box.innerHTML = yrCardHtml(y);
+  }
+  async function yrMake() {
+    const y = yrNow(), name = `${playerId}-${y.R.year}.png`, who = playerName(), names = data.clubs;
+    if (yrPic && yrPic.url) URL.revokeObjectURL(yrPic.url);
+    yrPic = null;
+    let made = { key: y.key, bad: true };
+    try {
+      // its lettering first, or the picture would come out in another typeface
+      if (document.fonts && document.fonts.load) await Promise.all(['800 62px Inter', '550 32px Inter'].map((f) => document.fonts.load(f).catch(() => {})));
+      const blob = await new Promise((yes) => YR.draw(document.createElement('canvas'), y.R, { who, names, asOf: y.asOf }).toBlob(yes, 'image/png'));
+      if (blob) {
+        made = { key: y.key, url: URL.createObjectURL(blob), blob, file: null, name };
+        try { made.file = new File([blob], name, { type: 'image/png' }); } catch (e) { /* an older browser: save only */ }
+      }
+    } catch (e) { /* it says so */ }
+    yrPic = made;
+    yrPaint();
   }
   // ----- Progress: the practice log (range days on a calendar, weeks in a row) -----
   const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -13324,6 +13375,10 @@
       try { await navigator.clipboard.writeText(plText(p)); toast('Times copied. Paste them into your message.'); } catch (e) { toast('This browser won’t copy them.'); }
     },
     'pl-sync'() { seError = ''; syncSessions(true); },
+    'yr-year'(b) { ui.year = +b.dataset.v; yrPaint(); },
+    'yr-make'(b) { b.disabled = true; b.textContent = 'Making the picture…'; return yrMake(); },
+    'yr-share'() { navigator.share({ files: [yrPic.file] }).catch(() => { /* he changed his mind */ }); },
+    'yr-save'() { download(yrPic.name, yrPic.blob, 'image/png'); },
     'sg-open'(b) {
       ui.tab = 'tips'; ui.practiceView = 'short'; hideTip(); savePractice(); render();
       const box = $('#sg-' + b.dataset.test);

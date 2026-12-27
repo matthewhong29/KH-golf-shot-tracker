@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Checks the page against the design's rules in a browser: every player and every tab, at 320 and
 // 390 px (a phone) and 1280 px (a computer), with the goals card and its edit form, every club's shot
-// shape, a session's page, a range plan walked through, a swing video opened, drawn on, kept and
-// compared, the short-game tests, everyone's yardages in the wind, a hole of a round, a game together
-// and shots from photos. It fails on errors in the console, sideways scrolling, visible text under 16px
-// (chart labels included), tap targets under 44px tall or 24px wide (inline links in a sentence
-// excepted), and text under WCAG AA contrast (4.5:1, or 3:1 for large text; switched-off buttons
-// excepted). Needs Playwright (preinstalled in Claude's cloud sessions).
+// shape, his year's picture made, shared and saved, a session's page, a range plan walked through, a
+// swing video opened, drawn on, kept and compared, the short-game tests, everyone's yardages in the
+// wind, a hole of a round, a game together and shots from photos. It fails on errors in the console,
+// sideways scrolling, visible text under 16px (chart labels included), tap targets under 44px tall or
+// 24px wide (inline links in a sentence excepted), and text under WCAG AA contrast (4.5:1, or 3:1 for
+// large text; switched-off buttons excepted). Needs Playwright (preinstalled in Claude's cloud sessions).
 // Usage: node scripts/ui-check.js [--players dad,brother] [--tabs stats,game] [--widths 390]
 //        (PORT=8815 to choose the port)
 'use strict';
@@ -214,6 +214,21 @@ if (require.main !== module) return;
             await page.waitForTimeout(300);
             const at = await page.evaluate(() => { const e = document.querySelector('#progAllCard'); return e && document.querySelector('nav.tabs button[aria-current="page"]').dataset.tab === 'progress' ? Math.round(e.getBoundingClientRect().top) : null; });
             if (at == null || at < -4 || at > 200) bad(`a goal’s line doesn’t open the clubs’ trends (${at})`);
+          }
+          // his year as one picture, on a phone that can share one: made, sent and saved
+          if (tab === 'progress') {
+            const where = `${pid} progress (his year) @${w}`, bad = (what) => add('console errors', what, where);
+            await page.evaluate(() => { navigator.canShare = (d) => !!(d && d.files && d.files.length); navigator.share = (d) => { window.sent = d.files[0]; return Promise.resolve(); }; });
+            if (!(await page.$('[data-action="yr-make"]'))) bad('there’s no picture of his year to make');
+            await click('[data-action="yr-make"]');
+            const pic = await page.waitForSelector('.yr-pic', { timeout: 10000 }).then((i) => i.evaluate((x) => x.decode().then(() => ({ w: x.naturalWidth, h: x.naturalHeight, alt: x.alt }))), () => null);
+            if (!pic || pic.w !== 1080 || pic.h !== 1350 || !/ shots hit in .* Longest shot: /.test(pic.alt)) bad(`the picture of his year came out as ${JSON.stringify(pic)}`);
+            await check(page, w, where);
+            await click('[data-action="yr-share"]');
+            const saved = page.waitForEvent('download', { timeout: 5000 }).then((d) => d.suggestedFilename(), () => 'nothing');
+            await click('[data-action="yr-save"]');
+            const sent = await page.evaluate(() => window.sent && [window.sent.name, window.sent.type, window.sent.size > 20000].join(' ')), name = `${pid}-2026.png`;
+            if (sent !== `${name} image/png true` || (await saved) !== name) bad(`his picture was shared as ${sent} and saved as ${await saved}`);
           }
           // the latest session's own page
           if (tab === 'sessions' && await click('[data-action="open-session"]')) {

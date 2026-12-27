@@ -537,21 +537,20 @@
   // likely mis-hit, and finishing within GOALS.lineFt of the line; outliers count, as solid
   // contact). Warm-up and half swings (practiceSwings), and shots with no left or right number,
   // are passed over: they neither count nor break the run. A run never crosses sessions.
-  // → { n, session, from, to } (its first and last shot), or null when no shot counts.
+  // → { n, session, from, to (its first and last shot), balls }, or null when no shot counts.
   function bestRun(sessions) {
     var best = null;
     (sessions || []).forEach(function (s) {
-      var mis = sessionMishits([s]), run = 0, start = null;
+      var mis = sessionMishits([s]), run = [];
       fullSwings(sessionShots(s)).map(function (x, i) { return { x: x, i: i, t: clockMin(x.time) }; })
         .sort(function (a, b) { return (a.t == null || b.t == null ? 0 : a.t - b.t) || a.i - b.i; })
         .forEach(function (o) {
           var x = o.x;
           if (!isNum(x.offline_ft)) return;
           if (!mis.has(x) && Math.abs(x.offline_ft) <= GOALS.lineFt) {
-            if (!run) start = x;
-            run++;
-            if (!best || run > best.n) best = { n: run, session: s, from: start, to: x };
-          } else run = 0;
+            run.push(x);
+            if (!best || run.length > best.n) best = { n: run.length, session: s, from: run[0], to: x, balls: run.slice() };
+          } else run = [];
         });
     });
     return best;
