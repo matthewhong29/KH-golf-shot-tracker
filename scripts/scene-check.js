@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-// Checks the Game tab in 3D (js/scene.js, js/club.js) in a real browser, start to finish: a hole's flyover,
-// the view he aims from, the map, turning, a swing's clip, the shot and the next spot, on a phone upright
-// and sideways and on a computer; a graphics card taken away in the middle; and a phone kept on, or put
-// back to, the simple drawing. This machine draws in software, which the page turns down by itself, so
-// window.GOLF_3D = 'software' lets it; and the page's clock only moves when it's told to, so how slowly a
-// picture comes doesn't matter.
+// Checks the Game tab and the Stats tab's shot replay in 3D (js/scene.js, js/club.js) in a real browser,
+// start to finish: a hole's flyover, the view he aims from, the map, turning, a swing's clip, the shot and
+// the next spot, on a phone upright and sideways and on a computer; the replay's cameras, Play, Best 10 and
+// a graphics card taken away in the middle of either; and a phone kept on, or put back to, the simple
+// drawing. This machine draws in software, which the page turns down by itself, so window.GOLF_3D =
+// 'software' lets it; and the page's clock only moves when it's told to, so how slowly a picture comes
+// doesn't matter.
 //
-//   node scripts/scene-check.js [phone] [sideways] [computer] [lost] [simple]     (all of them, side by side, by default)
+//   node scripts/scene-check.js [phone] [sideways] [computer] [replay] [lost] [simple]     (all of them, side by side, by default)
 //   PORT=8898 ...    a port of its own            SHOTS=DIR ...    keep the pictures there
 //
 // Needs Playwright with Chromium (npm root -g has it here).
@@ -48,8 +49,8 @@ async function open(name, o) {
     // (moving pictures drawn small, and never given up on)
     Object.defineProperty(window, 'GolfScene', { configurable: true, get: () => SC, set: (v) => { SC = v; v.pacer = () => ({ k: 0.5, fine: 0.6, poor: false, begin() { return this; }, took() { return this; } }); } });
   }, { pid, first: o.first || {}, can: o.can !== false, last: { course: o.course || 'harding-park', tee: 'white', holes: 'one', one: o.hole || 1, mode: 'swing', v: 2 } });
-  await pg.goto(`http://localhost:${PORT}/?player=${pid}#game`, { waitUntil: 'load' });
-  await pg.waitForSelector('[data-action="gm-start"]');
+  await pg.goto(`http://localhost:${PORT}/?player=${pid}#${o.tab || 'game'}`, { waitUntil: 'load' });
+  await pg.waitForSelector(o.tab === 'stats' ? '#replay' : '[data-action="gm-start"]');
   const me = { pg, errs };
   me.click = (q) => pg.evaluate((s) => { const e = document.querySelector(s); if (e) e.click(); return !!e; }, q);
   me.run = (frames, ms) => pg.evaluate(([n, ms]) => window.__step(ms, n), [frames, ms || 120]);   // (a film moves on at most 50 ms a frame)
@@ -58,6 +59,10 @@ async function open(name, o) {
   me.game = () => pg.evaluate(() => { const g = document.querySelector('#game'), c = document.querySelector('.gm-canvas').getBoundingClientRect(), s = document.querySelector('.gm-status'), p = document.querySelector('.gm-pad-c'), r = p && p.getBoundingClientRect(); return { cls: g.className, w: Math.round(c.width), h: Math.round(c.height), over: document.documentElement.scrollWidth > window.innerWidth, status: s ? s.textContent : '', pad: r ? [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] : null, stage: [Math.round(c.left), Math.round(c.top)] }; });
   // The average colour of a patch of the picture (u, v: its middle, 0 to 1 across and down).
   me.patch = (u, v, r) => pg.evaluate(([u, v, r]) => { const c = document.querySelector('.gm-canvas'), n = Math.max(2, Math.round(c.width * r)), d = c.getContext('2d').getImageData(Math.round(c.width * u - n / 2), Math.round(c.height * v - n / 2), n, n).data, s = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) { s[0] += d[i]; s[1] += d[i + 1]; s[2] += d[i + 2]; } return s.map((x) => Math.round(x / (d.length / 4))); }, [u, v, r]);
+  // the replay's card, and a patch of its picture (as `patch`)
+  me.rp = () => pg.evaluate(() => { const c = document.querySelector('#replay'), q = (s) => c.querySelector(s), v = q('[data-action="rp-view"][aria-pressed="true"]'); return { d3: c.classList.contains('d3'), wait: !q('.rp-wait').hidden, play: q('.rp-play').textContent, view: v ? v.textContent : '', views: [...c.querySelectorAll('[data-action="rp-view"]')].map((e) => e.textContent).join(), what: q('.rp-what .t').textContent, note: q('.note').textContent, label: q('.rp-canvas').getAttribute('aria-label') }; });
+  me.rpPatch = (u, v, r) => pg.evaluate(([u, v, r]) => { const c = document.querySelector('.rp-canvas'), n = Math.max(2, Math.round(c.width * r)), d = c.getContext('2d').getImageData(Math.round(c.width * u - n / 2), Math.round(c.height * v - n / 2), n, n).data, s = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) { s[0] += d[i]; s[1] += d[i + 1]; s[2] += d[i + 2]; } return s.map((x) => Math.round(x / (d.length / 4))); }, [u, v, r]);
+  me.rpSee = async () => { await pg.evaluate(() => document.querySelector('#replay .rp-stage').scrollIntoView({ block: 'center' })); await pg.waitForFunction(() => document.querySelector('#replay .rp-wait').hidden, null, { timeout: 60000, polling: 60 }); };
   me.shot = async (what) => { if (SHOTS) await pg.screenshot({ path: path.join(SHOTS, `${name}-${what}.png`), animations: 'disabled', timeout: 60000 }); };
   me.start = async () => { await me.click('[data-action="gm-start"]'); await pg.waitForSelector('#game', { timeout: 60000 }); await pg.waitForTimeout(80); };
   me.skip = () => me.click('.gm-skip:not([hidden])');
@@ -125,6 +130,55 @@ const CHECKS = {
   phone: () => hole('phone', { player: 'dad', course: 'harding-park', hole: 1, width: 390, height: 844, wants: (i) => i.w === 390 && i.h > 540 && i.pad && i.pad[1] > i.stage[1] && i.pad[1] + i.pad[3] <= i.stage[1] + i.h + 2 }),
   sideways: () => hole('sideways', { player: 'brother', course: 'edgewood-tahoe', hole: 4, width: 844, height: 390, wants: (i) => /\bside\b/.test(i.cls) && i.pad && i.pad[0] >= i.stage[0] + i.w - 2 && i.h < 390 }),
   computer: () => hole('computer', { player: 'matthew', course: 'harding-park', hole: 9, width: 1280, height: 900, wants: (i) => i.w > 600 && i.h > 400 }),
+  // The Stats tab's shot replay, on a phone.
+  replay: async () => {
+    const name = 'replay', g = await open(name, { player: 'dad', width: 390, height: 844, tab: 'stats' });
+    try {
+      let r = await g.rp();
+      ok(r.d3 && r.wait && r.view === 'Follow' && r.views === 'Follow,Tee box,Side,Green', name, 'opens on the camera that follows the ball, and doesn’t get its hole ready till the card’s near', r);
+      await g.click('.rp-big'); await g.rpSee(); await g.run(1, 50);
+      r = await g.rp();
+      const top = [await g.rpPatch(0.8, 0.08, 0.1), await g.rpPatch(0.3, 0.85, 0.1)];
+      ok(/Pause/.test(r.play) && blue(top[0]) && green(top[1]), name, 'a tap on Play before it’s ready plays as soon as it is, over a course under a blue sky', { r, top });
+      await g.run(12, 50); await g.click('.rp-play'); await g.shot('air');
+      ok(/Resume/.test((await g.rp()).play), name, 'pauses in the air');
+      await g.click('[data-view="side"]');
+      const side = [await g.rpPatch(0.8, 0.1, 0.1), await g.rpPatch(0.5, 0.93, 0.1)];
+      ok(blue(side[0]) && green(side[1]) && /from the side/.test((await g.rp()).label), name, 'the side camera takes over without starting again', side);
+      await g.shot('side');
+      await g.click('[data-view="follow"]'); await g.click('[data-action="rp-speed"]'); await g.click('[data-action="rp-speed"]'); await g.click('.rp-play');
+      for (let k = 0; k < 20 && !/Replay/.test((await g.rp()).play); k++) await g.run(5, 50);
+      r = await g.rp();
+      ok(/Replay/.test(r.play) && green(await g.rpPatch(0.5, 0.9, 0.1)), name, 'and it plays on to the end, at 4× speed', r);
+      await g.shot('down');
+      await g.click('[data-view="green"]');
+      ok(green(await g.rpPatch(0.5, 0.55, 0.3)), name, 'above the green', await g.rpPatch(0.5, 0.55, 0.3));
+      await g.shot('green');
+      await g.click('[data-view="follow"]'); await g.click('[data-action="rp-best"]');
+      r = await g.rp();
+      ok(/best 1 of/.test(r.what) && blue(await g.rpPatch(0.8, 0.08, 0.1)), name, 'Best 10 opens on all of them, from the tee', r);
+      await g.shot('best');
+      // the graphics card taken away, and then none to be had
+      await g.click('[data-action="rp-best"]'); await g.click('.rp-play'); await g.run(2, 50);
+      await g.pg.evaluate(async () => { GolfScene.renderer().gl.getExtension('WEBGL_lose_context').loseContext(); await new Promise((f) => setTimeout(f, 200)); });
+      await g.run(2, 50);
+      ok((await g.rp()).d3 && green(await g.rpPatch(0.3, 0.85, 0.1)), name, 'a graphics card taken away is asked for again');
+      await g.pg.evaluate(async () => { const make = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k) { return /webgl/.test(k) ? null : make.apply(this, arguments); }; GolfScene.renderer().gl.getExtension('WEBGL_lose_context').loseContext(); await new Promise((f) => setTimeout(f, 200)); });
+      await g.run(2, 50);
+      r = await g.rp();
+      ok(!r.d3 && !r.wait && r.view === 'Tee box' && r.views === 'Tee box,Side,Green' && green(await g.rpPatch(0.5, 0.93, 0.1)), name, 'with none to be had, the simple drawing takes over', r);
+      g.errs.splice(0, g.errs.length, ...g.errs.filter((e) => !/goes flat|stays flat|WebGL|context/i.test(e)));
+      await g.shot('flat');
+      ok(await g.gfx() === null, name, 'nothing’s left behind to say 3D shut the page', await g.gfx());
+    } catch (e) { ok(false, name, 'finished', e.message.split('\n')[0]); }
+    await g.close();
+    const s = await open(name, { player: 'brother', width: 1280, height: 900, tab: 'stats', first: { graphics: 'simple' } });
+    try {
+      const r = await s.rp();
+      ok(!r.d3 && !r.wait && r.views === 'Tee box,Side,Green' && /simple graphics/.test(r.note), name, 'a phone set to simple graphics has the simple drawing, and is told so', r);
+    } catch (e) { ok(false, name, 'finished', e.message.split('\n')[0]); }
+    await s.close();
+  },
   // The graphics card is taken away from the page, as a phone does with one left in the background.
   lost: async () => {
     const name = 'lost', g = await open(name, { player: 'dad', course: 'harding-park', hole: 5, width: 390, height: 700 });
@@ -177,7 +231,7 @@ const CHECKS = {
   const srv = spawn('python3', ['-m', 'http.server', String(PORT)], { cwd: ROOT, stdio: 'ignore' });
   await new Promise((r) => setTimeout(r, 700));
   try { await Promise.all(names.map((n) => CHECKS[n]())); } finally { srv.kill(); }
-  console.log('The Game tab in 3D');
+  console.log('The Game tab and the shot replay in 3D');
   names.forEach((n) => lines.filter((l) => l.startsWith(`  ✓ ${n}:`) || l.startsWith(`  ✗ ${n}:`)).forEach((l) => console.log(l)));
   console.log(`\n${passed} passed, ${failed} failed (${Math.round((Date.now() - t0) / 1000)} s)`);
   process.exit(failed ? 1 : 0);

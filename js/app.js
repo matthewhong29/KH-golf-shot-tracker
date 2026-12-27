@@ -108,7 +108,7 @@
     const going = tripGoing();
     return Object.assign({
       tab: going && !hashTab() ? 'tips' : savedTab(), scope: null, dispClub: 'All', progClub: null, progMetric: 'carry_yds', progCmp: 'auto', gapView: 'map', lzCmp: '', lzClub: 'All', statClub: null, shapeClub: 'All', openTip: null,
-      rp: { club: 'All', idx: 0, speed: 1, view: 'tee', best: false },
+      rp: { club: 'All', idx: 0, speed: 1, view: 'follow', best: false },
       game: { setup: false, card: false, dir: null, tg: null },
       plan: { open: false, hole: 1, club: null, off: 0 },
       trip: { open: going, done: null, ending: false },
@@ -2109,18 +2109,21 @@
   }
 
   // ----- Shot replay: each shot's flight drawn from its numbers, on a course -----
-  // The pin sits at his typical finish with that club (C.pinFor). Pick the camera: from the
-  // tee box (the golfer's view, the default), from the side (the whole arc), or above
-  // the green (where it landed and how close it finished). Switching mid-shot cuts to
-  // the new camera without restarting. "Play all" runs the shots in order and keeps
+  // The pin sits at his typical finish with that club (C.pinFor). Pick the camera: after the ball, as
+  // television follows one (in 3D, the default there), from the tee box (the golfer's view), from the
+  // side (the whole arc), or above the green (where it landed and how close it finished). Switching
+  // mid-shot cuts to the new camera without restarting. "Play all" runs the shots in order and keeps
   // the earlier tracers of the same club, like a range session's pattern. "Best 10"
   // shows each club's best shots flying together (C.bestShots), a picture of his ideal
   // flight, with their average numbers.
+  // In 3D the hole is SC.madeHole's, drawn by js/scene.js like the Game tab's (s3…, further down); a
+  // phone that can't has js/flight.js's drawing.
   const FL = window.GolfFlight;
   const RP_NEXT = 1.2, RP_SPEEDS = [1, 2, 4];
-  const RP_VIEWS = [['tee', 'Tee box'], ['side', 'Side'], ['green', 'Green']];
-  const RP_VIEW_WORDS = { tee: 'from the tee box', side: 'from the side', green: 'above the green' };
+  const RP_VIEWS = [['follow', 'Follow'], ['tee', 'Tee box'], ['side', 'Side'], ['green', 'Green']];   // (Follow in 3D only)
+  const RP_VIEW_WORDS = { follow: 'following the ball', tee: 'from the tee box', side: 'from the side', green: 'above the green' };
   let rp = null;
+  function rpView(d3) { return ui.rp.view === 'follow' && !(d3 == null ? rp && rp.d3 : d3) ? 'tee' : ui.rp.view; }
   function rpItems(sessions) {
     const out = [];
     sessions.slice().sort(C.compareSessions).forEach((s) => {
@@ -2139,14 +2142,16 @@
     if (ui.rp.club !== 'All' && clubs.indexOf(ui.rp.club) < 0) { ui.rp.club = 'All'; ui.rp.idx = 0; }
     const chips = clubs.length > 1 ? `<div class="chips rp-clubs" role="group" aria-label="Club to replay">${['All'].concat(clubs).map((c) =>
       `<button class="chip" data-action="rp-club" data-club="${esc(c)}" aria-pressed="${c === ui.rp.club}">${c === 'All' ? 'All clubs' : esc(c)}</button>`).join('')}</div>` : '';
+    const d3 = s3On();
     return `<h2>Shot replay</h2>
-      <div class="card replay" id="replay">
-        <p class="note">Watch each shot fly on a course, drawn from the range screen’s numbers.</p>
+      <div class="card replay${d3 ? ' d3' : ''}" id="replay">
+        <p class="note">Watch each shot fly on a course, drawn from the range screen’s numbers.${!d3 && s3Can() ? ' (This phone is set to simple graphics, on the Game tab.)' : ''}</p>
         ${chips}
-        <div class="seg rp-views" role="group" aria-label="Camera">${RP_VIEWS.map(([id, label]) =>
-          `<button type="button" data-action="rp-view" data-view="${id}" aria-pressed="${id === ui.rp.view}">${label}</button>`).join('')}</div>
+        <div class="seg rp-views" role="group" aria-label="Camera">${RP_VIEWS.filter(([id]) => d3 || id !== 'follow').map(([id, label]) =>
+          `<button type="button" data-action="rp-view" data-view="${id}" aria-pressed="${id === rpView(d3)}">${label}</button>`).join('')}</div>
         <div class="rp-stage">
           <canvas class="rp-canvas" role="img" aria-label="Shot replay" data-action="rp-play"></canvas>
+          <p class="rp-wait" role="status" hidden>Getting the course ready…</p>
           <button type="button" class="rp-big" data-action="rp-play" aria-label="Play this shot">${icon('run')}</button>
         </div>
         <div class="rp-bar">
@@ -2170,6 +2175,7 @@
     if (!rp) return;
     if (rp.raf) cancelAnimationFrame(rp.raf);
     if (rp.io) rp.io.disconnect();
+    if (rp.near) rp.near.disconnect();
     rp = null;
   }
   function rpMount(items, entries, width) {
@@ -2178,11 +2184,13 @@
     if (!card || !FL) return;
     const canvas = $('.rp-canvas', card), ctx = canvas.getContext ? canvas.getContext('2d') : null;
     if (!ctx) { card.hidden = true; return; }
-    if (RP_VIEWS.every(([id]) => id !== ui.rp.view)) ui.rp.view = 'tee';
-    rp = { card, canvas, ctx, items, entries, list: [], clubs: {}, bgs: new Map(), idx: 0, t: 0, playing: false, autoPaused: false, phase: 'idle', past: [], all: false, raf: 0, last: 0, shotGreen: null };
+    if (RP_VIEWS.every(([id]) => id !== ui.rp.view)) ui.rp.view = 'follow';
+    rp = { card, canvas, ctx, items, entries, list: [], clubs: {}, bgs: new Map(), idx: 0, t: 0, playing: false, autoPaused: false, phase: 'idle', past: [], all: false, raf: 0, last: 0, shotGreen: null,
+      d3: s3On(), seen: false, after: null, whole: false, want: false, near: null };
     rpSize(width);
     rpFilter();
     rpShow(ui.rp.idx, false);
+    if (rp.d3) rpNear();
     if ('IntersectionObserver' in window) {
       rp.io = new IntersectionObserver((en) => en.forEach((e) => {
         if (!rp) return;
@@ -2194,13 +2202,14 @@
   }
   function rpSize(width) {
     const w = chartWidth(width);
-    const h = Math.round(Math.min(460, Math.max(200, w * 0.62)));
+    // in 3D the picture is taller, and on a phone runs from edge to edge of the card
+    const h = Math.round(rp.d3 ? Math.max(220, Math.min(w * (w < 600 ? 0.9 : 0.56), 540, window.innerHeight * 0.72)) : Math.min(460, Math.max(200, w * 0.62)));
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     rp.canvas.width = Math.round(w * dpr);
     rp.canvas.height = Math.round(h * dpr);
     rp.canvas.style.height = h + 'px';
     rp.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    Object.assign(rp, { w, h, dpr, clubs: {}, bgs: new Map() });
+    Object.assign(rp, { w, h, dpr, clubs: {}, bgs: new Map(), after: null, shotGreen: null });
   }
   // The shots to step through: every shot (with the chosen club), or with Best 10 each
   // club's best shots, best first, each marked with its place.
@@ -2249,12 +2258,18 @@
     trs.forEach((t) => { [t.land, t.rest].forEach((p) => { if (Math.hypot(p.x, p.z - pin) <= 40) near.push(p); }); });
     let seed = pin * 131;
     for (let k = 0; k < club.length; k++) seed = (seed * 31 + club.charCodeAt(k)) >>> 0;
-    const course = FL.course(pin, Math.max(...pts.map((p) => p.z)), seed);
-    return (rp.clubs[key] = { club, pin, course, tee: FL.fitTee(pts, rp.w, rp.h), side: FL.fitSide(pts, rp.w, rp.h), green: FL.fitGreen(near, rp.w, rp.h) });
+    const course = FL.course(pin, Math.max(...pts.map((p) => p.z)), seed), c = rp.clubs[key] = { club, pin, course };
+    if (rp.d3) {
+      // The hole in 3D: clear out past the widest of all his shots with the club, so Best 10 has the same one.
+      let far = pin + 15, left = 0, right = 0;
+      rp.items.forEach((i) => { const t = i.shot.club === club && rpTraj(i); if (t) FL.keyPoints(t).forEach((p) => { far = Math.max(far, p.z); left = Math.max(left, -p.x); right = Math.max(right, p.x); }); });
+      return Object.assign(c, { pts, near, spec: { pin, far: Math.ceil(far / 10) * 10, left: Math.ceil(left / 6) * 6, right: Math.ceil(right / 6) * 6, seed }, g3: null });
+    }
+    return Object.assign(c, { tee: FL.fitTee(pts, rp.w, rp.h), side: FL.fitSide(pts, rp.w, rp.h), green: FL.fitGreen(near, rp.w, rp.h) });
   }
   // The camera for the chosen view and this shot.
   function rpCam() {
-    const v = ui.rp.view, c = rp.c, tr = rp.cur;
+    const v = rpView(), c = rp.c, tr = rp.cur;
     if (v !== 'green') return c[v];
     if ([tr.land, tr.rest].every((p) => FL.inside(c.green, p, 0.06))) return c.green;
     if (!rp.shotGreen) rp.shotGreen = FL.fitGreen(rpGreenPts(c.pin).concat([tr.land, tr.rest]), rp.w, rp.h);
@@ -2282,10 +2297,11 @@
     rp.cur = rpTraj(rp.item);
     // Keep only this club's drawn backgrounds (each is a full-size picture), and drop
     // the last shot's own view of the green.
-    if (rp.c && rp.c.club !== rp.item.shot.club) rp.bgs.clear();
+    if (rp.c && rp.c.club !== rp.item.shot.club) { rp.bgs.clear(); rp.c.g3 = null; }
     if (rp.shotGreen) rp.bgs.delete(rp.shotGreen);
+    if (rp.after && rp.after.end) rp.bgs.delete(rp.after.end);
     rp.c = rpClub(rp.item.shot.club);
-    Object.assign(rp, { shotGreen: null, t: 0, phase: 'idle', playing: false, autoPaused: false });
+    Object.assign(rp, { shotGreen: null, t: 0, phase: 'idle', playing: false, autoPaused: false, after: null, whole: ui.rp.best && !play, want: false });
     // Best 10 opens on the finished picture: all the best flights, this one highlighted.
     if (ui.rp.best) Object.assign(rp, { past: rpBestPast(), t: play ? 0 : rp.cur.duration, phase: play ? 'idle' : 'done' });
     rpInfo();
@@ -2294,24 +2310,136 @@
   }
   function rpDraw() {
     if (!rp || !rp.cur) return;
+    if (rp.d3) { rpDraw3(); return; }
     const cam = rpCam();
     rp.ctx.clearRect(0, 0, rp.w, rp.h);
-    FL.drawFrame(rp.ctx, { cam, view: ui.rp.view, course: rp.c.course, bg: rpBg(cam), past: rp.past, cur: rp.cur, t: rp.t, hud: rp.phase !== 'idle' });
+    FL.drawFrame(rp.ctx, { cam, view: rpView(), course: rp.c.course, bg: rpBg(cam), past: rp.past, cur: rp.cur, t: rp.t, hud: rp.phase !== 'idle' });
   }
+
+  // The replay in 3D. The first hole is made by a worker, with the pictures it's drawn with (r3Prepare),
+  // once the card comes near the screen; after that a club's hole takes a moment, and the last few are kept.
+  const r3 = { ready: false, making: null, holes: new Map() };
+  function r3Keep(spec, W) {
+    const k = JSON.stringify(spec);
+    r3.holes.delete(k);
+    r3.holes.set(k, W);
+    if (r3.holes.size > 4) r3.holes.delete(r3.holes.keys().next().value);
+    return W;
+  }
+  function r3Hole(spec) { const W = r3.holes.get(JSON.stringify(spec)) || (r3.ready ? SC.madeHole(spec) : null); return W && r3Keep(spec, W); }
+  function r3Prepare(spec) {
+    if (r3.ready || !s3On()) return Promise.resolve(s3On());
+    if (!r3.making) {
+      s3Mark('start');
+      r3.making = Promise.all([SC.makeHole(spec), SC.ready()]).then(([W]) => { r3Keep(spec, W); r3.ready = true; return true; })
+        .catch((e) => { s3.off = true; s3Mark(null); console.warn('The replay stays flat: ' + e.message); return false; })
+        .then((ok) => { r3.making = null; return ok; });
+    }
+    return r3.making;
+  }
+  function rpNear() {
+    const me = rp, go = () => { rp.near = null; rp.seen = true; rpReady(); };
+    if (!('IntersectionObserver' in window)) { go(); return; }
+    rp.near = new IntersectionObserver((en, io) => { if (en.some((e) => e.isIntersecting)) { io.disconnect(); if (rp === me) go(); } }, { rootMargin: '500px 0px' });
+    rp.near.observe(rp.canvas);
+  }
+  // Drawn as soon as it's ready, and played if he's already asked for that.
+  function rpReady() {
+    const me = rp;
+    r3Prepare(rp.c.spec).then((ok) => {
+      if (rp !== me) { s3Mark(null); return; }
+      if (!ok) { rpFlat(); return; }
+      rpDraw();
+      if (rp === me && rp.want) rpPlay();
+    });
+  }
+  // 3D gave out: the same shot, drawn simply.
+  function rpFlat() {
+    const follow = $('[data-view="follow"]', rp.card), { card, items, entries } = rp;
+    card.classList.remove('d3');
+    $('.rp-wait', card).hidden = true;
+    if (follow) follow.remove();
+    rpMount(items, entries, $('.rp-stage', card).getBoundingClientRect().width);
+    $$('[data-action="rp-view"]', card).forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.view === rpView())));
+  }
+  // This club's hole, with the replay's cameras over it, or null until it can be drawn; and a shot laid over it.
+  function rpScene() {
+    const c = rp.c;
+    if (!c.g3) {
+      const W = r3Hole(c.spec);
+      if (!W) return null;
+      const cams = SC.madeCams(W, c.pts, rp.w, rp.h);
+      c.g3 = { W, hv: W.hv, yAt: W.maps.yAt, cams, green: cams.overGreen(c.near), course: Object.assign({}, c.course, { gy: W.maps.yAt }), shots: new Map() };
+    }
+    return c.g3;
+  }
+  function rpOn(g, tr) {
+    let o = g.shots.get(tr);
+    if (!o) g.shots.set(tr, o = SC.onGround(FL.place(tr, 0, 0, 0), g.yAt, g.hv.sun));
+    return o;
+  }
+  // After the ball it's SC.shotCams' camera; a shot shown finished before it's played (Best 10, or with
+  // less motion asked for) is seen whole, from the tee. A phone that shows stills gets two: from the
+  // tee, then where it lands.
+  function rpCam3(g, tr, t) {
+    const v = rpView();
+    if (v === 'side') return g.cams.side;
+    if (v === 'green') {
+      if ([tr.land, tr.rest].every((p) => FL.inside(g.green, p, 0.06))) return g.green;
+      return rp.shotGreen || (rp.shotGreen = g.cams.overGreen(rpGreenPts(rp.c.pin).concat([tr.land, tr.rest])));
+    }
+    if (v === 'tee' || rp.whole) return g.cams.tee(tr);
+    const f = rp.after || (rp.after = SC.shotCams(tr, rp.w, rp.h, { pin: { x: 0, z: rp.c.pin } }));
+    if (!s3.still) return f.at(t);
+    return t < f.cut ? g.cams.tee(tr) : f.end || (f.end = f.at(tr.duration));
+  }
+  const RP_ASIDE = { key: 'right', of: (t) => t.x > 14 };   // the trees between the hole and the camera at its side
+  function rpDraw3() {
+    const g = rp.seen ? rpScene() : null, wait = $('.rp-wait', rp.card);   // (made only once the card is near)
+    wait.hidden = !!g;
+    if (!g) {
+      const sky = rp.ctx.createLinearGradient(0, 0, 0, rp.h);
+      [[0, '#7ea9d6'], [0.56, '#d9e7f1'], [0.57, '#7fa55c'], [1, '#527f3a']].forEach(([at, c]) => sky.addColorStop(at, c));
+      rp.ctx.fillStyle = sky;
+      rp.ctx.fillRect(0, 0, rp.w, rp.h);
+      return;
+    }
+    const v = rpView(), tr = rpOn(g, rp.cur), t = Math.min(rp.t, tr.duration), cam = rpCam3(g, tr, t), pin = { x: 0, z: rp.c.pin }, live = rp.playing && !s3.still, held = rp.playing && s3.still, p = s3Pace();
+    let bg = held ? rp.bgs.get(cam) : null;
+    if (!bg) {
+      bg = s3Draw(g, cam, Object.assign({ k: live ? p.k : rp.dpr, fine: live ? p.fine : 1, pin, hole: GM.dist(cam, pin) < 70, t: performance.now() / 1000 },
+        v === 'side' ? { without: RP_ASIDE } : { skip: SC.inTheWay(cam, v === 'green' ? pin : rp.after && t >= rp.after.cut ? tr.land : tr.origin, v === 'green' ? 6 : 3.5) }));
+      if (!bg) { rpFlat(); return; }
+      if (held) {   // kept, so a frame only adds the ball
+        const kept = document.createElement('canvas');
+        kept.width = rp.canvas.width; kept.height = rp.canvas.height;
+        kept.getContext('2d').drawImage(bg, 0, 0, kept.width, kept.height);
+        rp.bgs.set(cam, bg = kept);
+      }
+    }
+    g.course.under = v === 'side';   // (the yardages)
+    rp.ctx.clearRect(0, 0, rp.w, rp.h);
+    FL.drawFrame(rp.ctx, { cam, view: v, course: g.course, bg, past: rp.past.map((q) => rpOn(g, q)), cur: tr, t, hud: rp.phase !== 'idle', shot: SC.drawShot, marks: v !== 'green' });
+  }
+
   function rpPlay() {
     if (!rp || !rp.cur) return;
-    if (rp.phase === 'idle' || rp.phase === 'done') Object.assign(rp, { t: 0, phase: 'flight' });
+    if (rp.d3 && !rpScene()) { rp.want = true; rpControls(); rpReady(); return; }
+    if (rp.phase === 'idle' || rp.phase === 'done') Object.assign(rp, { t: 0, phase: 'flight', whole: false });
+    rp.want = false;
     if (REDUCED) { rpEnd(); return; }
     Object.assign(rp, { playing: true, autoPaused: false, last: 0 });
+    if (rp.d3) s3Pace().begin();
     rpControls();
     rp.raf = requestAnimationFrame(rpTick);
   }
   function rpTick(ts) {
     if (!rp || !rp.playing) return;
     rp.raf = 0;
-    const dt = rp.last ? Math.min(0.05, (ts - rp.last) / 1000) : 0;
+    const gap = rp.last ? ts - rp.last : 0;
     rp.last = ts;
-    rp.t += dt * ui.rp.speed;
+    rp.t += Math.min(0.05, gap / 1000) * ui.rp.speed;
+    if (rp.d3 && gap && !s3.still && s3Pace().took(gap).poor) s3.still = true;
     const T = rp.cur.duration;
     if (rp.t < T) rp.phase = 'flight';
     else if (!rp.all) { Object.assign(rp, { t: T, phase: 'done', playing: false }); rpDraw(); rpControls(); return; }
@@ -2324,7 +2452,7 @@
   }
   // Straight to the end: for phones that ask for less motion.
   function rpEnd() {
-    Object.assign(rp, { playing: false, t: rp.cur.duration, phase: 'done' });
+    Object.assign(rp, { playing: false, t: rp.cur.duration, phase: 'done', whole: true });
     rpDraw();
     rpControls();
   }
@@ -2346,7 +2474,7 @@
     const past = same.slice(0, -1).map(rpTraj).filter(Boolean);
     rp.all = false;
     rpShow(rp.list.indexOf(same[same.length - 1]), false);
-    Object.assign(rp, { past, t: rp.cur.duration, phase: 'done' });
+    Object.assign(rp, { past, t: rp.cur.duration, phase: 'done', whole: true });
     rpDraw();
     rpControls();
   }
@@ -2354,11 +2482,13 @@
     if (!rp || !rp.playing) return;
     if (rp.raf) cancelAnimationFrame(rp.raf);
     Object.assign(rp, { raf: 0, playing: false, autoPaused: !!auto });
+    if (rp.d3) rpDraw();   // drawn sharp now it's still
     rpControls();
   }
   function rpResume() {
     if (!rp || rp.playing) return;
     Object.assign(rp, { playing: true, autoPaused: false, last: 0 });
+    if (rp.d3) s3Pace().begin();
     rpControls();
     rp.raf = requestAnimationFrame(rpTick);
   }
@@ -2375,7 +2505,7 @@
     const pb = $('.rp-play', rp.card);
     pb.innerHTML = `${icon(rp.playing ? 'pause' : rp.phase === 'done' ? 'replay' : 'run')}<span>${label}</span>`;
     const big = $('.rp-big', rp.card);
-    big.hidden = rp.playing || rp.phase === 'done';
+    big.hidden = rp.playing || rp.want || rp.phase === 'done';
     big.setAttribute('aria-label', started ? 'Resume the shot' : 'Play this shot');
     $('.rp-all', rp.card).setAttribute('aria-pressed', String(rp.all));
     $('.rp-best', rp.card).setAttribute('aria-pressed', String(!!ui.rp.best));
@@ -2441,7 +2571,7 @@
   function rpLabel() {
     const it = rp.item, s = it.shot, tr = rp.cur, pin = rp.c.pin, sideKnown = C.isNum(s.offline_ft), d = sideKnown ? Math.hypot(tr.rest.x, tr.rest.z - pin) : Math.abs(tr.rest.z - pin);
     const which = ui.rp.best && it.rank ? `best shot ${it.rank} of ${it.of}, shown with the others` : `shot ${rp.idx + 1} of ${rp.list.length}`;
-    rp.canvas.setAttribute('aria-label', `Replay ${RP_VIEW_WORDS[ui.rp.view]} of ${which}, ${C.clubName(s.club, data.clubs)}: ${C.fmtRaw(s.carry_yds)} yards carry, finished ${Math.round(d) === 1 ? '1 yard' : Math.round(d) + ' yards'} ${sideKnown ? 'from' : tr.rest.z < pin ? 'short of' : 'past'} the pin${sideKnown ? '' : ' (its line wasn’t measured)'}.`);
+    rp.canvas.setAttribute('aria-label', `Replay ${RP_VIEW_WORDS[rpView()]} of ${which}, ${C.clubName(s.club, data.clubs)}: ${C.fmtRaw(s.carry_yds)} yards carry, finished ${Math.round(d) === 1 ? '1 yard' : Math.round(d) + ' yards'} ${sideKnown ? 'from' : tr.rest.z < pin ? 'short of' : 'past'} the pin${sideKnown ? '' : ' (its line wasn’t measured)'}.`);
   }
 
   // What the pooled choice holds: his latest sessions back to about 250 shots (C.recentSessions), and

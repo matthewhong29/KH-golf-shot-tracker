@@ -664,29 +664,36 @@
   // about 3 s of sums on an ordinary phone, so a worker does them and the page never stops. (With
   // no worker to be had, they're done here.)
   function make(course, G, boxes) {
-    var need = ['noise', 'turf', 'rough', 'sand', 'tuft', 'leaf:' + (G.treeKind || 'cypress')].filter(function (k) { return !paints[k]; });
-    var fl = typeof document !== 'undefined' && document.querySelector('script[src*="js/flight.js"]'), sky = course.sky || null, ground = {};
+    var sky = course.sky || null, ground = {};
     ['bb', 'elev', 'greens', 'fairways', 'tees', 'bunkers', 'ponds', 'ranges', 'pathStrips', 'lake', 'boundary', 'trees', 'treeKind'].forEach(function (k) { ground[k] = G[k]; });
     ground.tees = G.tees.concat(boxes || []);
-    function here() { return new Promise(function (ok) { setTimeout(function () { ok(worldOf(course, ground)); }, 0); }); }
+    return aside({ course: { id: course.id, sky: sky && sky.wide ? { wide: sky.wide } : null }, ground: ground }, [G.treeKind || 'cypress'], function () { return worldOf(course, ground); })
+      .then(function (W) { W.sky = sky; return W; });
+  }
+  // The same for a made-up hole (madeHole, below).
+  function makeHole(o) { return aside({ made: o }, MADE_TREES, function () { return madeHole(o); }); }
+  // A promise of a world, put together by a worker (what: what it's told to make) with the pictures it's
+  // drawn with, or here with no worker to be had.
+  function aside(what, trees, inPage) {
+    var need = ['noise', 'turf', 'rough', 'sand', 'tuft'].concat(trees.map(function (k) { return 'leaf:' + k; })).filter(function (k) { return !paints[k]; });
+    var fl = typeof document !== 'undefined' && document.querySelector('script[src*="js/flight.js"]');
+    function here() { return new Promise(function (ok) { setTimeout(function () { ok(inPage()); }, 0); }); }
     if (!SRC || !fl || typeof Worker === 'undefined') return here();
     return new Promise(function (ok, fail) {
       var w = new Worker(SRC), timer = setTimeout(function () { end(new Error('too slow')); }, 25000);
       function end(err, W) { clearTimeout(timer); w.terminate(); if (err) fail(err); else ok(W); }
       w.onerror = function (e) { if (e.preventDefault) e.preventDefault(); end(new Error(e.message || 'the worker stopped')); };
       w.onmessage = function (e) {
-        var W = e.data.W;
         Object.keys(e.data.paints).forEach(function (k) { paints[k] = e.data.paints[k]; });
-        grounded(W.maps);
-        W.sky = sky;
-        end(null, W);
+        grounded(e.data.W.maps);
+        end(null, e.data.W);
       };
-      w.postMessage({ flight: fl.src, course: { id: course.id, sky: sky && sky.wide ? { wide: sky.wide } : null }, ground: ground, paints: need });
+      w.postMessage(Object.assign({ flight: fl.src, paints: need }, what));
     }).catch(here);
   }
   // The worker's half.
   function work(e) {
-    var d = e.data, W = worldOf(d.course, d.ground), out = { W: W, paints: {} }, send = [], m = W.maps;
+    var d = e.data, W = d.made ? madeHole(d.made) : worldOf(d.course, d.ground), out = { W: W, paints: {} }, send = [], m = W.maps;
     d.paints.forEach(function (k) { out.paints[k] = painted(k); (Array.isArray(paints[k]) ? paints[k] : [paints[k]]).forEach(function (a) { send.push(a.buffer); }); });
     delete m.yAt; W.sky = null;
     [m.h, m.m1, m.m2, m.nrm, m.wide && m.wide.h, m.wide && m.wide.px].forEach(function (a) { if (a) send.push(a.buffer); });
@@ -717,6 +724,135 @@
       stakes: G.obStakes.map(function (q) { return { x: q[0], z: q[1] }; }).concat(G.lakeStakes.map(function (q) { return { x: q[0], z: q[1], red: true }; })),
       plates: H.markers.map(function (m) { return { x: m.x, z: m.z, c: m.d === 100 ? [0.55, 0.03, 0.03] : m.d === 200 ? [0.03, 0.10, 0.48] : [0.85, 0.85, 0.85] }; })
     };
+  }
+
+  // ---------------------------------------------------------------------------
+  // A made-up hole, for the Stats tab's shot replay
+  // ---------------------------------------------------------------------------
+  // The replay's pin stands where he usually finishes with a club, so each club has a hole of its own: a
+  // fairway straight down his target line to a green round the pin, in rolling country with oaks and
+  // pines. The middle, out past his widest shots, is all but level, as a range screen's numbers take the
+  // ground to be, and clear of trees.
+  // madeHole({ pin, far, left, right, seed }) (yds: the pin, the longest shot, and the widest one to each
+  // side) → a world as Scene.world takes it, with `hv`, what Scene.draw needs round the hole.
+  var MADE_TREES = ['oak', 'pine', 'cypress'];
+  function madeHole(o) {
+    var r = rng(o.seed || 1), pin = o.pin, half = FL.FAIRWAY_HALF, end = Math.max(o.far || 0, pin + 13), ph = [], i, x, z;
+    var L = clamp((o.left || 0) + 10, 34, 80), R = clamp((o.right || 0) + 10, 34, 80);   // how far out it's clear
+    for (i = 0; i < 14; i++) ph.push(r() * TAU);
+    function wave(x, z, a) { return (Math.sin(x / 31 + z / 47 + ph[a]) + Math.sin(z / 29 - x / 53 + ph[a + 1]) + 0.6 * Math.sin(x / 19 + z / 71 + ph[a + 2])) / 2.6; }
+    function height(x, z) {
+      var out = smooth(-20, 24, x < 0 ? -x - L : x - R);
+      return 0.14 * wave(x * 1.6, z * 1.6, 0) + out * (x < 0 ? 2.5 : 1.2) * (0.9 + 0.7 * wave(x, z, 3)) + smooth(pin + 17, pin + 58, z) * (2.3 + 1.2 * wave(x, z, 6)) + 0.9 * smooth(17, 4, z);
+    }
+    // a rounded shape: a green's, or a bunker's with more of a waist to it
+    function blob(cx, cz, rx, rz, turn, wob, a) {
+      var out = [], c = Math.cos(turn), s = Math.sin(turn), n = 34;
+      for (var k = 0; k < n; k++) {
+        var t = TAU * k / n, f = 1 + wob * (0.62 * Math.sin(2 * t + ph[a]) + 0.38 * Math.sin(3 * t + ph[a + 1])), u = rx * f * Math.cos(t), v = rz * f * Math.sin(t);
+        out.push([cx + u * c - v * s, cz + u * s + v * c]);
+      }
+      return out;
+    }
+    // the fairway: its edges wander a little, its ends are round, and it narrows to the front of the green
+    var z0 = Math.min(10, pin - 21), z1 = pin - 9.5, cap = Math.min(13, (z1 - z0) / 2), right = [], left = [];
+    for (i = 0; i <= 60; i++) {
+      z = lerp(z0, z1, 0.5 - 0.5 * Math.cos(Math.PI * i / 60));
+      var w = Math.sqrt(Math.max(0, 1 - Math.pow(1 - clamp((z - z0) / cap, 0, 1), 2))) * Math.sqrt(Math.max(0, 1 - Math.pow(1 - clamp((z1 - z) / (cap * 0.7), 0, 1), 2))) * lerp(0.66, 1, smooth(0, 34, z1 - z));
+      right.push([w * (half + 1.1 * Math.sin(z / 23 + ph[9]) + 0.6 * Math.sin(z / 11 + ph[10])), z]);
+      left.push([-w * (half + 1.1 * Math.sin(z / 25 + ph[11]) + 0.6 * Math.sin(z / 12 + ph[12])), z]);
+    }
+    var fairway = right.concat(left.reverse()), green = blob(0, pin, 11, 13, 0, 0.05, 1);   // (the size the page calls the green)
+    var bunkers = [blob(-17.6, pin - 5, 6, 4, 0.9, 0.3, 4), blob(16.8, pin + 5, 5.2, 3.7, 1.9, 0.3, 6)];
+    if (pin > 75) bunkers.push(blob(15.8, pin - 13, 4.2, 3.1, 0.7, 0.26, 8));
+    if (pin > 140) bunkers.push(blob(half + 5.6, Math.round(pin * 0.62), 3.8, 7, -0.12, 0.26, 2));
+    if (pin > 190) bunkers.push(blob(-half - 5.4, Math.round(pin * 0.78), 3.6, 6.4, 0.16, 0.26, 5));
+    // the cart path, winding along the right side past the tee and the green, then off through the trees
+    var path = [], back = [];
+    function pathX(z) { return Math.min(R - 5, half + 17) + 2.6 * Math.sin(z / 34 + ph[13]) + 1.2 * Math.sin(z / 15 + ph[2]) + 46 * Math.pow(smooth(pin - 14, pin + 96, z), 1.5); }
+    for (i = 0; i <= 64; i++) {
+      z = lerp(-54, pin + 84, i / 64);
+      var a = Math.atan(pathX(z + 0.5) - pathX(z - 0.5)), c1 = 1.3 * Math.cos(a), s1 = 1.3 * Math.sin(a);
+      path.push([pathX(z) - c1, z + s1]); back.push([pathX(z) + c1, z - s1]);
+    }
+    var tee = [[-4.6, -7.5], [4.6, -7.5], [5.8, -6.3], [5.8, 2.8], [4.6, 4], [-4.6, 4], [-5.8, 2.8], [-5.8, -6.3]];
+    var box = [-L - 92, -58, R + 92, end + 100];
+    var maps = groundMaps({ box: box, height: height, base: 0, greens: [green], fairways: [{ poly: fairway, spine: { pts: [{ x: 0, z: z0 - 20, s: 0 }, { x: 0, z: z1 + 20, s: z1 - z0 + 40 }] } }], tees: [tee], bunkers: bunkers, paths: [path.concat(back.reverse())] }, 1);
+    maps.wide = madeCountry();
+    // the trees: thick down both sides and behind the green, then in clumps over the country beyond,
+    // where one of the replay's cameras may see them (down the hole, and across it from the right)
+    var trees = [], noise = noiseTile(64, 8, 57), S = 8.5;
+    for (z = -56; z < end + 640; z += S) for (x = -660; x < 480; x += S) {
+      var px = x + r() * S, pz = z + r() * S, roll = r(), kind = r(), size = r(), off = Math.max(px < 0 ? -px - L : px - R, pz - (pin + 36 + 7 * Math.sin(px / 17 + ph[5])));
+      if (off < 0 || (pz < -14 && Math.abs(px) < L + 14) || px > 110 + R + Math.max(0, pz) * 0.75 || (pz < pin + 90 && Math.abs(px - pathX(pz)) < 6)) continue;
+      var clump = noise[(Math.floor(pz / 22 + 6400) % 64) * 64 + Math.floor(px / 22 + 6400) % 64], thick = off < 9 ? 0.34 : off < 60 ? 0.62 * smooth(0.22, 0.5, clump) : 0.34 * smooth(0.46, 0.66, clump) * (1 - 0.55 * smooth(200, 640, off));
+      if (roll > thick) continue;
+      kind = kind < 0.6 ? 'oak' : kind < 0.86 ? 'pine' : 'cypress';
+      var h = kind === 'oak' ? lerp(9, 14.5, size) : kind === 'pine' ? lerp(15, 24, size) : lerp(12, 18, size);
+      trees.push({ x: px, z: pz, h: h, r: h / SHAPE[kind] * lerp(0.92, 1.12, r()), kind: kind, tone: Math.floor(r() * 3) });
+    }
+    var az = 72 * DEG, el = 39 * DEG, plates = [];   // the sun: from his right, behind the camera at the side, so hollows look hollow from above
+    for (i = 50; i <= pin - 15; i += 50) plates.push({ x: 0, z: i, r: 0.42, c: [0.86, 0.86, 0.84] });
+    return {
+      key: ['made', pin, o.far, L, R, o.seed].join(), maps: maps, kind: 'oak', trees: trees, more: [], sky: null, land: { town: 0, dry: 0.5 }, pines: false, haze: 0.00017, see: 24000, cloud: 0.47,
+      hv: {
+        sun: [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)], area: { x: (R - L) / 2, z: end / 2, y: 0, heading: 0, long: end + 150, wide: L + R + 110 }, line: [0, 1],
+        tees: [-3.6, 3.6].map(function (d) { return { x: d, z: 0.5, c: TEE_C.white }; }), stakes: [], plates: plates
+      }
+    };
+  }
+  // The land round every such hole, out to 1,500 yds: level by the hole (and to the right, where the
+  // camera at the side stands), rising to hills.
+  var country = null;
+  function madeCountry() {
+    if (country) return country;
+    var n = 121, st = 25, g = { x0: -1500, z0: -1500, step: st, nx: n, nz: n, h: new Float32Array(n * n), px: new Uint8Array(n * n * 4) }, i, j, k;
+    for (j = 0; j < n; j++) for (i = 0; i < n; i++) {
+      var x = g.x0 + i * st, z = g.z0 + j * st, d = Math.hypot(x > 0 ? x * 0.5 : x, z < 0 ? z * 0.6 : Math.max(0, z - 200));
+      var w1 = Math.sin(x / 210 + z / 330 + 1.1) + Math.sin(z / 190 - x / 390 + 4.2), w2 = Math.sin(x / 83 + z / 121 + 2.4) + Math.sin(z / 77 - x / 139 + 0.6), w3 = Math.abs(Math.sin(x / 61 - z / 97 + 0.8 + 0.6 * w1)) + Math.abs(Math.sin(z / 58 + x / 88 + 2.9 + 0.5 * w2));
+      g.h[j * n + i] = smooth(150, 1150, d) * (52 + 17 * w1 + 7 * w2 + 13 * w3) + smooth(60, 300, d) * (1.2 + 0.9 * w2);
+    }
+    for (j = 0; j < n; j++) for (i = 0; i < n; i++) {
+      k = j * n + i;
+      var r = i < n - 1 ? 1 : 0, l = i ? 1 : 0, u = j < n - 1 ? n : 0, dn = j ? n : 0, gx = (g.h[k + r] - g.h[k - l]) / ((r + l) * st), gz = (g.h[k + u] - g.h[k - dn]) / ((u + dn) / n * st), q = 127 / Math.sqrt(1 + gx * gx + gz * gz);
+      g.px[k * 4] = 128 - gx * q; g.px[k * 4 + 1] = 128 - gz * q; g.px[k * 4 + 2] = 0; g.px[k * 4 + 3] = 255;
+    }
+    return (country = g);
+  }
+
+  // The replay's still cameras over such a hole. pts: what has to show, over level ground (every shot's
+  // key points, the pin). tee(tr): the golfer's own view, from just behind the ball, with room for all but
+  // his widest shots, so it holds still from one to the next; a wide one turns it, as his head would.
+  // side: off to the right and as high as the shots peak, so the whole arc shows, tee on the left, with
+  // the hole under it; overGreen(near): above the green and behind it, near being what has to show there.
+  function madeCams(W, pts, w, h) {
+    var yAt = W.maps.yAt, z0 = Infinity, z1 = -Infinity, top = 0, v = 36 * DEG, T = Math.tan(v / 2), cam = null;
+    function lift(c, y) { return FL.camera(c.x, Math.max(c.y + y, yAt(c.x, c.z) + 1.5), c.z, c.pitch, c.vfov, w, h, c.yaw); }
+    pts.forEach(function (p) { z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); top = Math.max(top, p.y); });
+    var zc = (z0 + z1) / 2, d = Math.max(((z1 - z0) / 2 + 6) / (T * w / h), 42), base = 0.46;
+    for (var i = 0; i < 60 && !cam; i++) {
+      var y = 3 + top * 1.05, c = FL.camera(d, Math.max(y, yAt(d, zc) + 2), zc, Math.atan(base * T) - Math.atan2(y, d), v, w, h, -90 * DEG);
+      if (pts.every(function (p) { return FL.inside(c, p, 0.045); })) cam = c; else { d *= 1.04; base = Math.min(0.66, base + 0.012); }
+    }
+    var ex = -0.6, ez = -8, ey = Math.max(yAt(0, 0) + 2.4, yAt(ex, ez) + 1.5), views = new Map(), high = w < 600 ? 0.66 : 0.86;   // (on a phone the readout is across the top)
+    function from(list, least, most) {
+      var a0 = Infinity, a1 = -Infinity, e0 = Infinity, e1 = -Infinity;
+      list.forEach(function (p) { var a = Math.atan2(p.x - ex, p.z - ez), e = Math.atan2(p.y - ey, Math.hypot(p.x - ex, p.z - ez)); a0 = Math.min(a0, a); a1 = Math.max(a1, a); e0 = Math.min(e0, e); e1 = Math.max(e1, e); });
+      // as close in as takes in how wide they go, the highest under the top and the ball above the bottom
+      for (var v1 = Math.max(least, 2 * Math.atan(Math.tan(Math.min(1.3, (a1 - a0) * 0.56)) * h / w)); ; v1 += DEG) {
+        var T1 = Math.tan(v1 / 2), lo = e1 - Math.atan(high * T1), hi = e0 + Math.atan(0.8 * T1);
+        if (lo <= hi || v1 >= most) return FL.camera(ex, ey, ez, (lo + hi) / 2, Math.min(v1, most), w, h, (a0 + a1) / 2);
+      }
+    }
+    var usual = from(pts.filter(function (p) { return Math.abs(p.x) < 0.34 * (p.z - ez) + 1; }), 40 * DEG, 62 * DEG);
+    function teeCam(tr) {
+      if (!views.has(tr)) {
+        var must = FL.keyPoints(tr);
+        views.set(tr, must.every(function (p) { return FL.inside(usual, p, 0.03); }) ? usual : from(must.concat(pts.slice(0, 5)), usual.vfov, 76 * DEG));
+      }
+      return views.get(tr);
+    }
+    return { tee: teeCam, side: cam || FL.fitSide(pts, w, h), overGreen: function (near) { return lift(FL.fitGreen(near, w, h, 50 * DEG), 0); } };
   }
 
   // ---------------------------------------------------------------------------
@@ -810,19 +946,33 @@
       return facing(q.x, Math.max(yL, yAt(q.x, q.z) + 2.6), q.z, p, vL, w, h);
     }
     // it cuts there as the ball drops into that picture: until then it's still over that camera's head
+    // (or, a low one, tearing past beside it)
     if (cut < Infinity) for (; cut < tr.hang - 0.2; cut += 0.04) {
-      var pc = tr.at(cut), qc = FL.project(landing(cut), pc.x, pc.y, pc.z);
-      if (qc && qc.x > 0.04 * w && qc.x < 0.96 * w && qc.y > 0.05 * h) break;
+      var pc = tr.at(cut), lc = landing(cut), qc = FL.project(lc, pc.x, pc.y, pc.z);
+      if (qc && qc.x > 0.04 * w && qc.x < 0.96 * w && qc.y > 0.05 * h && apart(lc, pc) > 12) break;
+    }
+    // Once it's down it looks at the ball, and past it toward the pin: a topped one runs on well past where it landed.
+    function beyond(b) {
+      var dx = pin ? pin.x - b.x : sh * 20, dz = pin ? pin.z - b.z : ch * 20, k = 0.3 * Math.min(1, 40 / (Math.hypot(dx, dz) || 1)), x = b.x + dx * k, z = b.z + dz * k;
+      return { x: x, y: yAt(x, z) + 0.4, z: z };
+    }
+    // c, turned as far as it takes to keep the ball in the picture: within k of the way from its middle to its edge
+    function kept(c, b, k) {
+      var across = Math.atan(Math.tan(c.vfov / 2) * w / h), off = turned(Math.atan2(b.x - c.x, b.z - c.z) - c.yaw), up = Math.atan2(b.y - c.y, Math.max(1, apart(c, b))) - c.pitch;
+      off -= clamp(off, -k * across, k * across); up -= clamp(up, -k * c.vfov / 2, k * c.vfov / 2);
+      return off || up ? FL.camera(c.x, c.y, c.z, c.pitch + up, c.vfov, w, h, c.yaw + off) : c;
     }
     return { cut: cut, at: function (t) {
-      if (t >= cut) return landing(t);
+      if (t >= cut) return kept(landing(t), tr.at(Math.min(t, tr.duration)), 0.9);
       var b = tr.at(t), a = smooth(hold, hold + 1.5, t), q = FL.offsetPoint(at0.x, at0.z, hd, Math.max(-apart(c0, at0), along(b) - gap), side(b) * 0.8), c = { x: lerp(c0.x, q.x, a), z: lerp(c0.z, q.z, a) };
-      var y = lerp(c0.y, Math.max(yAt(c.x, c.z) + 3.2, b.y + lerp(1.5, 5, smooth(20, 120, C))), a), ahead = lerp(0.12, 0.34, a), to = { x: lerp(b.x, L.x, ahead), y: lerp(b.y, L.y, ahead), z: lerp(b.z, L.z, ahead) }, f = facing(c.x, y, c.z, to, v, w, h);
+      var y = lerp(c0.y, Math.max(yAt(c.x, c.z) + 3.2, b.y + lerp(1.5, 5, smooth(20, 120, C))), a), ahead = lerp(0.12, 0.34, a), to = { x: lerp(b.x, L.x, ahead), y: lerp(b.y, L.y, ahead), z: lerp(b.z, L.z, ahead) }, down = cut === Infinity ? smooth(tr.hang * 0.7, tr.hang + 0.4, t) : 0;
+      if (down) { var on = beyond(b); to = { x: lerp(to.x, on.x, down), y: lerp(to.y, on.y, down), z: lerp(to.z, on.z, down) }; }
+      var f = facing(c.x, y, c.z, to, v, w, h);
       // while it waits behind him: still, but tilting up (and, for a wild one, turning) to keep the ball in the picture
-      var el = Math.atan2(b.y - y, Math.max(1, Math.hypot(b.x - c.x, b.z - c.z))), up = Math.max(c0.pitch, el - 0.66 * v / 2);
+      var el = Math.atan2(b.y - y, Math.max(1, Math.hypot(b.x - c.x, b.z - c.z))), up = c0.pitch + 0.03 * Math.log(1 + Math.exp(clamp((el - 0.66 * v / 2 - c0.pitch) / 0.03, -30, 30)));
       var off = turned(Math.atan2(b.x - c.x, b.z - c.z) - h0), pan = t > 0.05 ? off - clamp(off, -0.72 * half, 0.72 * half) : 0;
-      // (and as it goes up after a wild one, never so far behind it that the ball's out of the picture)
-      return FL.camera(c.x, y, c.z, Math.max(lerp(up, f.pitch, a), el - 0.8 * v / 2), v, w, h, h0 + lerp(pan, turned(f.yaw - h0), a));
+      // (and as it goes up after a wild one, or looks on toward the pin, never so far that the ball's out of the picture)
+      return kept(FL.camera(c.x, y, c.z, Math.max(lerp(up, f.pitch, a), el - 0.8 * v / 2), v, w, h, h0 + lerp(pan, turned(f.yaw - h0), a)), b, lerp(0.95, 0.6, down));
     } };
   }
   // The trees a camera shouldn't have in its way: ones it's nearly in, and ones between it and
@@ -889,8 +1039,18 @@
   }
   // A shot (onGround) at time t, the way television traces one: a thin bright line that draws
   // itself behind the ball, finer the farther off it is, then where it came down and its roll.
-  function drawShot(ctx, cam, tr, t) {
+  // past: an earlier shot, only a faint line and a dot where it stopped.
+  function drawShot(ctx, cam, tr, t, past) {
     var end = Math.min(t, tr.hang), pts = [], i, q, was = null, sun = tr.shade ? [-tr.shade[0], 1, -tr.shade[1]] : null;
+    if (past) {
+      ctx.lineJoin = ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(255,232,176,0.62)'; ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      tr.samples.forEach(function (p) { var q = FL.project(cam, p.x, p.y, p.z); if (q) { if (was) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); } was = q; });
+      ctx.stroke();
+      q = FL.project(cam, tr.rest.x, tr.rest.y + 0.03, tr.rest.z);
+      if (q) { ctx.fillStyle = '#fff3d6'; ctx.strokeStyle = 'rgba(20,34,26,0.5)'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.arc(q.x, q.y, clamp(0.0233 * q.s, 2.2, 5), 0, TAU); ctx.fill(); ctx.stroke(); }
+      return;
+    }
     for (i = 0; i < tr.samples.length && tr.samples[i].t <= end; i++) pts.push(tr.samples[i]);
     if (t > 0 && t < tr.hang) pts.push(tr.at(t));
     if (sun) { var l = Math.hypot(sun[0], 1, sun[2]); sun = [sun[0] / l, 1 / l, sun[2] / l]; }
@@ -1549,7 +1709,7 @@ void main() {
   var LOOK = {   // each kind of tree's leaves (sunnier and shadier), bark, and where its crown sits
     cypress: { c: [0.074, 0.112, 0.037], d: [0.036, 0.064, 0.026], bark: [0.30, 0.26, 0.21], mid: 0.66, half: 0.34 },
     pine: { c: [0.072, 0.102, 0.040], d: [0.036, 0.062, 0.030], bark: [0.33, 0.21, 0.13], mid: 0.60, half: 0.42 },
-    oak: { c: [0.110, 0.180, 0.042], d: [0.060, 0.120, 0.030], bark: [0.25, 0.21, 0.17], mid: 0.62, half: 0.38 }
+    oak: { c: [0.082, 0.128, 0.038], d: [0.042, 0.078, 0.026], bark: [0.25, 0.21, 0.17], mid: 0.62, half: 0.38 }
   };
   function Scene() {
     var cv = document.createElement('canvas'), me = this;
@@ -1804,8 +1964,8 @@ void main() {
   };
   // The trees' shadows for a sun, one picture close up over `area` ({ x, z, heading, long, wide },
   // the hole) and one over the whole course.
-  Scene.prototype.shade = function (sun, area) {
-    var key = [sun.join(), area.x, area.z, area.heading, area.long, area.wide].join('|');
+  Scene.prototype.shade = function (sun, area, without) {
+    var key = [sun.join(), area.x, area.z, area.heading, area.long, area.wide, without ? without.key : ''].join('|');
     if (this.shadeKey === key) return;
     this.shadeKey = key;
     var g = this.W.maps;
@@ -1815,10 +1975,11 @@ void main() {
     // each picture's middle, on the level the shadows are slid along the sun's rays to
     var near = { x: area.x - sx * area.y, z: area.z - sz * area.y, h: area.heading, W: area.wide, L: area.long, n: 2048 };
     var far = { x: g.x0 + w / 2 - sx * mid, z: g.z0 + h / 2 - sz * mid, h: 0, W: w + 80, L: h + 80, n: 1024 };
-    this.shA = this.shadeOne(this.shA, near, sun, R, U, 0.7);
-    this.shB = this.shadeOne(this.shB, far, sun, R, U, 0.22);
+    var list = without ? this.list.filter(function (t) { return !without.of(t); }) : this.list;
+    this.shA = this.shadeOne(this.shA, near, sun, R, U, 0.7, list);
+    this.shB = this.shadeOne(this.shB, far, sun, R, U, 0.22, list);
   };
-  Scene.prototype.shadeOne = function (old, o, sun, R, U, keep) {
+  Scene.prototype.shadeOne = function (old, o, sun, R, U, keep, all) {
     var gl = this.gl, me = this, P = this.P.shadow, S = old || {}, c = Math.cos(o.h), s = Math.sin(o.h);
     if (!S.t) {
       S.t = gl.createTexture();
@@ -1846,7 +2007,7 @@ void main() {
     gl.uniform4fv(P.u('uShM'), S.m); gl.uniform4fv(P.u('uShO'), S.o);
     gl.uniform1i(P.u('uLeaf'), 0);
     var sx = sun[0] / sun[1], sz = sun[2] / sun[1];
-    var list = this.list.filter(function (t) {
+    var list = all.filter(function (t) {
       var x = t.x - sx * (t.y + t.h * 0.6) - o.x, z = t.z - sz * (t.y + t.h * 0.6) - o.z, a = Math.abs(x * c - z * s), b = Math.abs(x * s + z * c), m = t.h * 1.2 + t.r;
       return a < o.W / 2 + m && b < o.L / 2 + m;
     });
@@ -1960,12 +2121,13 @@ void main() {
   // pixels per camera pixel), flat (the ground drawn level, for the map from above), sun (toward
   // it), area (see shade), pin { x, z }, hole (draw the cup), line [x, z] (the way the hole
   // plays), t (s, for the wind and the water), near (leave out trees closer than this), skip(tree),
-  // stakes, plates, tees, fine (0-1: how many of the trees' sprays to draw) }
+  // without ({ key, of(tree) }: trees left out with their shadows; key names which), stakes, plates,
+  // tees, fine (0-1: how many of the trees' sprays to draw) }
   Scene.prototype.draw = function (o) {
     var gl = this.gl, me = this, cam = o.cam, W = this.W, g = W.maps, T = this.wt, tex = this.tex, flat = !!o.flat, w = Math.round(cam.w * o.k), h = Math.round(cam.h * o.k), t = o.t || 0, fine = o.fine == null ? 1 : o.fine;
     if (this.w !== w || this.h !== h) { this.cv.width = this.w = w; this.cv.height = this.h = h; }
     var sun = o.sun, sunC = o.sunC || [3.15, 2.80, 2.28], skyC = o.skyC || [0.36, 0.49, 0.70], haze = W.haze || 0.00016;
-    this.shade(sun, o.area);
+    this.shade(sun, o.area, o.without);
     var gy = flat ? 0 : g.yAt(cam.x, cam.z), up = Math.max(1, cam.y - gy), F = 1 / Math.tan(cam.vfov / 2), n = flat ? Math.max(1, cam.y * 0.2) : 0.25, f = 130000;
     var proj = [F * cam.h / cam.w, F, (f + n) / (f - n), -2 * f * n / (f - n)], rot = [cam.cy, cam.sy, cam.cp, cam.sp];
     var right = [cam.cy, 0, -cam.sy], upv = [-cam.sp * cam.sy, cam.cp, -cam.sp * cam.cy], eye = [cam.x, cam.y, cam.z];
@@ -1991,7 +2153,7 @@ void main() {
     this.list.forEach(function (q) {
       var dx = q.x - cam.x, dy = (flat ? 0 : q.y) + q.h * 0.5 - cam.y, dz = q.z - cam.z, X = dx * cam.cy - dz * cam.sy, Z1 = dx * cam.sy + dz * cam.cy, Y = dy * cam.cp - Z1 * cam.sp, Z = dy * cam.sp + Z1 * cam.cp, R = Math.max(q.r, q.h * 0.5) * 1.15;
       if (Z < -R || Math.abs(X) > Math.max(Z, 0) * tx + R * 1.3 || Math.abs(Y) > Math.max(Z, 0) * ty + R * 1.3) return;
-      if (Math.hypot(dx, dz) < near + q.r * 0.6 || (o.skip && o.skip(q))) return;
+      if (Math.hypot(dx, dz) < near + q.r * 0.6 || (o.skip && o.skip(q)) || (o.without && o.without.of(q))) return;
       q.d = Math.max(1, Math.sqrt(dx * dx + dy * dy + dz * dz));
       seen.push(q);
     });
@@ -2189,6 +2351,6 @@ void main() {
 
   return { REACH: REACH, toByte: toByte, eachNear: eachNear, groundMaps: groundMaps, worldOf: worldOf, holeOf: holeOf, sunFor: sunFor, skyTop: skyTop, skyLand: skyLand, mown: mown, MOW: MOW, seedOf: seedOf,
     onGround: onGround, facing: facing, behindCam: behindCam, puttCam: puttCam, flyover: flyover, shotCams: shotCams, inTheWay: inTheWay, shadeAt: shadeAt, pick: pick,
-    noiseTexture: noiseTexture, grassTile: grassTile, sandTile: sandTile, leafTile: leafTile, cutoutMips: cutoutMips, tree: tree, CARD: CARD, SHAPE: SHAPE, painted: painted, make: make, work: work,
+    noiseTexture: noiseTexture, grassTile: grassTile, sandTile: sandTile, leafTile: leafTile, cutoutMips: cutoutMips, tree: tree, CARD: CARD, SHAPE: SHAPE, painted: painted, make: make, makeHole: makeHole, madeHole: madeHole, madeCams: madeCams, work: work,
     sees: sees, drawBall: drawBall, drawShot: drawShot, pacer: pacer, supported: supported, renderer: renderer, ready: ready };
 });

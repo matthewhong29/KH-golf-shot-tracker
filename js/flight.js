@@ -179,7 +179,7 @@
   }
   // Tilt (and zoom) a camera at a fixed spot and heading so every point fits, from the
   // lowest near the bottom to the highest near the top; null if they can't all fit.
-  function aim(x, y, z, yaw, points, w, h, minFov, maxFov, margin) {
+  function aim(x, y, z, yaw, points, w, h, minFov, maxFov, margin, wider) {
     var probe = camera(x, y, z, 0, 40 * DEG, w, h, yaw), lo = Infinity, hi = -Infinity;
     for (var i = 0; i < points.length; i++) {
       var v = toCam(probe, points[i].x, points[i].y, points[i].z);
@@ -190,15 +190,18 @@
     }
     var want = (hi - lo) / (1 - 2.4 * margin);
     if (want > maxFov) return null;
-    var cam = camera(x, y, z, (hi + lo) / 2, Math.max(want, minFov), w, h, yaw);
-    return points.every(function (p) { return inside(cam, p, margin); }) ? cam : null;
+    for (var fov = Math.max(want, minFov); ; fov = Math.min(maxFov, fov + 2 * DEG)) {
+      var cam = camera(x, y, z, (hi + lo) / 2, fov, w, h, yaw);
+      if (points.every(function (p) { return inside(cam, p, margin); })) return cam;
+      if (!wider || fov >= maxFov) return null;
+    }
   }
   // From the tee box: standing at the back of it, 8 yds behind the ball, at eye height
   // (a little over 6 ft; tee boxes sit a touch above the fairway), looking down the
   // target line the way the golfer sees the hole. Steps back if the shot won't fit.
   function fitTee(points, w, h) {
     var back = 8, cam = null;
-    for (var it = 0; it < 30 && !cam; it++) { cam = aim(-0.6, 2.4, -back, 0, points, w, h, 30 * DEG, 62 * DEG, 0.04); back *= 1.15; }
+    for (var it = 0; it < 30 && !cam; it++) { cam = aim(-0.6, 2.4, -back, 0, points, w, h, 30 * DEG, 62 * DEG, 0.04, true); back *= 1.15; }
     return cam || camera(-0.6, 2.4, -back, -8 * DEG, 62 * DEG, w, h, 0);
   }
   // From the side: well off to the right of the hole and square to it, tee on the left,
@@ -211,12 +214,12 @@
     for (var it = 0; it < 30 && !cam; it++) { cam = aim(dist, camH, (z0 + z1) / 2, -90 * DEG, points, w, h, 16 * DEG, 50 * DEG, 0.06); dist *= 1.1; }
     return cam || camera(dist, camH, (z0 + z1) / 2, -4 * DEG, 50 * DEG, w, h, -90 * DEG);
   }
-  // Above the green, tilted down steeply and centred on the points (where the ball
-  // finished and the green), so the result reads like a hole map.
-  function fitGreen(points, w, h) {
+  // Above the green, tilted down steeply (by `down`, 62° with none given) and centred on the points
+  // (where the ball finished and the green), so the result reads like a hole map.
+  function fitGreen(points, w, h, down) {
     var x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     points.forEach(function (p) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); });
-    var cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, pitch = -62 * DEG, vfov = 42 * DEG;
+    var cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, pitch = -(down || 62 * DEG), vfov = 42 * DEG;
     var hf = Math.atan(Math.tan(vfov / 2) * w / h);
     var d = Math.max(((z1 - z0) / 2 + 8) / Math.tan(vfov / 2), ((x1 - x0) / 2 + 8) / Math.tan(hf), 24);
     var cam = null;
@@ -531,17 +534,19 @@
     ctx.fill();
   }
   // White posts beside the fairway every 50 yds. Returns where their numbers go; those
-  // are drawn after the trees, so a tree never hides one.
+  // are drawn after the trees, so a tree never hides one. (c.under: on the right of the
+  // fairway with the numbers under them, clear of a low shot seen from that side.)
+  function markerAt(cam, c, d) { var x = (c.under ? 1 : -1) * (c.half + 2.5); return project(cam, x, c.gy ? c.gy(x, d) : 0, d); }
   function drawMarkers(ctx, cam, c) {
     var labels = [];
     c.markers.forEach(function (d) {
-      var b = project(cam, -c.half - 2.5, 0, d);
+      var b = markerAt(cam, c, d);
       if (!b || b.x < 30 || b.x > cam.w || b.y < 20 || b.y > cam.h) return;
       var len = Math.max(8, 1.2 * b.s);
       ctx.fillStyle = COL.post;
       ctx.fillRect(b.x - 1.5, b.y - len, 3, len);
       var ty = b.y - 1;
-      if (!labels.some(function (u) { return Math.abs(u.y - ty) < 18 && Math.abs(u.x - b.x) < 48; })) labels.push({ x: b.x - 5, y: ty, text: String(d) });
+      if (!labels.some(function (u) { return Math.abs(u.y - ty) < 18 && Math.abs(u.x - b.x) < 48; })) labels.push(c.under ? { x: b.x, y: b.y + 18, mid: true, text: String(d) } : { x: b.x - 5, y: ty, text: String(d) });
     });
     return labels;
   }
@@ -550,19 +555,19 @@
     if (!c || !c.markers) return [];
     ctx.font = FONT;
     return c.markers.map(function (d) {
-      var b = project(cam, -c.half - 2.5, 0, d);
+      var b = markerAt(cam, c, d);
       if (!b || b.x < 30 || b.x > cam.w || b.y < 20 || b.y > cam.h) return null;
       var w = Math.ceil(ctx.measureText(String(d)).width);
-      return { x: b.x - 5 - w, y: b.y - 16, w: w, h: 18 };
+      return c.under ? { x: b.x - w / 2, y: b.y + 3, w: w, h: 18 } : { x: b.x - 5 - w, y: b.y - 16, w: w, h: 18 };
     }).filter(Boolean);
   }
   function drawMarkerLabels(ctx, labels) {
     ctx.font = FONT;
-    ctx.textAlign = 'right';
     ctx.textBaseline = 'alphabetic';
     ctx.lineJoin = 'round';
     ctx.lineWidth = 3;
     labels.forEach(function (l) {
+      ctx.textAlign = l.mid ? 'center' : 'right';
       ctx.strokeStyle = 'rgba(0,0,0,0.55)';
       ctx.strokeText(l.text, l.x, l.y);
       ctx.fillStyle = '#ffffff';
@@ -632,10 +637,10 @@
   function yds(v) { return Math.round(v) + (Math.round(v) === 1 ? ' yd' : ' yds'); }
   // Where it finished, seen from above: the distance to the pin and where it landed.
   function drawResult(ctx, cam, tr, c, view) {
-    var rest = project(cam, tr.rest.x, 0, tr.rest.z);
+    var gy = tr.gy || function () { return 0; }, rest = project(cam, tr.rest.x, gy(tr.rest.x, tr.rest.z), tr.rest.z);
     if (!rest) return;
     if (view === 'overhead') {
-      var pin = project(cam, 0, 0, c.pin), d = toPin(tr, c);
+      var pin = project(cam, 0, gy(0, c.pin), c.pin), d = toPin(tr, c);
       var boxes = [], box = null;
       if (pin && d >= 1) {
         ctx.setLineDash([7, 6]);
@@ -644,7 +649,7 @@
         box = pill(ctx, cam, (rest.x + pin.x) / 2, Math.min(rest.y, pin.y) - 30, pinWords(tr, c, d));
       } else if (pin) box = pill(ctx, cam, rest.x, rest.y - 30, pinWords(tr, c, d));
       if (box) boxes.push(box);
-      var lq = project(cam, tr.land.x, 0, tr.land.z);
+      var lq = project(cam, tr.land.x, gy(tr.land.x, tr.land.z), tr.land.z);
       if (lq && Math.abs(tr.roll) >= 3) pill(ctx, cam, lq.x, Math.max(lq.y, rest.y) + 52, 'Landed at ' + yds(tr.carry), boxes);
       return;
     }
@@ -665,7 +670,7 @@
     if (p.phase === 'flight') return [Math.round(tr.along ? tr.along(t) : p.z) + ' yds · ' + Math.round((p.up == null ? p.y : p.up) * 3) + ' ft high'];
     if (p.phase === 'roll') return [Math.round(tr.carry) + ' carry · rolling'];
     var out = [Math.round(tr.carry) + ' carry · ' + Math.round(tr.total) + ' total'];
-    if (view === 'tee') out.push(pinWords(tr, c, toPin(tr, c)));
+    if (view === 'tee' || view === 'follow') out.push(pinWords(tr, c, toPin(tr, c)));
     if (view === 'game' && tr.apex * 3 >= 6) out.push('Peak ' + Math.round(tr.apex * 3) + ' ft');
     return out;
   }
@@ -686,10 +691,11 @@
     [[0, -4], [0, 46], [70, -4], [-70, -4]].some(function (o) { return pill(ctx, cam, q.x + o[0], q.y + o[1], text, avoid); });
   }
   var VIEWS = ['tee', 'side', 'green'];
-  // One frame. o: { cam, view: 'tee' | 'side' | 'green', course, bg (the course already
-  // drawn for this camera, or null), past: [trajectories], cur: trajectory, t: seconds
-  // into it, hud: false to leave out the corner readout, shot: another way of drawing the shot
-  // (GolfScene.drawShot, over the 3D course) }
+  // One frame. o: { cam, view: 'tee' | 'side' | 'green' (or 'follow', in 3D), course, bg (the course
+  // already drawn for this camera, or null), past: [trajectories], cur: trajectory, t: seconds
+  // into it, hud: false to leave out the corner readout, shot: another way of drawing a shot
+  // (GolfScene.drawShot, over the 3D course), marks: the yardages down the fairway too, for a bg
+  // without them }
   function drawFrame(ctx, o) {
     var was = pillLook;
     pillLook = o.view === 'game' ? null : REPLAY_PILL;
@@ -699,7 +705,8 @@
     var cam = o.cam, t = o.t || 0, tr = o.cur;
     if (o.bg) ctx.drawImage(o.bg, 0, 0, cam.w, cam.h);
     else drawCourse(ctx, cam, o.course);
-    (o.past || []).forEach(function (p) { drawShot(ctx, cam, p, p.duration, true); });
+    if (o.marks) drawMarkerLabels(ctx, drawMarkers(ctx, cam, o.course));
+    (o.past || []).forEach(function (p) { (o.shot || drawShot)(ctx, cam, p, p.duration, true); });
     if (!tr) return;
     (o.shot || drawShot)(ctx, cam, tr, t, false);
     var done = t >= tr.duration, hud = [];

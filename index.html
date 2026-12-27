@@ -274,6 +274,11 @@ table{border-collapse:collapse;font-variant-numeric:tabular-nums}
 .rp-views button{flex:1 1 0;min-width:0;padding:8px 6px}
 .rp-stage{position:relative;border-radius:18px;overflow:hidden;background:#76aee0;box-shadow:inset 0 0 0 1px rgba(0,0,0,.08),0 18px 36px -24px rgba(16,24,40,.6)}
 .rp-canvas{display:block;width:100%}
+.rp-wait{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);margin:0;padding:6px 16px;border-radius:999px;background:rgba(255,255,255,.95);color:var(--ink);font-size:1rem;font-weight:650;white-space:nowrap}
+.rp-wait[hidden]{display:none}
+.replay.d3 .rp-views button{flex:1 1 auto}
+@media (max-width:359px){.seg.rp-views{gap:2px;padding:3px}.replay.d3 .rp-views button{padding:8px 3px;white-space:nowrap}}
+@media (max-width:639px){.replay.d3 .rp-stage{margin:0 calc(-1*var(--pad-x));border-radius:0;box-shadow:none}}
 .rp-big{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:78px;height:78px;border-radius:50%;border:3px solid rgba(255,255,255,.95);background:rgba(10,56,37,.82);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 0 0 6px rgba(255,255,255,.14),0 14px 30px -10px rgba(0,0,0,.65);transition:transform .15s}
 @media (hover:hover){.rp-big:hover{transform:translate(-50%,-50%) scale(1.05)}}
 .rp-big .ico{width:34px;height:34px;margin-left:5px}
@@ -1920,8 +1925,8 @@ body.fv-on .toast{bottom:auto;top:calc(76px + env(safe-area-inset-top))}
 <script src="js/plan.js?v=3e1c04e4"></script>
 <script src="js/drillart.js?v=3969f498"></script>
 <script src="js/review.js?v=c7bf5c85"></script>
-<script src="js/flight.js?v=f96bb528"></script>
-<script src="js/scene.js?v=ed114e49"></script>
+<script src="js/flight.js?v=1beff0b6"></script>
+<script src="js/scene.js?v=c759ad18"></script>
 <script src="js/courses.js?v=e021f882"></script>
 <script src="js/game.js?v=72f7a114"></script>
 <script src="js/book.js?v=3ab53c03"></script>
@@ -1933,6 +1938,6 @@ body.fv-on .toast{bottom:auto;top:calc(76px + env(safe-area-inset-top))}
 <script src="js/live.js?v=aa9bcfe3"></script>
 <script src="js/photo-net.js?v=9256c559"></script>
 <script src="js/photo.js?v=ccec2fee"></script>
-<script src="js/app.js?v=9ff5f1fc"></script>
+<script src="js/app.js?v=918a56a7"></script>
 </body>
 </html>

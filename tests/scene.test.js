@@ -11,6 +11,7 @@ const FL = require('../js/flight.js');
 const GM = require('../js/game.js');
 const CO = require('../js/courses.js');
 const CC = require('../js/club.js');
+const C = require('../js/core.js');
 
 const near = (got, want, by, label) => ok(Math.abs(got - want) <= by, `${label}: ${got}, not within ${by} of ${want}`);
 const all = (list, f, label) => { const bad = list.filter((x) => !f(x)); ok(!bad.length, `${label}${bad.length ? ': not ' + JSON.stringify(bad.slice(0, 4)) : ''}`); };
@@ -132,6 +133,7 @@ section('3D: a shot over the real ground');
   const pool = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'dad_golf_data.json'), 'utf8')).sessions.filter((s) => (s.date || '') <= '2026-11-25').flatMap((s) => s.shots || []);
   const shots = [['PW', 85], ['7i', 118], ['5w', 155], ['Driver', 170]].map(([club, yds]) => pool.filter((s) => s.club === club && s.carry_yds && s.apex_ft > 15).sort((a, b) => Math.abs(a.carry_yds - yds) - Math.abs(b.carry_yds - yds))[0]).filter(Boolean);
   shots.push(Object.assign({}, shots[1], { id: 'slice', curve_ft: 90, offline_ft: 110 }), Object.assign({}, shots[1], { id: 'hook', curve_ft: -80, offline_ft: -120 }));
+  shots.push({ id: 'topped', club: '5hy', carry_yds: 18, total_yds: 84, ball_speed_mph: 74, launch_deg: 4, apex_ft: 3, landing_deg: 6, curve_ft: -2, offline_ft: -36 });   // (runs on long after it lands)
   const bad = [], cams = [], cuts = [], late = [];
   let n = 0;
   course.holes.forEach((h) => {
@@ -160,6 +162,72 @@ section('3D: a shot over the real ground');
   ok(n > 80 && !bad.length, `${n} shots on Harding Park’s holes leave the ground they’re hit from, land and roll on it, and never go under it${bad.length ? ' (not ' + bad.slice(0, 5).join('; ') + ')' : ''}`);
   ok(!cams.length, `their cameras (${n * 3}) start from the view he aimed on, stay over the ground and keep the ball in the picture${cams.length ? ` (${cams.length} don’t: ${cams.slice(0, 6).join('; ')})` : ''}`);
   ok(cuts.some((c) => c < Infinity) && Math.min(...late) > 0.35, `a shot up long enough cuts to where it comes down, with time left to see it land (${Math.min(...late).toFixed(2)} s at least)`);
+}
+
+section('3D: the replay’s made-up hole');
+{
+  // every shot any of them has hit, laid out club by club as the page does it (rpClub)
+  const KP = FL.keyPoints, clubs = [];
+  ['dad', 'matthew', 'brother'].forEach((pid) => {
+    const d = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', pid + '_golf_data.json'), 'utf8')), by = {};
+    d.sessions.forEach((s) => C.sessionShots(s).forEach((x) => { if (x.club && x.carry_yds > 0) (by[x.club] = by[x.club] || []).push(x); }));
+    Object.keys(by).forEach((club) => {
+      const win = C.launchWindow(club, d.equipment), trs = by[club].map((s) => FL.trajectory(s, { kind: C.clubKind(club), club, launch: win ? (win[0] + win[1]) / 2 : null })).filter(Boolean);
+      const pin = Math.round(trs.map((t) => t.rest.z).sort((a, b) => a - b)[Math.floor(trs.length / 2)]), pts = trs.flatMap(KP);
+      const spec = { pin, far: Math.ceil(Math.max(pin + 15, ...pts.map((p) => p.z)) / 10) * 10, left: Math.ceil(Math.max(0, ...pts.map((p) => -p.x)) / 6) * 6, right: Math.ceil(Math.max(0, ...pts.map((p) => p.x)) / 6) * 6, seed: pin * 131 + club.length };
+      clubs.push({ id: `${pid} ${club}`, pin, trs, spec, must: [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: pin + 15 }, { x: -13, y: 0, z: pin }, { x: 13, y: 0, z: pin }, { x: 0, y: 2.4, z: pin }].concat(pts) });
+    });
+  });
+  const bad = [], cams = [], lost = [], turns = [];
+  let n = 0, stood = 0;
+  clubs.forEach((c) => {
+    const W = SC.madeHole(c.spec), yAt = W.maps.yAt, sun = W.hv.sun, on = c.trs.map((t) => SC.onGround(FL.place(t, 0, 0, 0), yAt, sun));
+    // the ground under his shots is as good as level, and clear of trees; the pin's on the green, the tee on the tee box
+    const kinds = (x, z) => { const g = W.maps, q = (Math.round((z - g.z0) / g.step) * g.nx + Math.round((x - g.x0) / g.step)) * 4; return Array.from(W.maps.m1.slice(q, q + 4)); };
+    if (!(kinds(0, c.pin)[1] > 200 && kinds(0, c.pin + 40)[1] < 40)) bad.push(c.id + ' no green round the pin ' + kinds(0, c.pin));
+    on.forEach((t) => KP(t).forEach((p) => {
+      if (p.z > 17 && p.z < c.pin + 14 && Math.abs(yAt(p.x, p.z)) > 0.45 && kinds(p.x, p.z)[2] < 100) bad.push(`${c.id} ground ${yAt(p.x, p.z).toFixed(2)} at ${Math.round(p.x)}, ${Math.round(p.z)}`);
+      if (p.z < c.pin + 28 && W.trees.some((k) => dist(k, p) < 3)) bad.push(`${c.id} a tree at ${Math.round(p.x)}, ${Math.round(p.z)}`);
+    }));
+    [[356, 320], [980, 540], [286, 257]].forEach(([w, h]) => {
+      const m = SC.madeCams(W, c.must, w, h), usual = new Map();
+      const near = [{ x: -20, y: 0, z: c.pin - 22 }, { x: 20, y: 0, z: c.pin - 22 }, { x: -20, y: 0, z: c.pin + 22 }, { x: 20, y: 0, z: c.pin + 22 }], over = m.overGreen(near);
+      if (!near.every((p) => FL.inside(over, p, 0.02))) cams.push(`${c.id} ${w}x${h} the green`);
+      on.forEach((t, k) => {
+        const tee = m.tee(t);
+        usual.set(tee, (usual.get(tee) || 0) + 1);
+        if (!t.samples.every((p) => FL.inside(tee, p, 0.01))) cams.push(`${c.id} ${w}x${h} shot ${k + 1} from the tee`);
+        if (!t.samples.every((p) => FL.inside(m.side, p, 0.01))) cams.push(`${c.id} ${w}x${h} shot ${k + 1} from the side`);
+        // after the ball: always in the picture, and at the end clear of the readout in the corner; never a whip round
+        const f = SC.shotCams(t, w, h, { pin: { x: 0, z: c.pin } });
+        let was = null, quick = 0;
+        for (let s = 0; s <= t.duration; s += 1 / 15) {
+          const cam = f.at(s), p = t.at(s);
+          if (!FL.inside(cam, p, 0.02) || cam.y < yAt(cam.x, cam.z) + 0.9) { lost.push(`${c.id} ${w}x${h} shot ${k + 1} at ${s.toFixed(1)} s`); break; }
+          if (was && !(s >= f.cut && s - 1 / 15 < f.cut)) quick = Math.max(quick, Math.hypot(Math.atan2(Math.sin(cam.yaw - was.yaw), Math.cos(cam.yaw - was.yaw)), cam.pitch - was.pitch) * 15 * 180 / Math.PI);
+          was = cam;
+        }
+        const end = f.at(t.duration), q = FL.project(end, t.rest.x, t.rest.y, t.rest.z);
+        if (!q || (q.x < 0.64 * w && q.y < (w < 600 ? 0.3 : 0.18) * h)) lost.push(`${c.id} ${w}x${h} shot ${k + 1} ends under the readout`);
+        turns.push(quick);
+        n++;
+      });
+      stood += Math.max(...usual.values());
+    });
+  });
+  ok(clubs.length > 20 && !bad.length, `${clubs.length} clubs’ holes: level and clear where the shots go (but for the bunkers), a green round the pin${bad.length ? ` (not ${bad.slice(0, 5).join('; ')})` : ''}`);
+  ok(!cams.length, `every shot fits the picture from the tee and from the side, and the green from above it (${n} looked at)${cams.length ? ` (${cams.length} don’t: ${cams.slice(0, 6).join('; ')})` : ''}`);
+  ok(stood / n > 0.97, `the camera on the tee stays put for all but a wild shot (${(100 * stood / n).toFixed(1)}%)`);
+  ok(!lost.length, `the camera after the ball never loses it, topped or shanked, or leaves it under the readout${lost.length ? ` (${lost.length} do: ${lost.slice(0, 6).join('; ')})` : ''}`);
+  ok(Math.max(...turns) < 95, `and never whips round (${Math.round(Math.max(...turns))}° a second at most)`);
+  // the same hole every time, and the same one from the worker that makes it
+  const spec = clubs[0].spec, A = SC.madeHole(spec), was = global.self, sent = {};
+  global.self = { postMessage: (out, send) => { sent.out = out; sent.send = send; } };
+  SC.work({ data: { made: spec, paints: ['noise'] } });
+  if (was === undefined) delete global.self; else global.self = was;
+  const B = sent.out.W, same = (x, y) => Buffer.from(x.buffer).equals(Buffer.from(y.buffer));
+  ok(B.key === A.key && !B.maps.yAt && same(A.maps.h, B.maps.h) && same(A.maps.m1, B.maps.m1) && JSON.stringify(A.trees) === JSON.stringify(B.trees) && sent.out.paints.noise && sent.send.length >= 5, `the worker makes the same hole (${A.trees.length} trees)`);
+  ok(SC.madeHole(Object.assign({}, spec, { seed: 9 })).key !== A.key, 'and another club’s is another hole');
 }
 
 section('3D: what’s seen, and the shade');
