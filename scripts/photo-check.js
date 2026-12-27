@@ -12,6 +12,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const C = require('../js/core.js');
+const HUB = require('./hub.js'), { until, FILES } = HUB;
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`;
 const OUT = process.argv[2] || '';
@@ -19,34 +20,13 @@ const FIX = path.join(ROOT, 'tests', 'fixtures');
 const SHOTS = JSON.parse(fs.readFileSync(path.join(FIX, 'range-screen.json'), 'utf8')).shots;
 const PHOTOS = [1, 2].map((n) => path.join(FIX, `range-screen-${n}.png`));
 const KEYS = ['time', 'club', 'carry_yds', 'total_yds', 'ball_speed_mph', 'launch_deg', 'apex_ft', 'landing_deg', 'curve_ft', 'offline_ft'];
-const FILES = { dad: 'data/dad_golf_data.json', brother: 'data/brother_golf_data.json', matthew: 'data/matthew_golf_data.json' };
 const DAY = '2026-12-20', ID = `${DAY}-toptracer`;
 let bad = 0, good = 0;
 function ok(cond, msg, more) { if (cond) good++; else { bad++; console.error(`  ✗ ${msg}${more === undefined ? '' : `: ${JSON.stringify(more).slice(0, 400)}`}`); } }
 const line = (s) => KEYS.map((k) => s[k]).join(' ');
 
-// A pretend GitHub: the players' files, their versions, and a switch for each way it can fail.
-function hub() {
-  const h = { files: {}, puts: [], down: false, conflicts: 0 };
-  Object.values(FILES).forEach((f) => { h.files[f] = { text: fs.readFileSync(path.join(ROOT, f), 'utf8'), sha: 's0' }; });
-  h.file = (pid) => JSON.parse(h.files[FILES[pid]].text);
-  h.session = (pid) => h.file(pid).sessions.find((s) => s.id === ID);
-  h.route = async (r) => {
-    const q = r.request(), m = /contents\/(data\/[\w.]+)/.exec(q.url());
-    if (h.down) return r.abort('internetdisconnected');
-    if (!m) return r.fulfill({ json: /contents\/data\?/.test(q.url()) ? Object.keys(h.files).map((f) => ({ path: f, name: path.basename(f), sha: h.files[f].sha })) : {} });
-    const f = h.files[m[1]];
-    if (!f) return r.fulfill({ status: 404, json: {} });
-    if (q.method() !== 'PUT') return r.fulfill({ json: { content: Buffer.from(f.text).toString('base64'), encoding: 'base64', sha: f.sha } });
-    const body = q.postDataJSON();
-    if (h.conflicts) { h.conflicts--; h.meanwhile(f); f.sha = 'other' + h.conflicts; return r.fulfill({ status: 409, json: { message: 'does not match' } }); }
-    if (body.sha !== f.sha) return r.fulfill({ status: 409, json: { message: 'does not match' } });
-    f.text = Buffer.from(body.content, 'base64').toString('utf8'); f.sha = 's' + (h.puts.length + 1);
-    h.puts.push({ file: m[1], message: body.message });
-    return r.fulfill({ json: { content: { sha: f.sha } } });
-  };
-  return h;
-}
+// The pretend GitHub (hub.js), and the session these photos are for.
+function hub() { const h = HUB.hub(); h.session = (pid) => h.file(pid).sessions.find((s) => s.id === ID); return h; }
 // A phone: its own storage, looking at this pretend GitHub (and the site's files as they stand there).
 // at: what its clock says; trip: the range plan he's in the middle of.
 async function phone(browser, h, { player = 'dad', key = true, width = 390, at = '', trip = null } = {}) {
@@ -57,7 +37,7 @@ async function phone(browser, h, { player = 'dad', key = true, width = 390, at =
   p.on('dialog', (d) => d.accept());
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|ytimg/, (r) => r.abort());
   await ctx.route(/api\.github\.com/, h.route);
-  await ctx.route(new RegExp(`localhost:${PORT}/data/\\w+_golf_data\\.json`), (r) => (h.down ? r.abort() : r.fulfill({ contentType: 'application/json', body: h.files['data/' + /(\w+_golf_data\.json)/.exec(r.request().url())[1]].text })));
+  await ctx.route(new RegExp(`localhost:${PORT}/data/\\w+_golf_data\\.json`), h.site);
   if (key) await ctx.addInitScript(() => localStorage.setItem('golfTracker.v3.githubToken', 'test-key-not-real')); // not a key: the pretend GitHub takes anything
   if (at) await p.clock.install({ time: new Date(at) });
   if (trip) await ctx.addInitScript(([k, v]) => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem(k, v); } }, [`golfTracker.v3.${player}.trip`, JSON.stringify(trip)]);
@@ -75,7 +55,6 @@ async function answer(p) {
   await p.click('.pic-other [data-side="L"]');
   await p.click('.pic-other [data-action="pic-typed"]');
 }
-async function until(fn, ms = 6000) { for (const t0 = Date.now(); Date.now() - t0 < ms; await new Promise((r) => setTimeout(r, 50))) if (await fn()) return true; return false; }
 // A made-up photo as a phone would send it: a JPEG with the time it was taken in it. wide: how much
 // of it, from the left, is in the picture.
 async function jpeg(p, file, taken, wide = 1) {

@@ -223,5 +223,5 @@ section('photos on the page');
   ok(/js\/photo-net\.js\?/.test(html) && html.indexOf('js/photo-net.js') < html.indexOf('js/photo.js') && html.indexOf('js/photo.js') < html.indexOf('js/app.js'), 'the reader loads before the page’s script');
   const sync = (app.match(/async function syncSessions\(loud\) \{[\s\S]*?\n {2}\}/) || [''])[0];
   ok(/if \(!ghReady\(\) \|\| ghBusy\) return;/.test(sync) && /C\.putSessions\(obj, sent\)/.test(sync) && /attempt < 3/.test(sync) && /409/.test(sync), 'a session goes up on its own turn, from the file’s latest copy, and tries again when another phone got in first');
-  ok(/if \(!box\.puts\.length && !box\.dels\.length\) \{ syncSessions\(false\); return; \}/.test(app) && /if \(ghBusy && pendingGoals\(\)\)/.test(app), 'rounds hand on to sessions, and the goals card only says it’s saving when goals are');
+  ok(/if \(!box\.puts\.length && !box\.dels\.length\) \{ if \(mine\) syncSessions\(false\); return; \}/.test(app) && /if \(ghBusy && pendingGoals\(\)\)/.test(app), 'rounds hand on to sessions, and the goals card only says it’s saving when goals are');
 }

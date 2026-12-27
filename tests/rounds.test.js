@@ -321,7 +321,7 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
       c.name + ': the card’s handicap row, every number from 1 to 18 once, odd on the front and even on the back');
   });
   const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'app.js'), 'utf8');
-  ok(/BK\.courseHoles\(course, tee, s\.rounds, want\)/.test(app) && B.courseHoles(require('../js/courses.js').get('harding-park'), 'white', [])[0].hcp === 13 && /rating: rate\.rating, slope: rate\.slope/.test(app), 'a round on a listed course starts with its handicap row, and with the rating and slope from the setup');
+  ok(/BK\.courseHoles\(course, tee, past, want\)/.test(app) && B.courseHoles(require('../js/courses.js').get('harding-park'), 'white', [])[0].hcp === 13 && /rating: o\.rate\.rating, slope: o\.rate\.slope/.test(app), 'a round on a listed course starts with its handicap row, and with the rating and slope from the setup');
 }
 
 // ----- The courses' ratings: the USGA's numbers on the course list, and each nine's own -----
@@ -401,7 +401,7 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
 
   // the page: a round starts with the nines when its numbers are the course list's, and its card keeps them in step
   const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'app.js'), 'utf8');
-  ok(/const card = course && rate\.rating !== null \? bkCardRate\(course\.id, tee, rate\.rating, rate\.slope\) : null;/.test(app) && /rating: rate\.rating, slope: rate\.slope, nines: card \? card\.nines : null/.test(app),
+  ok(/const card = rate && course && rate\.rating !== null \? bkCardRate\(course\.id, tee, rate\.rating, rate\.slope\) : null;/.test(app) && /Object\.assign\(\{ nines: card \? card\.nines : null \}, rate\)/.test(app) && /slope: o\.rate\.slope, nines: o\.rate\.nines/.test(app),
     'a round on a listed course starts with each nine’s own numbers when its rating and slope are the course list’s');
   ok(/delete r\.rating; delete r\.slope; delete r\.nines;/.test(app) && /if \(card && card\.nines\) r\.nines = card\.nines; else if \(!same\) delete r\.nines;/.test(app),
     'changed on its card: the nines follow the rating and slope (taken off with them, kept when they’re saved again as they were)');
@@ -477,7 +477,7 @@ section('Rounds: review fixes (the index’s caps, paired nines, saved rounds, G
   eq(B.cleanRound({ v: 2, id: 'r', date: '2026-12-01', cards: [], idx: 3, done: true, reopened: true, wx: { wind: 'strong', rain: null }, note: 'windy', _tmp: 1 }),
     { v: 2, id: 'r', date: '2026-12-01', cards: [], wx: { wind: 'strong' }, note: 'windy' }, 'a field added later survives a save (not just the ones listed)');
   const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'app.js'), 'utf8');
-  ok(/if \(ui\.book\.setup\) \{ bkGpsStop\(\);/.test(app) && /if \(r\) \{ bkGpsStop\(\); el\.innerHTML = bkSummaryHtml\(r\)/.test(app), 'GPS stops on the setup and on a round’s card, not just off the tab');
+  ok(/if \(ui\.book\.setup\) \{ bkGpsStop\(\);/.test(app) && /if \(r\) \{ ui\.book\.as = null; bkGpsStop\(\); el\.innerHTML = bkSummaryHtml\(r\)/.test(app) && /if \(F\) \{ bkGpsStop\(\); el\.innerHTML = bkFamHtml\(F/.test(app), 'GPS stops on the setup and on a round’s card (his or everyone’s), not just off the tab');
   ok(/function bkGpsFresh\(\) \{ const f = bkG\.fix; return f && Date\.now\(\) - f\.at <= BK_GPS_STALE \? f : null; \}/.test(app)
     && (app.match(/bkGpsFresh\(\)/g) || []).length >= 5 && !/BK_GPS_ROUGH/.test(app), 'the yards, a mark and a measured shot use only a fresh fix (under 10 s old)');
   ok(/'bk-gps-save'\(b\) \{[\s\S]{0,300}if \(!f \|\| f\.acc > BK_GPS_GOOD\)/.test(app), 'a measured shot needs a close fix, as a mark does');
@@ -531,6 +531,153 @@ section('Rounds: review fixes (the index’s caps, paired nines, saved rounds, G
   const w = [], bad = Object.assign({}, nr, { cards: [Object.assign({}, nr.cards[0], { fix: ['length'] })] });
   eq([B.check(nr, w), w, B.check(bad).length, B.cleanRound(nr).cards[8].fix], [[], [], 1, ['par', 'hcp']], 'the data file keeps them, and the check knows them');
   const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'app.js'), 'utf8');
-  ok(/COURSES\.list\.concat\(COURSES\.cards\)/.test(app) && /holes = BK\.courseHoles\(course, tee, s\.rounds, want\);/.test(app) && (app.match(/bkFixed\(c, r\)/g) || []).length >= 4,
+  ok(/COURSES\.list\.concat\(COURSES\.cards\)/.test(app) && /holes: course \? BK\.courseHoles\(course, tee, past, want\) : typed/.test(app) && (app.match(/'bk-(?:par|hyds|hhcp)'\([a-z]+\) \{[^\n]*bkHoleFact\(/g) || []).length === 3 && /function bkHoleFact\([\s\S]{0,400}bkFixed\(c, x\.r\)/.test(app),
     'the setup lists both kinds of course, and a change to a hole’s par, yardage or handicap is remembered');
+}
+
+// ----- One phone keeping everyone's cards -----
+section('Rounds: a score said outright (one phone keeping everyone’s cards)');
+{
+  const P = B.holeParts, card = (o) => hole(Object.assign({ yds: 380 }, o));
+  const said = (c, score, putts) => [B.setScore(c, score), putts === undefined ? null : B.setPutts(c, putts)];
+  const tot = (c) => { const p = P(c); return [p.score, p.parts.tee, p.parts.approach, p.parts.short, p.parts.putting, p.unsaid]; };
+
+  // two taps: the score, then the putts
+  const c = card();
+  eq([said(c, 6), B.scoreOf(c), P(c).done], [[true, null], 6, false], 'a score without its putts isn’t a finished hole');
+  B.setPutts(c, 2);
+  eq([P(c).done, tot(c), P(c).bare, P(c).gir], [true, [6, 0, 0, 0, 0, 2], true, false], 'a 6 with two putts: two strokes to the green nobody marked, put down to no part of the game');
+  B.setPutts(c, 3);
+  eq(tot(c), [6, 0, 0, 0, 1, 1], 'three putts: the score stays, one of the strokes over par was the putter');
+  B.setPutts(c, 3);
+  eq([c.putts, B.scoreOf(c), P(c).done], [null, 6, false], 'the same putts again come off, and the score waits for them');
+  eq([P(card({ par: 4, score: 4, putts: 2 })).gir, P(card({ par: 4, score: 5, putts: 2 })).gir, P(card({ par: 4, score: 5, putts: 3 })).gir, P(card({ par: 5, score: 4, putts: 1 })).gir], [true, false, true, true], 'greens in regulation come from the score and the putts');
+
+  // marking the shots after: each one explains a stroke, and the score stays what he said
+  const m = card(); said(m, 6, 2);
+  m.tee = { to: 'left' };
+  eq(tot(m), [6, 0, 0, 0, 0, 2], 'a drive in the rough costs nothing by itself: still two not marked');
+  B.setGreen(m, 'short', 0, -1.4); B.settle(m);
+  eq([m.chips, tot(m)], [1, [6, 0, 1, 0, 0, 1]], 'a missed green and its chip explain one');
+  m.chips = 2; m.set = { chips: 1 }; B.settle(m);
+  eq([tot(m), m.score], [[6, 0, 1, 1, 0, 0], 6], 'a second chip explains the other');
+  m.chips = 3; B.settle(m);
+  eq([tot(m), m.score], [[7, 0, 1, 2, 0, 0], null], 'a third is one more than he said: his marks are right, and it’s a 7');
+
+  // + and − on his own page
+  const s = card(); said(s, 6, 2);
+  B.stepScore(s, -1);
+  eq([tot(s), s.score, s.extra | 0], [[5, 0, 0, 0, 0, 1], 5, 0], '− takes a stroke nobody marked first');
+  B.stepScore(s, 1); B.settle(s);
+  eq([B.scoreOf(s), s.extra, B.unsaid(s)], [6, 1, 1], '+ is a full shot he adds');
+  B.stepScore(s, -1); B.stepScore(s, -1); B.stepScore(s, -1); B.settle(s);
+  eq([B.scoreOf(s), s.extra], [3, -1], 'and down to a green reached in one');
+  B.stepScore(s, -1); B.settle(s);
+  eq(B.scoreOf(s), 3, 'but no further');
+
+  // a score with no room for the marks
+  const o = card({ tee: { to: 'right', pen: 'ob', re: 1 }, pen: 1, extra: 1 });
+  eq([B.leastScore(o), B.setScore(o, 2), B.scoreOf(o), B.setScore(o, 3), o.score], [3, false, null, true, 3], 'out of bounds and played again is three strokes at least, so it can’t be a 2');
+  const k = card({ chips: 2, set: { chips: 1 } });
+  eq([B.setScore(k, 2), B.setScore(k, 3), B.setPutts(k, 1), B.setPutts(k, 0)], [false, true, false, true], 'his two chips leave a 3 no room for a putt');
+  const f = card(); B.setGreen(f, 'left', -1.4, 0);
+  eq([f.chips, B.setScore(f, 4), B.setPutts(f, 2), f.chips, tot(f)], [1, true, true, 0, [4, 0, 0, 0, 0, 0]], 'a missed green, a 4 and two putts: putted from the fringe, so the chip the page added goes');
+  const f2 = card(); said(f2, 4, 2); B.setGreen(f2, 'left', -1.4, 0); B.settle(f2);
+  eq([f2.chips, f2.score, B.scoreOf(f2)], [0, 4, 4], 'the same the other way round: the score has no room for a chip');
+
+  // a par 5 in two
+  const five = card({ par: 5 }); said(five, 5, 3);
+  eq([five.extra, tot(five)], [-1, [5, 0, 0, 0, 1, -1]], 'a par 5 in 5 with three putts was reached in two: one back before the green, one lost on it');
+  B.setPutts(five, 2);
+  eq([five.extra | 0, tot(five)], [0, [5, 0, 0, 0, 0, 0]], 'and with two putts, in three');
+  // taking it back
+  const x = card({ tee: { to: 'left', yds: 210 }, note: 'into the wind' }); said(x, 7, 2); B.stepScore(x, 1); B.clearScore(x);
+  eq([B.scoreOf(x), x.putts, x.extra | 0, x.tee, x.note], [null, null, 0, { to: 'left', yds: 210 }, 'into the wind'], 'the score comes off with its putts; the drive and the note stay');
+  // a hole-out, and more putts than it leaves room for
+  const h = card(); said(h, 3, 0);
+  eq([P(h).done, tot(h)], [true, [3, 0, 0, 0, 0, -1]], 'a 3 with no putts');
+  eq([B.setScore(h, 5), B.setPutts(h, 4), B.setPutts(h, 5), B.setScore(h, 3), h.putts, h.first], [true, true, false, true, null, null], 'a lower score than the putts leave room for asks for them again');
+  // changing the par keeps the score he said
+  const pr = card(); said(pr, 5, 2); B.setPar(pr, 5);
+  eq([B.scoreOf(pr), tot(pr)], [5, [5, 0, 0, 0, 0, 0]], 'par 4 to par 5: still a 5');
+  const pr2 = card(); said(pr2, 4, 2); B.setPar(pr2, 5); B.settle(pr2);
+  eq([B.scoreOf(pr2), P(pr2).over], [4, -1], 'and a 4 is a birdie');
+
+  // the approach's yardage can't be known with strokes nobody marked
+  const y = card({ yds: 400, tee: { to: 'fairway', yds: 230 } });
+  eq([B.appYds(y), (said(y, 6, 2), B.appYds(y)), (B.setScore(y, 4), B.appYds(y))], [170, null, 170], 'the approach’s yardage is blank while strokes are unexplained');
+}
+
+// Whatever is tapped, in any order: the parts and the strokes nobody marked add up to the score.
+{
+  let seed = 7;
+  const rand = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 2147483648 * n); };
+  const sides = Object.keys(B.SIDE_AT);
+  let holes = 0, wrong = [], lost = 0;
+  for (let t = 0; t < 4000; t++) {
+    const c = hole({ par: 3 + rand(3), yds: 400 }), log = [];
+    for (let i = 0; i < 12; i++) {
+      const before = B.scoreOf(c), had = typeof c.score === 'number', a = rand(11), v = rand(9);
+      if (a === 0) { const ok1 = B.setScore(c, v + 1); if (ok1 && B.scoreOf(c) !== v + 1) wrong.push([log, 'setScore']); }
+      else if (a === 1) { const sc = B.scoreOf(c); if (B.setPutts(c, v % 5) && B.scoreOf(c) !== sc) wrong.push([log, 'setPutts']); }
+      else if (a === 2) B.clearScore(c);
+      else {
+        if (a === 3) B.stepScore(c, rand(2) ? 1 : -1);
+        else if (a === 4) B.setGreen(c, rand(3) ? sides[rand(sides.length)] : 'green', 0.5, 0.5);
+        else if (a === 5 && c.par > 3) B.setTeePen(c, ['water', 'ob', 'lost'][rand(3)]);
+        else if (a === 6) { c.chips = rand(4); c.set = Object.assign({}, c.set, { chips: 1 }); }
+        else if (a === 7) { c.sand = rand(3); c.set = Object.assign({}, c.set, { sand: 1 }); }
+        else if (a === 8) c.pen = Math.max(B.teePen(c), rand(4));
+        else if (a === 9 && c.par === 5) B.setSec(c, { go: rand(2) === 0 });
+        else if (a === 10) c.putts = rand(5);
+        B.settle(c);
+        // his own page: a score he said never drops by itself, but − takes a stroke off
+        if (a !== 3 && had && c.putts != null && before != null && B.scoreOf(c) < before) lost++;
+      }
+      log.push([a, v]);
+      const p = B.holeParts(c);
+      if (!p.done) continue;
+      holes++;
+      const sum = p.parts.tee + p.parts.approach + p.parts.short + p.parts.putting + p.unsaid;
+      if (sum !== p.score - c.par || p.unsaid !== Math.round(p.unsaid) || (!p.bare && p.unsaid < 0) || c.chips < 0 || c.sand < 0 || (c.extra | 0) < 3 - c.par || p.score < 1) wrong.push([c, p, log]);
+    }
+  }
+  eq([holes > 10000, wrong.slice(0, 2), lost], [true, [], 0], `${holes} holes marked at random: every stroke is accounted for once, and no score he said drops by itself`);
+}
+
+section('Rounds: everyone’s cards for one round');
+{
+  const g = B.newGroup('2026-12-27', 'ab12'), GC = require('../js/courses.js'), SP = GC.card('sharp-park');
+  eq([g, B.okGroup(g), B.okGroup(B.newGroup('2026-12-27')), B.okGroup('g-1'), B.okGroup(null)], ['g-20261227-ab12', true, true, false, false], 'a round played together has an id of its own');
+  const mk = (tee, scores, o) => { const r = B.newRound(Object.assign({ date: '2026-12-27', course: 'sharp-park', name: 'Sharp Park', tee, teeName: tee, group: g, holes: B.courseHoles(SP, tee, [], (n) => n <= 9) }, o)); scores.forEach(([sc, p], i) => { if (sc) { B.setScore(r.cards[i], sc); if (p != null) B.setPutts(r.cards[i], p); } }); return r; };
+  const dad = mk('white', [[5, 2], [4, 2], [6, 3]]), son = mk('red', [[4, 1], [7, 2], [5, null]]), gone = mk('white', [], { group: 'g-20261226-zzzz' });
+  const F = B.together(g, [{ id: 'dad', name: 'Dad', rounds: [gone, dad] }, { id: 'matthew', name: 'M2', rounds: [gone] }, { id: 'brother', name: 'M3', rounds: [son] }]);
+  eq([F.name, F.date, F.holes.length, F.holes[0], F.cards.map((x) => [x.name, x.holes, x.score, x.over, x.putts, x.scores])],
+    ['Sharp Park', '2026-12-27', 9, { n: 1, par: SP.holes[0].par, hcp: SP.holes[0].hcp }, [['Dad', 3, 15, 15 - SP.holes.slice(0, 3).reduce((t, h) => t + h.par, 0), 7, { 1: 5, 2: 4, 3: 6 }], ['M3', 2, 11, 11 - SP.holes.slice(0, 2).reduce((t, h) => t + h.par, 0), 3, { 1: 4, 2: 7 }]]],
+    'side by side: only who played, only the holes finished (a score still waiting for its putts isn’t)');
+  eq([B.together(g, []), B.together('nope', [{ id: 'dad', rounds: [dad] }]), B.together(g, [{ id: 'dad', name: 'Dad', rounds: [gone] }])], [null, null, null], 'and nothing when nobody has a card in it');
+  // it's saved with each round, and a phone reads it back
+  const file = B.applyRounds({ sessions: [] }, [dad], []), back = B.mergeRounds({ rounds: [], pending: {}, gone: [] }, file.stat_book_rounds, []);
+  eq([file.stat_book_rounds[0].group, back.rounds[0].group, B.check(file.stat_book_rounds[0]), B.together(g, [{ id: 'dad', name: 'Dad', rounds: back.rounds }]).cards[0].score], [g, g, [], 15], 'the group goes up with each card, and another phone puts them side by side');
+  const w = [];
+  eq([B.check(Object.assign({}, dad, { group: 'x' })).length, B.check(son, w), w.length], [1, [], 1], 'the check knows a bad one, and mentions a score with no putts');
+  // other tees, once it's going
+  son.cards[1].yds = 300; B.fixHole(son.cards[1], { par: SP.holes[1].par, yds: SP.holes[1].yds.red, hcp: SP.holes[1].hcp });
+  B.setTees(son, SP, 'gold');
+  eq([son.tee, son.teeName, son.cards.map((c) => c.yds), B.scoreOf(son.cards[0])], ['gold', 'Gold', SP.holes.slice(0, 9).map((h, i) => (i === 1 ? 300 : h.yds.gold)), 4], 'moved to other tees: their yardages (but the one he changed himself stays), and the scores as they were');
+  eq(B.setTees(son, SP, 'plaid').tee, 'gold', 'and only to tees the course has');
+}
+
+section('Rounds: strokes nobody marked, in the stats');
+{
+  const bare = (list) => rnd(list.map(([par, s, p]) => { const c = hole({ par }); B.setScore(c, s); B.setPutts(c, p); return c; }));
+  const S = B.stats([bare([[4, 6, 2], [4, 5, 3], [3, 4, 2], [5, 7, 2]])]);
+  eq([S.over, S.parts, S.unsaid, S.bare], [6, { tee: 0, approach: 0, short: 0, putting: 1 }, 5, 4], 'only scores and putts: the putting is known, the rest is apart');
+  eq((B.weakness(S) || {}).clear, false, 'so nothing “cost the most”: five strokes could be anyone’s');
+  const P = B.stats([bare([[4, 6, 4], [4, 6, 4], [4, 6, 4], [4, 5, 3]])]);
+  eq([P.parts.putting, P.unsaid, B.weakness(P).key, B.weakness(P).clear], [7, 0, 'putting', true], 'three- and four-putts are the putter’s whatever else is marked');
+  const mix = B.stats([rnd([hole({ tee: { to: 'left', pen: 'ob', re: 1 }, pen: 1, extra: 1, app: { to: 'green' }, putts: 2 }), hole({ tee: { to: 'left', pen: 'ob', re: 1 }, pen: 1, extra: 1, app: { to: 'green' }, putts: 2 })].concat(bare([[4, 5, 2]]).cards))]);
+  eq([mix.parts.tee, mix.unsaid, B.weakness(mix).clear], [4, 1, true], 'four off the tee stand out even if the one nobody marked was an approach');
+  const near = B.stats([rnd([hole({ tee: { to: 'left', pen: 'ob', re: 1 }, pen: 1, extra: 1, app: { to: 'green' }, putts: 2 })].concat(bare([[4, 6, 2]]).cards))]);
+  eq([near.parts.tee, near.unsaid, B.weakness(near).clear], [2, 2, false], 'two off the tee don’t, with two more unexplained');
 }

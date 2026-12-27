@@ -12,6 +12,8 @@
 //                 extra full shots (and a green reached early, a par 5 in two, counts back)
 //   around green  chips and bunker shots beyond the one a missed green needs
 //   putting       putts over two (a chip-in's saving counts to the chip, not the putter)
+// A score said outright (one phone keeping everyone's cards: setScore) can be more than the marks
+// explain. Those strokes are kept apart (unsaid), never put down to a part of the game nobody marked.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.GolfBook = factory();
@@ -51,6 +53,10 @@
   // and a random part, so two phones starting a round the same day don't make the same id
   // (ids made before, like r-20261129-1, still work).
   function idSalt() { return (Math.random().toString(36) + '0000').slice(2, 6); }
+  // Rounds played together, their cards kept on one phone: each is its own player's round, and they
+  // share a group (o.group), so everyone's scores can be shown side by side.
+  function newGroup(date, salt) { return 'g-' + String(date || '').replace(/-/g, '') + '-' + (salt || idSalt()); }
+  function okGroup(g) { return typeof g === 'string' && /^g-\d{8}-[a-z0-9]{4,}$/.test(g); }
   // o.rating and o.slope: the tees' course rating and slope for 18 holes, from the scorecard, for
   // the handicap (both or neither); o.nines: each nine's own ({ front, back }, each { rating,
   // slope }), kept only with them; each hole's hcp: its line on the card's handicap row, and fix:
@@ -62,6 +68,7 @@
       cards: (o.holes || []).map(function (h) { var c = { n: h.n, par: h.par, yds: isNum(h.yds) ? h.yds : null }; if (okHcp(h.hcp)) c.hcp = h.hcp; if (Array.isArray(h.fix) && h.fix.length) c.fix = h.fix.slice(); return c; }), idx: 0, done: false
     };
     if (okRating(o.rating) && okSlope(o.slope)) { r.rating = o.rating; r.slope = o.slope; var nn = ninesOf(o.nines); if (nn) r.nines = nn; }
+    if (okGroup(o.group)) r.group = o.group;
     return r;
   }
   // The score the card adds up to: the full shots a par asks for (one on a par 3, two on a
@@ -73,6 +80,94 @@
     return Math.max(1, Math.max(1, c.par - 2) + n0(c.extra)) + n0(c.chips) + n0(c.sand) + c.putts + n0(c.pen);
   }
   function scoreOf(c) { return isNum(c.score) ? c.score : autoScore(c); }
+  // The tee shot played again after a ball out of bounds or lost (one of extra), and a par 5 gone
+  // for in two (extra − 1): the rest of extra are the full shots he added or took off himself.
+  function againShot(c) { return c.tee && c.tee.re && teePen(c) && (c.tee.pen === 'ob' || c.tee.pen === 'lost') ? 1 : 0; }
+  function ownExtra(c) { return n0(c.extra) - againShot(c) + (c.par === 5 && c.sec && c.sec.go ? 1 : 0); }
+
+  // A score said outright: “a 6, two putts”, tapped on everyone's page, with or without the shots
+  // marked. c.score holds it, and it stays what he said while shots are marked around it (each one
+  // explains a stroke of it) until the marks add up to more: then the card's own sum is the score
+  // again (settle, after each change on his own page of the hole).
+  // The strokes of it that no mark explains yet:
+  function unsaid(c) { return isNum(c.score) && isNum(c.putts) ? Math.max(0, c.score - autoScore(c)) : 0; }
+  // The fewest strokes the marks leave room for without the putts: a full shot (two after a ball out
+  // of bounds or lost), his chips, bunker shots and penalties. A chip the page added by itself for a
+  // missed green (not one he counted: set.chips) gives way, as a putt from the fringe.
+  function ownChips(c) { return c.set && c.set.chips ? n0(c.chips) : 0; }
+  function leastScore(c) { return 1 + againShot(c) + ownChips(c) + n0(c.sand) + n0(c.pen); }
+  // The full shots brought into line with the score: a par 5 in 5 with three putts took one fewer.
+  // marks: the marks win when they come to more than the score.
+  function fit(c, marks) {
+    if (!isNum(c.score) || !isNum(c.putts)) return c;
+    var gap = c.score - autoScore(c), own = ownExtra(c), k;
+    if (gap > 0 && own < 0) { k = Math.min(gap, -own); c.extra = n0(c.extra) + k; gap -= k; }
+    if (gap >= 0) return c;
+    if (marks) { c.score = null; return c; }
+    k = Math.min(-gap, n0(c.chips) - ownChips(c));
+    if (k > 0) { c.chips -= k; gap += k; }
+    if (gap < 0) c.extra = Math.max(3 - c.par + againShot(c), n0(c.extra) + gap);
+    return c;
+  }
+  function settle(c) { return fit(c, true); }
+  // Said on a card c: the putts stay if there's room for them (otherwise they're asked again).
+  // False, and nothing changed, when the marks on the card already come to more.
+  function setScore(c, score) {
+    if (!(score >= leastScore(c))) return false;
+    c.score = score;
+    if (isNum(c.putts) && c.putts > score - leastScore(c)) { c.putts = null; c.first = null; }
+    fit(c, false);
+    return true;
+  }
+  // The putts of a score that's been said (or added up): the score stays as it is. The same number
+  // again takes them off, and the score waits for them. False when there's no room for them.
+  function setPutts(c, n) {
+    var sc = scoreOf(c), off = c.putts === n;
+    if (!isNum(sc) || (!off && n > sc - leastScore(c))) return false;
+    c.score = sc;
+    c.putts = off ? null : n;
+    if (!c.putts) c.first = null;
+    if (c.app && c.app.holed && c.putts !== 0) c.app = Object.assign({}, c.app, { holed: false });
+    fit(c, false);
+    return true;
+  }
+  // The score taken off, and the putts with it (alone they'd add up to a score he never said). The
+  // drive, the approach and the rest stay marked.
+  function clearScore(c) {
+    c.extra = n0(c.extra) - ownExtra(c);
+    c.score = null;
+    c.putts = null;
+    c.first = null;
+    if (c.app && c.app.holed) c.app = Object.assign({}, c.app, { holed: false });
+    return c;
+  }
+  // + and − by the score on his own page: a full shot more or fewer. With a score he said, the
+  // strokes no mark explains are the first to come off.
+  function stepScore(c, d) {
+    if (d < 0 && unsaid(c) > 0) { c.score -= 1; return c; }
+    var e = Math.min(9, Math.max(3 - c.par, n0(c.extra) + d));
+    if (isNum(c.score)) c.score += e - n0(c.extra);
+    c.extra = e;
+    return c;
+  }
+  // Where the approach finished (to: green, or the side it missed): on the green it needs no chip
+  // or bunker shot, off it one, unless he's counted them himself (c.set) or his score has no room
+  // for it (then it was putted from the fringe).
+  function setGreen(c, to, x, y) {
+    var a = Object.assign({}, c.app), mine = c.set || {};
+    a.to = to;
+    a.x = isNum(x) ? x : null;
+    a.y = isNum(y) ? y : null;
+    a.holed = false;
+    if (to === 'green') a.sand = false;
+    c.app = a;
+    if (!mine.sand) c.sand = a.sand ? 1 : 0;
+    if (!mine.chips) {
+      c.chips = 0;
+      if (to !== 'green' && !a.sand && !(isNum(c.score) && isNum(c.putts) && c.score - autoScore(c) < 1)) c.chips = 1;
+    }
+    return c;
+  }
   // Penalties: c.pen is every penalty stroke on the hole (the score counts it). A penalty off
   // the tee (tee.pen: water, ob for out of bounds, lost for a lost ball) is one of them, so the
   // tee's count is never more than c.pen (a card marked Water and then taken back to 0
@@ -128,7 +223,8 @@
     }
     c.par = par;
     c.extra = Math.max(n0(c.extra), 3 - par);
-    return c;
+    // a score he said is still what he shot
+    return fit(c, false);
   }
 
   // A course from the list (js/courses.js) whose card in his hand says something else: he changes
@@ -161,10 +257,25 @@
     });
   }
 
+  // A round moved to other tees of its course (picked wrong at the start): each hole's yardage is
+  // theirs, unless he changed it himself.
+  function setTees(r, course, tee) {
+    var t = course.tees.filter(function (x) { return x.id === tee; })[0];
+    if (!t) return r;
+    r.tee = t.id; r.teeName = t.name;
+    r.cards.forEach(function (c) {
+      var h = course.holes.filter(function (x) { return x.n === c.n; })[0];
+      if (!h || (Array.isArray(c.fix) && c.fix.indexOf('yds') >= 0)) return;
+      c.yds = isNum(h.yds[tee]) ? h.yds[tee] : null;
+    });
+    return r;
+  }
+
   // The approach's yardage: what he set, or else what the card works out: the hole's yardage on
   // a par 3, and the hole's less the drive's on a par 4 or 5 (to the nearest 5), worked out
   // again whenever the drive changes. Blank when it can't be known: a drive topped, in the
-  // water, out of bounds or lost, or an extra full shot (a punch-out) before the approach.
+  // water, out of bounds or lost, or an extra full shot (a punch-out) before the approach, or
+  // strokes of his score that no mark explains yet.
   function round5(v) { return Math.max(0, Math.round(v / 5) * 5); }
   // On a par 5 the approach is the shot into the green: the hole's yardage less the drive's and
   // the second shot's (or, when the second shot went for the green, less the drive's).
@@ -175,7 +286,7 @@
     if (c.par === 3) return c.yds;
     // the extra full shots he's added himself (a par 5 gone for in two counts one fewer)
     var added = n0(c.extra) + (sec && sec.go ? 1 : 0);
-    if (!isNum(t.yds) || t.to === 'short' || !t.to || teePen(c) || added !== 0) return null;
+    if (!isNum(t.yds) || t.to === 'short' || !t.to || teePen(c) || added !== 0 || unsaid(c) > 0) return null;
     if (sec && !sec.go) return isNum(sec.yds) && sec.to && sec.to !== 'short' ? round5(c.yds - t.yds - sec.yds) : null;
     return round5(c.yds - t.yds);
   }
@@ -208,12 +319,20 @@
     out.sandSave = sand > 0 ? sand === 1 && chips === 0 && putts <= 1 : null;
     out.threePutt = putts >= 3;
     out.onePutt = putts === 1;
-    // where the strokes over par went (they add up to score − par exactly)
-    var extra = full - (par - 2), m = missed ? 1 : 0, teeMiss = (teeTo && teeTo !== 'fairway') || tp > 0;
+    // only a score and putts, nothing marked of how he got to the green
+    out.bare = isNum(c.score) && !teeTo && !appTo && chips + sand + pen === 0 && !(c.sec && (c.sec.to || c.sec.go)) && ownExtra(c) <= 0;
+    out.over = score - par;
+    if (out.bare) {
+      out.parts = { tee: 0, approach: 0, short: 0, putting: putts ? putts - 2 : 0 };
+      out.unsaid = out.over - out.parts.putting;
+      return out;
+    }
+    out.unsaid = unsaid(c);
+    // where the strokes over par went (they add up to score − par exactly, with any unsaid)
+    var extra = full - (par - 2) - out.unsaid, m = missed ? 1 : 0, teeMiss = (teeTo && teeTo !== 'fairway') || tp > 0;
     var b = { tee: tp, approach: m + (pen - tp), short: chips + sand - m, putting: putts - 2 };
     if (extra > 0) { if (teeMiss) b.tee += extra; else b.approach += extra; } else b.approach += extra;
     if (putts === 0) { if (chips + sand > 0) b.short -= 2; else b.approach -= 2; b.putting = 0; }
-    out.over = score - par;
     out.parts = b;
     return out;
   }
@@ -269,6 +388,9 @@
     var parts = { tee: 0, approach: 0, short: 0, putting: 0 };
     holes.forEach(function (h) { Object.keys(parts).forEach(function (k) { parts[k] += h.parts[k]; }); });
     S.parts = parts;
+    // strokes to the green that no mark explains, and the holes with only a score and putts
+    S.unsaid = sum(function (h) { return h.unsaid; });
+    S.bare = holes.filter(function (h) { return h.bare; }).length;
     // the first putt's length, where he marked it: how often it dropped, by distance
     var fp = [];
     rounds.forEach(function (r) { (r.cards || []).forEach(function (c) { var p = holeParts(c); if (p.done && isNum(c.first) && p.putts > 0) fp.push({ ft: c.first, made: p.putts === 1, three: p.putts >= 3 }); }); });
@@ -299,10 +421,12 @@
     var ks = Object.keys(S.parts).sort(function (a, b) { return S.parts[b] - S.parts[a]; }), k = ks[0], v = S.parts[k];
     if (v <= 0) return null;
     // parts that cost just as much are named together; clear when they cost 2 or more and at
-    // least 1 more than the next part (otherwise nothing stands out enough to work on)
-    var tied = ks.filter(function (x) { return Math.abs(S.parts[x] - v) < 1e-9; }), next = ks.filter(function (x) { return tied.indexOf(x) < 0; })[0];
+    // least 1 more than any other part would even with all the strokes nobody marked (which came
+    // before the green, so never the putting); otherwise nothing stands out enough to work on
+    var u = Math.max(0, n0(S.unsaid)), tied = ks.filter(function (x) { return Math.abs(S.parts[x] - v) < 1e-9; });
+    var clear = v >= 2 && !(u && tied.length > 1) && ks.every(function (x) { return tied.indexOf(x) >= 0 || v >= S.parts[x] + (x === 'putting' ? 0 : u) + 1; });
     return { key: k, name: PART_NAMES[k], tied: tied, names: tied.map(function (x) { return PART_NAMES[x]; }), strokes: v, per18: S.holes ? v * 18 / S.holes : v,
-      share: S.over > 0 ? v / S.over : 1, clear: v >= 2 && (next === undefined || v >= S.parts[next] + 1) };
+      share: S.over > 0 ? v / S.over : 1, clear: clear };
   }
 
   // What stands out, in a sentence or two each, only where the card shows it clearly. opts.carry
@@ -587,6 +711,29 @@
     }).sort(function (a, b) { return b.avg - a.avg; });
   }
 
+  // Everyone's card for rounds played together: from each player's rounds (books: [{ id, name,
+  // rounds }]), the one in this group, hole by hole. → { date, name, holes: [{ n, par, hcp }], cards:
+  // [{ id, name, round, scores: { n: score }, holes, score, over, putts, greens }] } (in the books'
+  // order; only the holes finished count, as on his own card), or null with nobody in it.
+  function together(group, books) {
+    var holes = {}, cards = [];
+    if (!okGroup(group)) return null;
+    (books || []).forEach(function (b) {
+      var r = (b.rounds || []).filter(function (x) { return x && x.group === group && Array.isArray(x.cards); }).sort(function (x, y) { return String(x.updated || '') < String(y.updated || '') ? 1 : -1; })[0];
+      if (!r) return;
+      var o = { id: b.id, name: b.name, round: r, scores: {}, holes: 0, score: 0, over: 0, putts: 0, greens: 0 };
+      r.cards.forEach(function (c) {
+        if (!holes[c.n]) holes[c.n] = { n: c.n, par: c.par, hcp: okHcp(c.hcp) ? c.hcp : null };
+        var p = holeParts(c);
+        if (!p.done) return;
+        o.scores[c.n] = p.score; o.holes++; o.score += p.score; o.over += p.over; o.putts += p.putts; o.greens += p.gir ? 1 : 0;
+      });
+      cards.push(o);
+    });
+    if (!cards.length) return null;
+    return { date: cards[0].round.date, name: cards[0].round.name, holes: Object.keys(holes).map(function (n) { return holes[n]; }).sort(function (a, b) { return a.n - b.n; }), cards: cards };
+  }
+
   // A round's card checked (for a copy saved anywhere but this page): messages for what's wrong.
   // Things that don't add up but still have a meaning the page reads (a penalty off the tee with
   // no stroke for it counts no penalty; a drive on a par 3 doesn't count; an approach marked off
@@ -597,6 +744,7 @@
     if (!r || typeof r !== 'object') return ['not a round'];
     if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date || '')) errs.push('date should be YYYY-MM-DD');
     if (!Array.isArray(r.cards) || !r.cards.length) errs.push('no holes');
+    if (r.group != null && !okGroup(r.group)) errs.push('group (the rounds played together share it) should be like g-20261226-ab12');
     if (r.rating != null && !okRating(r.rating)) errs.push('rating should be the tees’ course rating for 18 holes (40 to 85)');
     if (r.slope != null && !okSlope(r.slope)) errs.push('slope should be a whole number from 55 to 155');
     if ((r.rating == null) !== (r.slope == null)) warn.push('a course rating without a slope, or a slope without a rating: it doesn’t count toward the handicap');
@@ -612,6 +760,7 @@
       if (c.putts != null && !(Number.isInteger(c.putts) && c.putts >= 0 && c.putts <= 9)) errs.push(w + 'putts should be 0 to 9');
       ['chips', 'sand', 'pen'].forEach(function (k) { if (c[k] != null && !(Number.isInteger(c[k]) && c[k] >= 0 && c[k] <= 9)) errs.push(w + k + ' should be 0 to 9'); });
       if (c.score != null && !(Number.isInteger(c.score) && c.score >= 1 && c.score <= 20)) errs.push(w + 'score should be 1 to 20');
+      if (isNum(c.score) && c.putts == null) warn.push(w + 'a score but no putts, so the hole doesn’t count');
       if (c.extra != null && !(Number.isInteger(c.extra) && c.extra >= 3 - c.par && c.extra <= 9)) errs.push(w + 'extra full shots should be ' + (3 - c.par) + ' to 9');
       if (c.hcp != null && !okHcp(c.hcp)) errs.push(w + 'hcp (the card’s handicap row) should be 1 to 18');
       if (c.fix != null && !(Array.isArray(c.fix) && c.fix.length && c.fix.every(function (k) { return FIX.indexOf(k) >= 0; }))) errs.push(w + 'fix lists the numbers he changed from the course list’s: par, yds or hcp');
@@ -635,7 +784,7 @@
   // hole he's on, whether it's open) and without empty values (null, false, '', {}). Numbers
   // stay, 0 included: 0 putts is a hole-out.
   // Its fields in this order, then any others it has (a field added later is kept, never dropped).
-  var ROUND_KEYS = ['v', 'id', 'date', 'course', 'name', 'tee', 'teeName', 'rating', 'slope', 'nines', 'updated', 'cards'];
+  var ROUND_KEYS = ['v', 'id', 'date', 'group', 'course', 'name', 'tee', 'teeName', 'rating', 'slope', 'nines', 'updated', 'cards'];
   var ROUND_STATE = ['idx', 'done', 'reopened'];
   function compact(o) {
     var out = {};
@@ -755,7 +904,8 @@
   }
 
   return { FAIRWAY: FAIRWAY, MISS: MISS, SIDE_AT: SIDE_AT, PART_NAMES: PART_NAMES, driveZone: driveZone, greenZone: greenZone, missParts: missParts, newRound: newRound, fixHole: fixHole, courseHoles: courseHoles,
-    autoScore: autoScore, scoreOf: scoreOf, appYds: appYds, teePen: teePen, setTeePen: setTeePen, setSec: setSec, setPar: setPar, holeParts: holeParts, stats: stats, weakness: weakness, callouts: callouts, check: check, pct: pct,
+    autoScore: autoScore, scoreOf: scoreOf, ownExtra: ownExtra, againShot: againShot, unsaid: unsaid, leastScore: leastScore, settle: settle, setScore: setScore, setPutts: setPutts, clearScore: clearScore, stepScore: stepScore, setGreen: setGreen,
+    newGroup: newGroup, okGroup: okGroup, together: together, setTees: setTees, appYds: appYds, teePen: teePen, setTeePen: setTeePen, setSec: setSec, setPar: setPar, holeParts: holeParts, stats: stats, weakness: weakness, callouts: callouts, check: check, pct: pct,
     cleanRound: cleanRound, okRound: okRound, mergeRounds: mergeRounds, applyRounds: applyRounds,
     HCP: HCP, HCP_TABLE: HCP_TABLE, okRating: okRating, okSlope: okSlope, okHcp: okHcp, okNine: okNine, ninesAddUp: ninesAddUp, teeRate: teeRate, nineRate: nineRate,
     courseHandicap: courseHandicap, playedHcp: playedHcp, strokesOn: strokesOn, adjustedScore: adjustedScore,

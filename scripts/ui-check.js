@@ -394,6 +394,28 @@ function audit(W) {
             for (const sel of ['[data-action="bk-start"]', '[data-action="bk-fix"]']) { await click(sel); await page.waitForTimeout(150); }
             if (!(await page.$('.bk-fix [data-input="bk-hyds"]'))) add('console errors', 'a hole’s numbers didn’t open to change', `${pid} rounds @${w}`);
             await check(page, w, `${pid} rounds (a hole’s numbers) @${w}`);
+            // everyone's cards on one phone: the setup with each player's tees, everyone's page (with
+            // its numbers, and who's playing), another player's own page, and the card with all of them,
+            // being played and after
+            const others = ['dad', 'matthew', 'brother'].filter((x) => x !== pid), family = async (what, q) => {
+              await page.waitForTimeout(150);
+              if (!(await page.$(q))) add('console errors', `everyone’s cards: ${what} didn’t show`, `${pid} rounds @${w}`);
+              await check(page, w, `${pid} rounds (everyone’s cards: ${what}) @${w}`);
+            };
+            for (const sel of ['[data-action="bk-home"]', '[data-action="bk-new"]'].concat(others.map((x) => `[data-action="bk-pick"][data-v="${x}"]`))) await click(sel);
+            await family('the setup', '.bk-tees select');
+            await click('[data-action="bk-start"]');
+            await family('a hole', '.bk-all');
+            for (const sel of [`[data-action="bk-said"][data-id="${pid}"][data-v="more"]`, `[data-action="bk-sput"][data-id="${pid}"][data-v="2"]`, `[data-action="bk-said"][data-id="${others[0]}"][data-v="5"]`, '[data-action="bk-fix"]', '[data-action="bk-who"]']) await click(sel);
+            await family('a hole marked, and who’s playing', '.bk-whos select');
+            for (const sel of ['[data-action="bk-who"]', '[data-action="bk-fix"]', `[data-action="bk-sput"][data-id="${others[0]}"][data-v="2"]`, `.bk-said-n[data-v="${others[0]}"]`]) await click(sel);
+            await family('another player’s page', '.bk-tabs [aria-pressed="true"][data-v="' + others[0] + '"]');
+            await click('[data-action="bk-card"]');
+            await family('the scorecard', '.bk-fam-l');
+            for (const sel of ['[data-action="bk-fam-back"]', '[data-action="bk-quit"]']) await click(sel);
+            await family('finished', '[data-action="bk-fam-del"]');
+            await click(`[data-action="bk-card-of"][data-id="${pid}"]`);
+            await family('one player’s, after', '.bk-with');
           }
         }
         await ctx.close();
