@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Checks the page against the design's rules in a browser: every player and every tab, at 320 and
 // 390 px (a phone) and 1280 px (a computer), with the goals card and its edit form, every club's shot
-// shape, a session's page,
-// a range plan walked through, a swing video opened, drawn on, kept and compared, everyone's yardages in
-// the wind, a hole of a round, a game together and shots from photos. It fails on errors in the console, sideways scrolling,
-// visible text under 16px (chart labels included), tap targets under 44px tall or 24px wide (inline
-// links in a sentence excepted), and text under WCAG AA contrast (4.5:1, or 3:1 for large text;
-// switched-off buttons excepted). Needs Playwright (preinstalled in Claude's cloud sessions).
+// shape, a session's page, a range plan walked through, a swing video opened, drawn on, kept and
+// compared, the short-game tests, everyone's yardages in the wind, a hole of a round, a game together
+// and shots from photos. It fails on errors in the console, sideways scrolling, visible text under 16px
+// (chart labels included), tap targets under 44px tall or 24px wide (inline links in a sentence
+// excepted), and text under WCAG AA contrast (4.5:1, or 3:1 for large text; switched-off buttons
+// excepted). Needs Playwright (preinstalled in Claude's cloud sessions).
 // Usage: node scripts/ui-check.js [--players dad,brother] [--tabs stats,game] [--widths 390]
 //        (PORT=8815 to choose the port)
 'use strict';
@@ -27,6 +27,8 @@ const PLAN = { id: 'plan-made-up', date: '2026-12-20', steps: [
   { kind: 'full', club: '5hy', balls: 4, from: '11:53:30', to: '11:55:50' }, { kind: 'drill', club: '7i', balls: 3, drill: 'hands:0', partial: true, from: '11:55:50', to: '12:00:20' },
   { kind: 'target', club: '7i', balls: 3, target_yds: 145, from: '12:00:20', to: '12:02:50' }, { kind: 'wedge', club: 'SW', balls: 2, partial: true, swing: '7:30', from: '12:02:50', to: '12:04:40' },
   { kind: 'wedge', club: 'SW', balls: 1, partial: true, swing: '9:00', from: '12:04:40', to: '12:06:10' }, { kind: 'wedge', club: 'SW', balls: 2, partial: true, swing: '10:30', from: '12:06:10', to: '12:09:50' }] };
+// Three putting tests of his before today's, for the card with a test done and his last few together.
+const TESTS = [2, 3, 5].map((n, i) => ({ id: `putt-check-${i}`, test: 'putt', date: `2026-12-1${i}`, time: '10:00', where: 'mat', got: { 3: 5, 4: 4, 5: n, 6: 2, 7: 1, 8: 1, 9: 0 } }));
 // Goals only this browser has: one every player has reached, one that follows a trend, one that needs
 // a round, and one that's only a reminder.
 const GOALS = ['Hit it 60 yards', 'Increase club speed and distance', 'Break 100', 'Keep your head still'].map((text, i) => ({ id: `goal-check-${i}`, text, source: i % 2 ? 'coach' : 'me', added: '2026-01-01', done: false }));
@@ -133,7 +135,7 @@ if (require.main !== module) return;
         await ctx.route(/api\.github\.com/, (r) => r.abort()); // never the real GitHub (there's no key here anyway)
         // the first player has a range plan that fits the made-up photos, for their review
         const plans = pid === PLAYERS[0] ? [PLAN] : [];
-        await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [`golfTracker.v3.${pid}.local`, JSON.stringify({ sessions: [], plans, goals: { added: GOALS, edits: {}, removed: [] } })]);
+        await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [`golfTracker.v3.${pid}.local`, JSON.stringify({ sessions: [], plans, tests: TESTS, goals: { added: GOALS, edits: {}, removed: [] } })]);
         // and two sessions with the live swing tracker, for its card
         await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [`golfTracker.v3.${pid}.track`, JSON.stringify({ sessions: [{ id: 1, date: '2026-12-19', n: 1, timed: 1, tempo: { mean: 3.4, low: 3.4, high: 3.4 }, most: null, rows: [] }, { id: 2, date: '2026-12-20', n: 14, timed: 12, tempo: { mean: 2.86, low: 2.5, high: 3.3 }, most: { k: 'thrust', title: 'Hips moved in', n: 6, of: 14 }, rows: [] }] })]);
         // the yardages on a phone that couldn't load the others' files: his own, and who's missing by name
@@ -305,6 +307,18 @@ if (require.main !== module) return;
                 await shut();
               } catch (e) { bad(`the swing video: ${e.message.split('\n')[0]}`); await page.evaluate(() => { const f = document.querySelector('#fv [data-action="fv-close"]'); if (f) f.click(); }); await page.waitForTimeout(300); await click('#fv [data-action="fv-drop"]'); }
             }
+            // the short-game tests: one done and one never tried, then both being done, then both done
+            const sg = (name, t, more = '') => click(`#sg-${t} [data-action="sg-${name}"]${more}`), got = (t, list) => Promise.all(Object.keys(list).map((s) => sg('got', t, `[data-spot="${s}"][data-v="${list[s]}"]`)));
+            await click('[data-action="practice-view"][data-view="short"]');
+            await page.waitForTimeout(150); await check(page, w, `${pid} tips (short game) @${w}`);
+            for (const t of ['putt', 'chip']) await sg('start', t);
+            await got('putt', { 3: 5, 4: 5 }); await got('chip', { 5: 3 });
+            await page.waitForTimeout(150); await check(page, w, `${pid} tips (short game: two tests going) @${w}`);
+            await got('putt', { 5: 5, 6: 5, 7: 3, 8: 2, 9: 2 }); await got('chip', { 10: 2, 15: 2, 20: 1 });
+            for (const t of ['putt', 'chip']) await sg('save', t);
+            await page.evaluate(() => document.querySelectorAll('.sg details').forEach((d) => { d.open = true; }));
+            await page.waitForTimeout(150); await check(page, w, `${pid} tips (short game: both done) @${w}`);
+            if ((await page.$$('#sg-putt .sg-all li')).length !== 4 || (await page.$$('#sg-putt .sg-say')).length !== 3 || (await page.$$('#sg-chip .sg-t .sg-ok')).length !== 2) bad('the short-game tests aren’t all there, or aren’t scored right');
             await click('[data-action="practice-view"][data-view="range"]');
             await page.waitForTimeout(150);
           }

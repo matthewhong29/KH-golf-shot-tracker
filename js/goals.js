@@ -16,12 +16,13 @@
 //   far     more of something (keys), with no number: the trend (swing: he said club speed)
 //   often   n sessions (or balls) each week or month (per); run: that many weeks in a row
 //   combine a score of n
+//   short   pct of the putts, or the chips, from those spots in the short-game tests (test, spots)
 //   score   n or less for holes 18 or 9; hcp: an index of n or less; putts: n or fewer a round;
 //   three   no three-putts; hits: n (or pct) fairways or greens (what) in a round; made: n of what
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./core.js'), require('./book.js'));
-  else root.GolfGoals = factory(root.GolfCore, root.GolfBook);
-})(typeof self !== 'undefined' ? self : this, function (C, BK) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./core.js'), require('./book.js'), require('./short.js'));
+  else root.GolfGoals = factory(root.GolfCore, root.GolfBook, root.GolfShort);
+})(typeof self !== 'undefined' ? self : this, function (C, BK, SG) {
   'use strict';
   function isNum(v) { return typeof v === 'number' && isFinite(v); }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -67,16 +68,31 @@
   // What the words are about. Swing thoughts ("keep your head still for better contact") name what
   // to do, not how much, so they're left alone.
   var THOUGHT = /\b(head|grip|hands?|wrists?|elbows?|arms?|shoulders?|hips?|knees?|feet|stance|posture|spine|weight|balance|tempo|rhythm|finish(?! \d+ (?:of|out|balls|shots|in)\b)|follow through|backswing|downswing|takeaway|plane|over the top|at the top|straight back|straight through|divots?|breathe|relax|routine|setup|alignment|eyes?|smile|fun|lessons?)\b/;
-  // Chips, bunkers and the like: nothing here measures them (putts are a round's, below).
+  // Chips, bunkers and the like: nothing here measures them, but for the short-game tests (putts
+  // are theirs with a length, a round's without one).
   var SHORT = /\b(chip\w*|pitch(?:es|ing)?|bunkers?|up[ -]and[ -]downs?|short game|sand saves?|flop\w*)\b/;
   var LINE = /\b(on line|on-line|online|straight|straighter|straightest|fairway|accura\w*|on target|target|offline|off line|within)\b/;
   var SOLID = /\b(solid|solidly|contact|clean|cleanly|pure|pured|flush|crisp|mis-?hits?|topp(?:ed|ing)|tops|top (?:it|the ball|shots?)|chunk\w*|duff\w*|shank\w*|thin|fat)\b/;
   var MORE = /\b(more|better|improve|improving|increase|increasing|gain|gaining|add|adding|get|raise|boost|build|cleaner|straighter|farther|further|longer|faster|harder|fewer|less|stop|quit|no|no more|reduce|cut|cut out|avoid|eliminate|hit|swing|keep)\b/;
   var FAR = /\b(distance|farther|further|longer|yards|yardage|yds|power)\b/, FAST = /\b(speed|faster|harder|mph)\b/;
 
+  // "Hole 15 of 20 from 3 to 6 ft", "make 8 of 10 5-footers", "get 10 of 20 chips within 5 ft": a share
+  // of the putts or chips one of the short-game tests has (js/short.js), or null.
+  function shortIn(t) {
+    var chips = /\b(chip|chips|chipping|chipped)\b/.test(t), few = /\b(\d{1,2}) ?(?:of|out of|\/) ?(?:my )?(\d{1,3})\b/.exec(t), share = /\b(\d{1,3}) ?(?:%|percent)/.exec(t);
+    var pct = share ? +share[1] : few && +few[2] >= 5 && +few[1] <= +few[2] ? 100 * few[1] / few[2] : 0;
+    if (!SG || !(pct > 0 && pct <= 100) || !(chips || /\b(putt\w*|hole|holed|holing|make|making|sink|drain)\b/.test(t))) return null;
+    var far = /\b(?:(inside|within|under) )?(\d{1,2})(?: ?(?:-|to|and) ?(\d{1,2}))?[ -]?(?:feet|foot|ft|footers?)\b/.exec(few ? t.replace(few[0], ' ') : t), T = SG.testOf(chips ? 'chip' : 'putt');
+    if (!far) return null;
+    if (chips) return far[1] !== 'under' && !far[3] && +far[2] === 5 ? { kind: 'short', test: 'chip', spots: T.spots, pct: pct } : null;
+    var lo = far[1] ? T.spots[0] : +far[2], hi = +(far[3] || far[2]);
+    return T.spots.indexOf(lo) >= 0 && T.spots.indexOf(hi) >= lo - T.spots[0] ? { kind: 'short', test: 'putt', spots: T.spots.filter(function (s) { return s >= lo && s <= hi; }), pct: pct } : null;
+  }
+
   function read(text) {
     var t = plain(text), x = clubsIn(t), clubs = x.clubs, r = x.rest, m;
     if (!t) return null;
+    if ((m = shortIn(r))) return m;
     var within = /\bwithin (\d{1,2}) ?(yds?|yards?|y|feet|ft|foot)\b/.exec(r), ft = within ? (/^y/.test(within[2]) ? 3 : 1) * +within[1] : C.GOALS.lineFt;
     var bare = within ? r.replace(within[0], 'within') : r;          // the numbers left are the goal's own
     var one = function (o) { return Object.assign(o, clubs ? { clubs: clubs } : {}); };
@@ -155,6 +171,9 @@
   // "7 iron", "7 iron and 8 iron", "irons"; '' for any club. names: a club's name from its code.
   function clubWords(clubs, names) { return !clubs ? '' : Array.isArray(clubs) ? and(clubs.map(names)) : clubs; }
   var KEY = { carry_yds: ['carry', 'yds'], total_yds: ['distance with the roll', 'yds'], ball_speed_mph: ['ball speed', 'mph'] };
+  // Where a short-game goal's balls are hit from: "3 to 6 ft", "5 ft".
+  function spotsOf(m) { var s = m.spots; return s.length > 1 ? s[0] + ' to ' + s[s.length - 1] + ' ft' : s[0] + ' ft'; }
+  var SHORT_LEAST = 10; // balls it takes to judge one: two tests, for a single spot
   // What a goal is measured by, to finish "The tracker checks this one: …".
   function what(m, names) {
     var w = clubWords(m.clubs, names), your = w ? ' with your ' + w : '', yds = isNum(m.ft) ? Math.round(m.ft / 3 * 10) / 10 + ' yds' : '';
@@ -169,6 +188,7 @@
       case 'far': return 'whether your ' + and(m.keys.map(function (k) { return KEY[k][0]; })) + your + (m.keys.length > 1 ? ' have' : ' has') + ' been going up, over all your range days' + (m.swing ? ' (the range’s screen doesn’t show club speed, and ball speed goes up with it)' : '');
       case 'often': return m.balls ? 'the balls you’ve hit this ' + m.per : 'your range days this ' + m.per + (m.run || m.n === 1 ? ', and how many ' + m.per + 's in a row' : '');
       case 'combine': return 'your best combine score from the day you set it';
+      case 'short': return 'how many of your ' + (m.test === 'chip' ? 'chips stopped within 5 ft in your last chipping test' : 'putts from ' + spotsOf(m) + ' dropped in your last ' + (m.spots.length > 1 ? 'putting test' : '2 putting tests')) + ' (goal ' + whole(m.pct) + '%)';
       case 'score': return 'your best ' + m.holes + '-hole score on the Rounds tab, from the day you set it';
       case 'hcp': return 'your handicap index on the Rounds tab';
       case 'putts': return 'your fewest putts in an 18-hole round on the Rounds tab, from the day you set it';
@@ -179,8 +199,8 @@
   }
 
   // ----- Measuring -----
-  // me, what the page knows about him: { sessions, names(club), rounds() (finished ones), hcp()
-  // (his handicap index, or null), today }.
+  // me, what the page knows about him: { sessions, tests (his short-game ones), names(club), rounds()
+  // (finished ones), hcp() (his handicap index, or null), today }.
   function shotsOf(s) { return C.sessionShots(s); }
   function withShots(me) { return me.sessions.filter(function (s) { return shotsOf(s).length; }).sort(C.compareSessions); }
   // His longest run in these sessions, by the best run's rules (C.bestRun), for a goal's clubs and
@@ -234,7 +254,7 @@
   // How a goal is going: { line (in words; one that's reached follows "Reached:"), frac (0 to 1, or null when there's no bar to show),
   // state: 'done' (he's there), 'up' (going the right way), '' or 'wait' (nothing to go by yet),
   // go (where the page shows it: { tab, session, club, metric, at: 'log', 'all' (every club's
-  // trend) or 'combine' }) }.
+  // trend), 'combine' or 'short' (a short-game test, by test) }) }.
   function check(goal, m, me) {
     var all = withShots(me), since = goal.added || '', fresh = all.filter(function (s) { return (s.date || '') >= since; }), before = all.filter(function (s) { return (s.date || '') < since; });
     var your = m.clubs ? ' with your ' + clubWords(m.clubs, me.names) : '';
@@ -328,6 +348,15 @@
       if (!top) return wait(last ? 'None since you set it. Last one: ' + last.score + ', ' + short(last.session.date) : 'No combine yet: it’s at the end of your range plan', cg);
       return out(top.score >= m.n ? top.score + ' on ' + short(top.session.date) : 'Best so far: ' + top.score + ' of ' + m.n + ', ' + short(top.session.date), top.score >= m.n ? 'done' : '', top.score / m.n, cg);
     }
+    if (m.kind === 'short') return shortCheck();
+    function shortCheck() {
+      var tests = me.tests || [], L = SG.latest(tests.filter(function (x) { return x.date >= since; }), m.test, m.spots, SHORT_LEAST), old = L ? null : SG.latest(tests, m.test, m.spots, SHORT_LEAST), sg = { tab: 'tips', at: 'short', test: m.test };
+      var did = function (l) { return l.made + ' of ' + l.of + (m.test === 'chip' ? ' within 5 ft' : ' from ' + spotsOf(m)); }, name = SG.testOf(m.test).name.toLowerCase();
+      if (!L) return wait(old ? 'No ' + name + ' since you set it. Before that: ' + did(old) + ', ' + short(old.tests[0].date) : 'No ' + name + ' yet: it’s under Practice, Short game', sg);
+      if (L.of < SHORT_LEAST) return wait(did(L) + ' on ' + short(L.tests[0].date) + '. One more test makes it ' + SHORT_LEAST + ' balls', sg);
+      var there = L.pct >= m.pct - 1e-9, last = L.tests.length > 1 ? 'your last ' + L.tests.length + ' tests' : short(L.tests[0].date);
+      return out(there ? did(L) + (L.tests.length > 1 ? ', ' + last : ' on ' + last) : (L.tests.length > 1 ? cap(last) : 'Last test, ' + last) + ': ' + did(L), there ? 'done' : '', L.pct / m.pct, sg);
+    }
     return roundCheck();
     // the ones on the course, from the Rounds tab's finished rounds
     function roundCheck() {
@@ -388,6 +417,12 @@
     if (!had.score && low) out.push('Break ' + (low > 100 ? 10 * Math.ceil(low / 10 - 1) : 5 * Math.ceil(low / 5 - 1)));
     var cs = C.combines(all), top = cs.length ? Math.max.apply(null, cs.map(function (c) { return c.score; })) : null;
     if (!had.combine && top != null && top < 95) out.push('Score ' + 5 * Math.floor(top / 5 + 1) + ' on the combine');
+    // the next golfer up from his last putting test, or his chipping one
+    if (!had.short && SG) SG.KINDS.some(function (k) {
+      var t = (me.tests || []).filter(function (x) { return x.test === k; }).pop(), b = t && SG.score(t).bands[0], to = b && SG.next(b.band, b);
+      if (to) out.push(k === 'chip' ? 'Get ' + to.need + ' of ' + b.of + ' chips within 5 ft' : 'Hole ' + to.need + ' of ' + b.of + ' putts from ' + b.band.name);
+      return !!to;
+    });
     if (!had.often) out.push('Go to the range every week');
     return out.slice(0, 4);
   }

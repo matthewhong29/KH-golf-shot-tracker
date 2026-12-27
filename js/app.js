@@ -5,6 +5,7 @@
   const TIPS = window.GolfTips || {};
   const PLAN = window.GolfPlan || null;
   const GG = window.GolfGoals || null;
+  const SG = window.GolfShort || null;
   const SHAPE = window.GolfShape || null;
   const LS = 'golfTracker.v3';
   const REGISTRY_URL = 'data/players.json';
@@ -71,7 +72,7 @@
   // player, so a reload (Safari reloads a page left in the background, say while the camera takes
   // the range screen) or a switch to another player and back keeps them. The typed numbers are
   // kept for a range session's few hours; checked: their result was showing.
-  const PRACTICE_VIEWS = ['range', 'swing', 'drills'], CHECK_NUMS = ['carry', 'ball', 'launch', 'off'], CHECK_KEEP_MS = 4 * 3600 * 1000;
+  const PRACTICE_VIEWS = ['range', 'swing', 'short', 'drills'], CHECK_NUMS = ['carry', 'ball', 'launch', 'off'], CHECK_KEEP_MS = 4 * 3600 * 1000;
   function checkState(ck) {
     const c = {};
     CHECK_NUMS.forEach((k) => { if (C.isNum(ck && ck[k])) c[k] = ck[k]; });
@@ -113,7 +114,7 @@
       plan: { open: false, hole: 1, club: null, off: 0 },
       trip: { open: going, done: null, ending: false },
       book: { setup: false, open: null, set: null, home: false, kept: null, gps: false, yards: false, fix: false, as: null, fam: null, from: null, who: false },
-      goalsEdit: false, goalsAll: false, goalSrc: 'me', practiceClub: null, check: {}, practiceView: 'range', rvFrame: {}, rvMarks: true,
+      goalsEdit: false, goalsAll: false, goalSrc: 'me', practiceClub: null, check: {}, practiceView: 'range', sgFold: {}, rvFrame: {}, rvMarks: true,
       sessionsView: 'list', sessionId: null, newSession: false, addMode: null, editNotes: false,
       entry: { club: null, other: false, swing: '', target: null, dir: { curve_ft: null, offline_ft: null } },
       imp: { text: '', parsed: null, columns: null, sig: '', include: {}, flips: {}, defaultClub: '', lateralUnit: 'ft', apexUnit: 'ft' }
@@ -127,7 +128,7 @@
   // changed in a session from the data file } (C.applyEdits shows it on top of the file's copy);
   // outbox: { session id: true }, the sessions waiting to go into the data file (syncSessions);
   // plans: the range plans finished here that aren't in it yet (js/plan.js), which go up with them.
-  function emptyLocal() { return { sessions: [], edits: {}, hidden: [], player: null, baselineSessionId: null, goals: emptyGoals(), outbox: {}, plans: [] }; }
+  function emptyLocal() { return { sessions: [], edits: {}, hidden: [], player: null, baselineSessionId: null, goals: emptyGoals(), outbox: {}, plans: [], tests: [], testsGone: [] }; }
   // This device's edits, checked over, so a corrupt or hand-edited copy can't break the page.
   function loadLocal(k) {
     const d = loadJSON(k || key('local'));
@@ -152,6 +153,8 @@
     l.outbox = {};
     Object.keys(box).forEach((id) => { if (box[id] === true) l.outbox[id] = true; });
     l.plans = PLAN ? PLAN.merge(l.plans, []) : [];
+    l.tests = SG ? SG.merge(l.tests, []) : Array.isArray(l.tests) ? l.tests : [];
+    l.testsGone = strs(l.testsGone) || [];
     if (!obj(l.player)) l.player = null;
     const g = obj(l.goals) ? l.goals : {};
     l.goals = { added: Array.isArray(g.added) ? g.added.filter(obj) : [], edits: obj(g.edits) ? g.edits : {}, removed: Array.isArray(g.removed) ? g.removed : [] };
@@ -234,6 +237,7 @@
       swingNotes: (Array.isArray(b.swing_notes) ? b.swing_notes : []).filter((x) => x && typeof x.note === 'string' && x.note.trim()),
       dataQuality: C.asList(b.data_quality),
       plans: PLAN ? PLAN.merge(b.range_plans, local.plans) : [],
+      tests: SG ? SG.merge(b.short_game_tests, local.tests, local.testsGone) : [],
       reviews: (Array.isArray(b.swing_reviews) ? b.swing_reviews : [])
         .filter((r) => r && r.id && Array.isArray(r.frames) && r.frames.length).map(safeReview).filter((r) => r.frames.length)
         .sort((x, y) => String(y.date || '').localeCompare(String(x.date || ''))),
@@ -1186,7 +1190,7 @@
   const PAGE_HEADS = {
     stats: ['Stats', 'Every number from the range screens, club by club.'],
     progress: ['Progress', 'How each club has changed since the baseline.'],
-    tips: ['Practice', 'What to aim for at the range, your swing live and on video, and drills.'],
+    tips: ['Practice', 'What to aim for at the range, your swing live and on video, your short game, and drills.'],
     rounds: ['Rounds', 'Your stat book on the course, and how far everyone hits each club, wind and all.'],
     game: ['Game', 'Play a real course with your own range shots.'],
     sessions: ['Sessions', 'Every range session, and the numbers behind it.']
@@ -1230,7 +1234,7 @@
   function goalMe() {
     const rounds = logRounds(), sig = todayISO() + rounds.map((r) => '|' + r.id + (r.updated || '')).join('');
     if (goalMemo.data !== data || goalMemo.sig !== sig) {
-      goalMemo = { data, sig, out: {}, me: { sessions: data.sessions, names: plClub, rounds: () => rounds, hcp: () => tgIndex(playerId), today: todayISO() } };
+      goalMemo = { data, sig, out: {}, me: { sessions: data.sessions, tests: data.tests, names: plClub, rounds: () => rounds, hcp: () => tgIndex(playerId), today: todayISO() } };
     }
     return goalMemo;
   }
@@ -1368,9 +1372,10 @@
     if (go.club) { if (go.tab === 'stats') ui.statClub = go.club; else ui.progClub = go.club; }
     if (go.metric) ui.progMetric = go.metric;
     if (go.at === 'combine') ui.practiceView = 'range';
+    if (go.at === 'short') ui.practiceView = 'short';
     if (go.tab === 'rounds') Object.assign(ui.book, { open: null, fam: null, setup: false, home: true, yards: false }); // his rounds, not the hole he's on
     render();
-    const at = go.tab === 'stats' && go.club ? '#clubSection' : go.at === 'log' ? '#logSection' : go.at === 'all' ? '#progAllCard' : go.at === 'combine' ? '#combineCard' : go.tab === 'progress' ? '#progTrendCard' : '';
+    const at = go.tab === 'stats' && go.club ? '#clubSection' : go.at === 'log' ? '#logSection' : go.at === 'all' ? '#progAllCard' : go.at === 'combine' ? '#combineCard' : go.at === 'short' ? '#sg-' + go.test : go.tab === 'progress' ? '#progTrendCard' : '';
     const sec = (at && $(at)) || $('#view-' + go.tab);
     if (sec) sec.scrollIntoView({ block: 'start' });
   }
@@ -1441,7 +1446,7 @@
       const l = loadJSON(LS + '.' + p.id + '.local'), bk = loadJSON(LS + '.' + p.id + '.book');
       const g = l && typeof l === 'object' && l.goals && typeof l.goals === 'object' ? l.goals : {};
       const goals = (Array.isArray(g.added) ? g.added.length : 0) + Object.keys(g.edits || {}).length + (Array.isArray(g.removed) ? g.removed.length : 0);
-      const sessions = (l && Array.isArray(l.sessions) ? l.sessions.length : 0) + (l && l.edits && typeof l.edits === 'object' ? Object.keys(l.edits).length : 0) + (l && Array.isArray(l.plans) ? l.plans.length : 0);
+      const sessions = (l && Array.isArray(l.sessions) ? l.sessions.length : 0) + (l && l.edits && typeof l.edits === 'object' ? Object.keys(l.edits).length : 0) + (l ? ['plans', 'tests', 'testsGone'].reduce((n, k) => n + (Array.isArray(l[k]) ? l[k].length : 0), 0) : 0);
       const rounds = bk && Array.isArray(bk.rounds) ? (bk.v !== 2 ? bk.rounds.length : Object.keys(bk.pending || {}).length + (Array.isArray(bk.gone) ? bk.gone.length : 0)) : 0;
       return goals + sessions + rounds > 0;
     });
@@ -1614,12 +1619,17 @@
   }
   // Write this phone's sessions that are waiting (local.outbox: from photos, or ones he tapped Save
   // for every phone on) into the player's data file (C.putSessions: in time order, and a shot
-  // another phone added meanwhile isn't added twice), and the range plans finished here (local.plans,
-  // PLAN.put). What was sent comes off this phone's list; a shot added during the save stays, and
-  // goes up next. loud, and a minute's wait after a failure, as for the rounds.
+  // another phone added meanwhile isn't added twice), the range plans finished here (local.plans,
+  // PLAN.put), and the short-game tests done and deleted here (local.tests and testsGone, SG.put).
+  // What was sent comes off this phone's list; a shot added during the save stays, and goes up next.
+  // loud, and a minute's wait after a failure, as for the rounds.
   let seBusy = false, seError = '', seFailedAt = 0;
   function sessionOutbox() { return Object.keys(local.outbox).filter((id) => ownSession(id) || (fileSession(id) && !C.emptyEdit(local.edits[id]))); }
-  function sessionCommitMsg(who, sent, plans) {
+  function sessionCommitMsg(who, sent, plans, short, file) {
+    if (!sent.length && !plans.length) {
+      const list = short.tests.length ? short.tests : SG.merge(file.short_game_tests, []).filter((t) => short.gone.indexOf(t.id) >= 0), one = short.tests.length && short.gone.length ? null : list.length === 1 ? list[0] : null;
+      return one ? `${short.tests.length ? 'Add' : 'Delete'} ${who}’s ${SG.testOf(one.test).name.toLowerCase()} from ${one.date} from the tracker` : `Update ${who}’s short-game tests from the tracker`;
+    }
     if (!sent.length) return `Add ${who}’s range plan${plans.length > 1 ? 's' : ''} from ${andList(plans.map((p) => p.date))} from the tracker`;
     const one = sent.length === 1 ? sent[0] : null, shots = one ? (one.session ? one.session.shots : one.edit.added || []) : [];
     if (!one) return `Update ${who}’s sessions from the tracker`;
@@ -1636,8 +1646,8 @@
       if (why) { delete local.outbox[id]; saveLocal(); if (loud) toast(`Saved on this phone only: ${why}`); return; }
       sent.push(own ? { id, date: own.date, session: clone(stripUI(own)) } : { id, date: s && s.date, edit: clone(local.edits[id]) });
     });
-    const plans = clone(local.plans);
-    if (!sent.length && !plans.length) { syncOthers(); return; }
+    const plans = clone(local.plans), short = { tests: clone(local.tests), gone: local.testsGone.slice() };
+    if (!sent.length && !plans.length && !short.tests.length && !short.gone.length) { syncOthers(); return; }
     ghBusy = true; seBusy = true; seError = ''; sessionSyncNote();
     try {
       let saved = null, sha = null;
@@ -1646,10 +1656,11 @@
         const obj = JSON.parse(f.text);
         let next = sent.length ? C.putSessions(obj, sent) : null;
         if (plans.length) next = PLAN.put(next || obj, plans) || next;
+        if (SG && (short.tests.length || short.gone.length)) next = SG.put(next || obj, short.tests, short.gone) || next;
         if (!next) { saved = obj; sha = f.sha; break; }
         try {
           const put = await ghRequest('PUT', `contents/${file}`, {
-            message: sessionCommitMsg(who, sent, plans),
+            message: sessionCommitMsg(who, sent, plans, short, obj),
             content: b64encode(JSON.stringify(next, null, 2) + (f.text.endsWith('\n') ? '\n' : '')),
             sha: f.sha, branch: github.branch
           });
@@ -1676,10 +1687,12 @@
         } else delete L.outbox[q.id];
       });
       L.plans = L.plans.filter((p) => !plans.some((q) => q.id === p.id));
+      L.tests = L.tests.filter((t) => !short.tests.some((q) => q.id === t.id));
+      L.testsGone = L.testsGone.filter((id) => short.gone.indexOf(id) < 0);
       saveJSON(myKey, L);
       saveJSON(myBundleKey, saved);
       if (pid === playerId) { bundle = saved; bundleSha = sha; refreshWhenFree(); }
-      if (loud) toast(sent.length ? 'Saved to GitHub. It will show on every phone.' : 'The plan is saved for every phone.');
+      if (loud) toast(sent.length ? 'Saved to GitHub. It will show on every phone.' : plans.length ? 'The plan is saved for every phone.' : short.tests.length ? 'The test is saved for every phone.' : 'Deleted on every phone.');
     } catch (e) {
       seError = ghErrorText(e);
       seFailedAt = Date.now();
@@ -1689,7 +1702,7 @@
       seBusy = false;
       if (pid === playerId) sessionSyncNote();
     }
-    if (pid === playerId && !seError) { syncGoals(); syncRounds(false); if (sessionOutbox().length || local.plans.length) syncSessions(false); }
+    if (pid === playerId && !seError) { syncGoals(); syncRounds(false); if (sessionOutbox().length || local.plans.length || local.tests.length || local.testsGone.length) syncSessions(false); }
     syncOthers();
   }
   // Where an open session is saved, under its heading: nothing to say for one in the file.
@@ -1705,6 +1718,8 @@
     if (el && ui.tab === 'sessions' && ui.sessionId) el.innerHTML = sessionSyncHtml(getSession(ui.sessionId));
     const pl = $('#plSync');
     if (pl && ui.trip.done) pl.innerHTML = plSyncHtml(ui.trip.done);
+    const sg = $('#sgSync');
+    if (sg) sg.innerHTML = sgSyncHtml();
   }
   // Where the rounds are saved: for the tab (r = null), or for one round's summary.
   function bkSyncHtml(s, r) {
@@ -3238,7 +3253,10 @@
       B.line ? kpi({ label: 'Straightest day', value: C.roundHalfEven(B.line.v, 0) + '%', sub: `${B.line.n} of ${B.line.of} on line, ${when(B.line)}` }) : '',
       B.solid ? kpi({ label: 'Best contact', value: C.roundHalfEven(B.solid.v, 0) + '%', sub: `${B.solid.n} of ${B.solid.of} solid, ${when(B.solid)}` }) : '',
       B.combine ? kpi({ label: 'Best combine', value: String(B.combine.v), unit: 'of 100', sub: when(B.combine) }) : ''
-    ].filter(Boolean);
+    ].concat(SG ? SG.KINDS.map((k) => SG.testOf(k).bands.map((b) => {
+      const top = SG.best(data.tests, k, b);
+      return top ? kpi({ label: k === 'chip' ? 'Best chipping, within 5 ft' : `Best putting, ${b.name}`, value: Math.round(top.pct) + '%', sub: `${top.made} of ${top.of}, ${C.fmtDate(top.t.date, { short: true })}, ${sgPlace(top.t)}` }) : '';
+    })).flat() : []).filter(Boolean);
     const clubs = C.sortClubs(Object.keys(B.clubs).filter((c) => B.clubs[c].carry || B.clubs[c].speed));
     if (!tiles.length && !clubs.length) return '';
     const cell = (b) => (b ? `<td><span class="v">${C.roundHalfEven(b.v, 0)}</span><span class="r">${esc(when(b))}</span></td>` : '<td>—</td>');
@@ -4068,6 +4086,157 @@
     plShow();
     syncSessions(true);
   }
+  // ----- Practice: the short-game tests (js/short.js): the putts and chips the range can't see -----
+  // key('short') keeps a test he's in the middle of as he taps, so a locked phone loses nothing:
+  // { putt: { where, got: { spot: how many }, tapped }, chip: … (null: none), last: { putt: where the
+  // last one was } }. A finished one goes into local.tests, and from there into the data file
+  // (syncSessions), as one deleted goes by local.testsGone.
+  function sgState() {
+    const d = loadJSON(key('short')), o = d && typeof d === 'object' ? d : {}, st = { last: {} };
+    SG.KINDS.forEach((k) => {
+      const T = SG.testOf(k), r = o[k], got = {}, place = (w) => (SG.placeOf(k, w) ? w : T.where[0][0]);
+      st.last[k] = place((o.last || {})[k]);
+      st[k] = null;
+      if (!r || typeof r !== 'object') return;
+      T.spots.forEach((s) => { const v = (r.got || {})[s]; if (C.isNum(v) && v % 1 === 0 && v >= 0 && v <= SG.BALLS) got[s] = v; });
+      st[k] = { where: place(r.where), got, tapped: Number(r.tapped) || 0 };
+    });
+    return st;
+  }
+  function sgStore(st) { if (!saveJSON(key('short'), st)) toast('Couldn’t save on this phone'); }
+  function sgPlace(t) { return SG.placeOf(t.test, t.where).toLowerCase(); }
+  function sgView() {
+    const st = sgState();
+    return SG.KINDS.map((k) => `<div class="card sg" id="sg-${k}">${sgCardHtml(k, st)}</div>`).join('') + `<p class="se-sync" id="sgSync">${sgSyncHtml()}</p>`;
+  }
+  function sgCardHtml(kind, st) {
+    const T = SG.testOf(kind), run = (st || sgState())[kind], list = data.tests.filter((t) => t.test === kind);
+    return `<div class="card-head"><span class="head-ico">${icon(kind === 'putt' ? 'flag' : 'target')}</span><h3 class="card-title" id="sg-${kind}-h" tabindex="-1">${T.name}</h3></div>
+      ${run ? sgRunHtml(T, run) : list.length ? sgDoneHtml(T, list) : `<p class="note">${sgIntro(T)}</p><div class="row-actions"><button type="button" class="btn primary" data-action="sg-start" data-test="${kind}">Start the ${T.name.toLowerCase()}</button></div>`}
+      ${sgHowHtml(T, !run && !list.length)}`;
+  }
+  function sgIntro(T) {
+    const n = T.spots.length * SG.BALLS, from = `${SG.BALLS} from each spot, ${T.spots[0]} to ${T.spots[T.spots.length - 1]} ${T.unit}`;
+    return T.id === 'putt' ? `${n} putts, ${from}, counting the ones that drop. It takes about 10 minutes, and scores you against golfers of each handicap.`
+      : `${n} chips to a towel, ${from}, counting the ones that stop within 5 ft of it. It takes about 10 minutes, and scores you against golfers of each handicap.`;
+  }
+  // A test he's doing: a row of 0 to 5 for each spot.
+  function sgRunHtml(T, run) {
+    const chip = T.id === 'chip', S = SG.score({ test: T.id, got: run.got }), left = T.spots.length - S.n;
+    const rows = T.spots.map((s) => `<div class="bk-cells sg-row" role="group" aria-label="From ${s} ${T.unit}, how many of ${SG.BALLS} ${chip ? 'stopped within 5 ft' : 'dropped'}"><span class="sg-at">${s} ${T.unit}</span>${Array.from({ length: SG.BALLS + 1 }, (q, n) =>
+      `<button type="button" data-action="sg-got" data-test="${T.id}" data-spot="${s}" data-v="${n}" aria-pressed="${run.got[s] === n}">${n}</button>`).join('')}</div>`).join('');
+    const part = S.bands.filter((b) => b.n).map((b) => `${b.made} of ${b.of} ${chip ? 'within 5 ft' : 'from ' + b.band.name}`), need = S.bands[0].band.spots.filter((s) => !C.isNum(run.got[s]));
+    return `<p class="note">${SG.BALLS} ${chip ? 'chips' : 'putts'} from each spot. Tap how many ${chip ? 'stopped within 5 ft of the towel' : 'dropped'}.</p>
+      <div class="chips sg-where" role="group" aria-label="Where you are">${T.where.map(([v, l]) => `<button type="button" class="chip" data-action="sg-where" data-test="${T.id}" data-v="${v}" aria-pressed="${run.where === v}">${l}</button>`).join('')}</div>
+      <div class="sg-rows">${rows}</div>
+      <p class="sg-sofar" role="status">${part.length ? `${esc(andList(part))}${left ? ` so far, ${plural(left, 'spot')} to go` : ''}.` : 'Nothing marked yet.'}</p>
+      ${S.n && need.length ? `<p class="hint">For a score against other golfers it needs ${esc(SG.spotWords(T.id, need))} too.</p>` : ''}
+      <div class="row-actions"><button type="button" class="btn primary" data-action="sg-save" data-test="${T.id}"${S.n ? '' : ' disabled'}>${S.n && left ? 'Save what’s marked' : 'Save the test'}</button><button type="button" class="btn ghost" data-action="sg-drop" data-test="${T.id}">${S.n ? 'Throw it away' : 'Cancel'}</button></div>`;
+  }
+  // His latest test: its score, what that is on the course, and the ones before.
+  function sgDoneHtml(T, list) {
+    const t = list[list.length - 1], S = SG.score(t), chip = T.id === 'chip', short = (iso) => C.fmtDate(iso, { short: true }), full = S.bands.filter((b) => b.full);
+    const tiles = (full.length ? full : [Object.assign({ band: null }, S)]).map((b) => {
+      const c = b.band ? SG.change(list, t, b.band) : null, top = b.band ? SG.best(list, T.id, b.band, t.where) : null, first = !top || list.filter((x) => x.where === t.where && SG.tally(x.got, b.band.spots).full).length < 2;
+      const was = c ? short(c.was.date) : '', delta = !c ? null : c.sig ? { cls: c.d > 0 ? 'up' : 'down', dir: c.d > 0 ? 'up' : 'down', text: `${Math.abs(c.d)} ${c.d > 0 ? 'more' : 'fewer'} than ${was}` }
+        : { cls: 'same', text: `About the same as ${was}${c.d ? ` (${c.d > 0 ? '+' : '−'}${Math.abs(c.d)})` : ''}` };
+      return kpi({ label: chip ? 'Within 5 ft' : b.band ? `From ${b.band.name}` : `From ${SG.spotWords(T.id, T.spots.filter((s) => C.isNum(t.got[s])))}`, value: Math.round(b.pct) + '%', meter: b.pct,
+        sub: `${b.made} of ${b.of}${first ? '' : top.t === t ? ', your best' : `, best ${top.made}`}`, delta });
+    });
+    const steady = full.map((b) => ({ b, l: SG.lately(list, t, b.band) })).filter((x) => x.l);
+    const table = full.length ? `<h4 class="cc-sub">What golfers do on the course</h4>
+      <div class="table-wrap"><table class="matrix sg-t"><thead><tr><th scope="col"><span class="sr">Golfer</span></th>${full.map((b) => `<th scope="col">${esc(b.band.name)}</th>`).join('')}</tr></thead><tbody>
+        <tr class="sg-you"><th scope="row">You</th>${full.map((b) => `<td>${Math.round(b.pct)}%</td>`).join('')}</tr>
+        ${full[0].band.norms.map((r, i) => `<tr><th scope="row">${esc(r.who)}</th>${full.map((b) => { const q = SG.rungs(b.band, b.pct)[i]; return `<td>${q.got ? '<span class="sg-ok" aria-hidden="true">✓</span><span class="sr">You reach </span>' : ''}${q.pct}%</td>`; }).join('')}</tr>`).join('')}
+      </tbody></table></div>` : '';
+    const drill = sgDrill(T.id), d = drill && drillFor(drill);
+    return `<p class="sg-when">${esc(C.fmtDate(t.date))} · ${esc(SG.placeOf(T.id, t.where))}</p>
+      <div class="kpis">${tiles.join('')}</div>
+      ${full.map((b) => `<p class="sg-say">${esc(SG.says(t, b))}</p>`).join('')}
+      ${steady.length ? `<p class="sg-say">Your last ${SG.RECENT} there together: ${esc(andList(steady.map((x) => `${Math.round(x.l.pct)}% ${chip ? 'within 5 ft' : 'from ' + x.b.band.name}`)))}. That’s steadier than any one test.</p>` : ''}
+      <div class="row-actions"><button type="button" class="btn primary" data-action="sg-start" data-test="${T.id}">Do the test again</button>${d ? `<button type="button" class="btn ghost" data-action="goto-tip" data-goto="short" data-drill="${esc(drill)}">Drill: ${esc(fillText(d.name))} ${icon('chevron')}</button>` : ''}</div>
+      ${table}
+      ${full.length ? `<p class="hint">${chip ? '' : t.where === 'mat' ? 'A flat mat is easier than a real green, so aim to beat these, not just match them. ' : ''}${full[0].of} ${chip ? 'chips' : 'putts'} is a small sample: a couple either way is luck.</p>` : `<p class="hint">To see how it compares with other golfers, do ${chip ? `all ${T.spots.length} spots` : `every spot from ${T.bands[0].name}`}.</p>`}
+      <details class="more"${sgFold(T.id, 'all', false)}><summary data-action="sg-fold" data-test="${T.id}" data-v="all">Every test (${list.length})</summary><ul class="sg-all">${list.slice().reverse().map((x) => `<li><span><strong>${esc(C.fmtDate(x.date))}</strong> <span class="muted">${esc(sgPlace(x))}</span><br>${esc(SG.line(x))}</span><button type="button" class="icon-btn" data-action="sg-del" data-id="${esc(x.id)}" aria-label="Delete the test from ${esc(C.fmtDate(x.date))}">×</button></li>`).join('')}</ul></details>`;
+  }
+  // The player's own drill for it, from the Drills section ('short:0'), or ''.
+  function sgDrill(kind) {
+    const t = TIPS[playerId], f = t && Array.isArray(t.focus) ? t.focus.find((x) => x.id === 'short') : null;
+    const i = f ? f.drills.findIndex((d) => (kind === 'putt' ? /putt/i : /chip|up.and.down/i).test(d.search || d.name)) : -1;
+    return i < 0 ? '' : 'short:' + i;
+  }
+  function sgHowHtml(T, open) {
+    const li = T.id === 'putt' ? [`Mark the spots 3 to 9 ft from the hole, a foot apart (tape, tees or coins). Short of room? Stop where the room does: the first four are enough for a score.`,
+      'No hole at home? Cut a paper circle 4¼ in wide, a real hole’s size. A putt counts if it rolls over it and stops within 2 ft.',
+      '5 putts from each spot, nearest first, and every one counts. On a green, go round the hole, so it isn’t the same putt 5 times.']
+      : ['Lay a towel down and pace out 5, 10, 15 and 20 yds from it: a big step is about a yard. Make sure there’s no window behind it.',
+        '5 chips from each spot, nearest first, with the same club every time.',
+        'Count the ones that stop within 5 ft of the towel, about two steps. Short of room? Do the spots you can; the averages need all four.'];
+    const src = T.id === 'putt' ? 'The averages are from real rounds: Shot Scope’s golfers at each handicap, putting from 3 to 6 and 6 to 9 ft, and the PGA Tour’s from the same spots as yours (published by MyGolfSpy and GOLF.com). 6 ft counts in both.'
+      : 'The averages are from real rounds: Shot Scope’s golfers at each handicap, chipping from inside 25 yds, good lies and bad (published by MyGolfSpy).';
+    return `<details class="more"${sgFold(T.id, 'how', open)}><summary data-action="sg-fold" data-test="${T.id}" data-v="how">How to do it</summary><ol class="sg-how">${li.map((x) => `<li>${x}</li>`).join('')}</ol><p class="hint">${src}</p></details>`;
+  }
+  // Where the tests are saved: under both of them.
+  function sgSyncHtml() {
+    if (!SG || !(data.tests.length + local.testsGone.length)) return '';
+    if (!(local.tests.length + local.testsGone.length)) return '<span class="ok">✓ Saved for every phone.</span>';
+    if (!ghReady()) return 'Saved on this phone only. <button type="button" class="link-btn" data-action="open-gh">Save for every phone</button>';
+    if (seBusy) return 'Saving to GitHub…';
+    return `<span class="warn">Not on other phones yet.${seError ? ' ' + esc(seError) : ''}</span> <button type="button" class="link-btn" data-action="sg-sync">Try again</button>`;
+  }
+  // Whether one of a card's parts is open: as he last left it (ui.sgFold), so a save that redraws the
+  // page doesn't close the list he's in, or as it starts.
+  function sgFold(kind, part, open) {
+    const was = ui.sgFold[kind + ':' + part];
+    return (was === undefined ? open : was) ? ' open' : '';
+  }
+  // One of the cards drawn again; top: on to its next stage, from its heading for a screen reader, with
+  // how to do it open or not as that stage starts.
+  function sgPaint(kind, top) {
+    const box = $('#sg-' + kind);
+    if (!box) return;
+    if (top) delete ui.sgFold[kind + ':how'];
+    box.innerHTML = sgCardHtml(kind);
+    const note = $('#sgSync');
+    if (note) note.innerHTML = sgSyncHtml();
+    if (top) { box.scrollIntoView({ block: 'start' }); $(`#sg-${kind}-h`).focus({ preventScroll: true }); }
+  }
+  function sgRunning(kind, fn) {
+    const st = sgState();
+    if (!st[kind]) return;
+    fn(st[kind], st);
+    sgStore(st);
+    sgPaint(kind);
+  }
+  function sgSave(kind) {
+    const st = sgState(), run = st[kind];
+    if (!run || !Object.keys(run.got).length) return;
+    // the day and time of his last tap, for one finished earlier and saved now
+    const d = new Date(run.tapped || Date.now()), date = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`, clock = [d.getHours(), d.getMinutes(), d.getSeconds()].map(pad2);
+    local.tests = SG.merge(local.tests, [{ id: `${kind}-${date}-${clock.join('')}`, test: kind, date, time: clock.slice(0, 2).join(':'), where: run.where, got: run.got }]);
+    saveLocal();
+    st[kind] = null; st.last[kind] = run.where;
+    sgStore(st);
+    data = merge();
+    renderGoals();
+    sgPaint(kind, true);
+    if (ghReady()) syncSessions(true); else toast('Saved on this phone');
+  }
+  function sgDelete(id) {
+    const t = data.tests.find((x) => x.id === id);
+    if (!t || !confirm(`Delete the ${SG.testOf(t.test).name.toLowerCase()} from ${C.fmtDate(t.date)}?\n\n${SG.line(t)}.`)) return;
+    const own = local.tests.some((x) => x.id === id);
+    local.tests = local.tests.filter((x) => x.id !== id);
+    // (one that's on its way up as he deletes it comes off the file next time)
+    if ((!own || seBusy) && local.testsGone.indexOf(id) < 0) local.testsGone.push(id);
+    saveLocal();
+    data = merge();
+    renderGoals();
+    sgPaint(t.test);
+    toast('Test deleted');
+    if (local.testsGone.length) syncSessions(true);
+  }
+
   function renderTips() {
     const el = $('#view-tips');
     const t = TIPS[playerId];
@@ -4104,12 +4273,14 @@
           ${sub ? `<span class="yr-sub">${esc(sub)}</span>` : ''}</span>
         ${icon('chevron', 'chev')}</button></li>`;
     }).join('');
-    const view = ['range', 'swing', 'drills'].indexOf(ui.practiceView) < 0 ? 'range' : ui.practiceView;
+    const view = PRACTICE_VIEWS.indexOf(ui.practiceView) < 0 || (ui.practiceView === 'short' && !SG) ? 'range' : ui.practiceView;
     const heads = {
       range: ['At the range', 'Pick the club you’re hitting, aim for its numbers, and check a shot against them.'],
       swing: ['Your swing', 'Step through a swing video and time your tempo. Reviews with the fixes marked are here too.'],
+      short: ['Your short game', 'Two tests of what the range can’t see, putting and chipping: the same every time, at home or on a practice green.'],
       drills: ['Tips & drills', t ? fillText(t.intro) : 'Drills for each part of the game.']
     };
+    const sections = [['range', 'Range'], ['swing', 'Swing']].concat(SG ? [['short', 'Short game']] : [], [['drills', 'Drills']]);
     const latest = (data.reviews || [])[0];
     const rangeView = `${plTeaser(pc)}${latest ? `<button class="setting-row rv-teaser" data-action="practice-view" data-view="swing"><span class="head-ico">${icon('play')}</span><span class="set-text"><span class="set-title">Swing review: ${esc(C.fmtDate(latest.date, { short: true }))}${latest.club ? ' · ' + esc(C.clubName(latest.club, data.clubs)) : ''}</span><span class="set-desc">${esc(reviewTeaser(latest))}</span></span>${icon('chevron', 'chev')}</button>` : ''}
       ${clubs.length ? `
@@ -4130,9 +4301,9 @@
     el.innerHTML = `
       <div class="hero">${HERO_ART}<span class="hero-k">Practice</span><h2>${esc(heads[view][0])}</h2>
         <p>${esc(heads[view][1])}</p>
-        <div class="pv" role="group" aria-label="Practice sections">${[['range', 'Range'], ['swing', 'Swing'], ['drills', 'Drills']].map(([id, label]) =>
+        <div class="pv${sections.length > 3 ? ' four' : ''}" role="group" aria-label="Practice sections">${sections.map(([id, label]) =>
           `<button type="button" data-action="practice-view" data-view="${id}" aria-pressed="${id === view}">${label}</button>`).join('')}</div></div>
-      ${view === 'swing' ? swingView() : view === 'drills' ? drillsView : rangeView}`;
+      ${view === 'swing' ? swingView() : view === 'short' ? sgView() : view === 'drills' ? drillsView : rangeView}`;
     artStart();
   }
   // ----- Swing reviews: key frames from a swing video, marked up, with numbered notes -----
@@ -10403,8 +10574,8 @@
     const other = (local.player ? 1 : 0) + (local.baselineSessionId != null ? 1 : 0);
     const lg = local.goals || emptyGoals();
     const goals = lg.added.length + Object.keys(lg.edits).length + lg.removed.length;
-    const plans = local.plans.length;
-    return { added, edited, hidden: local.hidden.length, other, goals, plans, total: added + edited + local.hidden.length + other + goals + plans };
+    const plans = local.plans.length, tests = local.tests.length + local.testsGone.length;
+    return { added, edited, hidden: local.hidden.length, other, goals, plans, tests, total: added + edited + local.hidden.length + other + goals + plans + tests };
   }
   // Data & backup's GitHub card: whether this phone has the key; with it, a setup code for
   // another phone or computer (sharing); without it, or when a setup link brought one in
@@ -10508,7 +10679,7 @@
       </div>
       <div class="card"><h3 class="card-title">Backup</h3>
         <p class="note">${esc(status)} <code>${esc(file)}</code>${bundle && bundleStatus !== 'missing' ? ` (${plural(fileSessions().length, 'session')})` : ''}.</p>
-        <p class="note" style="margin-top:8px">On this device: ${parts.length ? esc(parts.join(', ')) + (c.added + c.edited + c.hidden === 1 ? ' session' : ' sessions') : 'no session changes'}${c.other ? `, plus ${c.other === 1 ? 'one setting' : c.other + ' settings'}` : ''}${c.goals ? `, plus ${c.goals === 1 ? 'one goal change' : c.goals + ' goal changes'}` : ''}${c.plans ? `, plus ${c.plans === 1 ? 'one range plan' : c.plans + ' range plans'}` : ''}.</p>
+        <p class="note" style="margin-top:8px">On this device: ${parts.length ? esc(parts.join(', ')) + (c.added + c.edited + c.hidden === 1 ? ' session' : ' sessions') : 'no session changes'}${c.other ? `, plus ${c.other === 1 ? 'one setting' : c.other + ' settings'}` : ''}${c.goals ? `, plus ${c.goals === 1 ? 'one goal change' : c.goals + ' goal changes'}` : ''}${c.plans ? `, plus ${c.plans === 1 ? 'one range plan' : c.plans + ' range plans'}` : ''}${c.tests ? `, plus ${c.tests === 1 ? 'one short-game test' : c.tests + ' short-game tests'}` : ''}.</p>
         <div class="row-actions">
           <button class="btn small" data-action="export-json">Export JSON</button>
           <button class="btn small" data-action="export-csv">Export CSV</button>
@@ -10554,7 +10725,8 @@
     out.baseline_session_id = data.baseline_session_id;
     out.personal_goals = (data.goals || []).map((g) => ({ id: g.id, text: g.text, source: g.source, added: g.added, done: g.done }));
     out.sessions = data.sessions.map(stripUI);
-    return bkExport((PLAN && PLAN.put(out, local.plans)) || out);
+    const plans = (PLAN && PLAN.put(out, local.plans)) || out;
+    return bkExport((SG && SG.put(plans, local.tests, local.testsGone)) || plans);
   }
   function exportName(ext) { return (playerInfo().file.split('/').pop() || playerId + '_golf_data.json').replace(/\.json$/, '') + ext; }
   function exportCSV() {
@@ -10616,6 +10788,7 @@
         });
       }
       if (PLAN) local.plans = PLAN.merge(local.plans, d.range_plans).filter((p) => !PLAN.merge(b.range_plans, []).some((q) => q.id === p.id));
+      if (SG) local.tests = SG.merge(local.tests, d.short_game_tests, SG.merge(b.short_game_tests, []).map((t) => t.id));
     }
     saveLocal();
     refresh();
@@ -10942,13 +11115,14 @@
     </div>`;
   }
   function bkWorkHtml(w) {
+    const kind = SG ? { putting: 'putt', short: 'chip' }[w.key] : '', test = kind ? `<button type="button" class="btn small ghost" data-action="sg-open" data-test="${kind}">${SG.testOf(kind).name} ${icon('chevron')}</button>` : '';
     const t = TIPS[playerId], focus = t && Array.isArray(t.focus) ? (BK_FOCUS[w.key] || []).map((id) => t.focus.find((x) => x.id === id)).find(Boolean) : null;
     if (focus) {
       return `<div class="bk-work"><p><strong>Work on it:</strong> ${esc(fillText(focus.title || focus.name || ''))}.</p>
-        <button class="btn small ghost" data-action="goto-tip" data-goto="${esc(focus.id)}">See the drills ${icon('chevron')}</button></div>`;
+        <button class="btn small ghost" data-action="goto-tip" data-goto="${esc(focus.id)}">See the drills ${icon('chevron')}</button>${test}</div>`;
     }
     return `<div class="bk-work"><p><strong>Work on it:</strong> ${esc(w.name.toLowerCase())}.</p>
-      <a class="btn small ghost" href="${esc(C.youtubeSearchUrl(BK_SEARCH[w.key]))}" target="_blank" rel="noopener">Drills on YouTube ${icon('chevron')}</a></div>`;
+      <a class="btn small ghost" href="${esc(C.youtubeSearchUrl(BK_SEARCH[w.key]))}" target="_blank" rel="noopener">Drills on YouTube ${icon('chevron')}</a>${test}</div>`;
   }
   function bkKpisHtml(S) {
     if (!S.holes) return '';
@@ -13150,6 +13324,27 @@
       try { await navigator.clipboard.writeText(plText(p)); toast('Times copied. Paste them into your message.'); } catch (e) { toast('This browser won’t copy them.'); }
     },
     'pl-sync'() { seError = ''; syncSessions(true); },
+    'sg-open'(b) {
+      ui.tab = 'tips'; ui.practiceView = 'short'; hideTip(); savePractice(); render();
+      const box = $('#sg-' + b.dataset.test);
+      if (box) box.scrollIntoView({ block: 'start' });
+    },
+    // (the browser opens or closes it just after this tap)
+    'sg-fold'(b) { ui.sgFold[b.dataset.test + ':' + b.dataset.v] = !b.parentElement.open; },
+    'sg-start'(b) { const k = b.dataset.test, st = sgState(); st[k] = { where: st.last[k], got: {}, tapped: Date.now() }; sgStore(st); sgPaint(k, true); },
+    'sg-where'(b) { sgRunning(b.dataset.test, (r) => { r.where = b.dataset.v; }); },
+    'sg-got'(b) {
+      // tapping the marked number takes it off
+      sgRunning(b.dataset.test, (r) => { const s = +b.dataset.spot, v = +b.dataset.v; if (r.got[s] === v) delete r.got[s]; else r.got[s] = v; r.tapped = Date.now(); });
+    },
+    'sg-save'(b) { sgSave(b.dataset.test); },
+    'sg-drop'(b) {
+      const k = b.dataset.test, st = sgState();
+      if (st[k] && Object.keys(st[k].got).length && !confirm('Throw this test away? What you’ve marked isn’t kept.')) return;
+      st[k] = null; sgStore(st); sgPaint(k, true);
+    },
+    'sg-del'(b) { sgDelete(b.dataset.id); },
+    'sg-sync'() { seError = ''; syncSessions(true); },
     'pic-plclub'(b) {
       const a = picClubAsks(picLook()).find((x) => x.id === b.dataset.id);
       if (a && b.dataset.yes) a.keys.forEach((k) => picSet(k, 1, a.s.club));
@@ -13315,7 +13510,7 @@
       const c = localCounts(), what = [c.added ? `${plural(c.added, 'session')} added` : '', c.edited ? `${plural(c.edited, 'session')} edited` : '',
         c.hidden ? `${plural(c.hidden, 'session')} deleted` : '', c.other ? plural(c.other, 'setting') : '',
         c.goals ? `${plural(c.goals, 'goal change')} not saved to the data file yet (${c.goals === 1 ? 'it' : 'they'}’ll be lost)` : '',
-        c.plans ? plural(c.plans, 'range plan') : ''].filter(Boolean);
+        c.plans ? plural(c.plans, 'range plan') : '', c.tests ? plural(c.tests, 'short-game test') : ''].filter(Boolean);
       if (!confirm(`Discard every change made on this device to ${playerName()}’s data and go back to the data file? That’s ${what.length > 1 ? what.slice(0, -1).join(', ') + ' and ' + what[what.length - 1] : what[0] || 'nothing'}.`)) return;
       local = emptyLocal(); saveLocal(); ui.sessionId = null; refresh(); toast('Local changes reset');
     }
