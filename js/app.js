@@ -6350,7 +6350,10 @@
   // A saved round this page can't draw (from an older version, or a corrupt copy) is set aside
   // and a new one can start, rather than leaving the tab blank.
   function renderGame() {
-    try { renderGameNow(); } catch (e) {
+    try {
+      renderGameNow();
+      if (sm && !$('.card.game.sim')) smDrop();   // (no hole on the page now: the round's result, or a course that isn't in yet)
+    } catch (e) {
       const st = gmState(), t = tgState();
       if (tgShowing && t.match) {
         gmStop();
@@ -6515,7 +6518,7 @@
           <li><strong>Real swing:</strong> put your thumb on the ball, drag down for the backswing, then swipe up through the ball. A gold ring rises at the pace of a perfect tempo: 3 : 1, back to down.</li>
           <li>Quick from the top shuts the face, so it starts ${lefty ? 'right' : 'left'}; slow leaves it open, so it starts ${lefty ? 'left' : 'right'}. Swipe up and to the ${lefty ? 'left' : 'right'} for a draw, up and to the ${lefty ? 'right' : 'left'} for a fade.</li>
           <li>${s3On() ? 'You stand behind the ball. Drag the view sideways to turn, tap where you want to aim, or open the little map to pick a spot' : 'Tap the map to aim'}. The oval shows where most of your shots with that club finish.</li>
-          <li>At the range? Choose <strong>From the range</strong> and type in each shot from the screen to play the hole live. ${lvCan() ? 'On a Mac with the iPad mirrored to it, the page can read each shot off the Rapsodo screen by itself.' : ''}</li>
+          <li>At the range? Choose <strong>From the range</strong> and play the hole with real balls${lvCan() ? ': the page reads each shot off your launch monitor’s screen by itself, with this phone’s camera or on a Mac, or you type it in' : ': type in each shot from the screen'}.</li>
         </ul>
         <div class="field"><span class="label" id="gmTeeL">Tees</span><div class="chips" role="group" aria-labelledby="gmTeeL">${course.tees.map((x) => gmChip('tee', x.id, `${esc(x.name)} · ${x.yds.toLocaleString('en-US')} yds`, set.tee)).join('')}</div></div>
         <div class="field"><span class="label" id="gmHolesL">Holes</span><div class="chips" role="group" aria-labelledby="gmHolesL">${[['all', 'All 18'], ['front', 'Front 9'], ['back', 'Back 9'], ['one', 'One hole']].map(([v, l]) => gmChip('holes', v, l, set.holes)).join('')}</div>
@@ -6523,7 +6526,7 @@
           <p class="hint">Hole ${+set.one}: par ${course.holes[+set.one - 1].par}, ${course.holes[+set.one - 1].yds[set.tee] || '–'} yds. ${esc(course.holes[+set.one - 1].note)}</p>` : ''}</div>
         <div class="field"><span class="label" id="gmModeL">Shots</span><div class="chips" role="group" aria-labelledby="gmModeL">${GM_MODES.filter(([v]) => clubs.length || v === 'live').map(([v, l]) => gmChip('mode', v, l, mode)).join('')}</div>
           <p class="hint">${live ? 'After each shot at the range, type in its carry and offline from the screen, and it plays on the hole. You can switch during a round.'
-            : mode === 'meter' ? `Three taps: start the swing, set the power, then tap on the yellow line. Early pulls it ${lefty ? 'right' : 'left'}, late pushes it ${lefty ? 'left' : 'right'}. ${plays}: ${esc(clubs.join(', '))}.`
+            : mode === 'meter' ? `Three taps: start the swing, set the power, then tap on the green line. Early pulls it ${lefty ? 'right' : 'left'}, late pushes it ${lefty ? 'left' : 'right'}. ${plays}: ${esc(clubs.join(', '))}.`
             : `A swing like a real one: your tempo sets the clubface and the way you swipe sets the path, so you see what starts a ball left or right and what curves it. ${plays}${charted.length ? '' : ', with your usual shape'}: ${esc(clubs.join(', '))}.`}</p></div>
         ${live ? '' : `<label class="gm-check"><input type="checkbox" data-change="gm-easy"${set.easy ? ' checked' : ''}> Easy: more room for error</label>
         <label class="gm-check"><input type="checkbox" data-change="gm-hand"${lefty ? ' checked' : ''}> I play left-handed</label>`}
@@ -6879,6 +6882,7 @@
         <span class="s">${GM.toParText(t.toPar)} · ${esc(round.label || plural(t.holes, 'hole'))} at ${esc(course.name)}, ${esc(gmTeeName(course, round.tee))} tees</span></div>
         ${gmScorecardHtml(round)}
         ${gmSwingSummary([].concat(...round.cards.map((c) => c.shots || [])), 'this round')}
+        ${lvOverLine()}
         <div class="row-actions"><button class="btn block" data-action="gm-new">${icon('flag')}<span>Play again</span></button></div></div>`;
   }
 
@@ -6896,6 +6900,8 @@
     if (!card.done && !round.ball) round.ball = { x: H.start.x, z: H.start.z, lie: 'tee' };
     gm.ball = round.ball || { x: pin.x, z: pin.z, lie: 'green' };
     if (card.done) { gm.phase = 'holed'; gm.ballHidden = true; }
+    if (sm && round.mode === 'live') smWear();
+    if (lvOn()) lv.note = '';
     gmLayout();
     canvas.addEventListener('click', gmCanvasTap);
     gmDragOn(canvas);
@@ -6921,13 +6927,14 @@
   // it, and with the swing pad (gm.tall) it's as tall as the screen allows, because the pad is laid over
   // its lower part (gm.over): the ball he swings at is the one in the picture. On its map from above he
   // only picks a spot. A phone held sideways hasn't the height, so the pad (or the meter) goes beside
-  // the picture (gm.side), and both stay on the screen.
+  // the picture (gm.side), and both stay on the screen. On the big screen (gm.big: smOpen) the picture is
+  // the whole window, with everything else over its foot (gm.foot: how tall that is).
   function gmUnder() { return window.innerWidth < 360 ? 88 : 64; }   // px kept under a tall picture for the pad's words
-  function gmTall() { return !!gm.g3 && gm.round.mode === 'swing' && gm.phase !== 'holed' && !(gmMo && gmMo.on) && gmRoom() - gmUnder() >= 380; }
-  function gmBeside() { return !!gm.g3 && gm.round.mode !== 'live' && gm.phase !== 'holed' && !(gmMo && gmMo.on) && gmRoom() < 380 && gm.box.clientWidth >= 540; }
+  function gmTall() { return !gm.big && !!gm.g3 && gm.round.mode === 'swing' && gm.phase !== 'holed' && !(gmMo && gmMo.on) && gmRoom() - gmUnder() >= 380; }
+  function gmBeside() { return !gm.big && !!gm.g3 && gm.round.mode !== 'live' && gm.phase !== 'holed' && !(gmMo && gmMo.on) && gmRoom() < 380 && gm.box.clientWidth >= 540; }
   function gmLayout() {
-    const d3 = !!gm.g3, tall = gmTall(), over = tall && (gm.phase !== 'aim' || gm.st.look !== 'map'), side = !tall && gmBeside(), size = !gm.w || gm.turned || gm.d3 !== d3 || gm.tall !== tall || gm.side !== side;
-    Object.assign(gm, { d3, tall, over, side, turned: false });
+    const d3 = !!gm.g3, tall = gmTall(), over = tall && (gm.phase !== 'aim' || gm.st.look !== 'map'), side = !tall && gmBeside(), wide = !!gm.big, size = !gm.w || gm.turned || gm.d3 !== d3 || gm.tall !== tall || gm.side !== side || gm.wide !== wide;
+    Object.assign(gm, { d3, tall, over, side, wide, turned: false });
     gm.box.classList.toggle('d3', d3);
     gm.box.classList.toggle('side', side);
     $('.gm-hit', gm.box).classList.toggle('over', over);
@@ -6945,7 +6952,7 @@
   function gmSize() {
     const w = Math.max(240, Math.floor(gm.canvas.parentElement.getBoundingClientRect().width)), room = gmRoom(), phone = w < 640;
     // Flat, square up to 520 px, but never taller than 80% of the screen (a phone held sideways).
-    const h = Math.round(!gm.g3 ? Math.min(520, Math.max(280, w), Math.max(220, (window.innerHeight || 800) * 0.8))
+    const h = Math.round(gm.big ? smHigh() : !gm.g3 ? Math.min(520, Math.max(280, w), Math.max(220, (window.innerHeight || 800) * 0.8))
       : gm.side ? Math.max(240, room) : gm.tall ? Math.min(room - gmUnder(), phone ? 1.5 * w : 0.6 * w + 90) : Math.min(Math.max(280, room - 240), phone ? 1.05 * w : 0.5 * w + 70));
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     gm.canvas.width = Math.round(w * dpr);
@@ -6956,7 +6963,8 @@
     gm.bgs.clear();
   }
   // How low the ball sits in the picture (SC.behindCam's low): right under the pad's own ball.
-  function gmLow() { return gm.over ? 1 - 2 * (GM_PAD.h - GM_PAD.y0) / gm.h : null; }
+  // (or, on the big screen, just clear of what's over its foot).
+  function gmLow() { return gm.big ? gmClamp(1 - 2 * ((gm.foot || 150) + 40) / gm.h, 0.1, 0.72) : gm.over ? 1 - 2 * (GM_PAD.h - GM_PAD.y0) / gm.h : null; }
   function gmLie() { return gm.ball.lie || 'fairway'; }
   function gmPutting() { return gm.club === 'Putter'; }
   // The clubs he can pick: with the swing meter, the ones he has range shots with;
@@ -7072,7 +7080,7 @@
   let gmWarmT = 0;
   function gmClipWarm() {
     clearTimeout(gmWarmT);
-    if (!GC || gmClipOff || REDUCED || !gm || gm.club === 'Putter') return;
+    if (!GC || gmClipOff || REDUCED || !gm || gm.big || gm.club === 'Putter') return;
     const club = gm.club;
     gmWarmT = setTimeout(() => { try { if (gm && gm.club === club) GC.prepare(club, gmLoft(club)); } catch (e) { /* the clip just won't play */ } }, 400);
   }
@@ -7083,11 +7091,11 @@
   function gmEye() { return !!gm.g3 && (gm.phase === 'putt' || gm.phase === 'roll' || (gm.phase === 'aim' && gm.st.look !== 'map')); }
   // Straight down on the hole, from a spot to the green, the green at the top (`top` px down, clear of
   // what's written there).
-  function gmTopCam(b, w, h, top) {
+  function gmTopCam(b, w, h, top, bottom) {
     const H = gm.H, green = { x: H.green.x, z: H.green.z }, hd = GM.dist(b, green) > 3 ? GM.headingTo(b, green) : H.green.rot, s0 = GM.toHole(H, b.x, b.z).s;
     const pts = [b, gm.pin, green, FL.offsetPoint(b.x, b.z, hd, -10, 0)];
     H.path.forEach((q) => { if (q.s >= s0 - 8 && q.s <= H.L + 24) pts.push(FL.offsetPoint(q.x, q.z, q.h, 0, -30), FL.offsetPoint(q.x, q.z, q.h, 0, 30)); });
-    return FL.fitTop(pts, w, h, hd, 0.03, top);
+    return FL.fitTop(pts, w, h, hd, 0.03, top, bottom);
   }
   // The camera in use (gm.cam). From above: the hole from the ball to the green; on the green (or
   // putting from the fringe), close in on the ball and the hole; and once the hole is over, all of it,
@@ -7096,7 +7104,7 @@
     if (gmEye()) { gmEyeCam(0); return; }
     const H = gm.H, pin = gm.pin, whole = gm.phase === 'holed', b = whole ? H.start : gm.ball;
     const close = !whole && (gm.phase === 'putt' || gm.phase === 'roll');
-    const vk = (whole ? 'hole:' : close ? 'putt:' : 'map:') + b.x.toFixed(2) + ',' + b.z.toFixed(2);
+    const big = gm.big && gm.g3, foot = big ? (gm.foot || 150) + 16 : 0, vk = (whole ? 'hole:' : close ? 'putt:' : 'map:') + b.x.toFixed(2) + ',' + b.z.toFixed(2) + ',' + foot;
     if (gm.viewKey !== vk || !gm.mapBg) {
       gm.viewKey = vk;
       let cam;
@@ -7105,7 +7113,7 @@
         const pts = [b, pin];
         [[-pad, -pad], [pad, -pad], [-pad, d + pad], [pad, d + pad]].forEach(([s, a]) => pts.push(FL.offsetPoint(b.x, b.z, hd, a, s)));
         cam = FL.fitTop(pts, gm.w, gm.h, hd, 0.06);
-      } else cam = gmTopCam(b, gm.w, gm.h, gm.g3 && gm.w < 640 ? (whole ? 72 : 104) : 0);
+      } else cam = gmTopCam(b, gm.w, gm.h, big ? (gm.w < 640 ? 132 : 40) : gm.g3 && gm.w < 640 ? (whole ? 72 : 104) : 0, foot);
       gm.mapCam = cam;
       gm.bgs.clear();
       gm.mapBg = gmBg(cam, {});
@@ -7556,7 +7564,7 @@
   function gmStatus() {
     const el = $('.gm-status', gm.box), card = gm.card, b = gm.ball;
     gm.covers = null;
-    if (!gm.g3) { el.textContent = gmStatusText(); return; }
+    if (!gm.g3 && !gm.big) { el.textContent = gmStatusText(); return; }
     const green = gmPutting() || b.lie === 'green', d = GM.dist(b, gm.pin), n = Math.max(1, Math.round(green ? d * 3 : d)), where = GM_WHERE[b.lie] || GM.LIE_WORDS[b.lie] || '';
     const slope = green ? '' : GM.slopeWords(GM.lieSlope(gmSlopeTo(gm.pin), gm.club || '7i', gmHand(), gmD().equipment));
     const top = `<span class="hk">${gm.who ? esc(gm.who.name) + ' · ' : ''}Hole ${card.n} · Par ${card.par}</span> `;
@@ -7634,6 +7642,7 @@
     gm.meter = null;
     gm.meterEl = null;
     gm.pad = null;
+    if (gm.big) { smControls(hit, box); return; }
     if (gm.phase === 'holed') {
       const card = gm.card, r = gm.round, t = GM.totals(r), nxt = r.cards[r.idx + 1];
       const name = card.picked ? 'Picked up' : GM.scoreName(card.score, card.par);
@@ -7643,7 +7652,7 @@
       box.innerHTML = `<div class="gm-done"><span class="big">${esc(name)}</span>
         <span class="s">${card.picked ? `Double par: ${card.score}` : plural(card.score, 'stroke')} on hole ${card.n} · ${GM.toParText(t.toPar)} after ${plural(t.played, 'hole')}</span>
         ${gmSwingSummary(card.shots, 'this hole')}
-        <button type="button" class="btn block" data-action="gm-next">${go}</button></div>`;
+        <button type="button" class="btn block" data-action="gm-next">${go}</button></div>${lvStays()}`;
       $('[data-action="gm-pickup"]', gm.box).disabled = true;
       lvAfterControls();
       return;
@@ -7659,8 +7668,8 @@
       hit.innerHTML = ft <= GM.TAP_IN
         ? `${label}<div class="gm-tap"><button type="button" class="btn block" data-action="gm-tapin">Tap it in</button></div>`
         : real ? label + gmPadHtml('putt')
-          : `<div class="gm-label"><span>Putter · ${gmFtText(ft)}</span><span class="sg">Stop on the yellow line</span></div>${gmMeterHtml('putt')}`;
-      box.innerHTML = chips + modes;
+          : `<div class="gm-label"><span>Putter · ${gmFtText(ft)}</span><span class="sg">Stop on the green line</span></div>${gmMeterHtml('putt')}`;
+      box.innerHTML = lvStays() + chips + modes;
       if (ft > GM.TAP_IN) { if (real) gmPadSetup('putt'); else gmMeterSetup('putt'); }
       lvAfterControls();
       return;
@@ -7706,6 +7715,7 @@
       // comes up a little short of it. 3 yds short is still in reach, as for the suggested club.
       sub = plays > full + 3 && (gm.aim || atPin) ? `Out of reach: a full ${what} goes about ${Math.round(full * air)}` : p >= 0.97 ? `A full ${what}` : `About ${/^(8\d?|11|18)$/.test(String(Math.round(p * 100))) ? 'an' : 'a'} ${Math.round(p * 100)}% ${what}`;
     }
+    if (gm.big) { el.innerHTML = `Aiming ${gmYds(d)}${atPin ? ' at the pin' : ''}${climb ? `<span class="s">${esc(climb)}</span>` : ''}`; return; }
     el.innerHTML = `Aiming ${gmYds(d)}${atPin ? ' at the pin' : ''}${climb ? `<span class="s">${esc(climb)}</span>` : ''}<span class="s">${esc(sub)}</span>`;
     if (gm.meter && gm.meter.kind === 'swing' && gm.meter.phase === 'ready') gmMeterSetup('swing');
     if (gm.pad && gm.pad.kind === 'swing' && gm.pad.phase !== 'swing') { gm.pad.target = gmPadTarget('swing'); gmPadDraw(); }
@@ -7771,8 +7781,8 @@
     const m = gm.meter, el = gm.meterEl;
     if (!m || !el) return;
     if (word) m.word = word;
-    const txt = (m.phase === 'done' && m.word) || (m.kind === 'putt' ? (m.phase === 'run' ? 'Tap on the yellow line!' : 'Tap to start the putt')
-      : m.phase === 'back' ? 'Tap to set the power' + (m.target < 0.97 ? ' (the white line)' : '') : m.phase === 'down' ? 'Tap on the yellow line!' : 'Tap to start your swing');
+    const txt = (m.phase === 'done' && m.word) || (m.kind === 'putt' ? (m.phase === 'run' ? 'Tap on the green line!' : 'Tap to start the putt')
+      : m.phase === 'back' ? 'Tap to set the power' + (m.target < 0.97 ? ' (the white line)' : '') : m.phase === 'down' ? 'Tap on the green line!' : 'Tap to start your swing');
     $('.gm-meter-text', el).textContent = txt;
     el.setAttribute('aria-label', `${m.kind === 'putt' ? 'Putting' : 'Swing'} meter. ${txt}`);
     el.classList.toggle('off', !!gm.busy || m.phase === 'done');
@@ -8610,192 +8620,316 @@
     const shot = { club: gm.club, carry_yds: carry, total_yds: total, offline_ft: off ? (ui.game.dir === 'L' ? -Math.abs(off) : Math.abs(off)) : 0, curve_ft: null,
       ball_speed_mph: null, launch_deg: null, apex_ft: null, landing_deg: null, hang_time_s: null };
     ui.game.dir = null;
-    gmPlay(GM.slopeShot(GM.adjustShot(shot, 1, gmLie()), gmLieSlope(), gmHand()), { kind: 'live', rnd: gmRnd(), lie: gmLie() });
+    gmPlay(GM.slopeShot(GM.adjustShot(shot, 1, gmLie()), gmLieSlope(), gmHand()), { kind: 'live', rnd: gmRnd(), lie: gmLie(), hit: shot });
   }
 
   // ----- Reading the launch monitor's screen -----
-  // On a Mac, the iPad running Rapsodo is mirrored to it (QuickTime over the cable, or AirPlay)
-  // and the page shares that window. The reader (js/live.js) reads the numbers in the boxes
-  // marked on it, and each new shot plays on the hole, the way a typed-in one does. The boxes
-  // belong to this computer, not to a player, so they're saved once for everyone.
+  // He hits a real ball and it plays on the hole by itself: the page watches the launch monitor's
+  // screen and reads each shot's numbers off it. js/live.js finds them by the names printed with them,
+  // so there's nothing to set up. It watches with this phone's camera, stood facing the iPad (or any
+  // screen that shows the numbers with their names), or on a computer through a shared window, with the
+  // iPad mirrored to it. What it sees stays on the phone: only the shots it reads are kept (lvLog). LV_KEY
+  // is this phone's, not a player's: { units (the ones he's set himself), boxes, aspect and hand (when
+  // he'd rather mark the numbers himself), device (which launch monitor it is) }.
   const LIVE = window.GolfLive;
   const LV_KEY = LS + '.live';
+  // lv: { by ('camera' or 'screen'), on, face (which camera), reader, state ('look' for the numbers,
+  // 'wait' for the first shot, 'read'), info, since (when that began), last (the last shot read), clash
+  // (numbers it read that don't go together), first (the shot that was on the screen when it started),
+  // queued, note, held, timer, lock, asleep, mark }
   let lv = null;
-  function lvCan() { return !!(LIVE && LIVE.canShare()); }
-  function lvOn() { return !!(lv && lv.reader && lv.state === 'on'); }
-  // The saved boxes and units, keeping only what makes sense.
+  function lvCan() { return !!(LIVE && (LIVE.canFilm() || LIVE.canShare())); }
+  function lvOn() { return !!(lv && lv.on); }
   function lvSettings() {
-    const s = loadJSON(LV_KEY), out = { boxes: {}, units: {}, aspect: 0 };
+    const s = loadJSON(LV_KEY), o = s && typeof s === 'object' && !Array.isArray(s) ? s : {}, out = { boxes: {}, units: {}, aspect: C.isNum(o.aspect) && o.aspect > 0 ? o.aspect : 0, hand: o.hand === true, device: typeof o.device === 'string' ? o.device : '' };
     LIVE.FIELDS.forEach((f) => {
-      const b = s && s.boxes && s.boxes[f.id], u = s && s.units && s.units[f.id];
+      const b = out.hand && o.boxes && o.boxes[f.id], u = o.units && o.units[f.id];
       if (LIVE.okBox(b)) out.boxes[f.id] = { x: +b.x, y: +b.y, w: +b.w, h: +b.h };
-      out.units[f.id] = f.units.indexOf(u) >= 0 ? u : f.units[0];
+      if (o.v === 2 && f.units.indexOf(u) >= 0) out.units[f.id] = u;
     });
-    if (s && C.isNum(s.aspect) && s.aspect > 0) out.aspect = s.aspect;
+    if (!out.boxes.carry) out.hand = false;
     return out;
   }
-  // A value read in one box, in the screen's units: "152.3 yds", "4.2 yds R".
+  function lvKeep(more) { const s = lvSettings(); saveJSON(LV_KEY, Object.assign({ v: 2, units: s.units, device: s.device }, s.hand ? { hand: true, boxes: s.boxes, aspect: s.aspect } : {}, more)); }
+  // A number it read, in the units on the screen: "152.3 yds", "4.2 yds R".
   function lvValText(id, v, unit) {
     if (!C.isNum(v)) return '';
-    const f = LIVE.FIELD[id], u = LIVE.unitOf(id, unit), n = Math.round(Math.abs(v) / LIVE.factor(id, u) * 10) / 10;
-    return `${n}${u === '°' ? '°' : ' ' + u}${f.dir && n ? (v < 0 ? ' L' : ' R') : ''}`;
+    const f = LIVE.FIELD[id], u = LIVE.unitOf(id, unit), n = Math.round(Math.abs(v) / LIVE.factor(id, u) * (id === 'smash' || id === 'hang' ? 100 : 10)) / (id === 'smash' || id === 'hang' ? 100 : 10);
+    return `${n}${u === '°' ? '°' : u ? ' ' + u : ''}${f.dir && n ? (v < 0 ? ' L' : ' R') : ''}`;
   }
+  function lvUnit(id) { return lvOn() ? lv.reader.unit(id) : LIVE.unitOf(id, ''); }
+  const LV_BAD = {
+    blocked: 'The camera is blocked for this page. Allow it in your browser’s settings, then try again.',
+    busy: 'Something else is using the camera. Close it, then try again.',
+    none: 'There’s no camera to use on this one.',
+    gone: 'The camera stopped. Start it again.',
+    share: 'No window was shared. If you picked one and it still didn’t share, the Mac has to let the browser record the screen: System Settings, Privacy & Security, Screen Recording. Then reload this page.',
+    broken: 'Something went wrong. Try again.'
+  };
   function lvHowHtml() {
-    return `<details class="more gm-lv-how"><summary>How to set it up</summary><ol>
-      <li>Plug the iPad into this Mac with its cable. Open QuickTime Player, choose File, then New Movie Recording, click the arrow next to the red button and pick the iPad as the camera. There's no need to record. (Or mirror it with AirPlay: on the iPad, Control Center, Screen Mirroring, then this Mac.)</li>
-      <li>On the iPad, open Rapsodo on the screen that shows each shot's numbers.</li>
-      <li>Here, choose <strong>Share the launch monitor's window</strong> and pick the QuickTime window. The first time, the Mac asks to let Safari record the screen: allow it in System Settings, Privacy &amp; Security, Screen Recording, then reload this page.</li>
-      <li>Drag a box round each number: carry first, then total and side.</li>
-      <li>Hit away. Each new shot plays on the hole a moment after its numbers show. Keep the QuickTime window open (it can sit behind Safari, but not in the Dock).</li>
-    </ol></details>`;
+    const film = LIVE.canFilm(), share = LIVE.canShare();   // (only a computer can share a window)
+    const mac = `<p class="gm-lv-k">With the iPad mirrored to this computer</p><ol>
+        <li>Mirror the iPad to a Mac: with a cable, open QuickTime Player, choose File, then New Movie Recording, and pick the iPad next to the red button (there’s no need to record). Or use AirPlay: on the iPad, Control Center, Screen Mirroring, then this Mac.</li>
+        <li>Choose <strong>Share the launch monitor’s window</strong> here and pick that window. The first time, the Mac asks to let the browser record the screen: allow it in System Settings, then reload this page.</li>
+        <li>Keep that window open. It can sit behind this one, but not in the Dock.</li></ol>`;
+    const cam = share ? `<p class="gm-lv-k">With a phone instead</p><p class="hint">Open the tracker on a phone and start a round there From the range. The phone’s camera watches the iPad, so there’s nothing to plug in.</p>`
+      : `<ol><li>On the iPad, open the launch monitor’s app on the page that shows each shot’s numbers, and turn the brightness up.</li>
+        <li>Stand this phone in front of it, on its side if you can, so the iPad’s screen fills the picture, straight on. Keep lamps and windows from shining off the glass.</li>
+        <li>Tap <strong>Watch the screen with the camera</strong>. Once it finds the numbers, the hole fills this phone, and each ball you hit plays on it.</li>
+        <li>For a bigger picture, mirror this phone to a TV.</li></ol>`;
+    return `<details class="more gm-lv-how"><summary>How to set it up</summary>${share ? mac + (film ? cam : '') : cam}
+      <p class="hint">It reads any launch monitor that shows its numbers with their names: Rapsodo, a Toptracer bay’s screen, Garmin and others. What it sees stays on this ${share ? 'computer' : 'phone'}.</p></details>`;
   }
-  // The reader's card, at the top of the From-the-range controls.
+  // The numbers it's reading, each with its value, to check against the screen; a unit it got wrong can be
+  // changed.
+  function lvSeenHtml() {
+    const ids = lv.reader.found(), t = lv.reader.texts(), got = lv.clash || lv.last;
+    if (!ids.length) return '';
+    return `<details class="more gm-lv-seen"${lv.seen ? ' open' : ''}><summary>What it’s reading</summary><ul class="plain">${ids.map((id) => {
+      const f = LIVE.FIELD[id], u = lvUnit(id), v = got && C.isNum(got[id]) ? lvValText(id, got[id], u) : '';
+      return `<li><span class="n">${esc(f.name)}</span><span class="v">${v ? esc(v) : t[id] ? '<span class="q">can’t tell</span>' : '–'}</span>${f.units.length > 1 && f.units[0] ? `<select data-change="lv-unit-of" data-id="${id}" aria-label="${esc(f.name)}: the unit on the screen">${f.units.map((x) => `<option${x === u ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>` : ''}</li>`;
+    }).join('')}</ul></details>`;
+  }
+  // What it's doing, in a few words, and what he can do about it.
+  function lvSay2() {
+    const cam = lv.by === 'camera', wait = Date.now() - lv.since, r = lv.reader;
+    if (!lv.on) return { t: cam ? 'Starting the camera…' : 'Starting…', s: cam ? `Allow the camera when ${LIVE.canShare() ? 'the browser' : 'your phone'} asks.` : 'Pick the window that shows the launch monitor.', k: 'wait' };
+    if (lv.asleep) return { t: 'Resting', s: 'It starts again when you’re back.', k: 'wait' };
+    if (r.paused()) return { t: 'Paused', s: 'Shots on the screen aren’t played.', k: 'off' };
+    if (lv.state === 'look') {
+      const slow = wait > 9000;
+      return { t: lv.last ? 'It can’t see the numbers' : 'Looking for the numbers…', k: 'look',
+        s: lv.info.small ? 'The words are too small to read from here: move the phone closer.'
+          : cam ? (slow ? 'Fill the picture with the screen, straight on, with no glare. It should be on the page that shows each shot’s carry and ball speed.' : 'Point the phone at the screen so it fills the picture.')
+            : slow ? 'Put the app on the page that shows each shot’s carry and ball speed.' : 'Finding the carry, the ball speed and the rest by their names.' };
+    }
+    if (lv.state === 'wait') return { t: 'Ready for your first shot', s: 'It can see the names; the numbers come up when you hit.', k: 'read' };
+    const ready = gm && gm.phase === 'aim' && !gm.busy;
+    return { t: ready ? `Ready: hit your ${C.clubName(gm.club, gmD().clubs).toLowerCase()}` : 'Reading the screen', s: ready ? 'It plays as soon as its numbers show.' : 'Watching for your next shot.', k: 'read' };
+  }
+  // The reader's card, at the top of the From-the-range controls (and in the big screen's panel).
   function lvHtml() {
     if (!lvCan()) return '';
-    const st = lv ? lv.state : 'off', note = lv && lv.note ? `<p class="gm-lv-note">${esc(lv.note)}</p>` : '';
-    if (st === 'starting') return `<div class="gm-lv" id="gmLv" aria-live="polite"><p class="gm-lv-t">Starting the reader…</p><p class="hint">The first time, it fetches the reader (about 6 MB).</p></div>`;
-    if (st !== 'on') {
-      return `<div class="gm-lv" id="gmLv"><p class="gm-lv-t">Read the shots off the screen</p>
-        <p class="hint">On a Mac: mirror the iPad running Rapsodo to it, share that window here, and every shot plays by itself.</p>${note}
-        <button type="button" class="btn block" data-action="lv-share">Share the launch monitor's window</button>${lvHowHtml()}</div>`;
+    const note = lv && lv.note ? `<p class="gm-lv-note">${esc(lv.note)}</p>` : '';
+    if (!lv || !lv.by) {
+      const film = LIVE.canFilm(), share = LIVE.canShare();
+      return `<div class="gm-lv" id="gmLv"><p class="gm-lv-t">Hit real balls on this hole</p>
+        <p class="hint">It reads each shot off your launch monitor’s screen and plays it here by itself.</p>${note}
+        ${share ? '<button type="button" class="btn block" data-action="lv-start" data-by="screen">Share the launch monitor’s window</button>' : ''}
+        ${film ? `<button type="button" class="btn block${share ? ' ghost' : ''}" data-action="lv-start" data-by="camera">Watch the screen with ${share ? 'this computer’s camera' : 'the camera'}</button>` : ''}
+        ${lvHowHtml()}${lvLogLine()}</div>`;
     }
-    const set = lvSettings(), paused = lv.reader.paused(), marked = !!set.boxes.carry;
-    const last = lv.last ? `<span class="s">Last: ${esc(LIVE.readingText(lv.last, set.units))}</span>` : '';
-    const say = !marked ? 'Mark the numbers to start reading.' : paused ? 'Paused: shots on the screen aren’t played.'
-      : gm && !gmPutting() && gm.phase !== 'holed' ? `Hit your ${C.clubName(gm.club, gmD().clubs).toLowerCase()}. It plays as soon as its numbers show.` : 'Watching the screen.';
-    return `<div class="gm-lv on" id="gmLv">
-      <canvas class="gm-lv-thumb" id="gmLvThumb" width="176" height="132" aria-hidden="true"></canvas>
-      <div class="gm-lv-txt" aria-live="polite"><span class="gm-lv-t">${paused ? 'Paused' : marked ? '<span class="dot" aria-hidden="true"></span>Reading the screen' : 'Window shared'}</span><span class="s">${esc(say)}</span>${last}</div>
+    const say = lvSay2(), cam = lv.by === 'camera', on = lv.on && !lv.asleep, look = say.k === 'look' || !on, first = lv.first && say.k === 'read' && gm && gm.phase === 'aim' && !gm.busy;
+    return `<div class="gm-lv on${look ? ' look' : ''}" id="gmLv">
+      <canvas class="gm-lv-thumb" id="gmLvThumb" width="${look ? 640 : 176}" height="${look ? 400 : 132}" aria-hidden="true"></canvas>
+      <div class="gm-lv-txt" aria-live="polite"><span class="gm-lv-t"><span class="dot ${say.k}" aria-hidden="true"></span>${esc(say.t)}</span>${say.s ? `<span class="s">${esc(say.s)}</span>` : ''}
+        ${lv.last && !look ? `<span class="s">${first ? 'On the screen now' : 'Last'}: ${esc(LIVE.readingText(lv.last, lvUnits()))}</span>` : ''}</div>
       ${note}
       <div class="gm-lv-btns">
-        ${marked ? `<button type="button" class="btn small ghost" data-action="lv-pause" aria-pressed="${paused}">${paused ? 'Resume' : 'Pause'}</button>` : ''}
-        <button type="button" class="btn small ghost" data-action="lv-mark">${marked ? 'Mark again' : 'Mark the numbers'}</button>
+        ${on && say.k === 'read' && !sm && gm && gm.round.mode === 'live' ? '<button type="button" class="btn small" data-action="sm-open">Big screen</button>' : ''}
+        ${first ? '<button type="button" class="btn small ghost" data-action="lv-first">Play that shot</button>' : ''}
+        ${on ? `<button type="button" class="btn small ghost" data-action="lv-pause" aria-pressed="${lv.reader.paused()}">${lv.reader.paused() ? 'Resume' : 'Pause'}</button>` : ''}
+        ${on && cam && lv.many ? '<button type="button" class="btn small ghost" data-action="lv-flip">Other camera</button>' : ''}
+        ${on && (lv.reader.byHand() || (say.k === 'look' && Date.now() - lv.since > 9000)) ? `<button type="button" class="btn small ghost" data-action="lv-mark">${lv.reader.byHand() ? 'Mark again' : 'Mark the numbers myself'}</button>` : ''}
+        ${on && lv.reader.byHand() ? '<button type="button" class="btn small ghost" data-action="lv-auto">Find them by itself</button>' : ''}
         <button type="button" class="btn small ghost" data-action="lv-stop">Stop</button>
-      </div></div>`;
+      </div>
+      ${on && say.k === 'read' ? lvSeenHtml() : ''}${lvLogLine()}</div>`;
   }
-  // Redraws the card in place (the rest of the controls stay as they are).
+  // (on the green and once the hole's over, only while it's reading)
+  function lvStays() { return gm.round.mode === 'live' && lvOn() ? `<div class="gm-live">${lvHtml()}</div>` : ''; }
+  function lvUnits() { const u = {}; LIVE.FIELDS.forEach((f) => { u[f.id] = lvUnit(f.id); }); return u; }
+  // Redraws the card in place (the rest of the controls stay as they are), and the big screen's own light.
   function lvRender() {
     const el = $('#gmLv');
-    if (!el) return;
-    const had = el.contains(document.activeElement) && document.activeElement.dataset ? document.activeElement.dataset.action : null;
-    const tmp = document.createElement('div');
-    tmp.innerHTML = lvHtml();
-    const card = tmp.firstElementChild;
-    if (!card) return;
-    el.replaceWith(card);
-    // the button he pressed keeps the focus
-    const again = had && $(`[data-action="${had}"]`, card);
-    if (again) again.focus();
+    if (el) {
+      const det = $('.gm-lv-seen', el), tmp = document.createElement('div'), a = document.activeElement, had = a && el.contains(a) && a.dataset ? (a.dataset.action ? `[data-action="${a.dataset.action}"]` : a.dataset.change ? `[data-change="${a.dataset.change}"][data-id="${a.dataset.id}"]` : null) : null;
+      if (lv && det) lv.seen = det.open;
+      if (a && a.tagName === 'SELECT' && had) { smPill(); return; }   // (not while he has its list open)
+      tmp.innerHTML = lvHtml();
+      const card = tmp.firstElementChild;
+      if (card) {
+        el.replaceWith(card);
+        const again = had && ($(had, card) || $('button', card));   // the button he pressed keeps the focus, or the first one takes it
+        if (again) again.focus({ preventScroll: true });
+      } else el.remove();
+    }
     lvThumb();
+    smPill();
   }
-  function lvThumb() { const c = $('#gmLvThumb'); if (c && lvOn()) lv.reader.thumb(c); }
-  function lvOff(msg) {
+  function lvThumb() { if (!lvOn() || lv.asleep) return; [$('#gmLvThumb'), $('#smPic')].forEach((c) => { if (c && c.offsetParent !== null) lv.reader.thumb(c); }); }
+  // The card, with the rest of the controls when it's starting or stopping: the form to type a shot in folds
+  // away while it reads.
+  function lvRedraw() {
+    const el = $('#gmLv'), a = document.activeElement, had = !!el && !!a && el.contains(a);
+    if (sm || !el || !gm || gm.busy || gm.phase !== 'aim' || gmSwinging()) { lvRender(); return; }
+    gmControls();
+    const b = had && $('#gmLv button');
+    if (b) b.focus({ preventScroll: true });
+  }
+  function lvEnd() {
     lvMarkClose();
-    if (lv && lv.reader) lv.reader.stop();
-    if (lv && lv.timer) clearInterval(lv.timer);
-    lv = msg ? { state: 'off', note: msg } : null;
-    lvRender();
-  }
-  // Shares the window: the person picks it in the browser's own picker. getDisplayMedia has
-  // to be the first thing the tap does.
-  async function lvShare() {
-    if (!lvCan() || (lv && lv.state === 'starting')) return;
-    if (lvOn()) { lvMarkOpen(); return; }
-    let stream;
-    try {
-      stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 10, max: 15 } }, audio: false });
-    } catch (e) {
-      lv = { state: 'off', note: e && e.name === 'NotAllowedError'
-        ? 'No window was shared. If you picked one and it still didn’t share, the Mac has to let Safari record the screen: System Settings, Privacy & Security, Screen Recording. Then reload this page.'
-        : 'The window couldn’t be shared. Try again.' };
-      lvRender();
-      return;
+    if (lv) {
+      if (lv.reader) lv.reader.stop();
+      clearInterval(lv.timer);
+      lvDoze();
     }
-    const r = LIVE.reader({ settle: 800, onShot: lvShot, onRead: lvRead, onEnd: () => lvOff('Sharing stopped.'), onError: lvError });
-    lv = { state: 'starting', reader: r, last: null, note: '', queued: null, held: false };
+    lv = null;
+  }
+  function lvOff(msg) {
+    lvEnd();
+    if (msg) lv = { note: msg };
+    lvRedraw();
+  }
+  // The camera's picture. The back camera first, as sharp as it goes: the words are small.
+  function lvFilm(face) { return navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: face }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 15 } } }); }
+  function lvWhy(e, by) { return by === 'screen' ? (e && e.name === 'NotAllowedError' ? 'share' : 'broken') : { NotAllowedError: 'blocked', SecurityError: 'blocked', NotReadableError: 'busy', AbortError: 'busy', NotFoundError: 'none', OverconstrainedError: 'none', DevicesNotFoundError: 'none' }[e && e.name] || 'broken'; }
+  // Starts watching. The browser asks first, and only when it's a tap that asked (so nothing's waited for
+  // before then).
+  function lvStart(by, face) {
+    if (!lvCan() || (lv && lv.by && !lv.on)) return;
+    lvEnd();
+    const me = lv = { by, on: false, face: face || 'environment', reader: null, state: 'look', info: {}, since: Date.now(), last: null, first: null, queued: null, note: '', held: false };
     lvRender();
-    try {
+    const got = by === 'camera' ? lvFilm(me.face) : navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 10, max: 15 } }, audio: false });
+    got.then(async (stream) => {
+      if (lv !== me) { stream.getTracks().forEach((t) => t.stop()); return; }
+      const r = me.reader = LIVE.reader({ camera: by === 'camera', settle: by === 'camera' ? 500 : 700, onShot: lvShot, onRead: lvRead, onState: lvState, onEnd: () => { if (lv === me && !me.asleep) lvOff(by === 'camera' ? LV_BAD.gone : 'Sharing stopped.'); }, onError: lvError });
       await r.start(stream);
-      await LIVE.ocr();
-      for (let i = 0; i < 50 && !r.ready(); i++) await new Promise((ok) => setTimeout(ok, 100));
-      if (!r.ready()) throw new Error('The shared window isn’t showing');
-    } catch (e) {
-      r.stop();
-      lv = { state: 'off', note: `${e && e.message ? e.message : 'The reader didn’t start'}. Try again.` };
-      lvRender();
-      return;
-    }
-    if (!lv || lv.reader !== r) return;
-    lv.state = 'on';
-    lv.timer = setInterval(lvThumb, 400);
-    const set = lvSettings(), sz = r.size(), aspect = sz.w / sz.h;
-    if (!set.boxes.carry || !set.aspect || Math.abs(aspect / set.aspect - 1) > 0.03) {
-      lvRender();
-      lvMarkOpen(set.boxes.carry ? 'The window’s shape has changed, so mark the numbers again.' : '');
-      return;
-    }
-    r.setBoxes(set.boxes, set.units);
-    lvSync();
-    lvRender();
+      for (let i = 0; i < 60 && !r.ready(); i++) await new Promise((ok) => setTimeout(ok, 100));
+      if (lv !== me) { r.stop(); return; }
+      if (!r.ready()) throw new Error('no picture');
+      Object.assign(me, { on: true, since: Date.now(), timer: setInterval(lvTick, 400) });
+      lvAwake();
+      const set = lvSettings(), sz = r.size();
+      // the boxes he marked himself are for a window of that shape
+      if (set.hand && by === 'screen' && Math.abs(sz.w / sz.h / set.aspect - 1) <= 0.03) r.setBoxes(set.boxes, set.units);
+      else r.setUnits(set.units);
+      if (by === 'camera') navigator.mediaDevices.enumerateDevices().then((l) => { me.many = l.filter((d) => d.kind === 'videoinput').length > 1; if (lv === me) lvRender(); }, () => {});
+      lvSync();
+      lvRedraw();
+    }).catch((e) => {
+      if (me.reader) me.reader.stop();
+      if (lv !== me) return;
+      lvOff(LV_BAD[lvWhy(e, by)]);
+    });
   }
-  function lvError() { if (!lv) return; lv.note = 'Something went wrong reading the screen. Stop and share it again.'; lvRender(); }
+  // The screen stays on while the camera's watching.
+  function lvAwake() {
+    const me = lv;
+    if (!navigator.wakeLock || !me || (me.lock && !me.lock.released)) return;
+    try { navigator.wakeLock.request('screen').then((w) => { if (lv !== me || (me.lock && !me.lock.released)) w.release().catch(() => {}); else me.lock = w; }, () => {}); } catch (e) { /* not offered here */ }
+  }
+  function lvDoze() { const w = lv && lv.lock; if (lv) lv.lock = null; if (w) w.release().catch(() => {}); }
+  // Out of sight, the camera's let go; back again, it starts where it was, with the shot on the screen
+  // taken as already played.
+  function lvSeen() {
+    if (!lvOn()) return;
+    if (lv.by !== 'camera') { if (!document.hidden) lvAwake(); return; }
+    if (document.hidden) { lv.asleep = true; lv.queued = null; lv.reader.rest(); lvDoze(); lvRender(); return; }
+    if (!lv.asleep) return;
+    const me = lv;
+    lvFilm(me.face).then((stream) => {
+      if (lv !== me) { stream.getTracks().forEach((t) => t.stop()); return; }
+      return me.reader.start(stream).then(() => { me.asleep = false; me.held = true; me.since = Date.now(); lvAwake(); lvSync(); lvRender(); });
+    }).catch((e) => { if (lv === me) lvOff(LV_BAD[lvWhy(e, 'camera')]); });
+  }
+  function lvTick() {
+    if (!lvOn()) return;
+    lvThumb();
+    // the help changes once it's been looking for a while
+    if (lv.state === 'look' && !lv.slow && Date.now() - lv.since > 9000) { lv.slow = true; lvRender(); }
+    // on the big screen, its picture opens big enough to point the phone by
+    if (sm && !sm.panel && lv.state === 'look' && !lv.asleep && !lv.told && Date.now() - lv.since > 6000 && gm && gm.big) { lv.told = true; smPanel('auto'); }
+  }
+  function lvError() { if (!lv) return; lv.note = 'Something went wrong reading the screen. Stop it and start again.'; lvRender(); }
+  // It's found the numbers, or lost them.
+  function lvState(state, info) {
+    if (!lv || (state === 'look' && info && info.again)) return;   // (a second look at them: nothing to say unless they've gone)
+    const was = lv.state;
+    if (state !== was) Object.assign(lv, { since: Date.now(), slow: false, told: false });
+    lv.state = state;
+    lv.info = info || {};
+    if (state !== 'look' && (was === 'look' || state === 'wait')) { lv.note = ''; lv.clash = null; }
+    if (state !== 'look' && was === 'look' && sm && sm.panel === 'auto') smPanel(false);
+    // found for the first time: the hole fills the screen, unless he's closed that before
+    if (state !== 'look' && !lv.found) { lv.found = true; const me = lv; setTimeout(() => { if (lv === me && lvOn() && lv.state !== 'look' && !sm && !me.small && !lv.mark && gm && gm.round.mode === 'live' && ui.tab === 'game') smOpen(); }, 1400); }
+    if (state !== was || lv.info.small !== lv.small2) { lv.small2 = lv.info.small; lvRender(); }
+  }
   // Every reading: the last shot on the screen, and why nothing played when it can't read one.
   function lvRead(rd, info) {
     if (!lv) return;
+    const had = !!lv.first;
     if (rd) lv.last = rd;
-    if (info.first) lv.note = rd ? '' : 'It can’t read the carry on the screen yet. If the numbers are showing, mark them again.';
-    else if (!rd) lv.note = 'The screen changed, but there’s no carry to read.';
-    else if (rd.left && rd.left.length && !info.same) lv.note = `Couldn’t read the ${rd.left.map((id) => LIVE.FIELD[id].name.toLowerCase()).join(' or ')} on that one.`;
+    lv.clash = info.clash;   // (what it read when the numbers don't go together, for him to check against the screen)
+    if (info.clash) lv.note = 'The carry it read doesn’t go with the other numbers, so that one didn’t play.';
+    else if (info.first) { lv.first = info.same ? null : rd; lv.note = ''; }
+    else if (!rd) lv.note = lv.state === 'look' ? '' : 'The screen changed, but it couldn’t read a carry.';
+    else if (rd.left && rd.left.length && !info.same) lv.note = `It couldn’t read the ${andList(rd.left.map((id) => LIVE.FIELD[id].name.toLowerCase()))} on that one.`;
     else if (!info.same) lv.note = '';
     lvRender();
+    // (the big screen has a button for the one that was up already)
+    if (sm && gm && gm.big && !gm.busy && gm.phase === 'aim' && !!lv.first !== had) gmControls();
   }
-  // A new shot on the screen: it plays now if he's ready to hit, or once the ball in the air
-  // stops. On the green, or with the hole over, it doesn't play.
+  // A new shot on the screen: it plays now if he's ready to hit, or once the ball in the air stops. It's
+  // kept in his shots either way (lvLog), because he did hit it.
   function lvShot(rd) {
-    if (!lv) return;
-    if (!gm || gm.round.mode !== 'live' || ui.tab !== 'game') return;
-    if (gm.phase === 'holed') { lvSay('That shot didn’t play: the hole is over. Go on to the next one first.'); return; }
-    if (gm.phase === 'putt' || gmPutting()) { lvSay('That shot didn’t play: you’re on the green, so putt with the meter.'); return; }
-    if (gm.busy || gm.phase !== 'aim' || gmSwinging()) { lv.queued = rd; lv.note = `Next shot read: ${LIVE.readingText(rd, lvSettings().units)}. It plays when this one stops.`; lvRender(); return; }
+    if (!lv || !gm || gm.round.mode !== 'live' || ui.tab !== 'game') return;
+    lv.first = null;
+    if (gm.intro) gm.intro.end();
+    // hands free, the next ball goes on to the next hole by itself
+    if (sm && !gm.busy && (gm.phase === 'holed' || gm.phase === 'putt') && smAhead(rd)) return;
+    if ((gm.phase === 'holed' || gmPutting()) && !(sm && gm.phase === 'roll')) { lvMiss(rd); return; }
+    if (gm.busy || gm.phase !== 'aim' || gmSwinging()) { if (lv.queued) lvLog(lv.queued, null); lv.queued = rd; lv.note = `Next shot read: ${LIVE.readingText(rd, lvUnits())}. It plays when this one stops.`; lvRender(); return; }
     lvPlay(rd);
   }
-  function lvSay(msg) { lv.note = msg; if ($('#gmLv')) lvRender(); else toast(msg); }
-  function lvPlay(rd) {
-    lv.queued = null;
-    lv.note = '';
-    ui.game.dir = null;
-    const shot = LIVE.toShot(rd, gm.club);
-    gmPlay(GM.slopeShot(GM.adjustShot(shot, 1, gmLie()), gmLieSlope(), gmHand()), { kind: 'live', screen: true, rnd: gmRnd(), lie: gmLie() });
+  // One that can't be played from here: it's in his shots all the same, and he's told why.
+  function lvMiss(rd) {
+    lvLog(rd, null);
+    lvSay(gm && gm.phase === 'holed' ? 'That shot didn’t play: the hole is over. Go on to the next one first.' : 'That shot didn’t play: you’re on the green, so putt with the meter.');
   }
-  // After the controls are drawn: a shot read while the last one flew plays now, unless that
-  // one finished on the green or holed out (then the next stroke is a putt, or a new hole).
+  function lvSay(msg) { if (!lv) return; lv.note = msg; if ($('#gmLv') && !sm) lvRender(); else { smPill(); toast(msg); } }
+  function lvPlay(rd) {
+    const id = lvLog(rd, gm.club), shot = LIVE.toShot(rd, gm.club);
+    Object.assign(lv, { queued: null, first: null, note: rd.left && rd.left.length ? lv.note : '' });
+    ui.game.dir = null;
+    smKeep(id);
+    gmPlay(GM.slopeShot(GM.adjustShot(shot, 1, gmLie()), gmLieSlope(), gmHand()), { kind: 'live', screen: true, rnd: gmRnd(), lie: gmLie(), hit: shot });
+  }
+  // After the controls are drawn: a shot read while the last one flew plays now, unless that one finished
+  // on the green or holed out (then the next stroke is a putt, or a new hole).
   function lvAfterControls() {
     lvSync();
     if (!lv || !lv.queued || !gm || gm.busy) return;
-    if (gm.round.mode !== 'live') { lv.queued = null; return; }
-    if (gm.phase !== 'aim' || gmPutting()) { lv.queued = null; lvSay(gm.phase === 'holed' ? 'The shot hit while the ball was in the air didn’t play: the hole is over.' : 'The shot hit while the ball was in the air didn’t play: you’re on the green, so putt with the meter.'); return; }
     const q = lv.queued;
     lv.queued = null;
-    setTimeout(() => { if (gm && !gm.busy && gm.phase === 'aim' && !gmPutting() && gm.round.mode === 'live') lvPlay(q); }, 500);
+    if (gm.round.mode !== 'live') return;
+    // (in a moment, because this hole's own controls are still being drawn)
+    if (sm && (gm.phase === 'holed' || gm.phase === 'putt')) { setTimeout(() => { if (!lv || !sm || !gm || gm.busy) lvLog(q, null); else if (!smAhead(q)) lvMiss(q); }, 30); return; }
+    if (gm.phase !== 'aim' || gmPutting()) { lvMiss(q); return; }
+    setTimeout(() => { if (lv && gm && !gm.busy && gm.phase === 'aim' && !gmPutting() && gm.round.mode === 'live') lvPlay(q); else lvLog(q, null); }, 500);
   }
-  // Reads only while a round is on From the range on the Game tab. Coming back to it, the shot
-  // on the screen is taken as already played.
+  // It reads only while a round is on From the range on the Game tab. Coming back to it, the shot on the
+  // screen is taken as already played.
   function lvSync() {
-    if (!lvOn()) return;
+    if (!lvOn() || lv.asleep) return;
     const want = ui.tab === 'game' && !!gm && gm.round.mode === 'live' && !lv.mark;
     if (want && lv.held) { lv.held = false; lv.reader.hold(false); lv.reader.rebase(); }
     else if (!want && !lv.held) { lv.held = true; lv.reader.hold(true); if (!lv.mark) lv.queued = null; }
   }
 
-  // ----- Marking the numbers on the screen -----
-  // A still of the shared window, full size: pick a number, then drag a box round it. Each box
-  // is read straight away, so he sees what it reads before he's done.
+  // ----- Marking the numbers by hand -----
+  // For a screen whose names it can't find: a still of it, full size. Pick a number, then drag a box round
+  // it. Each box is read straight away, so he sees what it reads before he's done. The boxes for a shared
+  // window are kept for the next time; the camera's never in the same spot twice, so its aren't.
   function lvMarkOpen(note) {
     if (!lvOn()) return;
     const still = lv.reader.still();
-    if (!still) { toast('The shared window isn’t showing yet'); return; }
-    const set = lvSettings();
-    lv.mark = { still, boxes: Object.assign({}, set.boxes), units: Object.assign({}, set.units), pick: set.boxes.carry ? (set.boxes.total ? (set.boxes.side ? 'carry' : 'side') : 'total') : 'carry', reads: {}, note: note || '', back: document.activeElement };
+    if (!still) { toast('The screen isn’t showing yet'); return; }
+    const set = lvSettings(), old = lv.reader.byHand() && lv.boxes || {};
+    lv.mark = { still, boxes: Object.assign({}, old), units: Object.assign(lvUnits(), set.units), reads: {}, note: note || '', back: document.activeElement };
+    lv.mark.pick = ['carry', 'total', 'side'].find((id) => !lv.mark.boxes[id]) || 'carry';
+    lvSync();
     lv.reader.hold(true);
     let el = $('#lvMark');
     if (!el) {
@@ -8830,8 +8964,8 @@
     if (!m || !el) return;
     el.innerHTML = LIVE.FIELDS.map((f) => {
       const r = m.reads[f.id], has = !!m.boxes[f.id];
-      const v = !has ? (f.need ? 'needed' : '') : !r || r.busy ? 'reading…' : C.isNum(r.v) ? lvValText(f.id, r.v, m.units[f.id]) + (r.unsure ? '?' : '') : 'can’t read it';
-      return `<button type="button" class="chip lv-f${has ? ' has' : ''}${has && r && !r.busy && !C.isNum(r.v) ? ' bad' : ''}" data-action="lv-pick" data-id="${f.id}" aria-pressed="${m.pick === f.id}">${esc(f.name)}${v ? `<span class="v">${esc(v)}</span>` : ''}</button>`;
+      const v = !has ? (f.need ? 'needed' : '') : C.isNum(r && r.v) ? lvValText(f.id, r.v, m.units[f.id]) + (r.unsure ? '?' : '') : 'can’t read it';
+      return `<button type="button" class="chip lv-f${has ? ' has' : ''}${has && !C.isNum(r && r.v) ? ' bad' : ''}" data-action="lv-pick" data-id="${f.id}" aria-pressed="${m.pick === f.id}">${esc(f.name)}${v ? `<span class="v">${esc(v)}</span>` : ''}</button>`;
     }).join('');
     const f = LIVE.FIELD[m.pick], u = $('#lvUnits');
     if (u) u.innerHTML = f.units.length > 1 ? `<span class="label">${esc(f.name)} on the screen is in</span><div class="seg" role="group" aria-label="${esc(f.name)} units">${f.units.map((x) => `<button type="button" data-action="lv-unit" data-u="${esc(x)}" aria-pressed="${m.units[f.id] === x}">${esc(x)}</button>`).join('')}</div>` : '';
@@ -8845,10 +8979,10 @@
       <div class="lv-top"><h2 id="lvMarkT" tabindex="-1">Mark the numbers</h2>
         <div class="lv-btns"><button type="button" class="btn small ghost" data-action="lv-mark-cancel">Cancel</button><button type="button" class="btn small" data-action="lv-mark-done">Done</button></div></div>
       ${m.note ? `<p class="gm-lv-note">${esc(m.note)}</p>` : ''}
-      <p class="hint">Pick a number, then drag a box round it on the screen: just the number (and its L or R), not its name or its unit. Carry is the one it needs; the total and the side make the shot finish where yours did, and the rest shape its flight.</p>
+      <p class="hint">Pick a number, then drag a box round it on the picture: just the number (and its L or R), not its name or its unit. Carry is the one it needs; the total and the side make the shot finish where yours did, and the rest shape its flight.${lv.by === 'camera' ? ' Keep the phone still from here on: the boxes don’t move with it.' : ''}</p>
       <div class="chips lv-fields" id="lvFields" role="group" aria-label="Numbers to read"></div>
       <div class="lv-units" id="lvUnits"></div>
-      <div class="lv-stage"><canvas id="lvCanvas" aria-label="The shared screen: drag a box round the number"></canvas></div>
+      <div class="lv-stage"><canvas id="lvCanvas" aria-label="The launch monitor’s screen: drag a box round the number"></canvas></div>
       <div class="lv-foot"><button type="button" class="btn small ghost" data-action="lv-mark-still">Take a new picture</button><button type="button" class="btn small ghost" data-action="lv-mark-clear">Clear</button></div>
     </div>`;
     lvMarkChips();
@@ -8876,12 +9010,12 @@
       x.lineWidth = sel ? 3 : 2;
       x.strokeStyle = sel ? '#f2c94c' : '#9be3b9';
       x.strokeRect(b.x * w, b.y * h, b.w * w, b.h * h);
-      x.font = '600 13px system-ui, sans-serif';
-      const label = LIVE.FIELD[id] ? LIVE.FIELD[id].name : '', tw = x.measureText(label).width + 10, ly = b.y * h > 20 ? b.y * h - 20 : b.y * h + b.h * h + 2;
+      x.font = '600 16px Inter, system-ui, sans-serif';
+      const label = LIVE.FIELD[id] ? LIVE.FIELD[id].name : '', tw = x.measureText(label).width + 12, ly = b.y * h > 25 ? b.y * h - 25 : b.y * h + b.h * h + 2;
       x.fillStyle = sel ? '#f2c94c' : '#9be3b9';
-      x.fillRect(b.x * w, ly, tw, 18);
+      x.fillRect(b.x * w, ly, tw, 23);
       x.fillStyle = '#0e1a13';
-      x.fillText(label, b.x * w + 5, ly + 13);
+      x.fillText(label, b.x * w + 6, ly + 17);
     };
     Object.keys(m.boxes).forEach((id) => { if (id !== m.pick) draw(id, m.boxes[id], false); });
     if (m.drag) draw(m.pick, m.drag, true);
@@ -8922,31 +9056,318 @@
   function lvMarkRead(id) {
     const m = lv && lv.mark;
     if (!m || !m.boxes[id]) return;
-    const tok = {};
-    m.reads[id] = { busy: true, tok };
+    try { const o = lv.reader.readStill(id, m.still, m.boxes[id], m.units[id]); m.reads[id] = { v: o.v, unsure: !!o.unsure }; } catch (e) { m.reads[id] = { v: null }; }
     lvMarkChips();
-    lv.reader.readStill(id, m.still, m.boxes[id], m.units[id]).then((o) => {
-      if (!lv || lv.mark !== m || m.reads[id].tok !== tok) return;
-      m.reads[id] = { v: o.v, unsure: !!o.unsure, text: o.text };
-      lvMarkChips();
-    }, () => {
-      if (!lv || lv.mark !== m || m.reads[id].tok !== tok) return;
-      m.reads[id] = { v: null, err: true };
-      lvMarkChips();
-    });
   }
   function lvMarkDone() {
     const m = lv && lv.mark;
     if (!m) return;
     if (!m.boxes.carry) { toast('Mark the carry first'); m.pick = 'carry'; lvMarkChips(); lvMarkDraw(); return; }
-    const rc = m.reads.carry;
-    if (rc && !rc.busy && !C.isNum(rc.v)) { toast('It can’t read the carry: box just the number, a little tighter'); return; }
-    saveJSON(LV_KEY, { boxes: m.boxes, units: m.units, aspect: m.still.width / m.still.height });
+    if (!C.isNum(m.reads.carry && m.reads.carry.v)) { toast('It can’t read the carry: box just the number, a little tighter'); return; }
+    if (lv.by === 'screen') lvKeep({ hand: true, boxes: m.boxes, units: m.units, aspect: m.still.width / m.still.height });
+    lv.boxes = m.boxes;
     lv.reader.setBoxes(m.boxes, m.units);
-    lv.last = null;
+    lv.last = lv.first = lv.clash = null;
     lv.note = '';
     lvMarkClose();
     lvRender();
+  }
+  // Back to finding the numbers by their names.
+  function lvAuto() {
+    if (!lvOn()) return;
+    const s = lvSettings();
+    saveJSON(LV_KEY, { v: 2, units: s.units, device: s.device });
+    lv.boxes = null;
+    lv.last = lv.first = lv.clash = null;
+    lv.reader.setBoxes(null, s.units);
+    lv.held = true;
+    lvSync();
+    lvRender();
+  }
+
+  // ----- The shots it's read -----
+  // Each player's are kept on this phone (LS.{id}.live) until they go in his sessions: { v: 1, shots:
+  // [{ id, date, r (what the screen showed, as the data file keeps a shot: GolfLive.toRecord), played,
+  // back (he took it back in the game), out (he's left it out), part (not a full swing) }] }. One that
+  // couldn't be played is kept as well: he hit it, so it counts.
+  const LV_MOST = 600;
+  const LV_DEVICES = ['Rapsodo MLM2PRO', 'Toptracer Range', 'Garmin Approach R10', 'TrackMan'];
+  function lvLogKey(id) { return LS + '.' + id + '.live'; }
+  function lvShots(id) { const s = loadJSON(lvLogKey(id || playerId)); return s && Array.isArray(s.shots) ? s.shots.filter((x) => x && x.id && /^\d{4}-\d{2}-\d{2}$/.test(x.date) && x.r && C.isNum(x.r.carry_yds)) : []; }
+  function lvShotsKeep(id, list) { if (list.length) saveJSON(lvLogKey(id), { v: 1, shots: list.slice(-LV_MOST) }); else { try { localStorage.removeItem(lvLogKey(id)); } catch (e) { /* no storage */ } } }
+  function lvLogId() { return gm && gm.who ? gm.who.id : playerId; }
+  // One more shot, with the club in his hands (or, on the green, the one he'd have played there).
+  function lvLog(rd, club) {
+    const id = lvLogId(), list = lvShots(id), now = new Date(), c = club && club !== 'Putter' ? club : gm && gm.club && gm.club !== 'Putter' ? gm.club : (gm && gmSuggest()) || '7i';
+    const x = { id: `${now.getTime().toString(36)}${list.length % 10}`, date: todayISO(), r: LIVE.toRecord(rd, c, String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0')), played: !!club };
+    lvShotsKeep(id, list.concat([x]));
+    return x.id;
+  }
+  function lvLogSet(id, sid, more) { const list = lvShots(id), x = list.find((q) => q.id === sid); if (!x) return null; Object.assign(x, more); lvShotsKeep(id, list); return x; }
+  // In the game: how many are waiting to go in his sessions, and the way there.
+  function lvLogLine(over) {
+    if ((sm && !over) || (gm && gm.who)) return '';
+    const n = lvShots().filter((x) => !x.out).length;
+    return n ? `<p class="gm-lv-log"><span>${plural(n, 'shot')} read, not in your sessions yet.</span> <button type="button" class="btn small ghost" data-action="lv-save-go">Add ${n === 1 ? 'it' : 'them'}</button></p>` : '';
+  }
+  // After a round: the same, and for a game together, whose are waiting.
+  function lvOverLine(m) {
+    if (!LIVE) return '';
+    if (!m) { const l = lvLogLine(true); return l ? `<div class="gm-lv-over">${l}</div>` : ''; }
+    const list = m.players.map((p) => ({ p, n: lvShots(p.id).filter((x) => !x.out).length })).filter((q) => q.n);
+    return list.length ? `<p class="hint">Shots read off the screen, ready to add on each player’s Sessions tab: ${esc(andList(list.map((q) => `${q.p.name} ${q.n}`)))}.</p>` : '';
+  }
+
+  // ----- The big screen: hands free -----
+  // The hole fills the screen, to see from where he's hitting. Each ball plays as its numbers come up; his
+  // putts are counted for him (GolfGame.autoPutts: a launch monitor doesn't see them), unless he'd rather
+  // putt; and it goes on to the next hole, or the next player, by itself. sm, while it's up: { panel (the
+  // reader's card is open: true, or 'auto' when it opened by itself), wait (what's coming up by itself:
+  // { kind, ms, timer }), putts (how many are left to count here), mine (he's putting this green himself),
+  // stay (it waits for him on this hole) }.
+  let sm = null;
+  const SM_WAIT = { green: 3200, putt: 500, next: 8000 };
+  function smOpen() {
+    if (sm || !gm || gm.round.mode !== 'live') return;
+    sm = { panel: false };
+    if (lv) lv.small = false;
+    smFull(true);
+    smWear();
+    if (!gm.busy) { gmControls(); gmDraw(); }
+    gm.box.tabIndex = -1;
+    gm.box.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
+  // Puts the hole on the page (gm) into the big screen, this one or the next.
+  function smWear() {
+    gm.big = true;
+    gm.box.classList.add('sim');
+    document.body.classList.add('sm-on');
+    if (gm.busy) gm.turned = true;   // (a ball in the air: laid out again once it's down)
+    smAlone(gm.box);
+  }
+  // How tall the picture is: the whole window in 3D, with the controls over its foot; the flat drawing sits
+  // over them.
+  function smHigh() { const h = gm.box.clientHeight || window.innerHeight || 700; return gm.g3 ? h : Math.max(200, h - (gm.foot || 170)); }
+  // Only the hole can be reached while it fills the screen.
+  function smAlone(box) {
+    $$('[data-sm-off]').forEach((x) => { x.inert = false; x.removeAttribute('data-sm-off'); });
+    for (let el = box; el && el !== document.body; el = el.parentElement) {
+      Array.from(el.parentElement.children).forEach((x) => { if (x !== el && !x.inert && !/^(SCRIPT|STYLE|VIDEO|INPUT)$/.test(x.tagName) && !/^(toast|lvMark)$/.test(x.id)) { x.inert = true; x.setAttribute('data-sm-off', ''); } });
+    }
+  }
+  function smFull(on) {
+    const d = document.documentElement, is = !!document.fullscreenElement;
+    try { if (on && !is && d.requestFullscreen) d.requestFullscreen({ navigationUI: 'hide' }).catch(() => { /* only from a tap, and not on every phone */ }); else if (!on && is) document.exitFullscreen().catch(() => {}); } catch (e) { /* not on this one */ }
+  }
+  // Takes it down: the round's over, or he's closed it.
+  function smDrop() {
+    if (!sm) return;
+    smHold();
+    sm = null;
+    document.body.classList.remove('sm-on');
+    smAlone(null);
+    smFull(false);
+    if (gm) { gm.big = false; gm.box.classList.remove('sim'); if (gm.busy) gm.turned = true; }
+  }
+  function smClose() {
+    if (!sm) return;
+    smDrop();
+    if (lv) lv.small = true;   // (it won't open by itself again)
+    if (gm && !gm.busy) { gmControls(); gmDraw(); }
+    gmScrollTop();
+    const b = $('[data-action="sm-open"]');
+    if (b) b.focus({ preventScroll: true });
+  }
+  // Something it does by itself in a moment, unless he does something first.
+  function smLater(kind, ms, go) {
+    smHold();
+    const me = gm, w = sm.wait = { kind, ms };
+    w.timer = setTimeout(() => { if (sm && sm.wait === w && gm === me) { sm.wait = null; go(); } }, ms);
+  }
+  function smHold() { if (sm && sm.wait) { clearTimeout(sm.wait.timer); sm.wait = null; } }
+  // Another hole to play on this one: the next player's turn, or the next hole.
+  function smMore() {
+    if (!gm.who) return gm.round.idx < gm.round.cards.length - 1;
+    const m = tgMatch(gm.st);
+    return !!m && (!!tgCurrent(m) || m.hole < m.players[0].round.cards.length - 1);
+  }
+  // On to it. (With nothing left to play, that's the round's result.)
+  function smGo() {
+    smHold();
+    Object.assign(sm, { putts: null, mine: false, stay: false });
+    if (lv) lv.undo = null;
+    if (!gm.who) { actions['gm-next'](); return; }
+    const t = gm.st, m = tgMatch(t);
+    if (m) m.ready = null;
+    gmStore(t);
+    gmStop();
+    Object.assign(ui.game, { card: false, tg: true });
+    if (m && !tgCurrent(m)) actions['tg-next'](); else renderGame();
+  }
+  // A putt counted for him: rolled up to the hole, or in it. now: counted without watching it.
+  function smPutt(now) {
+    const ft = GM.dist(gm.ball, gm.pin) * 3, n = sm.putts || GM.autoPutts(ft);
+    sm.putts = Math.max(1, n - 1);
+    gmPutt(ft, GM.autoPutt(ft, n, gmRnd()), null, now);
+  }
+  // A ball hit when the hole's over, or while his putts are being counted: they're counted at once, and
+  // it's the first ball of the next hole. False when he's putting this green himself.
+  function smAhead(rd) {
+    if (sm.mine && gm.phase === 'putt') return false;
+    smHold();
+    for (let k = 0; gm && gm.phase === 'putt' && k < 5; k++) smPutt(true);
+    if (!gm || gm.phase !== 'holed') return false;
+    if (!smMore()) { lvLog(rd, null); lvSay('That one didn’t play: the round’s over.'); smHold(); smLater('next', 1500, smGo); return true; }
+    smGo();
+    if (!gm || !gm.big) { lvLog(rd, null); return true; }
+    if (gm.intro) gm.intro.end();
+    if (gm.phase === 'aim' && !gmPutting()) lvPlay(rd); else lvLog(rd, null);
+    return true;
+  }
+
+  // ----- Taking a shot back -----
+  // The hole as it was before each ball that's read, so one read wrong, or one he'd like to hit again, can
+  // be taken back until the next hole. It stays in his shots (marked), because he hit it.
+  function smKeep(id) { if (lv) lv.undo = { round: gm.round, n: gm.card.n, card: JSON.stringify(gm.card), ball: Object.assign({}, gm.ball), who: lvLogId(), id }; }
+  function smCanBack() { const u = lv && lv.undo; return !!u && !!gm && u.round === gm.round && u.n === gm.card.n && !gm.round.finished && !gm.busy; }
+  function smBack() {
+    if (!smCanBack()) return;
+    const u = lv.undo;
+    smHold();
+    Object.keys(gm.card).forEach((k) => { delete gm.card[k]; });
+    Object.assign(gm.card, JSON.parse(u.card));
+    gm.round.ball = gm.ball = u.ball;
+    gmStore(gm.st);
+    lvLogSet(u.who, u.id, { back: true });
+    lv.undo = null;
+    if (sm) Object.assign(sm, { putts: null, mine: false, stay: false });
+    gmNewSpot();
+    gmMsg('Taken back', 'Hit it again. It’s still in your shots, so leave it out there if it was read wrong.');
+  }
+
+  // ----- What's on it -----
+  // How the reader's getting on, in a word, by the small picture of what it sees.
+  function smWord() {
+    if (!lvOn()) return lv && lv.by ? ['Starting', 'wait'] : ['Not reading', 'off'];
+    if (lv.asleep) return ['Resting', 'wait'];
+    if (lv.reader.paused()) return ['Paused', 'off'];
+    if (lv.state === 'look') return [lv.last ? 'Can’t see it' : 'Looking', 'look'];
+    return gm && gm.phase === 'aim' && !gm.busy ? ['Ready', 'read'] : ['Reading', 'read'];
+  }
+  function smPill() {
+    const el = $('#smSay');
+    if (!el || !sm) return;
+    const [w, k] = smWord();
+    el.innerHTML = `<span class="dot ${k}" aria-hidden="true"></span>${esc(w)}`;
+    $('.sm-pill', gm.box).classList.toggle('bad', k === 'look' || k === 'off');
+    const s = $('#smHint');
+    if (s) { const h = smHint(); if (s.textContent !== h) s.textContent = h; }
+  }
+  // The line over the controls: what to do now.
+  function smHint() {
+    if (!lvOn()) return lv && lv.by ? 'Starting…' : 'It isn’t reading the screen. Tap the picture up there to start it again.';
+    if (lv.asleep || lv.reader.paused()) return 'Shots aren’t played while it’s paused.';
+    if (lv.state === 'look') return lv.info.small ? 'The words are too small to read: move the phone closer to the screen.' : lv.by === 'camera' ? 'It can’t see the numbers. Point the phone at the screen so it fills the picture.' : 'It can’t see the numbers. Put the app back on the page that shows each shot.';
+    if (lv.note) return lv.note;
+    if (lv.first) return `${lvValText('carry', lv.first.carry, lvUnit('carry'))} was already on the screen. Hit your next ball, or:`;
+    const lie = gmLie(), f = GM.LIE[lie], short = f && f.dist < 1 ? ` From the ${lie === 'trees' ? 'trees it’s a low punch, about 40%' : lie === 'bunker' ? 'sand it goes about 20%' : 'rough it goes about 10%'} shorter.` : '';
+    return `Hit your ${C.clubName(gm.club, gmD().clubs).toLowerCase()}.${short}`;
+  }
+  // The last shot's numbers, big enough to read from where he's standing.
+  const SM_NAMES = { carry: 'Carry', total: 'Total', side: 'Side', speed: 'Ball speed', launch: 'Launch', club: 'Club speed', apex: 'Height', smash: 'Smash', spin: 'Spin', descent: 'Descent', start: 'Start line', hang: 'Hang time' };
+  function smNumsHtml() {
+    const r = lv && lv.last;
+    if (!r || (lv.first && gm.phase === 'aim')) return '';
+    const u = lvUnits(), ids = Object.keys(SM_NAMES).filter((id) => C.isNum(r[id])).slice(0, 6);
+    return `<dl class="sm-nums" aria-label="The last shot">${ids.map((id) => { const v = lvValText(id, r[id], u[id]), m = /^([\d.]+)(.*)$/.exec(v); return `<div><dt>${SM_NAMES[id]}</dt><dd>${m ? `${m[1]}<span>${esc(m[2])}</span>` : esc(v)}</dd></div>`; }).join('')}</dl>`;
+  }
+  function smBar() { return sm.wait ? `<span class="sm-wait" style="animation-duration:${sm.wait.ms}ms" aria-hidden="true"></span>` : ''; }
+  function smAimHtml() {
+    return `<p class="sm-hint" aria-live="polite"><span id="smHint">${esc(smHint())}</span>${lv && lv.first && lv.state !== 'look' ? ' <button type="button" class="btn small" data-action="lv-first">Play that one</button>' : ''}</p>
+      <div class="sm-row"><div class="sm-club"><button type="button" class="sm-b" data-action="sm-club" data-d="-1" aria-label="A shorter club">−</button>${gmClubSel()}<button type="button" class="sm-b" data-action="sm-club" data-d="1" aria-label="A longer club">+</button></div>
+        <div class="gm-aimrow"><button type="button" class="sm-b" data-action="gm-nudge" data-d="-1" aria-label="Aim a little left">◀</button><p class="gm-aimtext" aria-live="polite"></p><button type="button" class="sm-b" data-action="gm-nudge" data-d="1" aria-label="Aim a little right">▶</button></div>
+        ${smCanBack() ? `<button type="button" class="btn small ghost sm-back" data-action="sm-back">${icon('undo')}<span>Take it back</span></button>` : ''}</div>`;
+  }
+  function smPuttHtml() {
+    const ft = GM.dist(gm.ball, gm.pin) * 3, n = sm.putts || GM.autoPutts(ft), begun = sm.putts != null;
+    if (sm.mine) return `<div class="sm-row"><p class="sm-hint">${gmFtText(ft)} to the hole. ${ft <= GM.TAP_IN ? '' : 'Tap to start your putt, and again on the green line.'}</p><button type="button" class="btn small ghost" data-action="sm-auto">Count my putts for me</button></div>`;
+    return `<div class="sm-row"><p class="sm-hint">${begun ? `${gmFtText(ft)} left.` : `${GM_WHERE[gmLie()] || 'On the green'}, ${gmFtText(ft)} from the hole: <strong>${n === 1 ? 'one putt' : n === 2 ? 'two putts' : 'three putts'}</strong>.`}</p>
+      ${begun ? '' : `<button type="button" class="btn small" data-action="sm-mine">Putt it myself</button>${gmLie() === 'fringe' ? `<span class="sm-club">${gmClubSel()}</span>` : ''}`}
+      ${!begun && smCanBack() ? `<button type="button" class="btn small ghost sm-back" data-action="sm-back">${icon('undo')}<span>Take it back</span></button>` : ''}</div>${smBar()}`;
+  }
+  function smHoledHtml() {
+    const card = gm.card, t = GM.totals(gm.round), m = gm.who ? tgMatch(gm.st) : null, up = m && tgCurrent(m), more = smMore(), name = card.picked ? 'Picked up' : GM.scoreName(card.score, card.par);
+    const nxt = gm.who ? (m && more ? (up || m.players[GM.honourOf(m.order, m.players.map((p) => p.round.cards[m.hole].score))[0]]) : null) : null, cards = m ? m.players[0].round.cards : gm.round.cards, n = m ? (up ? card.n : more ? cards[m.hole + 1].n : 0) : more ? cards[gm.round.idx + 1].n : 0;
+    const go = !more ? (gm.who ? 'See the results' : 'See your round') : nxt ? `${esc(nxt.name)} on hole ${n}` : `Hole ${n}`;
+    const sum = m && !up ? tgSum(m) : null, h = sum && sum.holes[m.hole];
+    return `<div class="sm-done"><p class="big">${esc(name)}</p><p class="s">${card.picked ? `Double par: ${card.score}` : plural(card.score, 'stroke')} on hole ${card.n} · ${GM.toParText(t.toPar)} after ${plural(t.played, 'hole')}</p>
+      ${m ? `<p class="s sm-all">${m.players.map((p) => { const c = p.round.cards[m.hole]; return `<strong>${esc(p.name)}</strong> ${c.done ? c.score : 'to play'}`; }).join(' · ')}</p>${h ? `<p class="s">${tgHoleWon(m, sum).join(' ')}</p>` : ''}` : ''}</div>
+      <div class="sm-row"><button type="button" class="btn" data-action="sm-go">${more ? 'Next: ' : ''}${go}</button>${sm.stay ? '' : '<button type="button" class="btn ghost" data-action="sm-stay">Wait</button>'}
+        ${smCanBack() ? `<button type="button" class="btn small ghost sm-back" data-action="sm-back">${icon('undo')}<span>Take it back</span></button>` : ''}</div>${smBar()}`;
+  }
+  function smPanelHtml() {
+    const full = !document.fullscreenElement && document.documentElement.requestFullscreen, m = gm.who ? tgMatch(gm.st) : null;
+    return `<div class="sm-panel" id="smPanel"${sm.panel ? '' : ' hidden'}>${sm.panel ? `${lvHtml()}
+      <div class="row-actions">${full ? '<button type="button" class="btn small ghost" data-action="sm-full">Full screen</button>' : ''}<button type="button" class="btn small ghost" data-action="sm-panel">Done</button></div>
+      <h3 class="sm-h">Scorecard</h3>${m ? tgCardHtml(m, tgSum(m)) : gmScorecardHtml(gm.round)}
+      <p class="hint sm-keys">On a keyboard: ← and → aim, ↑ and ↓ change the club, Space goes on, Esc closes the big screen.</p>` : ''}</div>`;
+  }
+  // Everything over the picture. The foot has the last shot's numbers and what's next.
+  function smControls(hit, box) {
+    const ph = gm.phase, me = gm, own = ph === 'putt' && sm.mine, ft = GM.dist(gm.ball, gm.pin) * 3;
+    if (ph === 'aim') Object.assign(sm, { putts: null, mine: false, stay: false });
+    // what it does by itself from here
+    if (ph === 'putt' && !sm.mine && !(lv && lv.queued)) smLater('putt', sm.putts != null ? SM_WAIT.putt : SM_WAIT.green * (gmLie() === 'fringe' ? 2 : 1), () => smPutt(false));
+    else if (ph === 'holed' && !sm.stay) smLater('next', SM_WAIT.next, smGo);
+    else smHold();
+    hit.innerHTML = !own ? '' : ft <= GM.TAP_IN ? '<div class="gm-tap"><button type="button" class="btn block" data-action="gm-tapin">Tap it in</button></div>' : gmMeterHtml('putt');
+    box.innerHTML = `<div class="sm-top"><button type="button" class="sm-pill" data-action="sm-panel" aria-expanded="${!!sm.panel}" aria-controls="smPanel"><canvas id="smPic" width="176" height="110" aria-hidden="true"></canvas><span id="smSay"></span><span class="sr">What it’s reading, and the scorecard</span></button>
+        <button type="button" class="sm-x" data-action="sm-close" aria-label="Close the big screen">${icon('close')}</button></div>
+      ${smPanelHtml()}
+      <div class="sm-foot">${smNumsHtml()}${ph === 'holed' ? smHoledHtml() : ph === 'putt' ? smPuttHtml() : smAimHtml()}</div>`;
+    if (own && ft > GM.TAP_IN) gmMeterSetup('putt');
+    gmAimText();
+    smPill();
+    const was = gm.foot;
+    gm.foot = Math.round(gm.box.getBoundingClientRect().bottom - (own ? hit : $('.sm-foot', box)).getBoundingClientRect().top);
+    if (!gm.g3 && gm.foot !== was && !gm.busy) { gmSize(); gmDraw(); }
+    lvThumb();
+    lvAfterControls();
+    return gm === me;
+  }
+  // The reader's card and the scorecard, opened by the small picture (or by itself, when it's lost sight of
+  // the screen for a while, so he can point the phone again).
+  function smPanel(open) {
+    if (!sm || !gm) return;
+    sm.panel = open;
+    const el = $('#smPanel');
+    if (!el) return;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = smPanelHtml();
+    el.replaceWith(tmp.firstElementChild);
+    const b = $('.sm-pill', gm.box);
+    if (b) b.setAttribute('aria-expanded', String(!!open));
+    lvThumb();
+  }
+  // The next club up or down the bag from the one in his hands.
+  function smClub(d) {
+    if (!gm || gm.phase !== 'aim' || gm.busy) return;
+    const list = gmClubs(), i = list.indexOf(gm.club), c = list[i < 0 ? 0 : gmClamp(i + d, 0, list.length - 1)];
+    if (c && c !== gm.club) actions['gm-club']({ dataset: { club: c } });
+  }
+  // The keys, for a computer: true when it was one of these.
+  function smKey(e) {
+    const k = e.key, t = e.target, on = t && t.closest ? t.closest('button,a[href],summary,input,select,textarea,[role="button"]') : null;
+    if (k === 'Escape') { if (sm.panel) smPanel(false); else smClose(); return true; }
+    if (on && /^(INPUT|SELECT|TEXTAREA)$/.test(on.tagName)) return false;
+    if (/^Arrow(Left|Right)$/.test(k)) { actions['gm-nudge']({ dataset: { d: k === 'ArrowLeft' ? '-1' : '1' } }); return true; }
+    if (/^Arrow(Up|Down)$/.test(k)) { smClub(k === 'ArrowUp' ? 1 : -1); return true; }
+    if ((k === ' ' || k === 'Enter') && !on) {
+      if (gm.intro || gm.clip || gm.fl) actions['gm-skip'](); else if (gm.phase === 'holed') smGo(); else if (gm.phase === 'putt' && !sm.mine && !gm.busy) { smHold(); smPutt(false); }
+      return true;
+    }
+    return false;
   }
 
   function r1(v) { return Math.round(v * 10) / 10; }
@@ -9012,7 +9433,7 @@
   // out of focus). Skip or a tap goes straight to the flight; a phone too slow to draw it
   // smoothly, or without WebGL 2, goes straight there every time.
   let gmClipOff = false;
-  function gmClipOK() { return !!GC && !gmClipOff && GC.supported(); }
+  function gmClipOK() { return !!GC && !gmClipOff && !gm.big && GC.supported(); }   // (he's just made the swing himself, on the big screen)
   const GM_CLIP_LIE = { tee: 'tee', fairway: 'fairway', fringe: 'fringe', green: 'green', rough: 'rough', trees: 'trees', bunker: 'bunker' };
   function gmLoft(club) { const b = gmD().equipment && gmD().equipment.bag, e = b && b[club]; return e && C.isNum(e.loft_deg) ? e.loft_deg : null; }
   function gmHexRGB(h) { const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(h || ''); return m ? [1, 2, 3].map((i) => parseInt(m[i], 16)) : null; }
@@ -9191,8 +9612,10 @@
   function gmSessionOf(shot) { return gmD().sessions.find((s) => C.sessionShots(s).indexOf(shot) >= 0) || null; }
   function gmAfterShot(res, info, shot) {
     const card = gm.card, name = C.clubName(shot.club, gmD().clubs);
-    const flown = `${Math.round(res.carry)} carry${Math.abs(res.total - res.carry) >= 1 ? `, ${Math.round(res.total)} total` : ''}`;
-    const title = (info.kind === 'meter' ? GM.timingWord(info.e) + ' · ' : info.kind === 'real' ? info.rep.shape + ' · ' : info.screen ? 'Off the screen · ' : 'From the range · ') + `${name} · ${flown}`;
+    // (a ball he really hit: its launch monitor's numbers, and what the hole did to them underneath)
+    const hit = info.hit, far = hit ? [hit.carry_yds, hit.total_yds] : [res.carry, res.total];
+    const flown = `${Math.round(far[0])} carry${C.isNum(far[1]) && Math.abs(far[1] - far[0]) >= 1 ? `, ${Math.round(far[1])} total` : ''}`;
+    const title = (info.kind === 'meter' ? GM.timingWord(info.e) + ' · ' : info.kind === 'real' ? info.rep.shape + ' · ' : info.screen ? (gm.big ? '' : 'Off the screen · ') : 'From the range · ') + `${name} · ${flown}`;
     const nb = res.next, d = nb ? GM.dist(nb, gm.pin) : 0;
     const where = nb ? `${GM_WHERE[nb.lie] || GM.LIE_WORDS[nb.lie]}, ${nb.lie === 'green' ? gmFtText(d * 3) + ' from the hole' : gmYds(d) + ' to the pin'}.` : '';
     let line = where, kind = '';
@@ -9224,7 +9647,7 @@
       sub = info.pick.made ? `${GM_MADE[info.pick.made][0]} with your ${name.toLowerCase()}${how ? ` (${how})` : ''}: ${GM_MADE[info.pick.made][1]}.`
         : real.chart ? `It flew like your ${name.toLowerCase()} on your yardage chart: ${C.fmtRaw(Math.round(real.carry_yds))} yds carry${how ? `. This one was ${how}` : ''}.${turned}`
         : `${wasMis ? 'A mis-hit, like' : 'It flew like'} your ${name.toLowerCase()}${sess ? ` on ${C.fmtDate(sess.date, { short: true })}` : ''}${real.time ? ` at ${real.time}` : ''}: ${C.fmtRaw(real.carry_yds)} yds carry${side}${how ? `. This one was ${how}` : ''}.${turned}`;
-    } else if (GM_FROM[info.lie]) sub = `Played ${GM_FROM[info.lie]}.`;
+    } else sub = (hit && GM.hereSays(hit, res, info.lie, gmRise(res.land), gm.H.air || 1)) || (GM_FROM[info.lie] ? `Played ${GM_FROM[info.lie]}.` : '');
     if (card.done && card.picked) line = `${line ? line + ' ' : ''}That’s double par, so you pick up.`;
     // The shot he planned, and whether it came off.
     const v = info.type ? GM.shotVerdict({ type: info.type, curve: (shot.curve_ft || 0) / 3, carry: shot.carry_yds, hand: gmHand(), spun: !!shot.spun, checked: !!shot.checked, lie: info.lie, mis: info.pick && info.pick.grade === 'mishit' ? 'mis' : null }) : null;
@@ -9242,7 +9665,8 @@
     gmMeterText(Math.abs(e) < 0.25 ? 'Nice pace' : e < 0 ? (e < -1 ? 'Way short' : 'A little short') : (e > 1 ? 'Way long' : 'A little long'));
     gmPutt(ft, GM.putt(ft, e, gmRnd(), gmLie()));
   }
-  function gmPutt(ft, res, rep) {
+  // now: counted without rolling it.
+  function gmPutt(ft, res, rep, now) {
     const b = gm.ball, hd = GM.headingTo(b, gm.pin), H = gm.H;
     let end = res.holed ? { x: gm.pin.x, z: gm.pin.z } : FL.offsetPoint(b.x, b.z, hd, res.along / 3, res.side / 3);
     // A putt stays on the green or the fringe: one that runs off stops at the edge.
@@ -9259,7 +9683,7 @@
       if (card.done) { gm.phase = 'holed'; gm.ballHidden = res.holed; gmView(); gmControls(); gmDraw(); return; }
       gmNewSpot();
     };
-    gmRoll(b, end, res.holed, msg);
+    if (now) msg(); else gmRoll(b, end, res.holed, msg);
   }
   // The putt rolling, slowing to a stop (or dropping in): on the map, or in 3D from behind it, the camera
   // following it up to the hole.
@@ -9378,6 +9802,7 @@
     // and the next view is laid out for the new one (gmControls).
     if (gm.busy || gm.phase === 'flight' || gmSwinging()) {
       gm.turned = true;
+      if (gm.big) return;
       gm.box.classList.toggle('side', !!gm.side && gm.box.clientWidth >= 540);
       if (gm.g3 && gm.busy) { gm.canvas.style.height = Math.min(gm.h, Math.max(240, gmRoom())) + 'px'; gmScrollTop(); }
       return;
@@ -9385,7 +9810,7 @@
     const over = gm.over, tall = gm.tall, side = gm.side, r = gm.canvas.getBoundingClientRect();
     gmLayout();
     gmSize();
-    if (gm.over !== over || gm.tall !== tall || gm.side !== side) gmControls(); else if (gm.pad) gmPadSetup(gm.pad.kind);
+    if (gm.big || gm.over !== over || gm.tall !== tall || gm.side !== side) gmControls(); else if (gm.pad) gmPadSetup(gm.pad.kind);
     gmDraw();
     if (gm.side !== side && r.bottom > 0 && r.top < window.innerHeight) gmScrollTop();   // (turned while he's looking at it)
   }
@@ -9631,6 +10056,9 @@
     const cur = tgCurrent(m), sum = tgSum(m);
     m.players.forEach((p) => { p.round.idx = m.hole; });
     if (!cur) { el.innerHTML = tgHoleHtml(m, sum); return; }
+    // (on the big screen nobody passes the phone: it goes straight on to whoever's next)
+    const next = m.ready !== cur.id;
+    if (next && sm && cur.round.mode === 'live') { m.ready = cur.id; tgStore(t); }
     if (m.ready !== cur.id) { el.innerHTML = tgPassHtml(m, cur, sum); return; }
     const who = tgWho(cur);
     if (!who) {
@@ -9641,6 +10069,7 @@
     who.seen = m.players.some((p) => p !== cur && p.round.cards[m.hole].intro);
     el.innerHTML = gmPlayHtml(cur.round, who, m);
     gmMount(t, cur.round, who.pools, who);
+    if (next && gm && gm.big) gmMsg(`${cur.name}, you’re up`, `Hole ${cur.round.cards[m.hole].n}. The clubs and the numbers on them are yours.`);
   }
   function tgTopHtml(m, card, sum) {
     const course = gmCourse(m.course), def = course.holes.find((h) => h.n === card.n), worth = sum.carry + 1;
@@ -9707,19 +10136,13 @@
   function tgHoleHtml(m, sum) {
     const h = sum.holes[m.hole], cards0 = m.players[0].round.cards, last = m.hole >= cards0.length - 1;
     if (!h) return `<div class="card"><p class="note">This hole’s scores aren’t all in.</p>${tgFootHtml(m, sum)}</div>`;
-    const net = h.strokes.some((x) => x > 0), skins = m.game === 'skins', nm = (i) => `<strong>${esc(m.players[i].name)}</strong>`;
+    const net = h.strokes.some((x) => x > 0), skins = m.game === 'skins';
     const order = m.players.map((p, i) => i).sort((a, b) => h.net[a] - h.net[b] || h.gross[a] - h.gross[b] || m.order.indexOf(a) - m.order.indexOf(b));
     const rows = order.map((i) => {
       const c = m.players[i].round.cards[m.hole];
       return `<tr${skins && h.skin.to === i ? ' class="cur"' : ''}><th scope="row">${esc(m.players[i].name)}</th><td>${h.gross[i]} <span class="tp">${esc(c.picked ? 'Picked up' : GM.scoreName(h.gross[i], h.par))}</span></td>${net ? `<td>${h.net[i]}${h.strokes[i] ? ` <span class="tp">(${plural(h.strokes[i], 'stroke')})</span>` : ''}</td>` : ''}</tr>`;
     }).join('');
-    const lines = [];
-    if (skins) {
-      lines.push(h.skin.to >= 0 ? `${nm(h.skin.to)} wins ${h.skin.worth > 1 ? `${h.skin.worth} skins, with ${h.skin.worth - 1} carried over` : 'the skin'}.`
-        : last ? `A tie on the last hole, so ${h.skin.worth > 1 ? `its ${h.skin.worth} skins go` : 'its skin goes'} to nobody.` : `A tie, so the skin carries over: hole ${cards0[m.hole + 1].n} is worth ${h.skin.worth + 1}.`);
-    }
-    if (h.par === 3) lines.push(h.pin ? `Closest to the pin: ${nm(h.pin.i)}, ${h.pin.v === 0 ? 'a hole in one!' : gmFtText(h.pin.v)}.` : 'Closest to the pin: nobody’s tee shot found the green.');
-    else lines.push(h.drive ? `Longest drive: ${nm(h.drive.i)}, ${gmYds(h.drive.v)}.` : 'Longest drive: nobody’s drive found the fairway.');
+    const lines = tgHoleWon(m, sum);
     const up = last ? null : GM.honourOf(m.order, h.gross)[0];
     return `<div class="gm-top"><div class="gm-title"><h2>Hole ${h.n} <span class="gm-par">· par ${h.par}</span></h2><span class="gm-total">${tgGameName(m.game)}</span></div></div>
       <div class="card tg-hole">
@@ -9729,6 +10152,17 @@
         ${tgStandHtml(m, sum)}
         ${tgFootHtml(m, sum)}
       </div>`;
+  }
+  // What the hole was worth: the skin, and closest to the pin or the longest drive.
+  function tgHoleWon(m, sum) {
+    const h = sum.holes[m.hole], cards0 = m.players[0].round.cards, last = m.hole >= cards0.length - 1, skins = m.game === 'skins', nm = (i) => `<strong>${esc(m.players[i].name)}</strong>`, lines = [];
+    if (skins) {
+      lines.push(h.skin.to >= 0 ? `${nm(h.skin.to)} wins ${h.skin.worth > 1 ? `${h.skin.worth} skins, with ${h.skin.worth - 1} carried over` : 'the skin'}.`
+        : last ? `A tie on the last hole, so ${h.skin.worth > 1 ? `its ${h.skin.worth} skins go` : 'its skin goes'} to nobody.` : `A tie, so the skin carries over: hole ${cards0[m.hole + 1].n} is worth ${h.skin.worth + 1}.`);
+    }
+    if (h.par === 3) lines.push(h.pin ? `Closest to the pin: ${nm(h.pin.i)}, ${h.pin.v === 0 ? 'a hole in one!' : gmFtText(h.pin.v)}.` : 'Closest to the pin: nobody’s tee shot found the green.');
+    else lines.push(h.drive ? `Longest drive: ${nm(h.drive.i)}, ${gmYds(h.drive.v)}.` : 'Longest drive: nobody’s drive found the fairway.');
+    return lines;
   }
   // The game over: who won, everyone's totals and contests, and the card.
   function tgOverHtml(m, sum) {
@@ -9750,6 +10184,7 @@
         ${sum.holes.length ? `<table class="gp-cmp tg-tab"><thead><tr><th scope="col">Player</th>${skins ? '<th scope="col">Skins</th>' : ''}<th scope="col">Strokes</th>${net ? '<th scope="col">Net</th>' : ''}</tr></thead><tbody>${rows}</tbody></table>` : ''}
         ${best.length ? `<ul class="plain tg-won">${best.map((l) => `<li>${l}</li>`).join('')}</ul>` : ''}
         <h4 class="tg-h">Scorecard</h4>${tgCardHtml(m, sum)}
+        ${lvOverLine(m)}
         <div class="row-actions"><button class="btn block" data-action="tg-again">${icon('flag')}<span>Play again</span></button></div></div>`;
   }
 
@@ -9767,6 +10202,7 @@
     el.innerHTML = `
       <div class="row-between"><h2>Sessions</h2>${ui.newSession ? '' : '<button class="btn small ghost" data-action="new-session">+ New session</button>'}</div>
       ${PHOTO ? `<button class="setting-row pic-start" data-action="${pic ? 'pic-back' : 'pic-pick'}"><span class="head-ico">${icon('camera')}</span><span class="set-text"><span class="set-title">${pic ? 'Back to your photos' : 'Add shots from photos'}</span><span class="set-desc">${pic ? (pic.busy ? 'Still reading them' : 'Their shots aren’t saved yet') : 'Of Toptracer’s All shots list, read on this device'}</span></span>${icon('chevron', 'chev')}</button>` : ''}
+      ${lvSaveHtml()}
       <button class="setting-row data-link" data-action="open-data"><span class="head-ico">${icon('data')}</span><span class="set-text"><span class="set-title">Data &amp; backup</span><span class="set-desc">Player, baseline, GitHub key and backups</span></span>${icon('chevron', 'chev')}</button>
       ${ui.newSession ? newSessionForm() : ''}
       ${data.sessions.length ? `<div class="session-list">${data.sessions.slice().reverse().map(sessionCard).join('')}</div>` : emptyState(true)}
@@ -10033,7 +10469,7 @@
   function finalizeShot(session, src) {
     const shot = { id: C.nextShotId(session), time: src.time || null, club: src.club };
     C.CORE_KEYS.forEach((k) => { shot[k] = C.isNum(src[k]) ? src[k] : null; });
-    OPTIONAL_KEYS.forEach((k) => { if (C.isNum(src[k])) shot[k] = src[k]; });
+    OPTIONAL_KEYS.concat('launch_dir_deg').forEach((k) => { if (C.isNum(src[k])) shot[k] = src[k]; });
     if (src.partial === true) shot.partial = true;
     if (C.SWING_LENGTHS.indexOf(src.swing) >= 0) { shot.partial = true; shot.swing = src.swing; }
     if (C.isNum(src.target_yds) && src.target_yds > 0) shot.target_yds = src.target_yds;
@@ -10617,6 +11053,70 @@
     toast(ghReady() ? `${plural(n, 'shot')} added. Saving for every phone…` : `${plural(n, 'shot')} added on this phone`);
     syncSessions(true);
   }
+
+  // ----- Shots read off the launch monitor's screen in the game (lvShots), ready to go in his sessions -----
+  // A day at a time, to look over (the club, a part swing, one to leave out) and add as that day's session.
+  function lvSaveHtml() {
+    const all = LIVE ? lvShots() : [];
+    if (!all.length) return '';
+    const days = Array.from(new Set(all.map((x) => x.date))).sort().reverse(), dev = lvSettings().device || LV_DEVICES[0], other = LV_DEVICES.indexOf(dev) < 0;
+    return `<div class="card lv-save" id="lvSave">
+      <div class="card-head"><span class="head-ico">${icon('target')}</span><h3 class="card-title">Shots read off the screen</h3></div>
+      <p class="note">From the rounds you hit with real balls. Add them, and they count in your stats like any range session.</p>
+      <div class="field"><label for="lvDev">Launch monitor</label><select id="lvDev" data-change="lv-dev">${LV_DEVICES.concat(other ? [dev] : []).map((d) => `<option${d === dev ? ' selected' : ''}>${esc(d)}</option>`).join('')}<option value="other">Another one…</option></select></div>
+      ${/toptracer/i.test(dev) ? '<p class="hint">If you’ll add a photo of the bay’s All shots list for that day, throw these away instead, so nothing counts twice.</p>' : ''}
+      ${days.map((d) => lvDayHtml(d, all.filter((x) => x.date === d))).join('')}</div>`;
+  }
+  function lvDayHtml(day, list) {
+    const on = list.filter((x) => !x.out), open = ui.lvDay === day, clubs = C.sortClubs(Array.from(new Set(on.map((x) => x.r.club))));
+    const row = (x) => {
+      const r = x.r, side = C.isNum(r.offline_ft) ? (Math.round(Math.abs(r.offline_ft) / 3) ? `${Math.round(Math.abs(r.offline_ft) / 3 * 10) / 10} yds ${r.offline_ft < 0 ? 'left' : 'right'}` : 'straight') : '';
+      const nums = [`${C.fmtRaw(r.carry_yds)} carry`, C.isNum(r.total_yds) ? `${C.fmtRaw(r.total_yds)} total` : '', side, C.isNum(r.ball_speed_mph) ? `${C.fmtRaw(r.ball_speed_mph)} mph` : ''].filter(Boolean).join(' · ');
+      const names = C.sortClubs(Array.from(new Set(Object.keys(data.clubs || {}).concat(r.club, Object.keys((data.equipment && data.equipment.bag) || {}))))).filter((c) => GM_CLUB_RE.test(c));
+      return `<li class="${x.out ? 'out' : ''}"><span class="lv-when">${esc(r.time || '')}</span><select data-change="lv-club" data-id="${esc(x.id)}" aria-label="Club for the ${esc(r.time || '')} shot">${names.map((c) => `<option value="${esc(c)}"${c === r.club ? ' selected' : ''}>${esc(C.clubName(c, data.clubs))}</option>`).join('')}</select>
+        <span class="lv-nums">${esc(nums)}${x.back ? ' <span class="badge">Taken back in the game</span>' : x.played ? '' : ' <span class="badge">Not played in the game</span>'}</span>
+        <span class="lv-tog"><button type="button" class="chip" data-action="lv-part" data-id="${esc(x.id)}" aria-pressed="${!!x.part}">Part swing</button><button type="button" class="chip" data-action="lv-out" data-id="${esc(x.id)}" aria-pressed="${!!x.out}">Leave out</button></span></li>`;
+    };
+    return `<section class="lv-day"><p class="lv-day-t"><strong>${esc(C.fmtDate(day))}</strong> · ${plural(on.length, 'shot')}${clubs.length ? ` · ${esc(clubs.join(', '))}` : ''}${list.length > on.length ? ` · ${list.length - on.length} left out` : ''}</p>
+      ${open ? `<p class="hint">Check the clubs: it goes by the club picked in the game. A part swing is kept out of your full-swing numbers. Leave one out only if it was read wrong, or wasn’t yours.</p><ul class="plain lv-list">${list.map(row).join('')}</ul>` : ''}
+      <div class="row-actions"><button type="button" class="btn small ghost" data-action="lv-day" data-d="${day}" aria-expanded="${open}">${open ? 'Hide the shots' : 'Look them over'}</button>
+        <button type="button" class="btn small" data-action="lv-save" data-d="${day}"${on.length ? '' : ' disabled'}>${on.length ? `Add ${on.length === 1 ? 'it' : `all ${on.length}`} to your sessions` : 'Nothing to add'}</button>
+        <button type="button" class="btn small ghost danger" data-action="lv-toss" data-d="${day}">Throw away</button></div></section>`;
+  }
+  // The numbers a launch monitor didn't show on any of these, as the data file lists them.
+  function lvMissing(list) { return ['total_yds', 'ball_speed_mph', 'club_speed_mph', 'smash_factor', 'launch_deg', 'apex_ft', 'landing_deg', 'hang_time_s', 'curve_ft', 'offline_ft', 'spin_rpm'].filter((k) => !list.some((x) => C.isNum(x.r[k]))); }
+  function lvSave(day) {
+    const all = lvShots(), mine = all.filter((x) => x.date === day && !x.out), dev = lvSettings().device || LV_DEVICES[0];
+    if (!mine.length) return;
+    const src = mine.map((x) => Object.assign({}, x.r, x.part ? { partial: true } : {}));
+    // the day's session on the same launch monitor, or a new one
+    const same = data.sessions.find((s) => s.date === day && C.shortDevice(s.device) === C.shortDevice(dev) && s.shot_level_data !== false);
+    let id;
+    if (same) { id = same.id; addShots(id, src); } else {
+      const base = `${day}-${slug(C.shortDevice(dev))}`;
+      let k = 2;
+      id = base;
+      while (getSession(id) || local.hidden.indexOf(id) >= 0 || fileSession(id)) id = `${base}-${k++}`;
+      const s = { id, date: day, date_note: 'Read off the launch monitor’s screen as they were hit; times are this device’s local times.', device: dev, shot_level_data: true, metrics_not_available: lvMissing(mine),
+        notes: ['The tracker read these off the screen by itself during rounds in the game, with the club picked there.'], coaching_notes: [], shots: [] };
+      src.forEach((x) => s.shots.push(finalizeShot(s, x)));
+      local.sessions.push(s);
+    }
+    lvShotsKeep(playerId, all.filter((x) => x.date !== day));
+    ui.lvDay = null;
+    Object.assign(ui, { sessionsView: 'list', sessionId: id, editNotes: false, addMode: 'enter' });
+    freshEntry();
+    resetImport();
+    if (ghReady()) local.outbox[id] = true;
+    saveLocal();
+    refresh();
+    pushSession(id);
+    window.scrollTo(0, 0);
+    toast(ghReady() ? `${plural(mine.length, 'shot')} added. Saving for every phone…` : `${plural(mine.length, 'shot')} added on this phone`);
+    syncSessions(true);
+  }
+  // The Sessions tab's card again, keeping the page where it is.
+  function lvSaveDraw() { const el = $('#lvSave'); if (!el) return; const spot = focusSpot(document.activeElement), tmp = document.createElement('div'); tmp.innerHTML = lvSaveHtml(); if (tmp.firstElementChild) el.replaceWith(tmp.firstElementChild); else el.remove(); keepFocus(spot); }
 
   // ----- Data & backup (inside Sessions) -----
   function localCounts() {
@@ -12919,7 +13419,39 @@
       $$('[data-action="gm-dir"]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.dir === ui.game.dir)));
     },
     'gm-live'() { if (gm && !gm.busy && gm.phase === 'aim') gmLiveShot(); },
-    'lv-share'() { lvShare(); },
+    'lv-start'(b) { lvStart(b.dataset.by === 'camera' ? 'camera' : 'screen'); },
+    'lv-flip'() { if (lvOn() && lv.by === 'camera') lvStart('camera', lv.face === 'user' ? 'environment' : 'user'); },
+    'lv-auto'() { lvAuto(); },
+    // the shot that was on the screen when it started
+    'lv-first'() { const rd = lv && lv.first; if (!rd || !gm || gm.busy || gm.phase !== 'aim') return; lv.first = null; lvPlay(rd); },
+    'lv-save-go'() {
+      const d = lvShots().filter((x) => !x.out).map((x) => x.date).sort().pop();
+      Object.assign(ui, { tab: 'sessions', sessionsView: 'list', sessionId: null, newSession: false, lvDay: d || null, openTip: null });
+      hideTip();
+      render();
+      const el = $('#lvSave');
+      if (el) el.scrollIntoView({ block: 'start' });
+    },
+    'lv-day'(b) { ui.lvDay = ui.lvDay === b.dataset.d ? null : b.dataset.d; lvSaveDraw(); },
+    'lv-part'(b) { const x = lvShots().find((q) => q.id === b.dataset.id); if (x) { lvLogSet(playerId, x.id, { part: !x.part }); lvSaveDraw(); } },
+    'lv-out'(b) { const x = lvShots().find((q) => q.id === b.dataset.id); if (x) { lvLogSet(playerId, x.id, { out: !x.out }); lvSaveDraw(); } },
+    'lv-save'(b) { lvSave(b.dataset.d); },
+    'lv-toss'(b) {
+      const all = lvShots(), n = all.filter((x) => x.date === b.dataset.d).length;
+      if (!n || !window.confirm(`Throw away ${n === 1 ? 'this shot' : `these ${n} shots`}? ${n === 1 ? 'It hasn’t' : 'They haven’t'} been added to your sessions.`)) return;
+      lvShotsKeep(playerId, all.filter((x) => x.date !== b.dataset.d));
+      lvSaveDraw();
+    },
+    'sm-open'() { smOpen(); },
+    'sm-close'() { smClose(); },
+    'sm-panel'() { if (sm) smPanel(!sm.panel); },
+    'sm-full'() { smFull(true); setTimeout(() => { if (sm && sm.panel) smPanel(true); }, 400); },
+    'sm-go'() { if (sm && gm && gm.phase === 'holed') smGo(); },
+    'sm-stay'() { if (!sm) return; smHold(); sm.stay = true; gmControls(); },
+    'sm-mine'() { if (!sm || !gm || gm.busy || gm.phase !== 'putt') return; smHold(); sm.mine = true; gmControls(); gmDraw(); },
+    'sm-auto'() { if (!sm || !gm || gm.busy || gmSwinging()) return; sm.mine = false; gmControls(); gmDraw(); },
+    'sm-back'() { smBack(); },
+    'sm-club'(b) { smClub(+b.dataset.d); },
     'lv-stop'() { lvOff(); },
     'lv-pause'() { if (!lvOn()) return; lv.reader.pause(!lv.reader.paused()); lv.queued = null; lvRender(); },
     'lv-mark'() { lvMarkOpen(); },
@@ -13609,6 +14141,21 @@
       if (sel) sel.focus({ preventScroll: true });
     },
     'gm-club'(el) { actions['gm-club']({ dataset: { club: el.value } }); },   // (the list on the picture)
+    // a unit it read wrong off the screen: his choice stands in for it from then on
+    'lv-unit-of'(el) {
+      const u = Object.assign({}, lvSettings().units, { [el.dataset.id]: el.value });
+      lvKeep({ units: u });
+      if (!lvOn()) return;
+      lv.reader.setUnits(u);
+      lv.reader.rebase();
+    },
+    'lv-dev'(el) {
+      let d = el.value;
+      if (d === 'other') d = (window.prompt('Which launch monitor is it?') || '').trim().slice(0, 40);
+      if (d) lvKeep({ device: d });
+      lvSaveDraw();
+    },
+    'lv-club'(el) { const x = lvShots().find((q) => q.id === el.dataset.id); if (x) { x.r.club = el.value; lvLogSet(playerId, x.id, { r: x.r }); lvSaveDraw(); } },
     'gm-simple'(el) { if (el.checked) saveJSON(GFX_KEY, 'simple'); else { try { localStorage.removeItem(GFX_KEY); } catch (e) { /* no storage */ } } renderGame(); },
     'gm-easy'(el) { const st = gmState(); st.last = Object.assign(gmSettings(st, gmPools()), { easy: el.checked }); gmStore(st); },
     'gm-hand'(el) { const st = gmState(); st.last = Object.assign(gmSettings(st, gmPools()), { hand: el.checked ? 'L' : 'R' }); gmStore(st); renderGame(); },
@@ -13825,6 +14372,7 @@
     }
     if (chartEl && pt && e.key === 'Escape') { e.preventDefault(); chartSelect(null); hideTip(); chartEl.focus(); return; }
     if (e.key === 'Escape' && lv && lv.mark) { e.preventDefault(); lvMarkClose(); lvRender(); return; }
+    if (sm && gm && gm.big && !(lv && lv.mark) && !e.altKey && !e.ctrlKey && !e.metaKey && smKey(e)) { e.preventDefault(); return; }
     if (e.key === 'Enter' && e.target && e.target.id === 'goalText') { e.preventDefault(); addGoal(); }
     if (e.key === 'Enter' && e.target && /^ck(Carry|Ball|Launch|Off)$/.test(e.target.id)) { e.preventDefault(); runCheck(); }
     if (e.key === 'Enter' && e.target && /^gm(Carry|Total|Off)$/.test(e.target.id)) { e.preventDefault(); actions['gm-live'](); }
@@ -13879,6 +14427,7 @@
   window.addEventListener('popstate', () => {
     if (C.setupKeyFrom(window.location.hash)) return; // a setup link: the hashchange below takes it
     if (fvOn()) { fvBack(); return; } // a swing video or the live tracker's open: Back closes it
+    if (sm) smDrop();
     const want = urlPlayer();
     if (want && want !== playerId && players.some((p) => p.id === want)) { switchPlayer(want); return; }
     const tab = hashTab() || ui.tab, sid = pushedSession();
@@ -13902,6 +14451,7 @@
     if (document.hidden && fv) { fvPause(); fvSaveNow(); }
     if (document.hidden && duo) duoPause();
     if (lt) ltSeen();
+    if (lv) lvSeen();
     if (document.hidden && gm) gmMeterReset();
     if (document.hidden && gmMo) gmMotionStop();  // no reading the phone's motion in a pocket
     if (!document.hidden && ui.tab === 'tips' && plRunning() && !tripGoing()) renderTips(); // a range plan left for hours is over (plTidy)
@@ -13916,7 +14466,7 @@
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
       if (lv && lv.mark) lvMarkDraw();
-      if (window.innerWidth === lastW) return;
+      if (window.innerWidth === lastW && !sm) return;
       lastW = window.innerWidth;
       hideTip();
       fitTabs();

@@ -16,7 +16,7 @@ const ROOT = path.join(__dirname, '..');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`;
 const SITE = fs.mkdtempSync(path.join(os.tmpdir(), 'offline-check-'));
-// the copy: the page and what it loads (not the OCR's vendor files, the swing frames or git)
+// the copy: the page and what it loads (not the QR code's library, the swing frames or git)
 ['index.html', 'sw.js', 'manifest.webmanifest', 'favicon.svg', 'apple-touch-icon.png', 'icons', 'js', 'data', 'scripts', 'vendor/mediapipe']
   .forEach((f) => fs.cpSync(path.join(ROOT, f), path.join(SITE, f), { recursive: true }));
 

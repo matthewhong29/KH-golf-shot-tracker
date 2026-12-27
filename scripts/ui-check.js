@@ -106,7 +106,7 @@ function audit(W) {
   }
   return out;
 }
-module.exports = { audit }; // (track-check.js uses it on the live tracker's screens)
+module.exports = { audit }; // (track-check.js uses it on the live tracker's screens, live-check.js on the big screen's)
 if (require.main !== module) return;
 
 (async () => {

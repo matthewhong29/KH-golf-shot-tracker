@@ -1,160 +1,496 @@
 #!/usr/bin/env node
-// Checks the Game tab's screen reader end to end, with a pretend Rapsodo screen in place of the
-// shared window: it marks the boxes, then changes the numbers the way a new shot does, and
-// checks each shot plays on the hole with the numbers on the screen (and that the shot already
-// showing, a paused reader and a shot hit mid-flight behave). Needs Playwright (preinstalled in
-// Claude's cloud sessions). Writes screenshots of the card and the marking to the out dir.
-// Usage: node scripts/live-check.js [out dir]
+// Checks playing the Game's holes with real balls, end to end in a browser (README, "Reading the launch
+// monitor's screen"): a pretend launch monitor stands in for the shared window, and for what a phone's
+// camera sees (turned a little, soft, grainy, knocked, moved back, closed). It checks that the numbers are
+// found by their names and each new shot plays once with the numbers on the screen; the big screen, hands
+// free, over whole holes: putts counted, on to the next hole or the next player, a ball hit early, one taken
+// back; a camera that's refused; a carry that can't be right; marking the numbers by hand; the shots on Sessions, saved with a pretend
+// GitHub (scripts/hub.js); every screen at four sizes, for errors, text under 16px, small tap targets,
+// contrast and anything off the edge; and that nothing it sees is sent anywhere.
+// How well it reads is in tests/live.test.js; here it reads in real time, on this computer. Needs Playwright
+// (preinstalled in Claude's cloud sessions). Usage: node scripts/live-check.js [dir for screenshots]
+// (PORT=8815 to choose the port, ONLY=camera for the checks with that in their name)
 'use strict';
-const path = require('path');
 const fs = require('fs');
+const path = require('path');
 const { spawn } = require('child_process');
-
-const outDir = process.argv[2] || path.join(require('os').tmpdir(), 'live-check');
+const { AsyncLocalStorage } = require('async_hooks');
+const { audit } = require('./ui-check.js');
+const { hub, until } = require('./hub.js');
 const ROOT = path.join(__dirname, '..');
-const PORT = 8900 + Math.floor(Math.random() * 90);
+const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
+const BASE = `http://localhost:${PORT}/`, OUT = process.argv[2] || '';
+let bad = 0, good = 0;
+const at = new AsyncLocalStorage(); // which of the checks is asking: four go at once
+function ok(cond, msg, more) {
+  const me = at.getStore();
+  if (cond) good++; else { bad++; me.bad++; console.error(`  ✗ ${me.name}: ${msg}${more === undefined ? '' : `: ${JSON.stringify(more).slice(0, 600)}`}`); }
+  return !!cond;
+}
 
-// The pretend screen: dark tiles in three columns, each with a small grey name, a big white
-// number and its unit, like the Rapsodo app. window.__screen.show({...}) puts up a new shot.
-function fakeScreen() {
-  const W = 1200, H = 620, c = document.createElement('canvas');
-  c.width = W; c.height = H;
-  c.style.cssText = 'position:fixed;left:-3000px;top:0';
-  const TILES = [['carry', 'CARRY', 'yds'], ['total', 'TOTAL', 'yds'], ['side', 'SIDE', 'yds'], ['speed', 'BALL SPEED', 'mph'], ['launch', 'LAUNCH ANGLE', ''], ['apex', 'HEIGHT', 'ft']];
-  let vals = {};
-  const boxes = {};
-  function draw() {
+// ----- The pretend launch monitor -----
+// In the page before its own scripts. window.__screen.show({...}) puts up a new shot, off() closes the app,
+// cam({...}) moves the camera, no = 'NotAllowedError' refuses it. Six dark tiles, each with its name, a big
+// number and its unit, as a range app shows them (this isn't a copy of any one).
+function screen({ tiles, share, step, full }) {
+  if (!full) Element.prototype.requestFullscreen = undefined; // (an iPhone hasn't got it)
+  const W = 1280, H = 800, c = document.createElement('canvas'), cam = document.createElement('canvas'), grain = document.createElement('canvas');
+  const TILES = tiles || [['carry', 'CARRY', 'yds'], ['total', 'TOTAL', 'yds'], ['side', 'SIDE', 'yds'], ['speed', 'BALL SPEED', 'mph'], ['launch', 'LAUNCH ANGLE', ''], ['apex', 'HEIGHT', 'ft']];
+  const at = { turn: 0.03, size: 1.18, ox: 200, oy: 70 }, s = window.__screen = { asked: [], stopped: 0, no: null };
+  let vals = {}, up = true, n = 0, filming = 0;
+  [c.width, c.height, cam.width, cam.height, grain.width, grain.height] = [W, H, 1920, 1080, 480, 270];
+  const draw = () => {
     const x = c.getContext('2d');
     x.fillStyle = '#0f1216'; x.fillRect(0, 0, W, H);
+    if (!up) { x.fillStyle = '#8b949e'; x.font = '600 40px "Liberation Sans", Arial'; x.fillText('Home', 80, 120); return; }
+    x.fillStyle = '#e9edf1'; x.font = '700 30px "Liberation Sans", Arial'; x.fillText('Practice', 34, 52);
     TILES.forEach(([id, name, unit], i) => {
-      const tx = 30 + (i % 3) * 390, ty = 30 + Math.floor(i / 3) * 290, tw = 360, th = 260;
-      x.fillStyle = '#1c2128'; x.fillRect(tx, ty, tw, th);
-      x.fillStyle = '#8b949e'; x.font = '600 22px "Liberation Sans", Arial, sans-serif'; x.fillText(name, tx + 22, ty + 44);
-      x.fillStyle = '#ffffff'; x.font = '700 66px "Liberation Sans", Arial, sans-serif'; x.fillText(vals[id] || '-', tx + 22, ty + 150);
-      x.fillStyle = '#8b949e'; x.font = '500 24px "Liberation Sans", Arial, sans-serif'; x.fillText(unit, tx + 22, ty + 196);
-      // the box round the number, as a person would draw it
-      boxes[id] = { x: (tx + 12) / W, y: (ty + 88) / H, w: 300 / W, h: 80 / H };
+      const tx = 30 + (i % 3) * 415, ty = 90 + Math.floor(i / 3) * 345;
+      x.fillStyle = '#1c2128'; x.fillRect(tx, ty, 385, 315);
+      x.fillStyle = '#aab3bc'; x.font = '600 25px "Liberation Sans", Arial, sans-serif'; x.fillText(name, tx + 24, ty + 50);
+      x.fillStyle = '#ffffff'; x.font = '700 78px "Liberation Sans", Arial, sans-serif'; x.fillText(vals[id] || '-', tx + 24, ty + 178);
+      x.fillStyle = '#aab3bc'; x.font = '500 27px "Liberation Sans", Arial, sans-serif'; x.fillText(unit, tx + 24, ty + 232);
     });
-  }
-  window.__screen = { show(v) { vals = Object.assign({}, v); draw(); }, boxes, size: { w: W, h: H } };
-  window.__screen.show({ carry: '152.3', total: '160.1', side: '4.2 R', speed: '112.4', launch: '18.7°', apex: '82.5' });
-  // keep it painting, so the stream keeps sending frames
+  };
+  const film = () => {
+    const x = cam.getContext('2d'), g = grain.getContext('2d'), d = g.createImageData(480, 270), k = at.size;
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.fillStyle = '#5b5148'; x.fillRect(0, 0, 1920, 1080);
+    x.setTransform(k * Math.cos(at.turn), k * Math.sin(at.turn), -k * Math.sin(at.turn), k * Math.cos(at.turn), at.ox + (n++ % 2) * 0.4, at.oy);
+    x.filter = 'blur(0.8px)'; x.drawImage(c, 0, 0); x.filter = 'none';
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    for (let i = 0; i < d.data.length; i += 4) { d.data[i] = d.data[i + 1] = d.data[i + 2] = Math.random() * 255; d.data[i + 3] = 14; }
+    g.putImageData(d, 0, 0);
+    x.drawImage(grain, 0, 0, 1920, 1080);
+  };
+  s.show = (v) => { vals = Object.assign({}, v); up = true; draw(); };
+  s.off = () => { up = false; draw(); };
+  s.cam = (o) => Object.assign(at, o);
+  s.show({});
   setInterval(draw, 100);
-  document.addEventListener('DOMContentLoaded', () => document.body.appendChild(c));
-  navigator.mediaDevices.getDisplayMedia = async () => c.captureStream(10);
+  const md = navigator.mediaDevices, count = (st) => { st.getTracks().forEach((t) => { const stop = t.stop.bind(t); t.stop = () => { s.stopped++; stop(); }; }); return st; };
+  const give = (by, o, st) => { s.asked.push([by, o]); return s.no ? Promise.reject(new DOMException('no', s.no)) : Promise.resolve(count(st())); };
+  md.getDisplayMedia = share ? (o) => give('screen', o, () => c.captureStream(10)) : undefined;
+  md.getUserMedia = (o) => give('camera', o, () => { if (!filming) filming = setInterval(film, 100); film(); return cam.captureStream(10); });
+  md.enumerateDevices = async () => [{ kind: 'videoinput' }, { kind: 'videoinput' }, { kind: 'audioinput' }];
+  if (step) {
+    // a clock the check winds itself, so a ball stays in the air for as long as it needs
+    let now = 200000, id = 0; const q = new Map();
+    performance.now = () => now;
+    window.requestAnimationFrame = (f) => { q.set(++id, f); return id; };
+    window.cancelAnimationFrame = (i) => q.delete(i);
+    window.__step = (ms, k) => { for (; k > 0; k--) { now += ms; const r = [...q.values()]; q.clear(); r.forEach((f) => f(now)); } };
+  }
 }
+
+// ----- A phone or a computer in front of it, on the Game tab -----
+let many = 0;
+async function open(browser, { w = 1280, h = 800, player = 'dad', last, first = {}, share = true, step = false, tiles = null, git = null, full = true } = {}) {
+  const touch = w < 1000, ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, serviceWorkers: 'block', isMobile: touch, hasTouch: touch, reducedMotion: step ? 'no-preference' : 'reduce' });
+  const p = await ctx.newPage(), errors = [], sent = [], id = ++many;
+  p.setDefaultTimeout(9000);
+  p.on('pageerror', (e) => errors.push(e.message));
+  p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  // nothing leaves this computer: the font is an empty sheet, and anything else is stopped and written down
+  await ctx.route((u) => u.hostname !== 'localhost', (r) => { const q = r.request(); if (/fonts\.(googleapis|gstatic)\.com/.test(q.url())) return r.fulfill({ contentType: 'text/css', body: '' }); sent.push(q.method() + ' ' + q.url().slice(0, 120)); return r.abort(); });
+  p.on('request', (q) => { if (!/api\.github\.com/.test(q.url()) && (q.method() !== 'GET' || q.postData())) sent.push(q.method() + ' ' + q.url().slice(0, 120)); });
+  if (git) {
+    await ctx.route(/api\.github\.com/, git.route);
+    await ctx.route(new RegExp(`localhost:${PORT}/data/\\w+_golf_data\\.json`), git.site);
+    await ctx.addInitScript(() => localStorage.setItem('golfTracker.v3.githubToken', 'test-key-not-real')); // not a key: the pretend GitHub takes anything
+  }
+  await ctx.addInitScript(({ player, last, first }) => {
+    if (localStorage.getItem('seeded')) return;
+    localStorage.setItem('seeded', '1');
+    Object.keys(first).forEach((k) => localStorage.setItem('golfTracker.v3.' + k, JSON.stringify(first[k])));
+    localStorage.setItem(`golfTracker.v3.${player}.game`, JSON.stringify({ last }));
+  }, { player, first, last: Object.assign({ course: 'harding-park', tee: 'white', holes: 'one', one: 1, mode: 'live', v: 2 }, last) });
+  await ctx.addInitScript(screen, { tiles, share, step, full });
+  await p.goto(`${BASE}?player=${player}#game`);
+  await p.waitForSelector('[data-action="gm-start"]');
+  const me = {
+    p, id,
+    has: async (q) => !!(await p.$(q)),
+    text: (q) => p.evaluate((s) => { const e = document.querySelector(s); return e ? e.textContent.replace(/\s+/g, ' ').trim() : ''; }, q),
+    click: (q) => p.evaluate((s) => { const e = document.querySelector(s); if (e) e.click(); return !!e; }, q),
+    act: (a, more = '') => me.click(`[data-action="${a}"]${more}`),
+    kept: (k) => p.evaluate((x) => JSON.parse(localStorage.getItem('golfTracker.v3.' + x)), k),
+    screen: (f, v) => p.evaluate(([k, x]) => { if (k === 'no') window.__screen.no = x; else window.__screen[k](x); }, [f, v]),
+    seen: (k) => p.evaluate((x) => window.__screen[x], k),
+    // (a pretend clock is wound a little each time it looks)
+    until: async (fn, ms = 9000) => { for (const t0 = Date.now(); Date.now() - t0 < ms; await new Promise((r) => setTimeout(r, 60))) { if (step) await me.run(1, 60); if (await fn()) return Date.now() - t0 || 1; } return 0; },
+    run: (k, ms = 50) => p.evaluate(([n, x]) => window.__step(x, n), [k, ms]),
+    skip: () => me.click('.gm-skip:not([hidden])'),
+    big: () => me.has('.card.game.sim'),
+    foot: () => me.text('.sm-foot'),
+    word: () => me.text('#smSay'),
+    card: () => me.text('#gmLv'),
+    round: async () => ((await me.kept(player + '.game')) || {}).round,
+    match: async () => ((await me.kept('together')) || {}).match,
+    log: async (who = player) => ((await me.kept(who + '.live')) || { shots: [] }).shots,
+    left: async () => +(/(\d+) yds? to the pin/.exec(await me.text('.gm-status')) || [])[1] || 40,
+    snap: async (name) => { if (OUT) await p.screenshot({ path: path.join(OUT, `live-${name}.png`) }); },
+    begin: async () => { await me.act('gm-start'); await p.waitForSelector('#game', { timeout: 30000 }); await p.waitForTimeout(100); await me.skip(); if (step) await me.run(2); },
+    watch: (by) => me.act('lv-start', `[data-by="${by}"]`),
+    // A ball: its carry, and numbers that go with it (the speed it takes to fly that far at that launch, and
+    // how high that goes). Each is a little different from the last, because the same numbers again would be
+    // the same shot still up there.
+    ball: (carry, side = 'R') => {
+      const k = me.k = (me.k || 0) + 1, c = carry + 0.1 * (k % 9), up = 34 - c / 12, a = up * Math.PI / 180;
+      return { carry: c.toFixed(1), total: (c + 5 + 0.1 * (k % 7)).toFixed(1), side: `${1 + k % 4}.${k % 10} ${side}`, speed: Math.sqrt(c / (0.018 * Math.sin(2 * a))).toFixed(1), launch: up.toFixed(1) + '°', apex: (1.1 * c * Math.tan(a) + 1).toFixed(1) };
+    },
+    // Hits one, and waits until it's been read (a second or two; longer when this computer's busy). What it's
+    // down as, or null.
+    hit: async (carry, who, ms = 20000) => {
+      const n = (await me.log(who)).length, b = me.ball(carry);
+      await me.screen('show', b);
+      if (!(await me.until(async () => (await me.log(who)).length > n, ms))) return null;
+      const l = (await me.log(who)).pop();
+      ok(Math.abs(l.r.carry_yds - b.carry) < 0.05 && Math.abs(l.r.ball_speed_mph - b.speed) < 0.05 && Math.abs(l.r.offline_ft - parseFloat(b.side) * 3) < 0.06, 'the ball is down with the numbers on the screen', { b, r: l.r });
+      return l;
+    },
+    down: async () => { if (step) { await me.skip(); await me.until(async () => !(await me.has('.card.game.air, .card.game.rolling')), 20000); await me.run(3); } else await p.waitForTimeout(350); },
+    // Plays until the ball's on the green: each ball the length that's left, a little short.
+    toGreen: async (who) => { for (let k = 0; k < 7 && !/putt|Next|See/.test(await me.foot()); k++) { if (!(await me.hit(Math.max(6, Math.min(230, (await me.left()) - 6)), who))) return false; await me.down(); } return true; },
+    itself: () => p.evaluate(() => ({ body: document.body.className, inert: Array.from(document.querySelectorAll('[inert]'), (x) => x.id || x.className), sim: document.querySelectorAll('.sim').length })),
+    done: async () => { ok(!errors.length, 'no errors on the page', errors); ok(!sent.length, 'nothing was sent anywhere', sent); await ctx.close(); }
+  };
+  return me;
+}
+const free = (x) => !/sm-on/.test(x.body) && !x.inert.length && !x.sim;
+// What's on the screen, at each of four sizes: a small phone, one on its side, a computer and a phone.
+async function sizes(g, name) {
+  const was = g.p.viewportSize();
+  for (const [w, h] of [[320, 640], [844, 390], [1280, 800], [390, 844]]) {
+    await g.p.setViewportSize({ width: w, height: h });
+    await g.p.waitForTimeout(260);
+    const a = await g.p.evaluate(audit, w), here = (l) => l.filter((x) => !/^(nav|header|main|aside)/.test(x[0]));
+    const parts = await g.p.evaluate(() => {
+      const b = document.querySelector('#lvMark:not([hidden])') || document.querySelector('.card.game.sim'), f = b.getBoundingClientRect(), hits = [];
+      const q = (s) => { const e = b.querySelector(s); if (!e || !e.getClientRects().length || getComputedStyle(e).visibility === 'hidden') return null; const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, s }; };
+      const l = ['.gm-status', '.gm-msg', '.sm-top', '.gm-look', '.sm-foot', '.gm-src'].map(q).filter(Boolean);
+      l.forEach((x, i) => l.slice(i + 1).forEach((y) => { if (Math.min(x.r, y.r) - Math.max(x.l, y.l) > 1 && Math.min(x.b, y.b) - Math.max(x.t, y.t) > 1) hits.push(x.s + ' over ' + y.s); }));
+      // (a number may reach into the gap before the next one, not over it)
+      const wide = Array.from(b.querySelectorAll('.sm-nums dd'), (e) => e.scrollWidth - e.clientWidth).filter((x) => x > 11);
+      return { full: f.left <= 0 && f.top <= 0 && f.right >= innerWidth && f.bottom >= innerHeight, hits, wide };
+    });
+    ok(a.scroll <= 1 && !here(a.small).length && !here(a.taps).length && !here(a.contrast).length && parts.full && !parts.hits.length && !parts.wide.length, `${name} at ${w}×${h}: everything fits, is big enough to read and tap, and stands out`, { scroll: a.scroll, small: here(a.small), taps: here(a.taps), contrast: here(a.contrast), parts });
+    await g.snap(`${name.replace(/\W+/g, '-')}-${w}`);
+  }
+  await g.p.setViewportSize(was);
+  await g.p.waitForTimeout(200);
+}
+
+// ----- What happens -----
+const CHECKS = {
+  'a shared window, hands free': async (browser) => {
+    const g = await open(browser, { step: true, last: { holes: 'front' } });
+    await g.begin();
+    ok(/Share the launch monitor’s window.*Watch the screen with this computer’s camera/.test(await g.card()), 'a computer offers sharing the window first, then its camera', await g.card());
+    await g.watch('screen');
+    ok(await g.until(g.big, 15000), 'the hole fills the screen by itself, before there’s a shot on it');
+    ok(/Hit your/.test(await g.foot()), 'and it asks for his club', await g.foot());
+    ok(await g.p.evaluate(() => [...document.querySelectorAll('nav.tabs')].every((e) => e.closest('[inert]'))), 'nothing behind it can be reached');
+    const one = await g.hit(178.4); await g.down();
+    let r = await g.round();
+    ok(r.cards[0].shots.length === 1 && one && (await g.text('.gm-msg')).indexOf(`${Math.round(one.r.carry_yds)} carry, ${Math.round(one.r.total_yds)} total`) > 0 && /Take it back/.test(await g.foot()), 'a ball plays, with its own numbers, and can be taken back', await g.text('.gm-msg'));
+    await g.act('sm-back'); await g.run(2);
+    r = await g.round();
+    ok(!r.cards[0].shots.length && !r.cards[0].strokes && r.ball.lie === 'tee' && (await g.log())[0].back, 'taken back, he’s on the tee again and the ball stays in his shots, marked');
+    // one hit while the last is in the air
+    await g.hit(201.4);
+    await g.screen('show', g.ball(139.4));
+    ok(await g.until(async () => /Next shot read/.test(await g.text('#smHint')) || (await g.round()).cards[0].shots.length === 2, 12000), 'a ball hit while one’s in the air waits');
+    await g.skip();
+    ok(await g.until(async () => (await g.round()).cards[0].shots.length === 2, 12000), 'and plays once it’s down');
+    await g.down();
+    ok(await g.toGreen() && /putt/.test(await g.foot()), 'on the green it says how many putts it counts', await g.foot());
+    ok(await g.until(async () => (await g.round()).cards[0].done, 20000) && await g.until(async () => /Next: Hole 2/.test(await g.foot())), 'counts them, and says what’s next', await g.foot());
+    await g.act('sm-stay'); await g.p.waitForTimeout(200);
+    ok(!(await g.has('.sm-wait')) && !(await g.has('[data-action="sm-stay"]')), 'Wait keeps it there');
+    const first = async (i) => { const x = await g.round(); return x.idx === i && x.cards[i].shots.length === 1; };
+    await g.screen('show', g.ball(188.4));
+    ok(await g.until(() => first(1), 12000), 'until the next ball, which is the next hole’s first');
+    await g.down(); await g.toGreen();
+    await g.screen('show', g.ball(92.2));
+    ok(await g.until(() => first(2), 12000), 'a ball hit before his putts are counted is the next hole’s first too');
+    r = await g.round();
+    ok(r.cards[1].done && r.cards[1].shots.some((x) => x.kind === 'putt') && (await g.log()).every((x) => x.played || x.back), 'with the putts on the card, and every ball played');
+    // the keys, on a computer
+    await g.down();
+    const club = () => g.p.evaluate(() => document.querySelector('.sm-club select').value), c0 = await club(), up = c0 === 'Driver' ? 'ArrowDown' : 'ArrowUp';
+    await g.p.keyboard.press(up); const c1 = await club(); await g.p.keyboard.press(up === 'ArrowUp' ? 'ArrowDown' : 'ArrowUp');
+    ok(c1 !== c0 && (await club()) === c0, 'the ↑ and ↓ keys change the club', [c0, c1]);
+    await g.click('.sm-pill');
+    ok(/Scorecard/.test(await g.text('#smPanel')) && !(await g.has('#smPanel[hidden]')), 'the little picture opens what it’s reading, and the card');
+    await g.p.keyboard.press('Escape');
+    ok((await g.has('#smPanel[hidden]')) && (await g.big()), 'Esc closes that first');
+    await g.p.keyboard.press('Escape');
+    ok(free(await g.itself()) && /Ready/.test(await g.card()) && /Big screen/.test(await g.card()) && /not in your sessions yet/.test(await g.card()), 'then the big screen, and it’s still reading on the page', await g.card());
+    await g.act('lv-stop');
+    ok((await g.seen('stopped')) >= 1 && /Hit real balls/.test(await g.card()), 'Stop lets the window go');
+    await g.done();
+  },
+
+  'a phone’s camera': async (browser) => {
+    const g = await open(browser, { w: 844, h: 390, share: false, last: { holes: 'front' } });
+    await g.begin();
+    ok(/Watch the screen with the camera/.test(await g.card()) && !/Share the launch/.test(await g.card()), 'a phone offers its camera, not a window');
+    for (const [why, says] of [['NotAllowedError', /blocked/], ['NotReadableError', /Something else is using/], ['NotFoundError', /no camera/]]) {
+      await g.screen('no', why); await g.watch('camera');
+      ok(await g.until(async () => says.test(await g.text('.gm-lv-note')), 4000) && (await g.has('[data-action="lv-start"]')), `${why}: it says why, and he can try again`, await g.card());
+    }
+    await g.screen('no', null);
+    await g.screen('show', g.ball(152));
+    await g.watch('camera');
+    ok(await g.until(g.big, 15000), 'the hole fills the phone by itself');
+    const asked = (await g.seen('asked')).pop();
+    ok(asked[1].audio === false && asked[1].video.facingMode.ideal === 'environment', 'the back camera, and no sound', asked);
+    ok(await g.until(async () => /already on the screen/.test(await g.foot())) && !(await g.round()).cards[0].shots.length, 'the shot that was already up doesn’t play', await g.foot());
+    await g.act('lv-first');
+    ok(await g.until(async () => (await g.round()).cards[0].shots.length === 1, 3000), 'unless he asks for it');
+    await g.p.waitForTimeout(400);
+    ok(await g.hit(148), 'the next one does');
+    // knocked: still reading; moved right back: found again
+    await g.screen('cam', { ox: 236, oy: 84, turn: 0.022 }); await g.p.waitForTimeout(3000);
+    ok((await g.word()) === 'Ready' && await g.hit(88), 'knocked a little, it reads on', await g.word());
+    await g.p.waitForTimeout(300);
+    await g.screen('cam', { size: 0.9, ox: 420, oy: 180, turn: -0.03 });
+    await g.until(async () => /Can’t see|Looking/.test(await g.word()));
+    ok(await g.until(async () => (await g.word()) === 'Ready') && await g.hit(60), 'moved right back, it finds the numbers again', await g.word());
+    // the app closed, and opened again with a new shot
+    await g.screen('off');
+    ok(await g.until(async () => /Can’t see/.test(await g.word())) && await g.until(async () => !(await g.has('#smPanel[hidden]'))), 'the app closed: it says so, and shows its picture to point it by');
+    await g.snap('camera-lost');
+    ok(await g.hit(45) && (await g.has('#smPanel[hidden]')), 'back with a new shot on it, that plays and the picture goes away');
+    // (from a tee, in case that hole's over)
+    await g.until(async () => { await g.act('sm-go'); return /Hit your/.test(await g.foot()); }, 20000);
+    // out of sight, the camera's let go; a ball hit meanwhile counts as played
+    const n = (await g.log()).length, hide = (v) => g.p.evaluate((x) => { Object.defineProperty(document, 'hidden', { value: x, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, v);
+    await hide(true); await g.p.waitForTimeout(300);
+    ok((await g.seen('stopped')) >= 1 && (await g.word()) === 'Resting', 'out of sight, the camera’s let go', await g.word());
+    await g.screen('show', g.ball(99)); await hide(false);
+    ok(await g.until(async () => /Ready|Reading/.test(await g.word())), 'back, it reads again', await g.word());
+    ok(await g.until(async () => /^99.*already on the screen.*Play that one/.test(await g.foot())) && (await g.log()).length === n, 'a ball hit meanwhile isn’t played unless he asks', [(await g.log()).length - n, await g.foot()]);
+    ok(await g.hit(39), 'and the next one is');
+    await g.done();
+  },
+
+  'alone on a phone, then saved for every phone': async (browser) => {
+    const git = hub(), g = await open(browser, { w: 390, h: 844, share: false, last: { holes: 'back' }, git });
+    await g.begin();
+    await g.watch('camera');
+    ok(await g.until(g.big, 15000) && await g.toGreen(), 'plays to the green');
+    ok(await g.until(async () => (await g.round()).cards[0].done, 15000) && await g.until(() => g.has('.sm-done')), 'the putts are counted and the score’s up');
+    const t = await g.until(async () => (await g.round()).idx === 1, 12000);
+    ok(t > 5500 && t < 10500 && (await g.big()), 'it goes on to the next hole by itself after 8 seconds', t);
+    await g.act('sm-close');
+    ok(free(await g.itself()) && /Ready/.test(await g.card()), 'closed, it’s still reading on the page', await g.itself());
+    // paused, and off the tab
+    await g.act('lv-pause');
+    const n = (await g.log()).length;
+    await g.screen('show', g.ball(130)); await g.p.waitForTimeout(2200);
+    ok((await g.log()).length === n, 'paused, nothing plays');
+    await g.act('lv-pause'); await g.p.waitForTimeout(2600);
+    ok((await g.log()).length === n, 'and going on again, the one hit meanwhile isn’t played', await g.card());
+    await g.click('nav.tabs [data-tab="stats"]'); await g.p.waitForTimeout(200);
+    await g.screen('show', g.ball(133)); await g.p.waitForTimeout(1500);
+    await g.click('nav.tabs [data-tab="game"]'); await g.p.waitForTimeout(2600);
+    ok((await g.log()).length === n && !(await g.round()).cards[1].shots.length, 'a ball hit while he’s on another tab isn’t either', (await g.log()).length - n);
+    ok(await g.hit(60), 'the next one here is');
+    await g.p.waitForTimeout(500);
+    await g.act('lv-stop');
+    const waiting = (await g.log()).length;
+    ok(new RegExp(`${waiting} shots read`).test(await g.card()), 'stopped, the card says how many shots are waiting', await g.card());
+    // Sessions: looked over, one marked, then added
+    await g.click('nav.tabs [data-tab="sessions"]');
+    await g.p.waitForSelector('#lvSave');
+    ok(/Shots read off the screen/.test(await g.text('#lvSave')), 'Sessions offers them');
+    await g.act('lv-day'); await g.p.waitForTimeout(100);
+    await g.click('.lv-list [data-action="lv-part"]');
+    ok(await g.p.evaluate(() => document.querySelector('.lv-list [data-action="lv-part"]').getAttribute('aria-pressed') === 'true'), 'one can be marked a part swing');
+    await g.snap('sessions');
+    await g.act('lv-save');
+    ok(await until(() => git.puts.length, 9000), 'and they go up to GitHub');
+    const f = git.file('dad'), s = f.sessions[f.sessions.length - 1];
+    ok(git.puts.length === 1 && new RegExp(`^Add ${waiting} shots for Dad from ${s.date} \\(.+\\) from the tracker$`).test(git.puts[0].message), 'in one save, with the usual message', git.puts);
+    ok(s.id === `${s.date}-rapsodo` && s.device === 'Rapsodo MLM2PRO' && s.shots.length === waiting && s.shots.filter((x) => x.partial).length === 1 && s.shots.every((x, i) => x.id === `${s.id}-${String(i + 1).padStart(3, '0')}` && x.carry_yds > 0 && x.curve_ft === null && x.spin_rpm === undefined), 'as that day’s session, with what wasn’t on the screen left blank', s.shots[0]);
+    const why = require('../js/core.js').fileTrouble(s);
+    ok(!why, 'which the data check would pass', why);
+    ok(!(await g.log()).length && !(await g.has('#lvSave')), 'and they’re off this phone’s list');
+    await g.done();
+  },
+
+  'one hole to its end': async (browser) => {
+    const g = await open(browser, { last: { one: 3 } });
+    await g.begin();
+    await g.watch('screen');
+    ok(await g.until(g.big, 15000) && await g.toGreen() && await g.until(() => g.has('.sm-done'), 15000) && /See your round/.test(await g.foot()), 'holed, with the round’s card next', await g.foot());
+    const t = await g.until(async () => !(await g.big()), 12000);
+    ok(t > 5500 && t < 10500, 'it opens by itself after 8 seconds', t);
+    ok(/read, not in your sessions yet/.test(await g.text('#view-game')), 'and says the shots are ready for his sessions');
+    ok(free(await g.itself()), 'the page is itself again', await g.itself());
+    ok(await g.click('nav.tabs [data-tab="stats"]') && !(await g.p.evaluate(() => document.querySelector('#view-stats').hidden)), 'and he can go anywhere on it');
+    await g.done();
+  },
+
+  'a game together': async (browser) => {
+    const g = await open(browser, { step: true, last: { one: 3 } });
+    const pressed = (who) => g.p.evaluate((v) => document.querySelector(`[data-action="tg-who"][data-v="${v}"]`).getAttribute('aria-pressed') === 'true', who);
+    await g.p.waitForFunction(() => { const b = document.querySelector('[data-action="tg-who"][data-v="matthew"]'); return b && !b.disabled; });
+    for (const who of ['dad', 'matthew', 'brother']) if ((await pressed(who)) === (who === 'brother')) await g.act('tg-who', `[data-v="${who}"]`);
+    await g.act('tg-start');
+    await g.p.waitForSelector('[data-action="tg-go"]', { timeout: 30000 }); await g.act('tg-go');
+    await g.p.waitForSelector('#game'); await g.skip(); await g.run(2);
+    if ((await g.match()).players[0].round.mode !== 'live') { await g.act('gm-mode', '[data-v="live"]'); await g.run(1); }
+    await g.watch('screen');
+    ok(await g.until(g.big, 15000), 'the big screen opens for the first player');
+    const who = async () => (/^Dad/.test(await g.text('.gm-status')) ? 'dad' : 'matthew'), one = await who();
+    // one taken back is hit again by the same player
+    await g.hit(90, one); await g.down(); await g.act('sm-back'); await g.run(2);
+    ok((await who()) === one && /Shot 1/.test(await g.text('.gm-status')) && (await g.log(one))[0].back, 'a ball taken back is hit again by the same player', await g.text('.gm-status'));
+    await g.toGreen(one);
+    ok(await g.until(async () => /Next: /.test(await g.foot()), 15000), 'his putts are counted, and it says who’s next', await g.foot());
+    ok(await g.until(async () => (await g.big()) && (await who()) !== one, 14000), 'then it’s the other player’s turn by itself', await g.text('.gm-status'));
+    await g.skip(); await g.run(2);
+    await g.toGreen(await who());
+    ok(await g.until(async () => /See the results/.test(await g.foot()), 15000), 'and the hole’s result, for both', await g.foot());
+    ok(await g.until(async () => !(await g.big()) && /Play again/.test(await g.text('#view-game')), 14000) && free(await g.itself()), 'then the results, out of the big screen', await g.itself());
+    const a = await g.log('dad'), b = await g.log('matthew');
+    ok(a.length && b.length && a.concat(b).every((x) => x.played || x.back) && /ready to add on each player’s Sessions tab/.test(await g.text('#view-game')), 'each player’s shots are his own, and the results say where they are', [a.length, b.length]);
+    await g.done();
+  },
+
+  // as if a digit of it were lost in the glare on the glass
+  'a carry that can’t be right': async (browser) => {
+    const g = await open(browser, { w: 390, h: 844, share: false, last: { holes: 'front' } }), says = async () => /doesn’t go with the other numbers/.test(await g.foot());
+    const odd = (yds) => { const b = g.ball(yds); return Object.assign(b, { carry: b.carry.slice(1) }); };
+    await g.begin();
+    await g.screen('show', odd(156));
+    await g.watch('camera');
+    ok(await g.until(g.big, 15000) && await g.until(says), 'on the screen as it starts: it says so', await g.foot());
+    ok(await g.hit(161) && (await g.round()).cards[0].shots.length === 1, 'and the next ball is a new one, so it plays by itself');
+    await g.p.waitForTimeout(400);
+    const n = (await g.log()).length, b = odd(151);
+    await g.screen('show', b);
+    ok(await g.until(says), 'after a shot: it says so', await g.foot());
+    let steady = true;
+    for (let i = 0; i < 15; i++) { await g.p.waitForTimeout(200); steady = steady && (await says()) && (await g.word()) === 'Ready'; }
+    ok((await g.log()).length === n && steady, 'nothing’s played, and it waits for the next ball, saying so all the while', [(await g.log()).length - n, await g.foot(), await g.word()]);
+    await g.click('.sm-pill');
+    ok((await g.text('#smPanel')).indexOf(`Carry${b.carry} yds`) > 0, 'what it read is there to check against the screen', await g.text('#smPanel'));
+    await g.click('.sm-pill');
+    ok(await g.hit(118), 'which plays');
+    await g.done();
+  },
+
+  'marking the numbers by hand': async (browser) => {
+    // names it can't know
+    const tiles = [['carry', 'VUELO', ''], ['total', 'TODO', ''], ['side', 'LADO', ''], ['speed', 'BOLA', ''], ['launch', 'SALIDA', ''], ['apex', 'ALTO', '']];
+    const g = await open(browser, { w: 1100, h: 900, tiles, full: false });
+    await g.begin();
+    ok(await g.p.evaluate(() => !!document.querySelector('#gmCarry').offsetParent), 'the form to type a shot in is out before it starts');
+    await g.screen('show', { carry: '121.4', total: '127.9', side: '3.1 L', speed: '92.6', launch: '18.4', apex: '58' });
+    await g.watch('screen');
+    ok(await g.until(async () => /Looking/.test(await g.card())) && await g.p.evaluate(() => { const d = document.querySelector('.gm-lv-type'); return !!d && !d.open; }), 'it looks for the numbers, with the form folded away', await g.card());
+    ok(await g.until(() => g.has('[data-action="lv-mark"]'), 14000), 'after a while it offers to have them marked');
+    await g.act('lv-mark');
+    await g.p.waitForSelector('#lvMark');
+    const names = { carry: 'Carry', total: 'Total', side: 'Side', speed: 'Ball speed', launch: 'Launch', apex: 'Height' }, chip = (id) => g.text(`[data-action="lv-pick"][data-id="${id}"]`);
+    const box = async (id, txt) => {
+      const i = Object.keys(names).indexOf(id);
+      await g.act('lv-pick', `[data-id="${id}"]`);
+      const r = await g.p.locator('#lvCanvas').boundingBox(), k = r.width / 1280, tx = 54 + (i % 3) * 415, ty = 268 + Math.floor(i / 3) * 345;
+      const w = await g.p.evaluate((s) => { const x = document.createElement('canvas').getContext('2d'); x.font = '700 78px "Liberation Sans", Arial, sans-serif'; return x.measureText(s).width; }, txt);
+      await g.p.mouse.move(r.x + (tx - 10) * k, r.y + (ty - 66) * k); await g.p.mouse.down();
+      await g.p.mouse.move(r.x + (tx + w + 10) * k, r.y + (ty + 9) * k, { steps: 5 }); await g.p.mouse.up();
+      await g.p.waitForTimeout(80);
+      return chip(id);
+    };
+    for (const [id, txt, want] of [['carry', '121.4', '121.4 yds'], ['total', '127.9', '127.9 yds'], ['side', '3.1 L', '3.1 yds L'], ['speed', '92.6', '92.6 mph'], ['launch', '18.4', '18.4°'], ['apex', '58', '58 ft']]) { const got = await box(id, txt); ok(got.indexOf(want) > 0, `the ${names[id].toLowerCase()} reads as it’s boxed`, got); }
+    await g.act('lv-pick', '[data-id="side"]'); await g.act('lv-unit', '[data-u="ft"]');
+    ok(/3\.1 ft L/.test(await chip('side')), 'he can say it’s in feet', await chip('side'));
+    await g.act('lv-unit', '[data-u="yds"]');
+    await sizes(g, 'marking');
+    await g.act('lv-mark-done');
+    ok(await g.until(async () => /Ready/.test((await g.card()) + (await g.word()))), 'done, it’s ready');
+    await g.p.waitForTimeout(1600);
+    const n = (await g.log()).length;
+    await g.screen('show', { carry: '141.8', total: '149.0', side: '6.2 R', speed: '103.4', launch: '16.1', apex: '70' });
+    ok(await g.until(async () => (await g.log()).length > n), 'the next ball plays');
+    const r = ((await g.log()).pop() || { r: {} }).r;
+    ok(r.carry_yds === 141.8 && r.total_yds === 149 && r.offline_ft === 18.6 && r.ball_speed_mph === 103.4, 'with its numbers', r);
+    // next time, the same boxes
+    await g.p.reload(); await g.p.waitForTimeout(400);
+    await g.screen('show', { carry: '141.8', total: '149.0', side: '6.2 R', speed: '103.4', launch: '16.1', apex: '70' });
+    if (!(await g.has('#game'))) await g.act('gm-resume');
+    await g.p.waitForSelector('#game'); await g.skip();
+    await g.watch('screen');
+    ok(await g.until(async () => /Ready/.test(await g.card()), 7000), 'next time his boxes are used straight away', await g.card());
+    await g.act('lv-auto');
+    ok(await g.until(async () => /Looking/.test(await g.card()), 3000) && !(await g.kept('live')).hand, 'until he has it find them by itself again', await g.card());
+    await g.act('lv-stop');
+    ok(await g.p.evaluate(() => { const c = document.querySelector('#gmCarry'); return !!c && !!c.offsetParent && !document.querySelector('.gm-lv-type'); }), 'and stopping brings the form back');
+    await g.done();
+  },
+
+  'the big screen at every size': async (browser) => {
+    const g = await open(browser, { w: 390, h: 844, share: false, last: { holes: 'back' }, full: false });
+    await g.begin();
+    await g.watch('camera');
+    ok(await g.until(g.big, 15000), 'the big screen’s up');
+    await sizes(g, 'on the tee');
+    await g.hit(178); await g.down();
+    await sizes(g, 'after a shot');
+    await g.click('.sm-pill'); await g.p.waitForTimeout(100);
+    ok(await g.p.evaluate(() => { const r = document.querySelector('#smPanel').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth + 1; }), 'its card fits the screen');
+    const a = await g.p.evaluate(audit, 390), here = (l) => l.filter((x) => /smPanel|gm-lv/.test(x[0]));
+    ok(!here(a.small).length && !here(a.taps).length && !here(a.contrast).length, 'and is easy to read and tap', { small: here(a.small), taps: here(a.taps), contrast: here(a.contrast) });
+    await g.snap('panel');
+    await g.act('sm-panel');
+    await g.toGreen();
+    await g.act('sm-mine'); await g.p.waitForTimeout(200);
+    ok(await g.has('.card.game.sim .gm-meter, .card.game.sim [data-action="gm-tapin"]'), 'he can putt it himself', await g.foot());
+    await sizes(g, 'his own putt');
+    await g.act('sm-auto');
+    ok(await g.until(() => g.has('.sm-done'), 15000), 'or have it counted after all', await g.foot());
+    await g.act('sm-stay');
+    await sizes(g, 'the hole is over');
+    await g.done();
+  },
+
+  'throwing shots away': async (browser) => {
+    const day = '2026-12-20', shot = (i, club, carry) => ({ id: 'x' + i, date: day, r: { time: '10:0' + i, club, carry_yds: carry, total_yds: carry + 6, ball_speed_mph: 90 + i, launch_deg: 18, apex_ft: 60, landing_deg: null, hang_time_s: null, curve_ft: null, offline_ft: 9 }, played: true });
+    const g = await open(browser, { w: 390, h: 844, share: false, first: { 'dad.live': { v: 1, shots: [shot(1, '7i', 121.4), shot(2, '7i', 118.2), shot(3, 'PW', 81.9)] } } });
+    let asks = 0; g.p.on('dialog', (d) => { asks++; d.accept(); });
+    await g.click('nav.tabs [data-tab="sessions"]');
+    await g.p.waitForSelector('#lvSave');
+    ok(/Dec 20, 2026.*3 shots/.test(await g.text('#lvSave')), 'shots from another day wait under that day', await g.text('#lvSave'));
+    await g.act('lv-day'); await g.p.waitForTimeout(100);
+    await g.act('lv-out'); await g.p.waitForTimeout(100);
+    ok(/Add .*2/.test(await g.text('#lvSave')), 'one can be left out', await g.text('#lvSave'));
+    const l = await g.p.evaluate(audit, 390), here = (x) => x.filter((q) => /lvSave|lv-/.test(q[0]));
+    ok(l.scroll <= 1 && !here(l.small).length && !here(l.taps).length && !here(l.contrast).length, 'the list fits the phone, and is easy to read and tap', { small: here(l.small), taps: here(l.taps), contrast: here(l.contrast), scroll: l.scroll });
+    await g.act('lv-toss'); await g.p.waitForTimeout(150);
+    ok(asks === 1 && !(await g.has('#lvSave')) && !(await g.log()).length && !((await g.kept('dad.local')) || { sessions: [] }).sessions.length, 'thrown away, after asking, they’re gone and nothing’s added', asks);
+    await g.done();
+  }
+};
 
 (async () => {
   const { chromium } = require('playwright');
-  fs.mkdirSync(outDir, { recursive: true });
+  if (OUT) fs.mkdirSync(OUT, { recursive: true });
   const srv = spawn('python3', ['-m', 'http.server', String(PORT)], { cwd: ROOT, stdio: 'ignore' });
   await new Promise((r) => setTimeout(r, 800));
-  const browser = await chromium.launch();
-  let fails = 0;
-  const check = (ok, msg) => { console.log(`${ok ? '✓' : '✗'} ${msg}`); if (!ok) fails++; };
-  try {
-    const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
-    const errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-    await page.addInitScript(fakeScreen);
-    await page.goto(`http://localhost:${PORT}/?player=dad`);
-    await page.waitForTimeout(1200);
-    await page.evaluate(() => document.querySelector('[data-tab="game"]').click());
-    await page.waitForTimeout(300);
-    await page.evaluate(() => document.querySelector('[data-action="gm-set"][data-k="mode"][data-v="live"]').click());
-    await page.waitForTimeout(200);
-    await page.evaluate(() => document.querySelector('[data-action="gm-start"]').click());
-    await page.waitForTimeout(600);
-    check(!!(await page.$('#gmLv [data-action="lv-share"]')), 'From the range shows the share button on a computer');
-    await page.evaluate(() => document.querySelector('[data-action="lv-share"]').click());
-    await page.waitForSelector('#lvMark #lvCanvas', { timeout: 20000 });
-    await page.waitForTimeout(300);
-    check(true, 'the first share opens the marking, with a still of the screen');
-
-    // mark four numbers: carry, total, side, ball speed
-    const box = await page.evaluate(() => window.__screen.boxes);
-    const marks = [['carry', '152.3 yds'], ['total', '160.1 yds'], ['side', '4.2 yds R'], ['speed', '112.4 mph']];
-    for (const [id] of marks) {
-      await page.evaluate((k) => document.querySelector(`[data-action="lv-pick"][data-id="${k}"]`).click(), id);
-      const r = await (await page.$('#lvCanvas')).boundingBox(), b = box[id];
-      await page.mouse.move(r.x + b.x * r.width, r.y + b.y * r.height);
-      await page.mouse.down();
-      await page.mouse.move(r.x + (b.x + b.w) * r.width, r.y + (b.y + b.h) * r.height, { steps: 6 });
-      await page.mouse.up();
-      await page.waitForTimeout(150);
+  const browser = await chromium.launch(), list = Object.keys(CHECKS).filter((k) => !process.env.ONLY || k.indexOf(process.env.ONLY) >= 0);
+  const one = async () => {
+    for (let name = list.shift(); name; name = list.shift()) {
+      const t0 = Date.now(), me = { name, bad: 0 };
+      await at.run(me, async () => { try { await CHECKS[name](browser); } catch (e) { ok(false, `stopped at ${e.message.split('\n')[0]}`, (e.stack || '').split('\n').filter((l) => /live-check/.test(l)).slice(0, 2)); } });
+      console.log(`${me.bad ? '✗' : '✓'} ${name} (${Math.round((Date.now() - t0) / 1000)} s)`);
     }
-    await page.waitForFunction(() => !/reading…/.test(document.querySelector('#lvFields').textContent), null, { timeout: 15000 });
-    const chips = await page.$$eval('#lvFields .lv-f', (els) => els.map((e) => e.textContent));
-    for (const [id, want] of marks) {
-      const name = { carry: 'Carry', total: 'Total', side: 'Side', speed: 'Ball speed' }[id];
-      check(chips.some((t) => t === name + want), `marking reads the ${name.toLowerCase()}: ${chips.find((t) => t.startsWith(name))}`);
-    }
-    await page.screenshot({ path: path.join(outDir, 'live-mark.png') });
-    await page.evaluate(() => document.querySelector('[data-action="lv-mark-done"]').click());
-    await page.waitForTimeout(2500);
-    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('golfTracker.v3.live')));
-    check(saved && saved.boxes && saved.boxes.carry && saved.boxes.speed && saved.aspect > 1.9 && saved.aspect < 1.95, 'the boxes are saved on this computer');
-
-    const strokes = () => page.evaluate(() => { const st = JSON.parse(localStorage.getItem('golfTracker.v3.dad.game')); const r = st && st.round; return r ? r.cards[r.idx].shots : []; });
-    check((await strokes()).length === 0, 'the shot already on the screen doesn’t play');
-    const card = await page.$eval('#gmLv', (e) => e.textContent);
-    check(/Reading the screen/.test(card) && /Last: 152\.3 carry · 160\.1 total · 4\.2 yds right · 112\.4 mph/.test(card), 'the card says it’s reading, with the shot on the screen');
-
-    // a new shot
-    await page.evaluate(() => window.__screen.show({ carry: '158.4', total: '166.0', side: '6.1 L', speed: '115.2', launch: '17.9°', apex: '80.1' }));
-    await page.waitForFunction(() => { const st = JSON.parse(localStorage.getItem('golfTracker.v3.dad.game')); return st && st.round && st.round.cards[st.round.idx].shots.length === 1; }, null, { timeout: 15000 });
-    let sh = await strokes();
-    check(sh.length === 1 && sh[0].kind === 'live', `a new shot on the screen plays (${sh.length} stroke)`);
-    // a shot hit while the first is in the air plays once it lands
-    await page.evaluate(() => window.__screen.show({ carry: '61.0', total: '64.2', side: '1.0 R', speed: '70.3', launch: '28.4°', apex: '40.0' }));
-    await page.waitForTimeout(400);
-    await page.waitForFunction(() => { const st = JSON.parse(localStorage.getItem('golfTracker.v3.dad.game')); return st && st.round && st.round.cards[st.round.idx].shots.length >= 2; }, null, { timeout: 25000 });
-    sh = await strokes();
-    check(sh.length === 2, 'a shot hit during the flight plays after it');
-    const msg = await page.$eval('.gm-msg', (e) => e.textContent);
-    check(/Off the screen/.test(msg), `the message says where it came from: “${msg.slice(0, 60)}…”`);
-    // paused: nothing plays; resumed, the next one does
-    await page.waitForFunction(() => !document.querySelector('.gm-skip') || document.querySelector('.gm-skip').hidden, null, { timeout: 20000 });
-    await page.waitForTimeout(800);
-    const mid = (await strokes()).length;
-    await page.evaluate(() => document.querySelector('[data-action="lv-pause"]').click());
-    await page.evaluate(() => window.__screen.show({ carry: '30.5', total: '33.0', side: '0.0', speed: '45.0', launch: '35.0°', apex: '25.0' }));
-    await page.waitForTimeout(2500);
-    check((await strokes()).length === mid, 'paused, a new shot doesn’t play');
-    await page.evaluate(() => document.querySelector('[data-action="lv-pause"]').click());
-    await page.waitForTimeout(400);
-    await page.screenshot({ path: path.join(outDir, 'live-card.png') });
-    // off the Game tab nothing plays, and coming back the shot on the screen counts as played
-    await page.evaluate(() => document.querySelector('[data-tab="stats"]').click());
-    await page.waitForTimeout(300);
-    await page.evaluate(() => window.__screen.show({ carry: '41.2', total: '44.0', side: '2.0 R', speed: '52.0', launch: '33.0°', apex: '30.0' }));
-    await page.waitForTimeout(2000);
-    await page.evaluate(() => document.querySelector('[data-tab="game"]').click());
-    await page.waitForTimeout(2500);
-    check((await strokes()).length === mid, 'a shot hit off the Game tab doesn’t play, even after coming back');
-    check(/Last: 41\.2 carry/.test(await page.$eval('#gmLv', (e) => e.textContent)), 'back on the Game tab, it has read what’s on the screen');
-    // stopped and shared again, the saved boxes are used straight away
-    await page.evaluate(() => document.querySelector('[data-action="lv-stop"]').click());
-    await page.waitForTimeout(300);
-    check(!!(await page.$('#gmLv [data-action="lv-share"]')), 'Stop goes back to the share button');
-    await page.evaluate(() => document.querySelector('[data-action="lv-share"]').click());
-    await page.waitForFunction(() => /Reading the screen/.test((document.querySelector('#gmLv') || {}).textContent || ''), null, { timeout: 15000 });
-    check(!(await page.$('#lvMark')), 'sharing the same window again skips the marking');
-    await page.waitForTimeout(2500);
-    await page.evaluate(() => window.__screen.show({ carry: '45.6', total: '47.9', side: '1.5 L', speed: '55.1', launch: '31.0°', apex: '28.0' }));
-    await page.waitForFunction((n) => { const st = JSON.parse(localStorage.getItem('golfTracker.v3.dad.game')); const r = st && st.round; return r && (r.cards[r.idx].shots.length > n || r.idx > 0); }, mid, { timeout: 15000 });
-    check(true, 'and the next shot plays');
-    // the screen on a phone-sized page: the card fits
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForTimeout(600);
-    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    check(over <= 0, `no sideways scroll at phone width (${over}px over)`);
-    check(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' / ') : ''}`);
-  } finally {
-    await browser.close();
-    srv.kill();
-  }
-  console.log(fails ? `\n${fails} failed` : `\nall passed · screenshots in ${outDir}`);
-  process.exit(fails ? 1 : 0);
+  };
+  try { await Promise.all([one(), one(), one(), one()]); } finally { await browser.close(); srv.kill(); }
+  console.log(bad ? `\n${bad} of ${bad + good} failed` : `\n✓ all ${good} checks passed${OUT ? ` · screenshots in ${OUT}` : ''}`);
+  process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e.message); process.exit(1); });

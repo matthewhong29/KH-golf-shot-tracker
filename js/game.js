@@ -1942,6 +1942,19 @@
     if (isNum(out.total_yds)) out.total_yds *= air;
     return out;
   }
+  // A ball he really hit keeps the numbers its launch monitor gave it (hit), and this says what the hole did
+  // to them: why it flew farther or shorter here than on the range. lie: where it was hit from; rise: how far
+  // above it the ball came down (yds); air: how much farther a ball goes up there (1 at sea level). '' when
+  // it made under 2 yds of difference, or a tree stopped it.
+  var FROM_LIE = { rough: 'from the rough', bunker: 'from the sand', trees: 'punched out from under the trees' };
+  function hereSays(hit, res, lie, rise, air) {
+    var c = Math.round(res.carry), why = [], ft = Math.round(Math.abs(rise) * 3);
+    if (res.result === 'tree' || Math.abs(c - Math.round(hit.carry_yds)) < 2) return '';
+    if (FROM_LIE[lie]) why.push(FROM_LIE[lie]);
+    if (ft >= 2) why.push(ft + ' ft ' + (rise > 0 ? 'uphill' : 'downhill'));
+    if (air > 1.02) why.push('in the thin air');
+    return 'Here it carried ' + c + (why.length ? ', ' + why.join(why.length > 2 ? ', ' : ' and ') : '') + '.';
+  }
   // Where to drop after going into water or a penalty area. The reference point is where it
   // went in, 2 yds back along its path. The map's water is the water's surface, and the
   // penalty area's edge is at the top of the bank above it (Lake Merced's banks run 12–15 yds
@@ -2095,6 +2108,15 @@
     return { holed: false, along: along, side: miss * along / Math.max(ft, 0.5) };
   }
   var TAP_IN = 1.5; // ft: knocked in without the meter
+  // Putts counted for him, the way golf simulators do it when there's nothing to putt on: one from inside
+  // 8 ft, two from inside 40, three from farther. autoPutt: the next of the n left, from ft away: the last
+  // one drops, and the ones before it finish close by.
+  function autoPutts(ft) { return ft <= 8 ? 1 : ft <= 40 ? 2 : 3; }
+  function autoPutt(ft, n, rnd) {
+    if (n <= 1) return { holed: true, along: ft, side: 0 };
+    var left = Math.min(0.6 * ft, n > 2 ? clamp(ft * 0.14, 4, 8) : clamp(ft * 0.07, 0.8, 2.6)), side = ((rnd || Math.random)() - 0.5) * left;
+    return { holed: false, along: ft - Math.sqrt(left * left - side * side), side: side };
+  }
 
   // ---------------------------------------------------------------------------
   // Clubs, aim and the score
@@ -2301,8 +2323,9 @@
   }
 
   return {
-    buildHole: buildHole, groundOf: groundOf, madeBoxes: madeBoxes, treesNear: treesNear, elevOf: elevOf, heightAt: heightAt, slopeAt: slopeAt, playsLike: playsLike, landingOf: landingOf,
+    buildHole: buildHole, groundOf: groundOf, madeBoxes: madeBoxes, treesNear: treesNear, elevOf: elevOf, heightAt: heightAt, slopeAt: slopeAt, hereSays: hereSays, playsLike: playsLike, landingOf: landingOf,
     groundMeet: groundMeet, landedAt: landedAt, rollOnLanding: rollOnLanding, localOf: localOf, ROLL_MU: ROLL_MU, toHole: toHole, lieAt: lieAt, pinFor: pinFor, LIE_WORDS: LIE_WORDS, FRINGE: FRINGE, inPoly: inPoly, centroidOf: centroidOf, grow: grow, rounded: rounded, PATH_W: PATH_W, AIR_K: AIR_K, thinAir: thinAir, treeHit: treeHit, wetAt: wetAt,
+    autoPutts: autoPutts, autoPutt: autoPutt,
     rankShots: rankShots, clubPools: clubPools, chartPools: chartPools, playPools: playPools, clubList: clubList, planYds: planYds, planAim: planAim, planOff: planOff, planShots: planShots, PLAN_TROUBLE: PLAN_TROUBLE, RECENT_SOLID: RECENT_SOLID, planCarry: planCarry, planReach: planReach, totalOf: totalOf,
     METER: METER, timingOf: timingOf, meterBackTime: meterBackTime, meterDownSpeed: meterDownSpeed, timingWord: timingWord, pickShot: pickShot, dropPoint: dropPoint, LIE: LIE, adjustShot: adjustShot,
     LAW: LAW, clubLaw: clubLaw, facePathOf: facePathOf, swingProfile: swingProfile, SWIPE: SWIPE, tempoTarget: tempoTarget, powerOfDepth: powerOfDepth,

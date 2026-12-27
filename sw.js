@@ -16,7 +16,7 @@
    (reads use caches.match with its name, which never creates it): an old worker still answering
    during an update writes only to the shared caches, so it can't bring back one that's dropped. */
 'use strict';
-const VERSION = 'ad0351c6';
+const VERSION = '83fa6aee';
 const SHELL = [
   'index.html',
   'js/core.js?v=35ed1079',
@@ -25,10 +25,10 @@ const SHELL = [
   'js/short.js?v=da233d9f',
   'js/drillart.js?v=3969f498',
   'js/review.js?v=c7bf5c85',
-  'js/flight.js?v=1beff0b6',
+  'js/flight.js?v=529e2a9d',
   'js/scene.js?v=c759ad18',
   'js/courses.js?v=e021f882',
-  'js/game.js?v=72f7a114',
+  'js/game.js?v=c8066151',
   'js/book.js?v=3ab53c03',
   'js/goals.js?v=43af7f0d',
   'js/year.js?v=655869dc',
@@ -38,10 +38,11 @@ const SHELL = [
   'js/track.js?v=3c443213',
   'js/tracker.js?v=ab8382ce',
   'js/club.js?v=8e4a6c81',
-  'js/live.js?v=aa9bcfe3',
   'js/photo-net.js?v=9256c559',
-  'js/photo.js?v=ccec2fee',
-  'js/app.js?v=dc978c69'
+  'js/photo.js?v=6b930b33',
+  'js/live-net.js?v=1ae5328d',
+  'js/live.js?v=362be0ec',
+  'js/app.js?v=edd91b0c'
 ];
 
 // This site's caches only (other sites on the same github.io origin share the cache storage).

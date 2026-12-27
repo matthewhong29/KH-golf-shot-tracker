@@ -754,7 +754,7 @@
   // Straight down from above, turned so `heading` points up the screen, high enough that
   // every point fits inside the margin (a share of the width and height on each side), and
   // clear of the picture's top `top` px (something's written there).
-  function fitTop(points, w, h, heading, margin, top) {
+  function fitTop(points, w, h, heading, margin, top, bottom) {
     var sh = Math.sin(heading), ch = Math.cos(heading), u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
     points.forEach(function (p) {
       var u = p.x * ch - p.z * sh, v = p.x * sh + p.z * ch;
@@ -762,8 +762,8 @@
     });
     var m = margin == null ? 0.08 : margin, vf = 40 * DEG, t = Math.tan(vf / 2);
     var halfU = (u1 - u0) / 2 / (1 - 2 * m), halfV = (v1 - v0) / 2 / (1 - 2 * m);
-    var hgt = Math.max(halfV / t * h / (h - (top || 0)), halfU / (t * w / h), 12);
-    var c = offsetPoint(0, 0, heading, (v0 + v1) / 2 + (top || 0) * hgt * t / h, (u0 + u1) / 2);
+    var hgt = Math.max(halfV / t * h / Math.max(h * 0.3, h - (top || 0) - (bottom || 0)), halfU / (t * w / h), 12);
+    var c = offsetPoint(0, 0, heading, (v0 + v1) / 2 + ((top || 0) - (bottom || 0)) * hgt * t / h, (u0 + u1) / 2);
     return camera(c.x, hgt, c.z, -90 * DEG, vf, w, h, heading);
   }
   // When the Game's camera cuts to the landing: after the apex, once the ball has come down

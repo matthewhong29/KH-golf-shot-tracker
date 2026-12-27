@@ -214,3 +214,39 @@ section('Game: playing together (pass the phone, each player with their own club
     'and the setup says so where the tees have the USGA’s numbers');
   ok(/data-action="tg-str-reset"/.test(app) && /delete t\.last\.strokes18;/.test(act('tg-str-reset')), 'and there’s a way back to the handicap indexes');
 }
+
+section('Game: hitting real balls');
+{
+  // his own numbers lead; what the hole did to them comes after
+  const hit = { carry_yds: 178.4, total_yds: 186 }, at = (carry, result) => ({ carry, result: result || 'ok' });
+  eq(GG.hereSays(hit, at(180.2), 'tee', -1.67, 1), 'Here it carried 180, 5 ft downhill.', 'a ball that flew farther downhill says so');
+  eq(GG.hereSays(hit, at(170.4), 'fairway', 4.2, 1), 'Here it carried 170, 13 ft uphill.', 'and one that came up shorter uphill');
+  eq(GG.hereSays(hit, at(160.6), 'rough', 0.2, 1), 'Here it carried 161, from the rough.', 'from the rough, with no hill to speak of');
+  eq(GG.hereSays(hit, at(196), 'bunker', -2, 1.07), 'Here it carried 196, from the sand, 6 ft downhill, in the thin air.', 'and everything at once');
+  eq(GG.hereSays(hit, at(190.9), 'fairway', 0, 1.07), 'Here it carried 191, in the thin air.', 'up a mountain');
+  eq([at(179.4), at(177), at(178.4)].map((r) => GG.hereSays(hit, r, 'fairway', -3, 1)), ['', '', ''], 'a yard either way isn’t worth a word');
+  eq(GG.hereSays(hit, at(90, 'tree'), 'fairway', 0, 1), '', 'a ball a tree stopped is told by the tree');
+  // the putts counted for him: a launch monitor doesn't see them
+  eq([1, 8, 8.1, 25, 40, 40.1, 90].map(GG.autoPutts), [1, 1, 2, 2, 2, 3, 3], 'one putt within 8 ft, two within 40, three from farther');
+  let bad = 0;
+  for (let ft = 1; ft <= 120; ft += 0.7) {
+    for (const r of [0, 0.31, 0.5, 0.99]) {
+      let d = ft, n = GG.autoPutts(ft), k = 0;
+      for (; k < 5; k++) {
+        const p = GG.autoPutt(d, n - k, () => r);
+        if (p.holed) { k++; break; }
+        const left = Math.hypot(d - p.along, p.side);
+        if (!(p.along > 0 && p.along < d && left < d && left <= 8.01)) bad++;
+        d = left;
+      }
+      if (k !== n) bad++;
+    }
+  }
+  eq(bad, 0, 'and each one stops short of the hole, nearer than the last, until the last goes in');
+  // the hole from above with the controls over its foot: everything he needs to see is above them
+  const FLT = require('../js/flight.js'), pts = [{ x: 0, z: 0 }, { x: 20, z: 180 }, { x: -25, z: 90 }];
+  for (const [w, h, top, bottom] of [[390, 640, 90, 0], [390, 844, 100, 300], [1280, 800, 60, 190]]) {
+    const cam = FLT.fitTop(pts, w, h, 0.1, 0.08, top, bottom), at2 = pts.map((p) => FLT.project(cam, p.x, 0, p.z));
+    ok(at2.every((p) => p && p.x > 0 && p.x < w && p.y > top && p.y < h - bottom), `the hole from above fits a ${w} × ${h} picture between its top ${top} px and the ${bottom} px of controls`, at2);
+  }
+}

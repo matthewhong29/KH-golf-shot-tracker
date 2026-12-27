@@ -639,13 +639,40 @@ details.more[open]>summary::after{transform:rotate(-135deg) translate(-2px,-2px)
 .gm-lv-thumb{width:88px;height:66px;border-radius:8px;background:#000;display:block}
 .gm-lv-txt{display:flex;flex-direction:column;gap:2px;min-width:0;font-size:16px;line-height:1.4;color:var(--ink-2)}
 .gm-lv-txt .gm-lv-t{display:flex;align-items:center;gap:8px}
-.gm-lv-txt .dot{width:10px;height:10px;border-radius:50%;background:#2fa36b;box-shadow:0 0 0 3px rgba(47,163,107,.22)}
 .gm-lv-note{grid-column:1/-1;margin-top:6px;padding:8px 12px;border-radius:10px;background:var(--warn-bg);color:var(--warn);font-size:16px;line-height:1.4;box-shadow:inset 0 0 0 1px var(--warn-line)}
 .gm-lv-btns{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
 .gm-lv-btns .btn{flex:1 1 auto}
 .gm-lv-how ol{margin:4px 0 0 22px;font-size:16px;line-height:1.5;color:var(--ink-2)}
 .gm-lv-how li{margin:6px 0}
 .gm-lv-type{margin-top:2px}
+.gm-lv-k{margin:12px 0 0;font-weight:750;color:var(--ink)}
+.gm-lv .dot,.sm-pill .dot{flex:none;width:10px;height:10px;border-radius:50%;background:#2fa36b;box-shadow:0 0 0 3px rgba(47,163,107,.22)}
+.gm-lv .dot.look,.sm-pill .dot.look{background:#d99314;box-shadow:0 0 0 3px rgba(217,147,20,.25)}
+.gm-lv .dot.wait,.sm-pill .dot.wait,.gm-lv .dot.off,.sm-pill .dot.off{background:#8b939c;box-shadow:0 0 0 3px rgba(139,147,156,.25)}
+.gm-lv.on.look{grid-template-columns:minmax(0,1fr)}
+.gm-lv.look .gm-lv-thumb{width:100%;max-width:520px;height:auto;aspect-ratio:16/10;border-radius:12px}
+.gm-lv-seen,.gm-lv-log{grid-column:1/-1}
+.gm-lv-seen ul{margin:4px 0 0}
+.gm-lv-seen li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;min-height:44px;border-bottom:1px solid var(--line);font-size:16px}
+.gm-lv-seen li:last-child{border-bottom:0}
+.gm-lv-seen .v{font-weight:750;font-variant-numeric:tabular-nums;color:var(--ink)}
+.gm-lv-seen .q{color:var(--warn);font-weight:600}
+.gm-lv-seen select{width:auto;min-height:44px;padding:4px 30px 4px 10px}
+.gm-lv-log{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:4px 0 0;font-size:16px;color:var(--ink-2)}
+.gm-lv-over{margin-top:14px;padding:12px 14px;border-radius:14px;background:var(--accent-soft);border:1px solid var(--accent-line)}
+.gm-lv-over .gm-lv-log{margin:0;justify-content:space-between}
+/* ----- Sessions: the shots it read off the screen, to look over and add ----- */
+.lv-save .field{margin-top:12px}
+.lv-day{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.lv-day-t{margin:0}
+.lv-list{margin:8px 0 0}
+.lv-list li{display:grid;grid-template-columns:4.2em minmax(0,1fr);gap:6px 12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.lv-list li:last-child{border-bottom:0}
+.lv-when{font-weight:700;font-variant-numeric:tabular-nums}
+.lv-nums,.lv-tog{grid-column:1/-1;font-size:16px;color:var(--ink-2)}
+.lv-tog{display:flex;flex-wrap:wrap;gap:8px}
+.lv-list li.out .lv-nums,.lv-list li.out .lv-when{color:var(--muted);text-decoration:line-through}
+@media (min-width:760px){.lv-list li{grid-template-columns:4.2em 11em minmax(0,1fr) auto}.lv-nums,.lv-tog{grid-column:auto}}
 body.lv-open{overflow:hidden}
 .lv-mark{position:fixed;inset:0;z-index:80;background:rgba(6,20,13,.74);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);overflow:auto;padding:16px;display:flex;justify-content:center;align-items:flex-start}
 .lv-panel{width:100%;max-width:1280px;background:var(--surface);border-radius:20px;padding:16px;box-shadow:0 24px 60px rgba(0,0,0,.4)}
@@ -655,7 +682,7 @@ body.lv-open{overflow:hidden}
 .lv-btns{display:flex;gap:8px}
 .lv-fields{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .lv-f{flex-direction:column;line-height:1.2;padding:6px 14px}
-.lv-f .v{font-size:15px;font-weight:600;color:var(--muted)}
+.lv-f .v{font-size:16px;font-weight:600;color:var(--muted)}
 .lv-f.has .v{color:var(--g700)}
 .lv-f.bad .v{color:var(--warn)}
 .lv-f[aria-pressed="true"] .v{color:inherit}
@@ -1512,6 +1539,121 @@ button.gb-track{cursor:pointer}
 @media (max-width:639px){.card.game.d3{margin-left:-16px;margin-right:-16px;border-left:0;border-right:0;border-radius:0}.card.game.d3>.gm-stage{border-radius:0}}
 @keyframes cap-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 .gm-stage .gm-skip{z-index:2}
+/* ----- Game: the big screen, hands free. The hole fills the window; what's on it sits on dark glass, big
+   enough to read from where he's hitting ----- */
+body.sm-on{overflow:hidden}
+.card.game.sim,.card.game.d3.sim{--pt:env(safe-area-inset-top,0px);--pr:env(safe-area-inset-right,0px);--pb:env(safe-area-inset-bottom,0px);--pl:env(safe-area-inset-left,0px);position:fixed;inset:0;z-index:65;display:flex;flex-direction:column;align-items:stretch;width:auto;max-width:none;height:auto;margin:0;padding:0;border:0;border-radius:0;box-shadow:none;background:#10301f;color:#fff;overflow:hidden}
+.card.game.sim:focus{outline:none}
+.card.game.sim>*{z-index:1}
+.card.game.sim>.gm-stage,.card.game.d3.sim>.gm-stage{position:absolute;inset:0;z-index:0;margin:0;border-radius:0;box-shadow:none;background:#10301f}
+.card.game.sim:not(.d3)>.gm-stage{bottom:auto}
+.sim .gm-canvas{border-radius:0}
+.card.game.sim>.gm-status,.card.game.d3.sim>.gm-status{position:static;align-self:flex-start;margin:calc(var(--pt) + 10px) 0 0 calc(var(--pl) + 10px);max-width:calc(100% - 178px - var(--pr));padding:8px 12px 9px 12px;border-radius:13px;background:rgba(11,34,23,.78);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);color:#fff;font-size:16px;font-weight:600;line-height:1.3;pointer-events:none}
+.sim .gm-status .hk,.sim .gm-status .hd,.sim .gm-status .hs{display:block}
+.sim .gm-status .hk{font-weight:700;color:#bfe9cf}
+.sim .gm-status .hd b{font-family:var(--display);font-size:1.8rem;font-weight:800;letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums}
+.sim>.gm-msg{align-self:flex-start;margin:8px 0 0 calc(var(--pl) + 10px);max-width:min(460px,calc(100% - 122px - var(--pr)));padding:9px 13px;border:0;border-left:4px solid var(--g500);border-radius:13px;background:rgba(255,255,255,.95);color:var(--ink);box-shadow:none;pointer-events:none}
+.sim>.gm-msg.great{border-left-color:var(--accent);background:var(--accent-soft);color:var(--accent-ink)}
+.sim>.gm-msg.bad{border-left-color:var(--warn);background:var(--warn-bg);color:var(--warn)}
+.sim>.gm-hit{order:1;margin:auto calc(var(--pr) + 10px) 8px calc(var(--pl) + 10px)}
+.card.game.sim>.gm-controls{order:2;margin:0;z-index:2}
+.sim>.gm-hit .gm-meter{margin:0 auto;max-width:640px}
+.sim>.gm-hit .gm-tap{max-width:420px;margin:0 auto;padding:0}
+.sim>.gm-actions,.sim>.gm-scorecard{display:none}
+.card.game.sim>.gm-src{order:3;margin:0;padding:0 calc(var(--pr) + 14px) calc(var(--pb) + 6px) calc(var(--pl) + 14px);background:rgba(9,28,19,.86);color:#c9d8cf;line-height:21px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card.game.sim>.gm-src a{color:#c9d8cf}
+.sm-top{position:absolute;right:calc(var(--pr) + 10px);top:calc(var(--pt) + 10px);display:flex;align-items:flex-start;gap:6px}
+.sm-pill{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:92px;padding:5px 5px 4px;border:0;border-radius:13px;background:rgba(11,34,23,.82);color:#fff;font-family:inherit;font-size:16px;font-weight:700;line-height:1.25;cursor:pointer}
+.sm-pill canvas{display:block;width:92px;height:58px;border-radius:9px;background:#000}
+.sm-pill #smSay{display:flex;align-items:center;gap:8px;padding:0 4px}
+.sm-pill.bad{background:#8a4b00}
+.sm-x{display:flex;align-items:center;justify-content:center;width:46px;height:46px;border:0;border-radius:50%;background:rgba(11,34,23,.82);color:#fff;cursor:pointer}
+.sm-x .ico{width:22px;height:22px}
+.sim .gm-look{right:calc(var(--pr) + 10px);top:calc(var(--pt) + 110px)}
+.card.game.sim .gm-skip{left:auto;right:calc(var(--pr) + 10px);top:calc(var(--pt) + 110px);bottom:auto}
+.sim .gm-cap{left:calc(var(--pl) + 10px);right:calc(var(--pr) + 10px);top:auto;bottom:calc(var(--pb) + 40px)}
+.sm-foot{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:12px calc(var(--pr) + 14px) 8px calc(var(--pl) + 14px);background:linear-gradient(180deg,rgba(9,28,19,.74),rgba(9,28,19,.86));-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.sm-nums{flex:1 1 100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 12px;margin:0}
+.sm-nums>div{min-width:0}
+.sm-nums>div:nth-child(n+4){display:none}
+.sm-nums dt{font-size:16px;font-weight:600;line-height:1.2;color:#bfe9cf;white-space:nowrap}
+.sm-nums dd{margin:0;font-family:var(--display);font-size:1.75rem;font-weight:800;letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sm-nums dd span{font-size:16px;font-weight:650;letter-spacing:0}
+@media (max-width:371px){.sm-nums dd span{display:block;line-height:1.15}}
+.sm-foot>.sm-hint,.sm-foot>.sm-done{flex:1 1 260px}
+.sm-foot>.sm-wait{flex:1 1 100%}
+.sm-hint{margin:0;font-size:1.15rem;font-weight:650;line-height:1.35;color:#fff}
+.sm-row{flex:1 1 auto;display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.sm-row>.sm-hint{flex:1 1 240px}
+.sm-row .btn{flex:0 1 auto}
+.sm-club{display:flex;align-items:center;gap:6px}
+.sm-b{display:inline-flex;align-items:center;justify-content:center;flex:none;width:48px;height:48px;border:0;border-radius:50%;background:rgba(255,255,255,.16);color:#fff;font-family:inherit;font-size:1.35rem;font-weight:700;line-height:1;cursor:pointer}
+.sm-b:active{background:rgba(255,255,255,.28)}
+.sm-club .gm-clubsel{position:static;display:flex;margin:0}
+.sm-club .gm-clubsel select{min-height:48px;font-size:1.15rem;background-color:rgba(255,255,255,.16)}
+.sim .gm-aimrow{flex:1 1 250px;max-width:480px;margin:0}
+.sim .gm-aimtext,.sim .gm-aimtext .s{color:#fff}
+.sim .gm-aimtext .s{font-weight:500;opacity:.92}
+.sm-foot .btn.ghost{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.4);color:#fff}
+.sm-back .ico{width:20px;height:20px}
+.sm-done .big{margin:0;font-family:var(--display);font-size:2.2rem;font-weight:800;letter-spacing:-.03em;line-height:1.05}
+.sm-done .s{margin:4px 0 0;font-size:1.05rem;font-weight:600;color:#e4f1ea}
+.sm-wait{display:block;height:5px;border-radius:999px;background:#9be3b9;transform-origin:left;animation:sm-wait linear forwards}
+@keyframes sm-wait{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+.sm-panel{position:absolute;right:calc(var(--pr) + 10px);top:calc(var(--pt) + 10px);z-index:3;width:min(460px,calc(100% - 20px - var(--pl) - var(--pr)));max-height:calc(100% - 20px - var(--pt) - var(--pb));overflow:auto;padding:14px;border-radius:18px;background:var(--surface);color:var(--ink);box-shadow:0 24px 60px rgba(0,0,0,.45)}
+.sm-panel[hidden]{display:none}
+.sm-panel .sm-h{margin:18px 0 6px;font-size:1.1rem}
+.sm-panel .sm-keys{margin-top:12px}
+@media (hover:none){.sm-panel .sm-keys{display:none}}
+.sim.air>.gm-status,.sim.air>.gm-msg,.sim.d3.air>.gm-controls .sm-foot,.sim.air>.gm-hit,.sim.rolling>.gm-hit{visibility:hidden}
+.card.game.d3.sim.air>.gm-src{background:none;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.8)}
+.card.game.d3.sim.air>.gm-src a{color:#fff}
+@media (min-width:640px){
+  .sm-nums{grid-template-columns:repeat(6,minmax(0,1fr))}
+  .sm-nums>div:nth-child(n+4){display:block}
+  .sim .gm-aimrow{flex:0 0 auto;width:300px}
+  .sm-hint+.sm-row,.sm-done+.sm-row{flex:0 1 auto}
+}
+@media (min-width:1000px) and (min-height:600px){
+  .sm-foot{padding-left:calc(var(--pl) + 26px);padding-right:calc(var(--pr) + 26px);gap:14px}
+  .sm-nums dt{font-size:1.15rem}
+  .sm-nums dd{font-size:2.9rem}
+  .sm-nums dd span{font-size:1.2rem}
+  .sm-hint{font-size:1.45rem}
+  .sm-done .big{font-size:3.2rem}
+  .sm-done .s{font-size:1.3rem}
+  .card.game.sim>.gm-status,.card.game.d3.sim>.gm-status{margin:22px 0 0 24px;padding:12px 20px 13px 18px;font-size:1.25rem}
+  .sim .gm-status .hd b{font-size:3.1rem}
+  .sim>.gm-msg{margin:12px 0 0 24px;max-width:560px;padding:14px 20px;font-size:1.25rem}
+  .sm-top{right:22px;top:22px}
+  .sm-pill canvas{width:176px;height:110px}
+  .sim .gm-look,.card.game.sim .gm-skip{right:22px;top:180px}
+  .sim .gm-cap{left:24px;bottom:56px;max-width:560px;padding:16px 22px 16px 24px}
+  .sim .gm-cap .gc-t{font-size:2rem}
+}
+/* a phone on its side: everything in fewer, shorter lines */
+@media (max-height:479px){
+  .card.game.sim>.gm-status,.card.game.d3.sim>.gm-status{margin-top:calc(var(--pt) + 8px);padding:5px 12px 6px 10px}
+  .sim .gm-status .hd b{font-size:1.5rem}
+  .sim .gm-status .hk,.sim .gm-status .hd{display:inline}
+  .sim>.gm-msg{margin-top:6px;max-width:min(430px,46%);padding:7px 12px}
+  .sm-foot{gap:6px;padding-top:7px;padding-bottom:5px}
+  .sm-nums{display:none}
+  .sm-hint{font-size:1.05rem}
+  .sm-foot>.sm-hint,.sm-foot>.sm-done{flex-basis:150px}
+  .sm-club,.sim .gm-aimrow{gap:6px}
+  .sim .gm-aimrow{width:236px}
+  .sim .gm-aimtext{font-size:16px;line-height:1.25}
+  .sm-b{width:44px;height:44px}
+  .sm-club .gm-clubsel select{min-height:44px}
+  .sm-done .big{font-size:1.5rem}
+  .sm-done .s{margin-top:1px;font-size:16px}
+  .card.game.sim>.gm-src{padding-bottom:calc(var(--pb) + 3px)}
+  .sim .gm-look,.card.game.sim .gm-skip{top:calc(var(--pt) + 106px)}
+  .sim .gm-look .gm-mini{display:none}
+  .sim .gm-look{min-height:44px;justify-content:center;padding:8px 16px;border-radius:999px}
+}
+@media (prefers-reduced-motion:reduce){.sm-wait{animation:none}}
 /* ----- Rounds: the stat book ----- */
 .ico.flip{transform:scaleX(-1)}
 /* ----- Rounds: everyone's yardages, and the wind ----- */
@@ -2033,10 +2175,10 @@ body.fv-on .toast{bottom:auto;top:calc(76px + env(safe-area-inset-top))}
 <script src="js/short.js?v=da233d9f"></script>
 <script src="js/drillart.js?v=3969f498"></script>
 <script src="js/review.js?v=c7bf5c85"></script>
-<script src="js/flight.js?v=1beff0b6"></script>
+<script src="js/flight.js?v=529e2a9d"></script>
 <script src="js/scene.js?v=c759ad18"></script>
 <script src="js/courses.js?v=e021f882"></script>
-<script src="js/game.js?v=72f7a114"></script>
+<script src="js/game.js?v=c8066151"></script>
 <script src="js/book.js?v=3ab53c03"></script>
 <script src="js/goals.js?v=43af7f0d"></script>
 <script src="js/year.js?v=655869dc"></script>
@@ -2046,9 +2188,10 @@ body.fv-on .toast{bottom:auto;top:calc(76px + env(safe-area-inset-top))}
 <script src="js/track.js?v=3c443213"></script>
 <script src="js/tracker.js?v=ab8382ce"></script>
 <script src="js/club.js?v=8e4a6c81"></script>
-<script src="js/live.js?v=aa9bcfe3"></script>
 <script src="js/photo-net.js?v=9256c559"></script>
-<script src="js/photo.js?v=ccec2fee"></script>
-<script src="js/app.js?v=dc978c69"></script>
+<script src="js/photo.js?v=6b930b33"></script>
+<script src="js/live-net.js?v=1ae5328d"></script>
+<script src="js/live.js?v=362be0ec"></script>
+<script src="js/app.js?v=edd91b0c"></script>
 </body>
 </html>
