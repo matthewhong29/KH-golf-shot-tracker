@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Checks the page against the design's rules in a browser: every player and every tab, at 320 and
-// 390 px (a phone) and 1280 px (a computer), with Home's goals and their edit form, every club's shot
+// 390 px (a phone) and 1280 px (a computer), as it opens and with every part that folds and every
+// explanation open, with Home's goals and their edit form, every club's shot
 // shape, his year's picture made, shared and saved, a session's page, a range plan walked through, a
 // swing video opened, drawn on, kept and compared, the short-game tests, everyone's yardages in the
 // wind, a hole of a round, a game together and shots from photos. It fails on errors in the console,
@@ -165,20 +166,28 @@ if (require.main !== module) return;
         // the tab he's on: one of the five, or the page of Stats
         const here = () => page.evaluate(() => [document.querySelector('nav.tabs button[aria-current="page"]'), document.querySelector('#subTabs:not([hidden]) button[aria-current="page"]')].filter(Boolean).pop().dataset.tab);
         if (await here() !== 'home') add('console errors', `the page opened on ${await here()}`, `${pid} load @${w}`);
+        // the page with every part that folds and every explanation on it open (what's below needs them open too)
+        const unfold = async (where, ms = 300) => {
+          const n = await page.evaluate(() => { const v = document.querySelector('.view:not([hidden])'), shut = v.querySelectorAll('.fold:not([open])>summary'); shut.forEach((s) => s.click()); const more = v.querySelectorAll('details.more:not([open])'); more.forEach((d) => { d.open = true; }); return shut.length + more.length; });
+          if (!n) return;
+          await page.waitForTimeout(ms);
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await check(page, w, where);
+        };
         for (tab of TABS) {
           if (!(await click(`nav.tabs button[data-tab="${tab}"]`))) { await click('nav.tabs button[data-tab="stats"]'); await click(`#subTabs button[data-tab="${tab}"]`); } // Progress and Sessions are pages of Stats
           if (await here() !== tab) add('console errors', `the tab opens ${await here()}`, `${pid} ${tab} @${w}`);
           await page.waitForTimeout(600);
-          // the Game tab with its hole planner open, so its map, counts and table are checked too
-          if (tab === 'game' && await page.evaluate(() => { const b = document.querySelector('[data-action="gp-open"]'); if (b) b.click(); return !!b; })) await page.waitForTimeout(900);
           await page.evaluate(() => window.scrollTo(0, 0));
           await check(page, w, `${pid} ${tab} @${w}`);
+          if (tab !== 'home') await unfold(`${pid} ${tab} (all open) @${w}`, tab === 'game' ? 900 : 300); // (the hole planner has a map to fetch and draw)
           // the shot shape: every club on one chart, then each on its own, where the start and the curve
           // have to add up to the finish, the finish be the average miss, and every shot be counted
           if (tab === 'stats') {
             const where = `${pid} stats (shot shape) @${w}`, bad = (what) => add('console errors', what, where);
             await page.evaluate(() => { const s = document.querySelector('#scope'); s.value = 'all'; s.dispatchEvent(new Event('change', { bubbles: true })); });
             await page.waitForTimeout(250);
+            await unfold(`${pid} stats (every session, all open) @${w}`); // parts his last session didn't have, like the misses after M2's Rapsodo one
             const clubs = await page.evaluate(() => Array.from(document.querySelectorAll('#shapeCard [data-action="shape-club"]'), (b) => b.dataset.club).filter((c) => c !== 'All'));
             const rows = await page.evaluate(() => document.querySelectorAll('#shapeChart g.pt').length);
             if (!clubs.length || rows !== clubs.length) bad(`${rows} rows for ${clubs.length} clubs`);
@@ -279,8 +288,10 @@ if (require.main !== module) return;
           if (tab === 'tips') {
             const where = (what) => `${pid} tips (swing${what ? ': ' + what : ''}) @${w}`, look = async (what, ms = 200) => { await page.waitForTimeout(ms); await check(page, w, where(what)); }, bad = (what) => add('console errors', what, where(''));
             const act = (name, v) => click(`#fv [data-action="${name}"]${v === undefined ? '' : `[data-v="${v}"]`}`), film = path.join(ROOT, 'tests', 'fixtures', 'swing.mp4');
+            await click('[data-action="practice-view"][data-view="drills"]'); await page.waitForTimeout(150);
+            await check(page, w, `${pid} tips (drills) @${w}`); await unfold(`${pid} tips (drills, all open) @${w}`);
             await click('[data-action="practice-view"][data-view="swing"]');
-            await look('');
+            await look(''); await unfold(where('all open'));
             // the live tracker's card and its first page (track-check.js does the rest, with a pretend camera)
             if ((await page.$$('#ltCard .lt-past li')).length !== 2) bad('the live tracker’s card doesn’t list his last times');
             await click('[data-action="lt-open"]'); await look('the live tracker', 150);

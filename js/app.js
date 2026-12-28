@@ -117,10 +117,10 @@
   function freshUI() {
     const going = tripGoing();
     return Object.assign({
-      tab: going && !hashTab() ? 'tips' : savedTab(), scope: null, dispClub: 'All', progClub: null, progMetric: 'carry_yds', progCmp: 'auto', gapView: 'map', lzCmp: '', lzClub: 'All', statClub: null, shapeClub: 'All', openTip: null,
+      tab: going && !hashTab() ? 'tips' : savedTab(), scope: null, dispClub: 'All', progClub: null, progMetric: 'carry_yds', progCmp: 'auto', gapView: 'map', lzCmp: '', lzClub: 'All', statClub: null, shapeClub: 'All',
       rp: { club: 'All', idx: 0, speed: 1, view: 'follow', best: false },
       game: { setup: false, card: false, dir: null, tg: null },
-      plan: { open: false, hole: 1, club: null, off: 0 },
+      plan: { hole: 1, club: null, off: 0 },
       trip: { open: going, done: null, ending: false },
       book: { setup: false, open: null, set: null, home: false, kept: null, gps: false, yards: false, fix: false, as: null, fam: null, from: null, who: false },
       goalsEdit: false, goalsAll: false, goalSrc: 'me', practiceClub: null, check: {}, practiceView: 'range', sgFold: {}, year: null, rvFrame: {}, rvMarks: true,
@@ -372,6 +372,12 @@
     bolt: '<path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/>',
     launch: '<path d="M3 20h18"/><path d="M4.5 20 18 6.5"/><path d="M11.5 20a7.5 7.5 0 0 0-2.2-5.3"/>',
     line: '<path d="M12 21V4"/><path d="M7 9l5-5 5 5"/>',
+    club: '<path d="M17.5 3 10.6 15.6"/><path d="M10.6 15.6 5 17a1.7 1.7 0 0 0 .4 3.4h5.4a2.3 2.3 0 0 0 2.1-1.4l1-2.3z"/>',
+    bars: '<path d="M5 20v-5M12 20V10M19 20V5"/>',
+    people: '<circle cx="9" cy="8.4" r="3.3"/><path d="M2.9 19.6c.4-3.5 2.8-5.5 6.1-5.5s5.7 2 6.1 5.5"/><path d="M15.4 5.3a3.2 3.2 0 0 1 0 6.2M17.4 14.5c2.1.7 3.4 2.5 3.7 5.1"/>',
+    clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.2V12l-3.4 2"/>',
+    curve: '<path d="M7 20.5C6.5 12 9.5 6 17 4"/><path d="M12.8 3.2 17 4l-1.6 4"/>',
+    spread: '<path d="M12 21V3" stroke-dasharray="2.2 3.2"/><circle cx="6.5" cy="8" r="1.4" fill="currentColor"/><circle cx="16.5" cy="6.5" r="1.4" fill="currentColor"/><circle cx="9" cy="14" r="1.4" fill="currentColor"/><circle cx="17.5" cy="15" r="1.4" fill="currentColor"/>',
     chevron: '<path d="M9 5.5l6.5 6.5L9 18.5"/>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     alert: '<path d="M12 6.5v7"/><path d="M12 17.5h.01"/>',
@@ -806,7 +812,7 @@
     const key = hasMis && hasOut ? ' (hollow = likely mis-hit; ringed = outlier, solid but far off the usual carry; both are left out of the numbers)'
       : hasMis ? ' (hollow = likely mis-hit, left out of the numbers)'
         : hasOut ? ' (ringed = outlier, solid but far off the usual carry, left out of the numbers)' : '';
-    return `<p class="hint">Carry in yards. ${bar}${avgs ? ' Black line and number: average of solid shots.' : ''}${dots ? ` Dots: every shot${key}.` : ''}${avgs > 1 ? ' “Gap” is the change from the next-shorter club.' : ''}</p>`;
+    return howHtml('gap', `Carry in yards. ${bar}${avgs ? ' Black line and number: average of solid shots.' : ''}${dots ? ` Dots: every shot${key}.` : ''}${avgs > 1 ? ' “Gap” is the change from the next-shorter club.' : ''}`);
   }
 
   // ----- Carry gapping, seen from above: where each club's solid shots land (C.landingArea) -----
@@ -944,8 +950,9 @@
     const cmpNote = !then ? '' : was.size ? ` Dotted grey: where they landed ${then.label}, with an arrow to where they land now.${list.some((x) => !was.has(x.club)) ? ` ${list.filter((x) => !was.has(x.club)).map((x) => x.club).join(', ')} had no oval ${then.label}.` : ''}` : ` None of these clubs had an oval ${then.label} (${C.LANDING_MIN} or more solid shots), so there’s nothing to compare yet.`;
     const rows = list.filter((x) => x.a.rx).slice().sort((p, q) => q.a.cy - p.a.cy);
     const chg = (x) => { const c = C.landingChange(x.a, was.get(x.club)); return c ? lzChangeText(c) : '–'; };
-    const table = rows.length ? `<details class="more"><summary>Landing areas as a table</summary><div class="table-wrap"><table class="matrix lz-table"><thead><tr><th scope="col">Club</th><th scope="col">Most land<span class="u">carry</span></th><th scope="col">Most land<span class="u">left or right</span></th><th scope="col">In the oval</th>${was.size ? `<th scope="col">Vs. ${esc(then.label)}</th>` : ''}</tr></thead><tbody>${rows.map((x) => `<tr><th scope="row">${esc(x.club)}</th><td>${esc(lzCarry(x.a))}</td><td>${esc(lzSide(x.a))}</td><td>${x.a.inside} of ${x.a.n}</td>${was.size ? `<td class="lz-chg">${esc(chg(x))}</td>` : ''}</tr>`).join('')}</tbody></table></div></details>` : '';
-    return `<p class="hint">Seen from above, in yards: carry up the page, left and right across, to the same scale. Dots: solid shots. Oval: where about 2 of every 3 land (${C.LANDING_K} standard deviations each way, the same as the game’s oval), with a cross at the average.<span class="lz-num"> The number beside each club is its average carry.</span> Shaded: a 30-yard fairway. Tap an oval for its numbers.${notes ? ' ' + esc(notes) : ''}${esc(cmpNote)}</p>${table}`;
+    const table = rows.length ? moreHtml('lz-t', 'Landing areas as a table', `<div class="table-wrap"><table class="matrix lz-table"><thead><tr><th scope="col">Club</th><th scope="col">Most land<span class="u">carry</span></th><th scope="col">Most land<span class="u">left or right</span></th><th scope="col">In the oval</th>${was.size ? `<th scope="col">Vs. ${esc(then.label)}</th>` : ''}</tr></thead><tbody>${rows.map((x) => `<tr><th scope="row">${esc(x.club)}</th><td>${esc(lzCarry(x.a))}</td><td>${esc(lzSide(x.a))}</td><td>${x.a.inside} of ${x.a.n}</td>${was.size ? `<td class="lz-chg">${esc(chg(x))}</td>` : ''}</tr>`).join('')}</tbody></table></div>`) : '';
+    return `<p class="hint">Tap an oval for its numbers.${notes ? ' ' + esc(notes) : ''}${esc(cmpNote)}</p>
+      ${howHtml('lz', `Seen from above, in yards: carry up the page, left and right across, to the same scale. Dots: solid shots. Oval: where about 2 of every 3 land (${C.LANDING_K} standard deviations each way, the same as the game’s oval), with a cross at the average.<span class="lz-num"> The number beside each club is its average carry.</span> Shaded: a 30-yard fairway.`)}${table}`;
   }
 
   // Dispersion. Offline is converted from feet to yards so both axes share one scale.
@@ -1410,7 +1417,7 @@
   function openGoal(id) {
     const g = (data.goals || []).find((x) => x.id === id), go = (g && goalResult(g) || {}).go;
     if (!go) return;
-    ui.openTip = null; hideTip(); ui.tab = go.tab;
+    hideTip(); ui.tab = go.tab;
     if (go.session) ui.scope = go.session;
     if (go.club) { if (go.tab === 'stats') ui.statClub = go.club; else ui.progClub = go.club; }
     if (go.metric) ui.progMetric = go.metric;
@@ -1418,9 +1425,9 @@
     if (go.at === 'short') practiceOn('short');
     if (go.tab === 'rounds') Object.assign(ui.book, { open: null, fam: null, setup: false, home: true, yards: false }); // his rounds, not the hole he's on
     render();
-    const at = go.tab === 'stats' && go.club ? '#clubSection' : go.at === 'log' ? '#logSection' : go.at === 'all' ? '#progAllCard' : go.at === 'combine' ? '#combineCard' : go.at === 'short' ? '#sg-' + go.test : go.tab === 'progress' ? '#progTrendCard' : '';
-    const sec = (at && $(at)) || $('#view-' + go.tab);
-    if (sec) sec.scrollIntoView({ block: 'start' });
+    const part = go.tab === 'stats' && go.club ? 'clubs' : go.at === 'log' || go.at === 'combine' ? go.at : '', at = go.at === 'all' ? '#progAllCard' : go.at === 'short' ? '#sg-' + go.test : go.tab === 'progress' ? '#progTrendCard' : '';
+    const sec = part ? foldTo(part) : (at && $(at)) || $('#view-' + go.tab);
+    if (sec && !part) sec.scrollIntoView({ block: 'start' });
   }
   function removeGoal(id) {
     const g = (data.goals || []).find((x) => x.id === id);
@@ -1951,6 +1958,57 @@
       <button type="button" class="setting-row" data-action="hm-try" data-id="${t.id}"><span class="head-ico">${icon(t.icon)}</span><span class="set-text"><span class="set-title">${esc(t.title)}</span><span class="set-desc">${esc(t.text)}</span></span>${icon('chevron', 'chev')}</button>` : '';
   }
 
+  // ----- Parts that fold -----
+  // After its first card, each part of a page is a row that says its main number. A tap opens it, and
+  // only then is it drawn. What's open stays open until he leaves the site, whoever's page he's on (Dad's
+  // shot shape, then M3's), and a new visit starts with the short page again. On a computer some start
+  // open (wide). A part is { id, ico (or num, its place in a list), title, say: its line, html, charts:
+  // what to measure, draw: once it's in the page, shut: before it goes, open: from the start }.
+  const FOLD_KEY = LS + '.folds';
+  let foldSaid = (() => { try { const o = JSON.parse(sessionStorage.getItem(FOLD_KEY)); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } })();
+  const foldParts = {};
+  function foldIs(id) { const said = foldSaid[id], p = foldParts[id] || {}; return typeof said === 'boolean' ? said : !!p.open || !!p.wide && window.innerWidth >= 1024; }
+  function foldSay(id, open) { foldSaid[id] = open; try { sessionStorage.setItem(FOLD_KEY, JSON.stringify(foldSaid)); } catch (e) { /* private mode: until the page reloads */ } }
+  // level: its heading's, one down (3) where the page has a title of its own above them.
+  function foldsHtml(parts, level = 2) {
+    return parts.map((p) => {
+      foldParts[p.id] = p;
+      const open = foldIs(p.id);
+      return `<details class="card fold" id="fold-${p.id}"${open ? ' open' : ''}><summary data-action="fold" data-id="${p.id}">${p.num ? `<span class="fnum" aria-hidden="true">${p.num}</span>` : `<span class="head-ico">${icon(p.ico)}</span>`}<span class="fold-t"><h${level} class="fold-h">${esc(p.title)}</h${level}><span class="fold-say">${esc(p.say)}</span></span></summary>
+      <div class="fold-body">${open ? p.html() : ''}</div></details>`;
+    }).join('');
+  }
+  // The open ones' charts (and any others, also): all measured first, so the page is laid out once.
+  function foldsDraw(parts, also) {
+    const open = parts.filter((p) => foldIs(p.id)), w = measureCharts(Object.assign({}, also, ...open.map((p) => p.charts)));
+    open.forEach((p) => { if (p.draw) p.draw(w); });
+    return w;
+  }
+  // One opened or closed where it is, so the rest of the page (a shot that's playing) is left alone.
+  function foldSet(id, open) {
+    const d = $('#fold-' + id), p = foldParts[id];
+    foldSay(id, open);
+    if (!d || !p || d.open === open) return d;
+    if (!open && p.shut) p.shut();
+    $('.fold-body', d).innerHTML = open ? p.html() : '';
+    d.open = open;
+    if (open && p.draw) p.draw(measureCharts(p.charts || {}));
+    if (open && $('.da-box', d)) artStart();
+    return d;
+  }
+  // Something else on the page that sends him to one: it's opened, and comes to the top of the screen.
+  function foldTo(id, smooth) {
+    const d = foldSet(id, true);
+    if (d) d.scrollIntoView({ block: 'start', behavior: smooth && !REDUCED ? 'smooth' : 'auto' });
+    return d;
+  }
+  // An explanation, a table or the rest of a list behind a tap. It stays as he left it when its card is
+  // drawn again (he picks another club).
+  const moreOpen = {};
+  function moreHtml(id, title, html) { return `<details class="more" data-more="${id}"${moreOpen[id] ? ' open' : ''}><summary>${title}</summary>${html}</details>`; }
+  function howHtml(id, text, title) { return moreHtml(id, title || 'How to read this', `<p class="hint">${text}</p>`); }
+  document.addEventListener('toggle', (e) => { const id = e.target.dataset && e.target.dataset.more; if (id) moreOpen[id] = e.target.open; }, true);
+
   // ----- Stats -----
   function scopeInfo() {
     const withShots = data.sessions.filter((s) => shotCount(s));
@@ -2032,10 +2090,9 @@
       const what = [spec && spec.model, loft != null ? `${C.fmtRaw(loft)}°` : spec ? 'loft not listed' : 'not listed yet'].filter(Boolean).join(' · ');
       return `<li>${clubBadge(c, true, true)}<span class="aim-k">${esc(C.clubName(c, data.clubs))}<small>${esc(what)}</small></span><span class="aim-v">${win ? `${win[0]}–${win[1]}°` : '—'}<small>${loft != null ? 'from its loft' : 'general target'}</small></span></li>`;
     }).join('');
-    return `<div class="card"><div class="card-head"><span class="head-ico">${icon('launch')}</span><h3 class="card-title">Your clubs and launch targets</h3></div>
-      <p class="note">${list.some((c) => C.clubLoft(c, data.equipment) != null) ? 'The launch a solid strike should have with each club, worked out from its loft.' : 'The launch a solid strike should have with each club. These are general targets for now: once your clubs’ lofts are listed, each is worked out from its loft.'}</p>
+    return `<p class="note">${list.some((c) => C.clubLoft(c, data.equipment) != null) ? 'The launch a solid strike should have with each club, worked out from its loft.' : 'The launch a solid strike should have with each club. These are general targets for now: once your clubs’ lofts are listed, each is worked out from its loft.'}</p>
       <ul class="aim-list">${rows}</ul>
-      ${data.equipment && data.equipment.note ? `<p class="hint">${esc(data.equipment.note)}</p>` : ''}</div>`;
+      ${data.equipment && data.equipment.note ? `<p class="hint">${esc(data.equipment.note)}</p>` : ''}`;
   }
   function yds(n) { return n === '1' ? n + ' yd' : n + ' yds'; }
   function goalRow(g) {
@@ -2122,17 +2179,17 @@
         <div class="focus-line"><span class="fl-label">Focus</span><span class="fl-text">${esc(G.focus.text)}</span>
           ${dd ? `<button class="btn ghost small" data-action="goto-tip" data-goto="${esc(dk.split(':')[0])}" data-drill="${esc(dk)}">Drill: ${esc(fillText(dd.name))} →</button>` : ''}</div>
         <ul class="goal-list">${G.goals.map(goalRow).join('')}</ul>
-        <p class="hint">${U ? `The distance zone is around your usual typical carry and pure strike (${esc(poolWords(U))}, as on Practice); the rest of the goals come from ${scopeAll ? 'all of your sessions' : 'your shots in this session'}.` : `Goals come from ${scopeAll ? 'all of your sessions' : 'your shots in this session'}.`} They move as you improve. Launch windows are ballpark targets for a modest swing speed.</p>
+        ${howHtml('goals', `${U ? `The distance zone is around your usual typical carry and pure strike (${esc(poolWords(U))}, as on Practice); the rest of the goals come from ${scopeAll ? 'all of your sessions' : 'your shots in this session'}.` : `Goals come from ${scopeAll ? 'all of your sessions' : 'your shots in this session'}.`} They move as you improve. Launch windows are ballpark targets for a modest swing speed.`, 'Where these goals come from')}
       </div>` : '';
+    const nums = rows.length ? `<dl class="stat-list">${rows.join('')}</dl>
+      <p class="hint">${clubNumbersNote(e, sess, nOut)} Curve and offline are in feet; L = left, R = right.</p>` : '';
     return `<div class="club-card">
       ${clubHead(club, other, 'h3')}
       <p class="cc-shots">${esc(shotsLine)}${scopeAll && lastHitText(club) ? ` ${esc(lastHitText(club))}.` : ''}</p>
       ${tiles}
       ${flags.length ? `<div class="work-box">${NW_PILL}<ul>${flags.map((f) => `<li>${esc(cap(f.text))}.${f.kind === 'direction' ? esc(missWhy(e, club, f.key === 'offline_spread')) : ''}</li>`).join('')}</ul></div>` : ''}
       ${goals}
-      ${rows.length ? `<h4 class="cc-sub">The numbers</h4>
-      <dl class="stat-list">${rows.join('')}</dl>
-      <p class="hint">${clubNumbersNote(e, sess, nOut)} Curve and offline are in feet; L = left, R = right.</p>` : ''}
+      ${!nums ? '' : tiles || goals ? moreHtml('nums', `All its numbers, launch to curve`, nums) : `<h4 class="cc-sub">The numbers</h4>${nums}`}
     </div>`;
   }
   // What the club card's numbers are: from its shots (mis-hits left out), or the session's recorded
@@ -2207,15 +2264,22 @@
   }
   // The records a session set, against every session before it (GolfGoals.newBests): in its summary,
   // and on its own page, which is what shows right after its photos are added.
-  const PB_SHOWN = 6;
   function newBestsHtml(s) {
-    const list = GG && s ? GG.newBests(data.sessions, s.id) : [];
-    const more = list.length - PB_SHOWN;
-    return list.length ? `<h4 class="sum-h">New personal bests</h4><ul class="pb">${list.slice(0, PB_SHOWN).map((b) => { const w = GG.bestWords(b, plClub); return `<li>${icon('trend')}<span><strong>${esc(w.head)}:</strong> ${esc(w.text)}<small>${keepDates(w.was)}</small></span></li>`; }).join('')}</ul>${more > 0 ? `<p class="hint">And ${more} more: Progress has all your personal bests.</p>` : ''}` : '';
+    const list = (GG && s ? GG.newBests(data.sessions, s.id) : []).map((b) => { const w = GG.bestWords(b, plClub); return `<li>${icon('trend')}<span><strong>${esc(w.head)}:</strong> ${esc(w.text)}<small>${keepDates(w.was)}</small></span></li>`; });
+    return list.length ? `<h4 class="sum-h">New personal bests</h4>${fewHtml('pb', list, 'pb')}` : '';
   }
+  // A list's first three, and the rest behind a tap (one left over isn't worth one).
+  const FEW = 3;
+  function fewHtml(cls, items, id) {
+    const n = items.length > FEW + 1 ? FEW : items.length, ul = (a) => `<ul class="${cls}">${a.join('')}</ul>`;
+    return ul(items.slice(0, n)) + (items.length > n ? moreHtml(id, `${items.length - n} more`, ul(items.slice(n))) : '');
+  }
+  // The highlights in the order that matters most to him: his scores, runs and strikes, then what's left
+  // out of the numbers, and last the misses, which have a row of their own.
+  const HL_ORDER = ['count', 'solid', 'combine', 'run', 'contact', 'weather', 'baseline', 'outliers', 'practice', 'miss'];
   // The session at a glance: big numbers, any new records, then what needs work, then the highlights.
-  function sessionSummary(sc, hl, work) {
-    const isAll = sc.id === 'all', N = C.sessionNumbers(sc.sessions), tiles = [], skip = new Set(['work']);
+  function sessionSummary(sc, hl, work, N) {
+    const isAll = sc.id === 'all', tiles = [], skip = new Set(['work']);
     if (N.full) {
       const prev = isAll ? null : prevShotSession(sc.session), S = N.solid, L = N.line, delta = (kind) => (prev ? rateDelta(prev, sc.session, kind) : null);
       tiles.push(kpi({ label: 'Shots', value: String(N.balls), sub: plural(N.clubs.length, 'club') + (isAll ? ` · ${plural(sc.sessions.length, 'session')}` : '') }));
@@ -2224,14 +2288,14 @@
       if (N.best) tiles.push(kpi({ label: 'Longest carry', value: C.fmtRaw(N.best.carry_yds), unit: 'yds', sub: C.clubName(N.best.club, data.clubs) }));
       skip.add('count'); skip.add('solid');
     }
-    const items = hl.filter((h) => !skip.has(h.id));
+    const items = hl.filter((h) => !skip.has(h.id)).sort((a, b) => HL_ORDER.indexOf(a.id) - HL_ORDER.indexOf(b.id)).map((h) => `<li>${esc(h.text)}</li>`);
     const sub = isAll ? `${plural(sc.sessions.length, 'session')} with shots` : sc.session ? `${sessionDate(sc.session)} · ${deviceLine(sc.session)}` : '';
     return `<div class="card summary">
       <div class="sum-hero"><div class="card-head"><span class="head-ico">${icon(isAll ? 'stack' : 'calendar')}</span><div><h3 class="card-title">${isAll ? 'All sessions' : 'Session summary'}</h3>${sub ? `<p class="sum-sub">${esc(sub)}</p>` : ''}</div></div>
       ${tiles.length ? `<div class="kpis four">${tiles.join('')}</div>` : ''}</div>
       ${isAll ? '' : newBestsHtml(sc.session)}
       ${workBox(work)}
-      ${items.length ? `<h4 class="sum-h">Highlights</h4><ul class="hl">${items.map((h) => `<li>${esc(h.text)}</li>`).join('')}</ul>` : ''}
+      ${items.length ? `<h4 class="sum-h">Highlights</h4>${fewHtml('hl', items, 'hl')}` : ''}
       ${isAll || !sc.session ? '' : sessionNotesHtml(sc.session)}
     </div>`;
   }
@@ -2271,9 +2335,8 @@
     const chips = clubs.length > 1 ? `<div class="chips rp-clubs" role="group" aria-label="Club to replay">${['All'].concat(clubs).map((c) =>
       `<button class="chip" data-action="rp-club" data-club="${esc(c)}" aria-pressed="${c === ui.rp.club}">${c === 'All' ? 'All clubs' : esc(c)}</button>`).join('')}</div>` : '';
     const d3 = s3On();
-    return `<h2>Shot replay</h2>
-      <div class="card replay${d3 ? ' d3' : ''}" id="replay">
-        <p class="note">Watch each shot fly on a course, drawn from the range screen’s numbers.${!d3 && s3Can() ? ' (This phone is set to simple graphics, on the Game tab.)' : ''}</p>
+    return `<div class="replay${d3 ? ' d3' : ''}" id="replay">
+        ${!d3 && s3Can() ? '<p class="note">This phone is set to simple graphics, on the Game tab.</p>' : ''}
         ${chips}
         <div class="seg rp-views" role="group" aria-label="Camera">${RP_VIEWS.filter(([id]) => d3 || id !== 'follow').map(([id, label]) =>
           `<button type="button" data-action="rp-view" data-view="${id}" aria-pressed="${id === rpView(d3)}">${label}</button>`).join('')}</div>
@@ -2296,7 +2359,7 @@
         <p class="rp-avg"></p>
         <div class="kpis four rp-nums"></div>
         <p class="rp-line"></p>
-        <p class="hint rp-hint"></p>
+        ${moreHtml('rp', 'How it’s drawn', '<p class="hint rp-hint"></p>')}
       </div>`;
   }
   function rpStop() {
@@ -2683,7 +2746,7 @@
     $('.rp-hint', rp.card).textContent = (best ? `Best ${it.of}: the solid shots that came closest to an ideal one, ranked by the yards each landed short of ${aim != null ? `your usual pure strike (${aim} yds)` : `a pure strike${ref ? ` (${ref.carry} yds)` : ''}`} plus the yards it finished off line. ` : '') +
       ({ total: `The pin is at your typical finish with the ${name.toLowerCase()}${many ? ' over these sessions' : ' in this session'}: ${pin} yds, the middle of your ${pinWhat}, carry plus roll, so about half finish short of it and half past. `,
         carry: `The pin is at your typical finish with the ${name.toLowerCase()}${many ? ' over these sessions' : ' in this session'}: ${pin} yds, the middle of your ${pinWhat}’ carry plus an estimated roll (the screen didn’t give where they finished). ` })[C.pinBasis(rp.entries[s.club], s.club, data.equipment)] +
-      (est.length ? `Not on the screen, so estimated: ${est.join(', ')}.` : 'Everything is drawn from the screen’s numbers.');
+      (est.length ? `The rest is drawn from the range screen’s numbers. Not on the screen, so estimated: ${est.join(', ')}.` : 'Everything is drawn from the range screen’s numbers.');
     rpLabel();
   }
   // "Your best 10 with the 5 hybrid average 133 yds carry, 140 total, 65 ft high, landing at 40°."
@@ -2733,48 +2796,71 @@
     // a club that misses on average, or sprays both ways (its average can sit near the line)
     const dirFlagged = new Set(clubs.filter((c) => flagsBy[c].some((f) => f.key === 'offline_ft' || f.key === 'offline_spread')));
     const spreadFlagged = clubs.some((c) => dirFlagged.has(c) && flagsBy[c].some((f) => f.key === 'offline_spread')), avgFlagged = clubs.some((c) => flagsBy[c].some((f) => f.key === 'offline_ft'));
-    const work = hl.find((h) => h.id === 'work');
+    const work = hl.find((h) => h.id === 'work'), N = C.sessionNumbers(sc.sessions);
     const replayItems = rpItems(sc.sessions);
-    const clubChips = clubs.map((c) => {
-      const nw = flagsBy[c].length;
-      return `<button class="chip${nw ? ' nw' : ''}" data-action="stat-club" data-club="${esc(c)}" aria-pressed="${c === ui.statClub}"${nw ? ` aria-label="${esc(c)}, needs work"` : ''}>${esc(c)}${nw ? '<span class="nw-dot" aria-hidden="true"></span>' : ''}</button>`;
-    }).join('');
 
-    // What the cards drawn on their own (a club chip, a dispersion chip) need: kept until the next render.
+    // What the parts drawn on their own (one opened, a club chip) need: kept until the next render.
     // When each club was last hit, for "All sessions" (a club flagged from a session long ago says so).
     const lastHit = {};
     sc.sessions.slice().sort(C.compareSessions).forEach((x) => C.sessionShots(x).forEach((y) => { if (y.club) lastHit[y.club] = x; }));
-    statsCtx = { sc, entries, clubs, dispClubs, hasMis, hasOut, lastHit: sc.id === 'all' ? lastHit : null, usual: practiceClubs(), lzList: landingList(entries, clubs), shList: shapeList(entries, clubs) };
+    statsCtx = { sc, entries, clubs, dispClubs, hasMis, hasOut, flagsBy, lastHit: sc.id === 'all' ? lastHit : null, usual: practiceClubs(), lzList: landingList(entries, clubs), shList: shapeList(entries, clubs) };
     statsCtx.lzCmp = lzThenFor(sc, statsCtx.lzList);
-    const shape = statsCtx.shList.length || shapeRecent().length ? `<h2>Shot shape</h2><div class="card" id="shapeCard">${shapeCardHtml()}</div>` : '';
-    const disp = dispClubs.length ? `<h2>Dispersion</h2><div class="card" id="dispCard">${dispCardHtml()}</div>` : '';
 
+    const parts = [];
+    if (FL && replayItems.length) {
+      parts.push({ id: 'replay', ico: 'play', title: 'Shot replay', wide: true, say: replayItems.length > 1 ? `Watch your ${replayItems.length} shots fly` : 'Watch your shot fly',
+        html: () => replayCard(replayItems, sc.id), charts: { rp: '#replay .rp-stage' }, draw: (w) => rpMount(replayItems, entries, w.rp), shut: rpStop });
+    }
+    if (clubs.length) parts.push({ id: 'clubs', ico: 'club', title: 'Club by club', wide: true, say: clubsSay(), html: clubsHtml });
+    parts.push({ id: 'gap', ico: 'bars', title: 'Carry gapping', say: gapSay(), html: () => `<div id="gapCard">${gapCardHtml()}</div>`, charts: { gap: '#gapChart' }, draw: (w) => drawGapChart(w.gap) });
+    if (statsCtx.shList.length || shapeRecent().length) parts.push({ id: 'shape', ico: 'curve', title: 'Shot shape', say: shapeSay(), html: () => `<div id="shapeCard">${shapeCardHtml()}</div>`, charts: { shape: '#shapeChart' }, draw: (w) => drawShape(w.shape) });
+    if (dispClubs.length) {
+      parts.push({ id: 'disp', ico: 'spread', title: 'Dispersion', say: N.line ? `${C.roundHalfEven(N.line.pct, 0)}% within 10 yds of the line` : 'Where every shot finished',
+        html: () => `<div id="dispCard">${dispCardHtml()}</div>`, charts: { disp: '#dispChart', facet: '#facets [data-facet]' }, draw: drawDispCharts });
+    }
+    if (missRows.length >= 2) {
+      parts.push({ id: 'miss', ico: 'across', title: 'Average miss by club', say: missSay(missRows), charts: { miss: '#missChart' }, draw: (w) => drawMiss($('#missChart'), missRows, dirFlagged, w.miss),
+        html: () => `<div class="chart" id="missChart"></div>${howHtml('miss', `Bars: the average offline of solid shots${hasOut ? ' (outliers left out)' : ''}, in yards; to the right means right of the target line. The thin line through each bar spans the middle 80% of its shots, so a club that misses both ways shows it even when its average sits near the line.${missRows.some((r) => dirFlagged.has(r.club)) ? ` Clubs marked “needs work” ${[avgFlagged ? `average ${C.NEEDS_WORK.missYds} yds or more off line` : '', spreadFlagged ? 'finish fewer than half their shots within 10 yds of it' : ''].filter(Boolean).join(', or ')}.` : ''}`)}` });
+    }
+    rpStop();
     el.innerHTML = `
       <div class="filters"><label for="scope">Session</label><select id="scope" data-change="scope">${scopeOptions(sc.id)}</select></div>
       ${sc.id === 'all' ? recentNote(sc, clubs) : ''}
-      ${sessionSummary(sc, hl, work)}
-      ${replayCard(replayItems, sc.id)}
-      ${clubs.length ? `<h2 id="clubSection">Club by club</h2>
-      <div class="card">
-        <div class="chips" role="group" aria-label="Club">${clubChips}</div>
-        ${clubs.some((c) => flagsBy[c].length) ? '<p class="nw-key"><span class="nw-dot" aria-hidden="true"></span> marks a club that needs work</p>' : ''}
-        <div id="clubCardBox">${clubCard(entries, ui.statClub, sc.id === 'all', sc.session)}</div>
-        <details class="more"><summary>Compare all clubs in one table</summary>${matrixTable(entries, clubs)}</details>
-      </div>` : ''}
-      <h2>Carry gapping</h2>
-      <div class="card" id="gapCard">${gapCardHtml()}</div>
-      ${shape}
-      ${disp}
-      ${missRows.length >= 2 ? `<h2>Average miss by club</h2><div class="card"><div class="chart" id="missChart"></div><p class="hint">Bars: the average offline of solid shots${hasOut ? ' (outliers left out)' : ''}, in yards; to the right means right of the target line. The thin line through each bar spans the middle 80% of its shots, so a club that misses both ways shows it even when its average sits near the line.${missRows.some((r) => dirFlagged.has(r.club)) ? ` Clubs marked “needs work” ${[avgFlagged ? `average ${C.NEEDS_WORK.missYds} yds or more off line` : '', spreadFlagged ? 'finish fewer than half their shots within 10 yds of it' : ''].filter(Boolean).join(', or ')}.` : ''}</p></div>` : ''}
-    `;
-    const cw = measureCharts({ gap: '#gapChart', shape: '#shapeChart', disp: '#dispChart', facet: '#facets [data-facet]', miss: '#missChart', rp: '#replay .rp-stage' });
-    rpMount(replayItems, entries, cw.rp);
-    drawGapChart(cw.gap);
-    drawShape(cw.shape);
-    drawDispCharts(cw);
-    if ($('#missChart')) drawMiss($('#missChart'), missRows, dirFlagged, cw.miss);
+      ${sessionSummary(sc, hl, work, N)}
+      ${foldsHtml(parts)}`;
+    foldsDraw(parts);
   }
   let statsCtx = null;
+  // What the rows say.
+  function clubsSay() {
+    const { clubs, flagsBy } = statsCtx, nw = clubs.filter((c) => flagsBy[c].length);
+    return !nw.length ? 'Goals for each club' : nw.length > 3 ? `${nw.length} clubs need work` : `${andList(nw)} ${nw.length > 1 ? 'need' : 'needs'} work`;
+  }
+  function gapSay() {
+    const { entries, clubs } = statsCtx, L = clubs.map((c) => ({ c, v: (C.metricStat(entries[c], 'carry_yds') || {}).avg })).filter((x) => C.isNum(x.v)).sort((a, b) => a.v - b.v), z = L[L.length - 1];
+    const yd = (x) => C.fmtNum(x.v, 0);
+    return L.length > 1 ? `${L[0].c} ${yd(L[0])} yds to ${z.c} ${yd(z)} yds` : L.length ? `${z.c} ${yd(z)} yds` : 'How far each club carries';
+  }
+  function shapeSay() {
+    const L = statsCtx.shList;
+    return !L.length ? 'Not in this session' : L.length > 1 ? SHAPE.bag(L, plClub, shapeHand())[0].split(/\. |, and |: |\.$/)[0] : `${cap(plClub(L[0].club))}: ${SHAPE.title(L[0]).toLowerCase()}`;
+  }
+  function missSay(rows) {
+    const x = rows.slice().sort((a, b) => Math.abs(b.st.avg) - Math.abs(a.st.avg))[0], yd = Math.round(Math.abs(x.st.avg) / 3);
+    return yd < 4 ? 'Every club averages near the line' : `Biggest: ${x.club}, ${yd} yds ${x.st.avg < 0 ? 'left' : 'right'}`;
+  }
+  // Club by club: a chip a club, the picked club's card, and every club in one table.
+  function clubsHtml() {
+    const { sc, entries, clubs, flagsBy } = statsCtx;
+    const chips = clubs.map((c) => {
+      const nw = flagsBy[c].length;
+      return `<button class="chip${nw ? ' nw' : ''}" data-action="stat-club" data-club="${esc(c)}" aria-pressed="${c === ui.statClub}"${nw ? ` aria-label="${esc(c)}, needs work"` : ''}>${esc(c)}${nw ? '<span class="nw-dot" aria-hidden="true"></span>' : ''}</button>`;
+    }).join('');
+    return `<div class="chips" role="group" aria-label="Club">${chips}</div>
+      ${clubs.some((c) => flagsBy[c].length) ? '<p class="nw-key"><span class="nw-dot" aria-hidden="true"></span> marks a club that needs work</p>' : ''}
+      <div id="clubCardBox">${clubCard(entries, ui.statClub, sc.id === 'all', sc.session)}</div>
+      ${moreHtml('clubs-t', 'Compare all clubs in one table', matrixTable(entries, clubs))}`;
+  }
   // The carry gapping card: the landing map (where each club lands, seen from above), or a row a
   // club. The map is first, unless no shot has a left or right number.
   function gapView() { return statsCtx.lzList.length && ui.gapView !== 'rows' ? 'map' : 'rows'; }
@@ -2824,22 +2910,20 @@
     const misSet = new Set([].concat(...clubs.map((c) => entries[c].mis))), outSet = new Set([].concat(...clubs.map((c) => entries[c].outliers)));
     return `${dispClubs.length > 1 ? `<div class="chips" role="group" aria-label="Club">${['All'].concat(dispClubs).map((c) => `<button class="chip" data-action="disp-club" data-club="${esc(c)}" aria-pressed="${c === (single || 'All')}">${c === 'All' ? 'All clubs' : esc(c)}</button>`).join('')}</div>` : ''}
       ${inner}
-      <p class="hint">${single ? '' : 'Each panel is one club, all drawn to the same scale. '}Up is carry in yards; across is yards left or right of the target line. The cross is the average of solid shots${hasOut ? ', leaving out outliers' : ''}. The pale green band is a 30-yard-wide fairway.${hasMis ? ' Hollow dots are likely mis-hits.' : ''}${hasOut ? ' Ringed dots are outliers: solid, but far off the usual carry.' : ''}</p>
-      <details class="more"><summary>Show as a table</summary>${shotTable(shotsForTable, misSet, outSet)}</details>`;
+      ${howHtml('disp', `${single ? '' : 'Each panel is one club, all drawn to the same scale. '}Up is carry in yards; across is yards left or right of the target line. The cross is the average of solid shots${hasOut ? ', leaving out outliers' : ''}. The pale green band is a 30-yard-wide fairway.${hasMis ? ' Hollow dots are likely mis-hits.' : ''}${hasOut ? ' Ringed dots are outliers: solid, but far off the usual carry.' : ''}`)}
+      ${moreHtml('disp-t', 'Show as a table', shotTable(shotsForTable, misSet, outSet))}`;
   }
   function drawDispCharts(cw) {
     const single = dispSingle();
     if ($('#dispChart')) drawDispersion($('#dispChart'), statsCtx.entries[single], single, cw.disp);
     if ($('#facets')) drawFacets($('#facets'), statsCtx.entries, statsCtx.dispClubs, cw.facet);
   }
-  // A dispersion chip draws only its card again (its table stays open or shut), so the replay keeps
-  // playing and the page stays where it is.
+  // A dispersion chip draws only its card again, so the replay keeps playing and the page stays where
+  // it is.
   function renderDispCard() {
     const card = $('#dispCard');
     if (!card || !statsCtx) { renderStats(); return; }
-    const open = !!$('details.more[open]', card);
     card.innerHTML = dispCardHtml();
-    if (open) { const d = $('details.more', card); if (d) d.open = true; }
     drawDispCharts(measureCharts({ disp: '#dispChart', facet: '#facets [data-facet]' }));
   }
   // A club chip (or a "needs work" row) draws only the club's card; the chips change in place.
@@ -2900,7 +2984,8 @@
       off.length ? `Not here, with under ${SHAPE.SHOWN} shots that have a curve and an offline number: ${off.join(', ')}.` : ''].filter(Boolean).join(' ');
     return `<div class="sh-say">${say.map((t) => `<p>${esc(t)}</p>`).join('')}</div>
       <div class="chart" id="shapeChart"></div>
-      <p class="hint">Averages of solid shots, in yards left or right of the target line. The upright mark is where the ball would finish with no curve, the bar is the curve, and the dot is where it finishes. Tap a club above to see its flights and what to work on.${notes ? ' ' + esc(notes) : ''}</p>`;
+      <p class="hint">Tap a club above to see its flights and what to work on.${notes ? ' ' + esc(notes) : ''}</p>
+      ${howHtml('shape', 'Averages of solid shots, in yards left or right of the target line. The upright mark is where the ball would finish with no curve, the bar is the curve, and the dot is where it finishes.')}`;
   }
   // One club: what it does on average, its flights, how the shots split, and what to work on.
   function shapeOneHtml(p) {
@@ -2928,7 +3013,7 @@
         <p>${adv ? esc(adv.text) : `${SHAPE.CAUSE} or more solid shots will show whether the start line or the curve costs more. There are ${p.n} here.`}${dk === 'strike:1' && adv.kind === 'curve' ? ' The gate drill helps with that too: it has steps for a usual curve and for a hook.' : ''}</p>
         ${dd ? `<button type="button" class="btn ghost small" data-action="goto-tip" data-goto="${esc(dk.split(':')[0])}" data-drill="${esc(dk)}">Drill: ${esc(fillText(dd.name))} →</button>` : ''}
         ${more ? `<button type="button" class="btn ghost small" data-action="shape-recent">Show ${recentWord()} sessions (${plural(more.n, 'shot')})</button>` : ''}
-        ${sw ? `<details class="more"><summary>Clubface and swing path</summary><p>Worked out from where it starts and how it curves, not measured: ${esc(sw.text)}</p></details>` : ''}
+        ${sw ? moreHtml('face', 'Clubface and swing path', `<p>Worked out from where it starts and how it curves, not measured: ${esc(sw.text)}</p>`) : ''}
       </div>
     </div>`;
   }
@@ -2944,13 +3029,11 @@
     const el = $('#shapeChart'), one = el && shapeSingle();
     if (one) drawShapeOne(el, one, width); else if (el) drawShapeBag(el, statsCtx.shList, width);
   }
-  // A chip draws only this card again (its details stay open or shut).
+  // A chip draws only this card again.
   function renderShapeCard() {
     const card = $('#shapeCard');
     if (!card || !statsCtx) { renderStats(); return; }
-    const open = !!$('details.more[open]', card);
     card.innerHTML = shapeCardHtml();
-    if (open) { const d = $('details.more', card); if (d) d.open = true; }
     drawShape(measureCharts({ s: '#shapeChart' }).s);
   }
   // A row a club: an upright mark where it starts, a bar for the curve and a dot where it finishes,
@@ -3200,7 +3283,7 @@
     if (!rows.length) return '';
     const noVerdict = !C.TREND[m.key];
     return `<div class="card" id="progAllCard"><h3 class="card-title">Every club: ${esc(overWhat(m))}</h3>
-      <p class="hint" style="margin-top:0">Each club’s last ${C.TREND_SPAN} sessions with ${C.PROGRESS_MIN} or more shots, oldest to newest, and the line that fits them.${noVerdict ? ' Higher isn’t always better here, so there’s no verdict.' : ''} Tap a club to see it below.</p>
+      <p class="hint" style="margin-top:0">Tap a club to see its chart below.</p>
       <ul class="tr-list">${rows.map(({ club: c, T }) => {
         const last = T.points[T.points.length - 1], chg = T.line ? overChange(m, T.change) : '';
         const name = `${c}: ${overWord(T)}. Latest ${overNow(m, last.y)}${chg ? `; ${chg} along the trend` : ''}.`;
@@ -3208,7 +3291,8 @@
         const btn = (cls, body) => `<li><button type="button" class="tr-row${cls}" data-action="prog-trend" data-club="${esc(c)}" aria-pressed="${c === club}" aria-label="${esc(name)}">${body}</button></li>`;
         if (!T.line) return btn(' one', `${head}<span class="tr-v"><span class="tr-one">${T.points.length > 1 ? `${plural(T.points.length, 'session')}, 1 day` : '1 session'}</span></span>`);
         return btn('', `${head}<span class="tr-v">${overBadge(T)}</span><span class="tr-spark" data-club="${esc(c)}"></span><span class="tr-chg">${esc(nb(chg))}</span>`);
-      }).join('')}</ul></div>`;
+      }).join('')}</ul>
+      ${howHtml('all', `Each club’s last ${C.TREND_SPAN} sessions with ${C.PROGRESS_MIN} or more shots, oldest to newest, and the line that fits them.${noVerdict ? ' Higher isn’t always better here, so there’s no verdict.' : ''}`)}</div>`;
   }
   // The picked club's trend: what the line says, the chart, and how to read it. win: the club's
   // launch window.
@@ -3244,8 +3328,8 @@
     const dot = solid ? 'share of solid shots' : m.key === 'curve_ft' ? 'average bend, from its solid shots'
       : m.key === 'offline_ft' ? 'average distance off the line, from its solid shots' : 'average, from its solid shots';
     return `<div class="card" id="progTrendCard"><h3 class="card-title">${esc(club)}: ${esc(overWhat(m))}${m.dir ? ',' : ''} over time</h3>${lead}<div class="chart" id="progTrend"></div>
-      ${n ? `<p class="hint">Dots: each session’s ${dot}. Line: the trend through them.${m.key === 'launch_deg' ? ' Shaded: this club’s launch window.' : ''}${notes ? ' ' + esc(notes) : ''}</p>
-      ${T.line ? `<details class="more"><summary>How the trend works</summary><p class="hint">The line is the straight one that fits your last ${C.TREND_SPAN} sessions best, each counted by how sure its number is (more shots and a tighter spread count for more). It reads Improving or Slipping only when the change along it is bigger than luck could make, judging by your shots’ spread and how much your sessions vary from one day to the next, so one good or bad day doesn’t make a trend. Unclear: the change might be real, but your shots vary too much to tell yet. Flat: no real change either way.${m.key === 'launch_deg' ? ' Overshot: launch went right past this club’s window, from one side of it to the other.' : ''}${C.TREND[m.key] ? '' : ' Higher isn’t always better for this one, so it gets no verdict.'}${m.key === 'launch_deg' ? ' Launch counts as improving when it moves toward this club’s window.' : ''} Sessions with under ${C.PROGRESS_MIN} ${of} of the club, and ones that kept only ranges, aren’t on it.</p></details>` : ''}` : ''}</div>`;
+      ${notes ? `<p class="hint">${esc(notes)}</p>` : ''}
+      ${n ? howHtml('trend', `Dots: each session’s ${dot}. Line: the trend through them.${m.key === 'launch_deg' ? ' Shaded: this club’s launch window.' : ''}${T.line ? ` The line is the straight one that fits your last ${C.TREND_SPAN} sessions best, each counted by how sure its number is (more shots and a tighter spread count for more). It reads Improving or Slipping only when the change along it is bigger than luck could make, judging by your shots’ spread and how much your sessions vary from one day to the next, so one good or bad day doesn’t make a trend. Unclear: the change might be real, but your shots vary too much to tell yet. Flat: no real change either way.${m.key === 'launch_deg' ? ' Overshot: launch went right past this club’s window, from one side of it to the other.' : ''}${C.TREND[m.key] ? '' : ' Higher isn’t always better for this one, so it gets no verdict.'}${m.key === 'launch_deg' ? ' Launch counts as improving when it moves toward this club’s window.' : ''} Sessions with under ${C.PROGRESS_MIN} ${of} of the club, and ones that kept only ranges, aren’t on it.` : ''}`, T.line ? 'How the trend works' : '') : ''}</div>`;
   }
   function drawTrend(el, T, m, width, win) {
     if (!el) return;
@@ -3299,7 +3383,7 @@
     // a club hit only with half swings (the wedge matrix's) has nothing to follow here
     const clubs = hit.filter((c) => metricsOf(PF[c]).length);
     if (!clubs.length) {
-      el.innerHTML = `<div class="card"><p class="note">Progress follows your full swings, and so far your sessions have only half swings (the wedge swings are in Practice’s wedge matrix). It shows up after a session of full swings.</p></div>${progBestsHtml()}${yrHtml()}${progLogHtml()}`;
+      el.innerHTML = `<div class="card"><p class="note">Progress follows your full swings, and so far your sessions have only half swings (the wedge swings are in Practice’s wedge matrix). It shows up after a session of full swings.</p></div>${foldsHtml(progRest())}`;
       return;
     }
     if (clubs.indexOf(ui.progClub) < 0) ui.progClub = clubs.find((c) => PF[c].rows.length >= 2) || clubs[0];
@@ -3317,10 +3401,26 @@
     const day = (r) => whenOf(r.session);
     const cmpSeg = cmp.opts.length > 1 ? `<span class="label" id="progCmpL" style="margin-top:6px">Compare with</span>
         <div class="seg prog-cmp" role="group" aria-labelledby="progCmpL">${cmp.opts.map((o) => `<button type="button" data-action="prog-cmp" data-cmp="${o.id}" aria-pressed="${o === pk}">${esc(o.word)} · ${esc(day(o.row))}</button>`).join('')}</div>` : '';
-    // his year in a picture comes first at the turn of the year, when it's wanted
-    const year = yrHtml(), first = /-(12|01)-/.test(todayISO());
+    const win = m.key === 'launch_deg' ? C.launchWindow(club, data.equipment) : null, solid = m.key === C.SOLID_METRIC.key, outs = P.rows.some((r) => r.entry.outliers.length);
+    const says = [
+      pk && cmp.auto && cmp.rangesBase && pk.id !== 'base' ? `The ${C.fmtDate(P.baseline.session.date)} baseline kept only ranges, which can’t say better or worse, so this compares your latest with ${pk.id === 'first' ? 'your first session with shots' : 'your previous session'} (${day(pk.row)}). Pick Baseline to set the ranges side by side.` : '',
+      pk && pk.id === 'base' && P.fallback && P.baseline ? `${base ? `The ${C.fmtDate(base.date)} baseline has no ${club}, so` : 'No baseline session is set, so'} the first ${club} session (${C.fmtDate(P.baseline.session.date)}) is its baseline.` : '',
+      pk && P.latest && typeof pk.row.session.equipment === 'string' && pk.row.session.equipment && pk.row.session.equipment !== P.latest.session.equipment
+        ? `The ${C.fmtDate(pk.row.session.date)} session was hit with ${pk.row.session.equipment}, so some of the change since then is the clubs, not just the swing.` : '',
+      pk && P.latest && C.shortDevice(pk.row.session.device) !== C.shortDevice(P.latest.session.device)
+        ? `${C.shortDevice(pk.row.session.device)} (${day(pk.row)}) and ${C.shortDevice(P.latest.session.device)} (${day(P.latest)}) measure a little differently, so some of the change may be the device, not just your swing.` : '',
+      pk && P.latest ? C.tempGap(pk.row.session, P.latest.session, day(pk.row), day(P.latest)) : ''
+    ].filter(Boolean);
+    const parts = [{ id: 'sess', ico: 'stack', title: `${club} by session`, say: progSay(m, P, pk), charts: { p: '#progChart' }, draw: (w) => drawProgress($('#progChart'), P, m.key, w.p),
+      html: () => `${cmpSeg}
+        ${says.map((x) => `<p class="note prog-say">${esc(x)}</p>`).join('')}
+        <h3 class="card-title">${esc(club)}: ${esc(m.label.toLowerCase())}${solid ? ' %' : ''} by session</h3>${pk ? progKpis(PC, m, pk.word) : ''}<div class="chart" id="progChart"></div>
+        ${m.dir || rangeOnly.length ? `<p class="hint">${m.dir ? 'Feet; L = left, R = right.' : ''}${rangeOnly.length ? ` ${esc(rangeOnly.join(', '))} recorded ranges only, so ${rangeOnly.length > 1 ? 'their' : 'its'} numbers include any mis-hits and ${rangeOnly.length > 1 ? 'their' : 'its'} solid-contact rate is unknown.` : ''}</p>` : ''}
+        ${howHtml('sess', solid ? `Share of shots that weren’t likely mis-hits${outs ? ' (outliers count as solid)' : ''}.` : `Bar: lowest to highest. Dot and number: average. Solid shots only${outs ? ', leaving out outliers' : ''}.`)}
+        ${P.rows.length < 2 || !pk ? '<p class="note">What changed shows up after the next one.</p>' : `<h3 class="card-title prog-since">Since ${esc(C.fmtDate(pk.row.session.date))}</h3>${progTable(PC, pk.word)}`}` }]
+      .concat(progRest());
     el.innerHTML = `
-      ${first ? year : ''}
+      ${foldsHtml(parts.filter((p) => p.top))}
       <div class="filters">
         <span class="label">Club</span>
         <div class="chips" role="group" aria-label="Club">${clubs.map((c) => {
@@ -3330,32 +3430,36 @@
         }).join('')}</div>
         <label for="progMetric" style="margin-top:6px">Metric</label>
         <select id="progMetric" data-change="prog-metric">${metrics.map((x) => `<option value="${x.key}"${x.key === m.key ? ' selected' : ''}>${esc(x.label)}${x.key === C.SOLID_METRIC.key ? ' %' : ''}</option>`).join('')}</select>
-        ${cmpSeg}
       </div>
       ${progAllCard(allT, m, club)}
       ${progTrendCard(T, m, club, C.launchWindow(club, data.equipment))}
-      ${pk && cmp.auto && cmp.rangesBase && pk.id !== 'base' ? `<p class="note" style="margin-bottom:14px">The ${esc(C.fmtDate(P.baseline.session.date))} baseline kept only ranges, which can’t say better or worse, so this compares your latest with ${pk.id === 'first' ? 'your first session with shots' : 'your previous session'} (${esc(day(pk.row))}). Pick Baseline to set the ranges side by side.</p>` : ''}
-      ${pk && pk.id === 'base' && P.fallback && P.baseline ? `<p class="note" style="margin-bottom:14px">${base ? `The ${esc(C.fmtDate(base.date))} baseline has no ${esc(club)}, so` : 'No baseline session is set, so'} the first ${esc(club)} session (${esc(C.fmtDate(P.baseline.session.date))}) is its baseline.</p>` : ''}
-      ${pk && P.latest && typeof pk.row.session.equipment === 'string' && pk.row.session.equipment && pk.row.session.equipment !== P.latest.session.equipment
-        ? `<p class="note" style="margin-bottom:14px">The ${esc(C.fmtDate(pk.row.session.date))} session was hit with ${esc(pk.row.session.equipment)}, so some of the change since then is the clubs, not just the swing.</p>` : ''}
-      ${pk && P.latest && C.shortDevice(pk.row.session.device) !== C.shortDevice(P.latest.session.device)
-        ? `<p class="note" style="margin-bottom:14px">${esc(C.shortDevice(pk.row.session.device))} (${esc(whenOf(pk.row.session))}) and ${esc(C.shortDevice(P.latest.session.device))} (${esc(whenOf(P.latest.session))}) measure a little differently, so some of the change may be the device, not just your swing.</p>` : ''}
-      ${pk && P.latest && C.tempGap(pk.row.session, P.latest.session, whenOf(pk.row.session), whenOf(P.latest.session)) ? `<p class="note" style="margin-bottom:14px">${esc(C.tempGap(pk.row.session, P.latest.session, whenOf(pk.row.session), whenOf(P.latest.session)))}</p>` : ''}
-      <div class="card"><h3 class="card-title">${esc(club)}: ${esc(m.label.toLowerCase())}${m.key === C.SOLID_METRIC.key ? ' %' : ''} by session</h3>${pk ? progKpis(PC, m, pk.word) : ''}<div class="chart" id="progChart"></div>
-        <p class="hint">${m.key === C.SOLID_METRIC.key ? `Share of shots that weren’t likely mis-hits${P.rows.some((r) => r.entry.outliers.length) ? ' (outliers count as solid)' : ''}.` : `Bar: lowest to highest. Dot and number: average. Solid shots only${P.rows.some((r) => r.entry.outliers.length) ? ', leaving out outliers' : ''}.`}${m.dir ? ' Feet; L = left, R = right.' : ''}${rangeOnly.length ? ` ${esc(rangeOnly.join(', '))} recorded ranges only, so ${rangeOnly.length > 1 ? 'their' : 'its'} numbers include any mis-hits and ${rangeOnly.length > 1 ? 'their' : 'its'} solid-contact rate is unknown.` : ''}</p></div>
-      ${P.rows.length < 2 || !pk
-        ? `<div class="card"><p class="note">${P.rows.length < 2 ? `Only one session with the ${esc(club)} so far.` : `Only one session with ${C.PROGRESS_MIN} or more shots of the ${esc(club)} so far.`} Progress shows up after the next one.</p></div>`
-        : `<h2>Since ${esc(C.fmtDate(pk.row.session.date))}</h2><div class="card">${progTable(PC, pk.word)}</div>`}
-      ${progBestsHtml()}
-      ${first ? '' : year}
-      ${progLogHtml()}
-    `;
+      ${foldsHtml(parts.filter((p) => !p.top))}`;
     // measure every chart first, then draw them, so the page is laid out once
-    const w = measureCharts({ p: '#progChart', t: '#progTrend' });
-    const sparks = $$('.tr-spark', el).map((s) => ({ s, w: Math.floor(s.getBoundingClientRect().width) }));
-    drawTrend($('#progTrend'), T, m, w.t, m.key === 'launch_deg' ? C.launchWindow(club, data.equipment) : null);
+    const sparks = $$('.tr-spark', el).map((x) => ({ s: x, w: Math.floor(x.getBoundingClientRect().width) }));
+    const w = foldsDraw(parts, { t: '#progTrend' });
+    drawTrend($('#progTrend'), T, m, w.t, win);
     sparks.forEach(({ s, w: sw }) => { const x = allT.find((a) => a.club === s.dataset.club); if (x && sw > 0) s.innerHTML = sparkSvg(x.T, m.key, sw, 44); });
-    drawProgress($('#progChart'), P, m.key, w.p);
+  }
+  // The rest of the page, whatever club he's on: his year in a picture (first on the page at the turn
+  // of the year, when it's wanted), his bests and the practice log.
+  function progRest() {
+    const y = yrNow(), B = GG ? GG.bests(data.sessions) : null, st = C.weekStreak(data.sessions, todayISO()), n = C.dayOf(todayISO());
+    const lately = data.sessions.filter((x) => { const d = x && !dateApprox(x) && shotCount(x) ? C.dayOf(x.date) : null; return d != null && d <= n && d > n - 30; }).length;
+    return [
+      progBestsHtml() && { id: 'bests', ico: 'trend', title: 'Personal bests', html: progBestsHtml, say: B && B.run ? `Longest run: ${B.run.v} in a row` : 'Your longest and fastest, club by club' },
+      y && { id: 'year', ico: 'camera', title: `Your ${y.R.year}`, top: /-(12|01)-/.test(todayISO()), say: 'Your year in one picture', html: () => { const z = yrNow(); return z ? `<div class="yr" id="yrCard">${yrCardHtml(z)}</div>` : ''; } },
+      progLogHtml() && { id: 'log', ico: 'calendar', title: 'Practice log', html: progLogHtml, say: st.current > 1 ? `${st.current} weeks in a row` : lately ? `${plural(lately, 'session')} in 30 days` : plural(data.sessions.length, 'session') + ' so far' }
+    ].filter(Boolean);
+  }
+  // The row for the club's sessions: the latest number, and the change since the one it's set beside.
+  function progSay(m, P, pk) {
+    const solid = m.key === C.SOLID_METRIC.key;
+    const at = (r) => { const v = !r ? null : solid ? C.solidPct(r.entry) : (C.metricStat(r.entry, m.key) || {}).avg; return C.isNum(v) ? v : null; };
+    const now = at(P.latest), was = at(pk && pk.row), dec = overDec(m);
+    if (now == null) return 'Each session, and what changed';
+    if (m.dir) { const d = dirSplit(now, 'ft', 0); return `${d.value} ${d.unit}, ${whenOf(P.latest.session)}`; }
+    const d = was == null ? null : C.roundHalfEven(now, dec) - C.roundHalfEven(was, dec);
+    return `${overNum(m, now)}${d == null ? '' : d ? `, ${d > 0 ? 'up' : 'down'} ${C.fmtNum(Math.abs(d), dec)} since ${whenOf(pk.row.session)}` : `, the same as ${whenOf(pk.row.session)}`}`;
   }
   // ----- Progress: his personal bests, over every session (js/goals.js) -----
   function progBestsHtml() {
@@ -3374,13 +3478,10 @@
     const clubs = C.sortClubs(Object.keys(B.clubs).filter((c) => B.clubs[c].carry || B.clubs[c].speed));
     if (!tiles.length && !clubs.length) return '';
     const cell = (b) => (b ? `<td><span class="v">${C.roundHalfEven(b.v, 0)}</span><span class="r">${esc(when(b))}</span></td>` : '<td>—</td>');
-    return `<h2 id="bestSection">Personal bests</h2>
-      <div class="card">
-        ${tiles.length ? `<div class="kpis four pb-kpis">${tiles.join('')}</div>` : ''}
+    return `${tiles.length ? `<div class="kpis four pb-kpis">${tiles.join('')}</div>` : ''}
         ${clubs.length ? `<div class="table-wrap"><table class="matrix pb-t"><thead><tr><th scope="col">Club</th><th scope="col">Longest carry<span class="u">yds</span></th><th scope="col">Fastest ball<span class="u">mph</span></th></tr></thead>
           <tbody>${clubs.map((c) => `<tr><th scope="row" title="${esc(C.clubName(c, data.clubs))}">${esc(c)}</th>${cell(B.clubs[c].carry)}${cell(B.clubs[c].speed)}</tr>`).join('')}</tbody></table></div>` : ''}
-        <p class="hint">From solid, full swings: likely mis-hits, outliers and half swings don’t count. Straightest day and best contact need a day of ${GG.BEST_DAY} full swings or more.</p>
-      </div>`;
+        ${howHtml('bests', `From solid, full swings: likely mis-hits, outliers and half swings don’t count. Straightest day and best contact need a day of ${GG.BEST_DAY} full swings or more.`, 'What counts')}`;
   }
   // ----- Progress: his year as one picture, to text (js/year.js) -----
   // The picture's made when he asks, and shown before it's shared. yrPic: the one made here, { key (what
@@ -3392,10 +3493,6 @@
     if (!R) return null;
     const asOf = +today.slice(0, 4) === year ? today : '', alt = YR.alt(R, playerName(), data.clubs);
     return { list, R, asOf, alt, key: [alt, R.map.length, asOf].join('|') };
-  }
-  function yrHtml() {
-    const y = yrNow();
-    return y ? `<h2 id="yearSection">Your ${y.R.year}</h2><div class="card yr" id="yrCard">${yrCardHtml(y)}</div>` : '';
   }
   function yrCardHtml(y) {
     const R = y.R, pic = yrPic && yrPic.key === y.key ? yrPic : null, can = pic && pic.file && navigator.canShare && navigator.canShare({ files: [pic.file] });
@@ -3481,13 +3578,13 @@
     blocks.forEach((b, i) => { if (b.cal && ++shown === LOG_OPEN) cut = i + 1; });
     const part = (list) => list.map((b) => b.cal || `<p class="cal-gap">${esc(b.gap)}</p>`).join('');
     const earlier = blocks.slice(cut);
-    return `<h2 id="logSection">Practice log</h2>
-      <div class="card log">
+    return `<div class="log">
         <div class="kpis four log-kpis">${tiles.join('')}</div>
         <div class="log-cals">${part(blocks.slice(0, cut))}</div>
-        ${earlier.length ? `<details class="more"><summary>Earlier months</summary><div class="log-cals">${part(earlier)}</div></details>` : ''}
+        ${earlier.length ? moreHtml('log-old', 'Earlier months', `<div class="log-cals">${part(earlier)}</div>`) : ''}
         <p class="cal-key"><span class="cal-key-i"><span class="cal-key-dot range" aria-hidden="true"></span>Range session</span>${rounds.length ? '<span class="cal-key-i"><span class="cal-key-dot round" aria-hidden="true"></span>Round on the course</span>' : ''}</p>
-        <p class="hint">Tap a day to open it${rounds.length ? ' (a range session in Stats, a round in Rounds)' : ' in Stats'}. A week runs Monday to Sunday, and any range session keeps the weeks in a row going. The best run counts solid full swings, one after another, that finished within ${C.GOALS.lineFt / 3} yds of the line; a half swing or the warm-up doesn’t break it.</p>
+        <p class="hint">Tap a day to open it${rounds.length ? ' (a range session in Stats, a round in Rounds)' : ' in Stats'}.</p>
+        ${howHtml('log', 'A week runs Monday to Sunday, and any range session keeps the weeks in a row going.', 'How weeks in a row work')}
       </div>`;
   }
   // "No range sessions in October." / "… in September or October." / "… from June to August."
@@ -3565,9 +3662,8 @@
     const head = (r, label) => `${label}<span class="u">${esc([C.fmtDate(r.session.date, { short: true }), C.shortDevice(r.session.device), sessTag(r.session)].filter(Boolean).join(' · '))}</span>`;
     return `<div class="table-wrap"><table class="matrix cmp"><thead><tr><th scope="col">Metric</th><th scope="col">${head(b, word || 'Baseline')}</th><th scope="col">${head(l, 'Latest')}</th></tr></thead><tbody>${solidRow}${rows}</tbody></table></div>
       <p class="hint trend-key"><span class="trend better l2">${trendIcon({ dir: 'better', level: 2 })}<span aria-hidden="true">Better</span></span> <span class="trend worse l2">${trendIcon({ dir: 'worse', level: 2 })}<span aria-hidden="true">Worse</span></span>
-        Up arrows: better; down arrows: worse; more arrows, a bigger change.</p>
-      <details class="more"><summary>How the arrows work</summary><p class="hint">An arrow shows only when the change is bigger than the spread of your shots could make by luck, so a few more shots one way don’t count as better or worse, and with under ${C.PROGRESS_MIN} shots on either side there’s no arrow at all. Launch is better when it moves toward your club’s target window; curve and offline when your shots finish closer to the line on average. Against a session that kept only ranges, your longest shots are set side by side with no arrow, since a longer list of shots has a longer longest. Peak height, landing angle and hang time get no arrow, since higher isn’t always better.</p></details>
-      <p class="hint">Each cell shows the average (when individual shots exist), then lowest–highest, from solid shots. Changes are latest minus the earlier session: the average, or against a recorded range (which keeps every swing) the lowest and highest of all swings.</p>`;
+        More arrows, a bigger change.</p>
+      ${howHtml('arrows', `Each cell shows the average (when individual shots exist), then lowest–highest, from solid shots. Changes are latest minus the earlier session: the average, or against a recorded range (which keeps every swing) the lowest and highest of all swings. An arrow shows only when the change is bigger than the spread of your shots could make by luck, so a few more shots one way don’t count as better or worse, and with under ${C.PROGRESS_MIN} shots on either side there’s no arrow at all. Launch is better when it moves toward your club’s target window; curve and offline when your shots finish closer to the line on average. Against a session that kept only ranges, your longest shots are set side by side with no arrow, since a longer list of shots has a longer longest. Peak height, landing angle and hang time get no arrow, since higher isn’t always better.`, 'How to read the table and its arrows')}`;
   }
 
   // ----- Practice (the "tips" tab): numbers to aim for at the range, a live shot check, then tips -----
@@ -3706,8 +3802,7 @@
         <ol>${drill.steps.map((s) => `<li>${esc(fillText(s))}</li>`).join('')}</ol>
         <p class="reps"><strong>Reps:</strong> ${esc(fillText(drill.reps))}</p>
         ${drillVideo(drill)}</details>` : ''}
-      <h4 class="cc-sub">Check a shot</h4>
-      <p class="note">Type the numbers from the range screen to see how this ${esc(c)} shot compares.</p>
+      ${moreHtml('check', 'Check a shot', `<p class="note">Type the numbers from the range screen to see how this ${esc(c)} shot compares.</p>
       <div class="check-grid" style="margin-top:10px">
         <div class="field"><label for="ckCarry">Carry (yds)</label><input id="ckCarry" type="number" inputmode="decimal" data-input="check" value="${val(ck.carry)}"></div>
         <div class="field"><label for="ckBall">Ball speed (mph)</label><input id="ckBall" type="number" inputmode="decimal" data-input="check" value="${val(ck.ball)}"></div>
@@ -3725,7 +3820,7 @@
         </div>
       </div>
       <div class="row-actions"><button class="btn" data-action="check-shot">Check this shot</button>${ck.result ? '<button class="btn ghost" data-action="check-clear">Clear</button>' : ''}</div>
-      ${ck.result ? checkResultHtml(ck.result) : ''}`;
+      ${ck.result ? checkResultHtml(ck.result) : ''}`)}`;
   }
   // ----- Drill animations: the stage plays the frames; the strip under it jumps to one -----
   const DA = window.DrillArt;
@@ -3765,10 +3860,13 @@
   }
   // Animations play only while on screen, and not at all when the phone asks for reduced motion.
   function artStart() {
+    const was = artBoxes;
     artStop();
     if (!DA) return;
     artBoxes = $$('.da-box').filter((el) => !el.closest('[hidden]')).map((el) => {
-      const d = drillFor(el.dataset.art);
+      const d = drillFor(el.dataset.art), old = was.find((x) => x.el === el);
+      // (one already on the page, when another part opened, stays where it was)
+      if (old) { if (old.raf) { old.raf = 0; artShow(old, old.i); } return Object.assign(old, { visible: false, next: 0 }); }
       return d && d.art ? { el, art: d.art, name: el.dataset.name, i: 0, playing: !REDUCED && d.art.auto !== false, visible: false, next: 0, raf: 0, u: 0 } : null;
     }).filter(Boolean);
     if (!artBoxes.length) return;
@@ -3813,7 +3911,7 @@
   function artTick() {
     const now = performance.now();
     artBoxes.forEach((b) => {
-      if (!b.playing || !b.visible || b.raf || document.hidden || !b.next || now < b.next) return;
+      if (!b.playing || !b.visible || b.raf || document.hidden || !b.next || now < b.next || !b.el.isConnected) return;
       const from = b.i, to = (b.i + 1) % b.art.frames.length;
       // Back to the start, or a scene that doesn't move: cut straight to the next frame.
       if (to === 0 || !DA.moves(b.art)) { artShow(b, to); b.next = now + ART_HOLD + (to === 0 ? 500 : 0); return; }
@@ -3865,10 +3963,9 @@
         ${sub ? `<span class="yr-sub">${esc(sub)}</span>` : ''}</span></li>`;
     }).join('');
     const left = clubs.filter((c) => !since[c]).length;
-    return `<div class="card"><div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title">Your yardage chart</h3></div>
-      <p class="note">${esc(ch.source || 'How far each club goes, from a chart rather than a range session.')}</p>
+    return `<p class="note">${esc(ch.source || 'How far each club goes, from a chart rather than a range session.')}</p>
       <ul class="yard-list yc-list">${rows}</ul>
-      <p class="hint">${left ? `Your yardages, the game and the Rounds tab’s club picks use these numbers for ${left === clubs.length ? 'every club' : plural(left, 'club')} until a range session from ${esc(C.fmtDate(ch.date, { short: true }))} on has it. Then your range shots take over, mis-hits and all.` : 'Your range sessions since this chart have every club now, so those are your numbers.'}</p></div>`;
+      ${howHtml('chart', left ? `Your yardages, the game and the Rounds tab’s club picks use these numbers for ${left === clubs.length ? 'every club' : plural(left, 'club')} until a range session from ${esc(C.fmtDate(ch.date, { short: true }))} on has it. Then your range shots take over, mis-hits and all.` : 'Your range sessions since this chart have every club now, so those are your numbers.', 'When these are used')}`;
   }
   const HERO_ART = `<svg class="hero-art" viewBox="0 0 160 110" aria-hidden="true"><path d="M6 106C24 32 90 8 126 86" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-dasharray=".01 13"/><path d="M140 20v78" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="M143 20l17 7-17 7z" fill="currentColor"/><circle cx="128" cy="94" r="7" fill="currentColor"/></svg>`;
   // ----- Practice: the wedge matrix (each wedge's carry at 7:30, 9:00 and 10:30, and a full swing) -----
@@ -3885,10 +3982,17 @@
     return `<svg class="wc" viewBox="0 0 200 150" width="200" height="150" role="img" aria-label="A clock face with you at its centre: the lead arm back to ${shown.map((a) => `${a[1]} (${a[2]})`).join(', ').replace(/, ([^,]*)$/, ' or $1')}.">
       <circle class="wc-face" cx="${cx}" cy="${cy}" r="${r}"/>${ticks}${arms}<circle class="wc-mid" cx="${cx}" cy="${cy}" r="6"/></svg>`;
   }
-  function wedgeCard(pc) {
-    const M = C.wedgeMatrix(data.sessions, PRACTICE_POOL);
+  function wedgeClubs(pc, M) {
     const bag = Object.keys((data.equipment && data.equipment.bag) || {});
-    const clubs = C.sortClubs([...new Set(Object.keys(pc).concat(bag, Object.keys(data.clubs || {}), Object.keys(M)))]).filter((c) => C.WEDGES.test(c));
+    return C.sortClubs([...new Set(Object.keys(pc).concat(bag, Object.keys(data.clubs || {}), Object.keys(M)))]).filter((c) => C.WEDGES.test(c));
+  }
+  // Its row: how much of it he's filled in.
+  function wedgePart(pc) {
+    const M = C.wedgeMatrix(data.sessions, PRACTICE_POOL), clubs = wedgeClubs(pc, M), n = clubs.reduce((t, c) => t + C.SWING_LENGTHS.filter((l) => M[c] && M[c][l]).length, 0);
+    return clubs.length && { id: 'wedges', ico: 'clock', title: 'Wedge matrix', say: n ? `${n} of ${clubs.length * C.SWING_LENGTHS.length} half swings filled in` : 'How far your half swings go', html: () => wedgeCard(pc) };
+  }
+  function wedgeCard(pc) {
+    const M = C.wedgeMatrix(data.sessions, PRACTICE_POOL), clubs = wedgeClubs(pc, M);
     if (!clubs.length) return '';
     const have = clubs.some((c) => M[c]);
     const short = (iso) => C.fmtDate(iso, { short: true });
@@ -3908,11 +4012,11 @@
       return `<td><button type="button" class="wm-cell full" data-tip="${tipAttr(lines)}" aria-label="${esc(lines.join(', '))}">${v}</button></td>`;
     };
     const few = clubs.some((c) => C.SWING_LENGTHS.some((l) => M[c] && M[c][l] && M[c][l].n < 3));
-    return `<div class="card wm"><div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title">Wedge matrix</h3></div>
-      <div class="wm-top"><p class="note">How far each wedge carries with a shorter swing, for the shots between your full wedges: the lead arm back to 7:30, 9:00 or 10:30 on a clock face, with the same rhythm each time.${have ? '' : ' Nothing’s marked yet, so only the full swings are in.'}</p>${swingClockSvg()}</div>
+    return `<div class="wm-top"><p class="note">How far each wedge carries with a shorter swing, for the shots between your full wedges: the lead arm back to 7:30, 9:00 or 10:30 on a clock face, with the same rhythm each time.${have ? '' : ' Nothing’s marked yet, so only the full swings are in.'}</p>${swingClockSvg()}</div>
       <div class="table-wrap"><table class="matrix wm-t"><thead><tr><th scope="col">Club</th>${C.SWING_LENGTHS.map((l) => `<th scope="col">${l}</th>`).join('')}<th scope="col">Full</th></tr></thead>
         <tbody>${clubs.map((c) => `<tr><th scope="row">${esc(c)}</th>${C.SWING_LENGTHS.map((l) => cell(c, l)).join('')}${full(c)}</tr>`).join('')}</tbody></table></div>
-      <p class="hint">Carries in yds: the middle of each swing’s shots${have ? `, from its last ${PRACTICE_POOL} sessions (tap one for how many)` : ''}. Full is your typical carry from Your yardages${clubs.some((c) => !pc[c] && stand[c]) || clubs.some((c) => pc[c] && pc[c].chart) ? ' (your yardage chart’s, until a range session has the club)' : ''}.${few ? ' * from fewer than 3 shots so far.' : ''} To fill it in, ${PLAN ? 'start your range plan at the top of this page: it has the wedge swings in it, and it knows which balls were which when you add the photos. Or ' : ''}hit 5 or so balls with each wedge at each length, then pick the swing when you add a shot on the Sessions tab, or ${esc(sendTo('photos'))} and say which balls were which (“the SW shots from 1:05 to 1:09 were 9:00”).</p></div>`;
+      ${few ? '<p class="hint">* From fewer than 3 shots so far.</p>' : ''}
+      ${howHtml('wm', `Carries in yds: the middle of each swing’s shots${have ? `, from its last ${PRACTICE_POOL} sessions (tap one for how many)` : ''}. Full is your typical carry from Your yardages${clubs.some((c) => !pc[c] && stand[c]) || clubs.some((c) => pc[c] && pc[c].chart) ? ' (your yardage chart’s, until a range session has the club)' : ''}. To fill it in, ${PLAN ? 'start your range plan at the top of this page: it has the wedge swings in it, and it knows which balls were which when you add the photos. Or ' : ''}hit 5 or so balls with each wedge at each length, then pick the swing when you add a shot on the Sessions tab, or ${esc(sendTo('photos'))} and say which balls were which (“the SW shots from 1:05 to 1:09 were 9:00”).`, 'How to read it and fill it in')}`;
   }
   // ----- Practice: the combine (the same targets every time, 3 balls at each, scored 0 to 100) -----
   // The clubs he carries: his bag, or without one listed, every club he's hit.
@@ -3936,17 +4040,22 @@
     }
     return C.combinePlan(combinePlays(pc || practiceClubs()), data.sessions, data.combine, start);
   }
+  // Its row: his last score.
+  function combinePart(pc) {
+    const list = C.combines(data.sessions), last = list[list.length - 1];
+    return (last || combinePlanFor(pc).targets.length) && { id: 'combine', ico: 'target', title: 'Combine', html: () => `<div class="cb" id="combineCard">${combineCard(pc)}</div>`,
+      say: last ? `Latest ${last.score} of 100, ${C.fmtDate(last.session.date, { short: true })}` : 'Score your aim and distance' };
+  }
   function combineCard(pc) {
     const plan = combinePlanFor(pc), list = C.combines(data.sessions);
     if (!plan.targets.length && !list.length) return '';
     const short = (iso) => C.fmtDate(iso, { short: true });
     const z = C.COMBINE.zeroAt, nBalls = (plan.targets.length + (plan.driver ? 1 : 0)) * C.COMBINE.balls;
     const planList = `<ol class="cb-plan">${plan.targets.map((t) => `<li><span class="cb-t">${t.yds} yds</span>${t.club ? `<span class="cb-c">${esc(C.clubName(t.club, data.clubs))}</span>` : ''}</li>`).join('')}${plan.driver ? `<li><span class="cb-t">Driver</span><span class="cb-c">${plan.driver.yds} yds or more, on line</span></li>` : ''}</ol>`;
-    const how = `<p class="hint">${C.COMBINE.balls} balls at each target, shortest first${plan.driver ? ', then 3 drives' : ''}: ${nBalls} balls. Each ball scores up to 100: 100 on the target, down to 0 at a miss of a quarter of its distance (${Math.round(z * (plan.targets[0] ? plan.targets[0].yds : 100))} yds at ${plan.targets[0] ? plan.targets[0].yds : 100}), long, short, left or right.${plan.driver ? ' A drive only loses points for falling short of its number or missing the line.' : ''} Your score is the average of every ball, mis-hits and all, and it’s only ever compared with your own.${!plan.driver && ((data.equipment && data.equipment.bag && data.equipment.bag.Driver) || (data.clubs || {}).Driver) ? ' Your driver has no range numbers yet, so there’s no drive in it; once it has, 3 drives join the end.' : ''} ${plan.from === 'yardages' ? 'These targets come from your typical carries now; your first combine keeps them, so every combine after it compares.' : plan.from === 'first' ? `These are your first combine’s targets (${esc(short(plan.session.date))}), kept so every combine compares.` : 'These are the targets set in your data file.'} ${PLAN ? 'It’s at the end of your range plan, at the top of this page, which marks each ball’s target when you add the photos. Or hit' : 'Hit'} them in order, then ${esc(sendTo('photos'))} and say it was the combine, or pick each ball’s target when you add it on the Sessions tab.</p>`;
+    const how = `${C.COMBINE.balls} balls at each target, shortest first${plan.driver ? ', then 3 drives' : ''}: ${nBalls} balls. Each ball scores up to 100: 100 on the target, down to 0 at a miss of a quarter of its distance (${Math.round(z * (plan.targets[0] ? plan.targets[0].yds : 100))} yds at ${plan.targets[0] ? plan.targets[0].yds : 100}), long, short, left or right.${plan.driver ? ' A drive only loses points for falling short of its number or missing the line.' : ''} Your score is the average of every ball, mis-hits and all, and it’s only ever compared with your own.${!plan.driver && ((data.equipment && data.equipment.bag && data.equipment.bag.Driver) || (data.clubs || {}).Driver) ? ' Your driver has no range numbers yet, so there’s no drive in it; once it has, 3 drives join the end.' : ''} ${plan.from === 'yardages' ? 'These targets come from your typical carries now; your first combine keeps them, so every combine after it compares.' : plan.from === 'first' ? `These are your first combine’s targets (${esc(short(plan.session.date))}), kept so every combine compares.` : 'These are the targets set in your data file.'} ${PLAN ? 'It’s at the end of your range plan, at the top of this page, which marks each ball’s target when you add the photos. Or hit' : 'Hit'} them in order, then ${esc(sendTo('photos'))} and say it was the combine, or pick each ball’s target when you add it on the Sessions tab.`;
     if (!list.length) {
-      return `<div class="card cb" id="combineCard"><div class="card-head"><span class="head-ico">${icon('target')}</span><h3 class="card-title">Combine</h3></div>
-        <p class="note">A test you can repeat: the same targets every time, scored out of 100, so you can see your distance control and aim improve.</p>
-        <h4 class="cc-sub">Your targets</h4>${planList}${how}</div>`;
+      return `<p class="note">A test you can repeat: the same targets every time, scored out of 100, so you can see your distance control and aim improve.</p>
+        <h4 class="cc-sub">Your targets</h4>${planList}${howHtml('cb', how, 'How it’s hit and scored')}`;
     }
     const last = list[list.length - 1], prev = list.length > 1 ? list[list.length - 2] : null;
     const best = list.reduce((a, b) => (b.score > a.score ? b : a));
@@ -3963,14 +4072,13 @@
     // combines that weren't hit to the plan's targets (another target, or one left out)
     const key = (t) => (t.driver ? 'D' : 'T') + t.yds, want = plan.targets.map((t) => 'T' + t.yds).concat(plan.driver ? ['D' + plan.driver.yds] : []);
     const odd = list.filter((c) => { const k = c.targets.map(key); return k.length !== want.length || k.some((x) => want.indexOf(x) < 0); });
-    return `<div class="card cb" id="combineCard"><div class="card-head"><span class="head-ico">${icon('target')}</span><h3 class="card-title">Combine</h3></div>
-      <div class="kpis">${tiles.join('')}</div>
+    return `<div class="kpis">${tiles.join('')}</div>
       <h4 class="cc-sub">${esc(short(last.session.date))}, target by target</h4>
       <div class="table-wrap"><table class="matrix cb-tab"><thead><tr><th scope="col">Target</th><th scope="col">Club</th><th scope="col">Balls</th><th scope="col">Score</th></tr></thead><tbody>${rows}</tbody></table></div>
       ${list.length > 1 ? `<h4 class="cc-sub">Every combine</h4><ul class="cb-hist">${hist}</ul>` : ''}
       ${sh && !sh.same ? `<p class="note">${esc(short(last.session.date))} and ${esc(was)} didn’t have the same targets, so the change is on the ${plural(sh.n, 'target')} both had.</p>` : ''}
       ${odd.length ? `<p class="note">${esc(odd.map((c) => short(c.session.date)).join(', '))} didn’t have exactly your targets, so ${odd.length > 1 ? 'they don’t' : 'it doesn’t'} quite compare.</p>` : ''}
-      <details class="more"><summary>Your targets and how it’s scored</summary>${planList}${how}</details></div>`;
+      ${moreHtml('cb', 'Your targets and how it’s scored', `${planList}<p class="hint">${how}</p>`)}`;
   }
   // ----- Practice: the range plan (js/plan.js): a bucket built from his latest numbers, and hit a
   // step at a time -----
@@ -4024,11 +4132,11 @@
   // and the photos the last one is waiting for.
   function plTeaser(pc) {
     if (!PLAN) return '';
-    const st = plState(), wait = st.now ? null : plWaiting(), row = (action, ico, title, desc, more) => `<button type="button" class="setting-row pl-row${more || ''}" data-action="${action}"><span class="head-ico">${icon(ico)}</span><span class="set-text"><span class="set-title">${esc(title)}</span><span class="set-desc">${esc(desc)}</span></span>${icon('chevron', 'chev')}</button>`;
-    if (st.now) return row('pl-open', 'run', 'Carry on with your range plan', `Step ${st.now.at + 1} of ${st.now.steps.length}: ${plName(st.now.steps[st.now.at])}`, ' on');
+    const st = plState(), wait = st.now ? null : plWaiting(), row = (action, ico, title, desc, more) => `<button type="button" class="setting-row pl-row${more || ''}" data-action="${action}"><span class="head-ico">${icon(ico)}</span><span class="set-text"><span class="set-title">${esc(title)}</span><span class="set-desc">${desc}</span></span>${icon('chevron', 'chev')}</button>`;
+    if (st.now) return row('pl-open', 'run', 'Carry on with your range plan', esc(`Step ${st.now.at + 1} of ${st.now.steps.length}: ${plName(st.now.steps[st.now.at])}`), ' on');
     const plan = plBuild(st, pc);
     return (wait && PHOTO ? row('pl-photos', 'camera', `Add your shots from ${C.fmtDate(wait.date, { short: true })}`, 'Photos of the All shots list: your plan marks which balls were which') : '')
-      + (plan.blocks.length ? row('pl-open', 'target', 'Range plan', plan.balls ? `${plural(plan.balls, 'ball')} for your next trip: ${plSummary(plan)}` : 'Pick what goes in it') : '');
+      + (plan.blocks.length ? row('pl-open', 'target', 'Range plan', plan.balls ? `${plural(plan.balls, 'ball')} for your next trip<span class="pl-in">: ${esc(plSummary(plan))}</span>` : 'Pick what goes in it') : '');
   }
 
   // ----- Setting one up -----
@@ -4274,7 +4382,7 @@
     const T = SG.testOf(kind), run = (st || sgState())[kind], list = data.tests.filter((t) => t.test === kind);
     return `<div class="card-head"><span class="head-ico">${icon(kind === 'putt' ? 'flag' : 'target')}</span><h3 class="card-title" id="sg-${kind}-h" tabindex="-1">${T.name}</h3></div>
       ${run ? sgRunHtml(T, run) : list.length ? sgDoneHtml(T, list) : `<p class="note">${sgIntro(T)}</p><div class="row-actions"><button type="button" class="btn primary" data-action="sg-start" data-test="${kind}">Start the ${T.name.toLowerCase()}</button></div>`}
-      ${sgHowHtml(T, !run && !list.length)}`;
+      ${sgHowHtml(T, !!run && !list.length)}`; // (open while he does his first)
   }
   function sgIntro(T) {
     const n = T.spots.length * SG.BALLS, from = `${SG.BALLS} from each spot, ${T.spots[0]} to ${T.spots[T.spots.length - 1]} ${T.unit}`;
@@ -4416,22 +4524,26 @@
     const isOld = (c) => !pc[c].chart && daysSince(numbersDate(c)) > OLD_DAYS;
     const rows = clubs.map((c) => {
       const e = pc[c].entry, r = refs[c], ty = pc[c].typical, nw = C.needsWork(e).length, ch = pc[c].chart;
-      let sub = [r ? `pure strike\u00a0${r.carry}${pureFrom(r)}` : '', r && r.metrics.ball_speed_mph ? `${C.pureSpeed(r)}+\u00a0mph ball\u00a0speed` : '',
-        pc[c].carries < FEW_CARRIES ? `only ${plural(pc[c].carries, 'solid shot')} with a carry so far` : '',
-        pc[c].last && (pc[c].last < latestHit || isOld(c)) ? `last hit ${C.fmtDate(pc[c].last, { short: true })}` : ''].filter(Boolean).join(' · ');
+      // The pure strike, its ball speed and when it was last hit only where there's room (a computer): on
+      // a phone the bar shows the first, and all of it is in the club's own part, below.
+      const last = pc[c].last && (pc[c].last < latestHit || isOld(c)) ? `last hit ${C.fmtDate(pc[c].last, { short: true })}` : '';
+      let wide = [r ? `pure strike\u00a0${r.carry}${pureFrom(r)}` : '', r && r.metrics.ball_speed_mph ? `${C.pureSpeed(r)}+\u00a0mph ball\u00a0speed` : '', isOld(c) ? '' : last].filter(Boolean).join(' · ');
+      let sub = [pc[c].carries < FEW_CARRIES ? `from only ${plural(pc[c].carries, 'solid shot')}` : '', isOld(c) ? last : ''].filter(Boolean).join(' · ');
       // A club the chart stands in for leads with the chart's number; the older range numbers go under it, dated.
-      if (ch) sub = `Range, ${dateSpan(pc[c].sessions)}: ${[C.isNum(ty) ? `typical\u00a0${ty}${fewCarries(pc[c])}` : '', r ? `pure strike\u00a0${r.carry}${pureFrom(r)}` : ''].filter(Boolean).join(' · ')}`;
+      if (ch) { sub = ''; wide = `Range, ${dateSpan(pc[c].sessions)}: ${[C.isNum(ty) ? `typical\u00a0${ty}${fewCarries(pc[c])}` : '', r ? `pure strike\u00a0${r.carry}${pureFrom(r)}` : ''].filter(Boolean).join(' · ')}`; }
       const big = ch ? C.chartMid(ch.carry_yds) : C.isNum(ty) ? ty : r ? r.carry : null;
-      const bigTxt = ch ? `${chartNum(ch.carry_yds)} <span class="yr-u">yds · your chart</span>` : big != null ? `${big} <span class="yr-u">yds</span>` : '—';
+      // On a phone the line above the list says it when every club's number is the chart's; else its own row does.
+      const bigTxt = ch ? `${chartNum(ch.carry_yds)} <span class="yr-u">yds<span class="yr-wide"> · your chart</span></span>` : big != null ? `${big} <span class="yr-u">yds</span>` : '—';
       return `<li><button class="yard-row${isOld(c) ? ' old' : ''}" data-action="practice-club" data-club="${esc(c)}" aria-pressed="${c === ui.practiceClub}">
         ${clubBadge(c, true)}
-        <span class="yr-main"><span class="yr-top"><span class="yr-carry">${bigTxt}</span>${nw ? NW_PILL : ''}</span>
+        <span class="yr-main"><span class="yr-top"><span class="yr-carry">${bigTxt}${nw ? '<span class="nw-dot" aria-hidden="true"></span>' : ''}</span>${nw ? NW_PILL : ''}</span>
           ${big != null ? (() => {
             // the typical carry, then on to the pure strike, with its number at the end
             const w = big / longest * 100, pure = !ch && r && r.carry > big ? (r.carry - big) / longest * 100 : 0;
             return `<span class="yr-bar" aria-hidden="true"><span class="yr-track"><span class="yr-typ" style="width:${f1(w)}%"></span>${pure ? `<span class="yr-pure" style="left:${f1(w)}%;width:${f1(pure)}%"></span>` : ''}</span>${pure ? `<span class="yr-pn" style="left:${f1(w + pure)}%">${r.carry}</span>` : ''}</span>`;
           })() : ''}
-          ${sub ? `<span class="yr-sub">${esc(sub)}</span>` : ''}</span>
+          ${sub ? `<span class="yr-sub">${wide ? `<span class="yr-wide">${esc(wide)} · </span>` : ''}${esc(sub)}</span>` : wide ? `<span class="yr-sub yr-wide">${esc(wide)}</span>` : ''}
+          ${ch && charted.length < clubs.length ? '<span class="yr-sub yr-phone">by your chart</span>' : ''}</span>
         ${icon('chevron', 'chev')}</button></li>`;
     }).join('');
     const view = PRACTICE_VIEWS.indexOf(ui.practiceView) < 0 || (ui.practiceView === 'short' && !SG) ? 'range' : ui.practiceView;
@@ -4446,25 +4558,32 @@
     const rangeView = `${plTeaser(pc)}${latest ? `<button class="setting-row rv-teaser" data-action="practice-view" data-view="swing"><span class="head-ico">${icon('play')}</span><span class="set-text"><span class="set-title">Swing review: ${esc(C.fmtDate(latest.date, { short: true }))}${latest.club ? ' · ' + esc(C.clubName(latest.club, data.clubs)) : ''}</span><span class="set-desc">${esc(reviewTeaser(latest))}</span></span>${icon('chevron', 'chev')}</button>` : ''}
       ${clubs.length ? `
         <div class="card"><div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title">Your yardages</h3></div>
-          <p class="note">How far each club usually carries: the middle of your solid shots, the number to play on the course. The bar’s lighter end runs on to how far a pure strike goes, with its number. Tap a club for its numbers.${charted.length ? ` Your yardage chart’s number leads for ${charted.length === clubs.length ? 'every club' : plural(charted.length, 'club')} until a range session from ${esc(C.fmtDate(data.yardageChart.date, { short: true }))} on has it, as in the game; your earlier range numbers are under it.` : ''}</p>
+          <p class="note">The number to play with each club${charted.length === clubs.length ? ', from your yardage chart' : ''}. Tap one for what to aim for.</p>
           <ul class="yard-list">${rows}</ul>
-          <button type="button" class="link-btn wy-go" data-action="wy-open">Everyone’s yardages, and what the wind does to them</button>
-          <p class="hint">A pure strike is one of your best-struck shots: the top quarter by ball speed, launched at a normal height. Each club uses its last ${PRACTICE_POOL} sessions, so these grow as you improve, and one bad day doesn’t move them.${clubs.some(isOld) ? ' Numbers in grey are more than 6 weeks old: hit those clubs again to bring them up to date.' : ''}</p></div>
-        ${chartCard()}
-        ${wedgeCard(pc)}
-        ${combineCard(pc)}
-        <div class="card" id="practiceCard">${practiceCard(ui.practiceClub, pc[ui.practiceClub], t)}</div>
-        ${clubsCard(clubs)}`
-      : `<div class="card"><h3 class="card-title">Numbers to aim for</h3><p>After ${esc(playerName())}’s first range session, each club’s pure-strike distance and the numbers to aim for show up here, with a quick way to check a shot.</p></div>${chartCard()}`}`;
-    const drillsView = t ? `${t.focus.map((f, i) => focusCard(f, i, true)).join('')}
+          ${clubs.some((c) => C.needsWork(pc[c].entry).length) ? '<p class="nw-key yr-key"><span class="nw-dot" aria-hidden="true"></span> marks a club that needs work</p>' : ''}
+          <button type="button" class="link-btn wy-go" data-action="wy-open">Everyone’s yardages, and the wind</button>
+          ${clubs.some(isOld) ? '<p class="hint">In grey: more than 6 weeks old. Hit those clubs again to bring them up to date.</p>' : ''}
+          ${howHtml('yards', `Each number is how far the club usually carries: the middle of your solid shots, from its last ${PRACTICE_POOL} sessions, so they grow as you improve, and one bad day doesn’t move them. The bar’s lighter end runs on to how far a pure strike goes, with its number: one of your best-struck shots, the top quarter by ball speed, launched at a normal height.${charted.length ? ` Your yardage chart’s number leads for ${charted.length === clubs.length ? 'every club' : plural(charted.length, 'club')} until a range session from ${esc(C.fmtDate(data.yardageChart.date, { short: true }))} on has it, as in the game; your earlier range numbers are under it.` : ''}`, 'How these are worked out')}</div>`
+      : `<div class="card"><h3 class="card-title">Numbers to aim for</h3><p>After ${esc(playerName())}’s first range session, each club’s pure-strike distance and the numbers to aim for show up here, with a quick way to check a shot.</p></div>`}`;
+    const club = ui.practiceClub, now = clubs.length ? pc[club] : null, zone = now && C.clubGoals(now.entry, club, data.equipment, { typical: now.typical }).goals.find((g) => g.id === 'carry');
+    const parts = view === 'range' ? [
+      now && { id: 'club', ico: 'club', title: `Your ${plClub(club)}`, html: () => `<div id="practiceCard">${practiceCard(club, now, t)}</div>`,
+        say: now.chart ? `Play ${chartNum(now.chart.carry_yds)} yds, by your chart` : zone ? `Aim for ${zone.lo}–${zone.hi} yds` : 'What to aim for' },
+      data.yardageChart && { id: 'chart', ico: 'flag', title: 'Your yardage chart', say: `${plural(Object.keys(data.yardageChart.clubs).length, 'club')}, from ${C.fmtDate(data.yardageChart.date, { short: true })}`, html: chartCard },
+      now && wedgePart(pc),
+      now && combinePart(pc),
+      now && { id: 'bag', ico: 'launch', title: 'Your clubs', say: 'Lofts and launch targets', html: () => clubsCard(clubs) }
+    ].filter(Boolean) : view === 'drills' && t ? t.focus.map(tipPart) : [];
+    // (the words at the top of the page, which a phone leaves out, are behind a tap there)
+    const drillsView = () => (t ? `<div class="dr-how">${howHtml('drills', esc(fillText(t.intro)), 'How to use these')}</div>${foldsHtml(parts, 3)}
         <div class="card lesson"><div class="card-head"><span class="head-ico">${icon('coach')}</span><h3 class="card-title">Check it with a coach</h3></div><p style="margin-top:6px">${esc(fillText(t.lesson))}</p></div>`
-      : `<div class="card"><p class="empty">No drills for ${esc(playerName())} yet. ${data.sessions.some((x) => shotCount(x)) ? 'His range sessions are in, so ask Claude for a plan built from them.' : 'Once his first range sessions are in, ask Claude for a plan built from them.'}</p></div>`;
+      : `<div class="card"><p class="empty">No drills for ${esc(playerName())} yet. ${data.sessions.some((x) => shotCount(x)) ? 'His range sessions are in, so ask Claude for a plan built from them.' : 'Once his first range sessions are in, ask Claude for a plan built from them.'}</p></div>`);
     el.innerHTML = `
       <div class="hero">${HERO_ART}<span class="hero-k">Practice</span><h2>${esc(heads[view][0])}</h2>
         <p>${esc(heads[view][1])}</p>
         <div class="pv${sections.length > 3 ? ' four' : ''}" role="group" aria-label="Practice sections">${sections.map(([id, label]) =>
           `<button type="button" data-action="practice-view" data-view="${id}" aria-pressed="${id === view}">${label}</button>`).join('')}</div></div>
-      ${view === 'swing' ? swingView() : view === 'short' ? sgView() : view === 'drills' ? drillsView : rangeView}`;
+      ${view === 'swing' ? swingView() : view === 'short' ? sgView() : view === 'drills' ? drillsView() : rangeView + foldsHtml(parts, 3)}`;
     artStart();
   }
   // ----- Swing reviews: key frames from a swing video, marked up, with numbered notes -----
@@ -4493,12 +4612,16 @@
         <button type="button" class="btn small ghost" data-action="rv-marks" aria-pressed="${ui.rvMarks}">${ui.rvMarks ? 'Hide the lines' : 'Show the lines'}</button></div>
       ${notes ? `<ol class="rv-notes">${notes}</ol>` : ''}`;
   }
+  // A review's row: the newest is open from the start.
+  function reviewPart(r, i) {
+    return { id: 'rv-' + r.id, ico: 'play', open: !i, title: `Swing review: ${r.club ? plClub(r.club) : r.title || C.fmtDate(r.date, { short: true })}`, say: `${r.club ? C.fmtDate(r.date, { short: true }) + ': ' : ''}${reviewTeaser(r).toLowerCase()}`, html: () => reviewCard(r) };
+  }
   function reviewCard(r) {
     const i = Math.max(0, Math.min((ui.rvFrame[r.id] || 0), r.frames.length - 1));
     const sess = r.session_id ? getSession(r.session_id) : null;
     const meta = [r.id === 'example' ? '' : longDate(r.date), SR && SR.VIEWS[r.view], sess ? `from the ${C.shortDevice(sess.device)} session` : ''].filter(Boolean).join(' · ');
     const good = (r.good || []).filter(Boolean), fixes = (r.fixes || []).filter((x) => x && x.text);
-    return `<article class="card rv" data-review="${esc(r.id)}">
+    return `<article class="rv" data-review="${esc(r.id)}">
       ${r.id === 'example' ? '<span class="rv-example">Example: a drawing, not a real swing</span>' : ''}
       <div class="cc-head">${r.club ? clubBadge(r.club, false, true) : `<span class="head-ico">${icon('play')}</span>`}<span class="cc-titles"><span class="cc-name">${esc(r.title || (r.club ? C.clubName(r.club, data.clubs) : 'Swing review'))}</span>${meta ? `<span class="cc-full">${esc(meta)}</span>` : ''}</span></div>
       ${r.summary ? `<p class="rv-sum">${esc(r.summary)}</p>` : ''}
@@ -4540,10 +4663,8 @@
     EXAMPLES[playerId] = ex;
     return ex;
   }
-  function filmGuide(open) {
-    return `<details class="card rv-film"${open ? ' open' : ''}><summary><span class="head-ico">${icon('play')}</span><span>How to film your swing</span></summary>
-      <div class="rv-film-body">
-        <p class="note">Two camera spots show the most. Tap the pictures to see where the phone goes and what to get in the picture.</p>
+  function filmGuide() {
+    return `<p class="note">Two camera spots show the most. Tap the pictures to see where the phone goes and what to get in the picture.</p>
         ${artHtml(FILM_ART, 'film', 'How to film your swing')}
         <ul class="rv-tips">
           <li><strong>Face-on:</strong> straight in front of you, across the ball, pointing at your belt buckle.</li>
@@ -4551,27 +4672,24 @@
           <li>About 10 feet away, at hip height, and level, not tilted. Use a stand or lean the phone on your bag.</li>
           <li>Get your whole body, the ball, and the club at the top of your swing in the picture, with a little room above it. Don’t zoom; move the phone instead.</li>
           <li>Use slow motion if your phone has it, in good light. Film 3 to 5 swings with one club, then open the video here to step through it. For a review, ${sendTo('video')} with the date and the club.</li>
-        </ul>
-      </div></details>`;
+        </ul>`;
   }
   // Notes on his swing kept in the data file (swing_notes: { date, source, note }), newest first.
+  function swingNotes() { return (data.swingNotes || []).slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))); }
+  function swingNoteDay(d) { const m = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(d || ''); return !m ? '' : m[3] ? C.fmtDate(d) : `${MONTHS[+m[2] - 1]} ${m[1]}`; }
   function swingNotesHtml() {
-    const list = (data.swingNotes || []).slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
-    if (!list.length) return '';
-    const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const when = (d) => { const m = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(d || ''); return !m ? '' : m[3] ? C.fmtDate(d) : `${MON[+m[2] - 1]} ${m[1]}`; };
-    return `<div class="card"><div class="card-head"><span class="head-ico">${icon('coach')}</span><h3 class="card-title">Swing notes</h3></div>
-      <ul class="sw-notes">${list.map((x) => `<li><span>${esc(x.note)}${x.source || x.date ? `<span class="muted"> (${esc([when(x.date), x.source].filter(Boolean).join(', '))})</span>` : ''}</span></li>`).join('')}</ul></div>`;
+    return `<ul class="sw-notes">${swingNotes().map((x) => `<li><span>${esc(x.note)}${x.source || x.date ? `<span class="muted"> (${esc([swingNoteDay(x.date), x.source].filter(Boolean).join(', '))})</span>` : ''}</span></li>`).join('')}</ul>`;
   }
   function swingView() {
-    const list = data.reviews || [], mine = ltCard() + fvCard();
+    const list = data.reviews || [], notes = swingNotes(), ex = list.length ? null : exampleReview(), day = notes.length ? notes[0].date || '' : '', newest = day.length > 7 ? C.fmtDate(day, { short: true }) : swingNoteDay(day);
     fvLoad(); // (his kept swings come in when they've been read)
-    if (list.length) return mine + swingNotesHtml() + list.map(reviewCard).join('') + filmGuide(false);
-    const ex = exampleReview();
-    return `${mine}${swingNotesHtml()}<div class="card"><div class="card-head"><span class="head-ico">${icon('play')}</span><h3 class="card-title">No swing reviews yet</h3></div>
-        <p class="note">Film a few swings and ${sendTo('video')}. Claude pulls out the key frames (setup, top, impact and finish), draws on them to show what’s happening, and adds the fixes and drills here.</p></div>
-      ${filmGuide(true)}
-      ${ex ? reviewCard(ex) : ''}`;
+    return ltCard() + fvCard() + foldsHtml([
+      ...list.map(reviewPart),
+      notes.length && { id: 'sw-notes', ico: 'coach', title: 'Swing notes', say: plural(notes.length, 'note') + (newest ? `, the last ${newest}` : ''), html: swingNotesHtml },
+      { id: 'film', ico: 'camera', title: 'How to film your swing', say: 'Where the phone goes', html: filmGuide },
+      !list.length && { id: 'rv-none', ico: 'play', title: 'Swing reviews', say: ex ? 'None yet. See an example' : 'None yet', html: () => `<p class="note">Film a few swings and ${sendTo('video')}. Claude pulls out the key frames (setup, top, impact and finish), draws on them to show what’s happening, and adds the fixes and drills here.</p>
+        ${ex ? reviewCard(ex) : ''}` }
+    ].filter(Boolean), 3);
   }
   // ----- Practice: swing videos -----
   // He opens one from his phone, steps through it a frame at a time, marks its moments (which times
@@ -6362,24 +6480,19 @@
     ltDrop(me.ring.map((e) => e.c).concat(me.pool, me.px));
   }
 
-  function focusCard(f, i, openFirst) {
-    const call = f.callout ? C.sessionCallout(f.callout, data.sessions) : null;
-    const drills = f.drills.map((d, di) => `<div class="drill" id="drill-${esc(f.id)}-${di}">
+  function tipPart(f, i) {
+    return { id: 'tip-' + f.id, num: i + 1, title: fillText(f.title), say: plural(f.drills.length, 'drill'), html: () => {
+      const call = f.callout ? C.sessionCallout(f.callout, data.sessions) : null;
+      return `<p class="why"><strong>Why it matters:</strong> ${esc(fillText(f.why))}</p>
+        ${call ? `<div class="callout"><p class="ctitle">${esc(call.title)}</p><p>${esc(call.text)}</p></div>` : ''}
+        ${f.drills.map((d, di) => `<div class="drill" id="drill-${esc(f.id)}-${di}">
         <h4>${esc(fillText(d.name))}</h4>
         ${artHtml(d.art, f.id + ':' + di, fillText(d.name))}
         <ol>${d.steps.map((s) => `<li>${esc(fillText(s))}</li>`).join('')}</ol>
         <p class="reps"><strong>Reps:</strong> ${esc(fillText(d.reps))}</p>
         ${drillVideo(d)}
-      </div>`).join('');
-    const open = ui.openTip ? f.id === ui.openTip : !!openFirst && i === 0;
-    return `<details class="card focus" data-focus="${esc(f.id)}"${open ? ' open' : ''}>
-      <summary><span class="fnum" aria-hidden="true">${i + 1}</span><h3 class="focus-h">${esc(fillText(f.title))}</h3></summary>
-      <div class="focus-body">
-        <p class="why"><strong>Why it matters:</strong> ${esc(fillText(f.why))}</p>
-        ${call ? `<div class="callout"><p class="ctitle">${esc(call.title)}</p><p>${esc(call.text)}</p></div>` : ''}
-        ${drills}
-      </div>
-    </details>`;
+      </div>`).join('')}`;
+    } };
   }
 
   // ----- Game: play a real course with your own shots -----
@@ -6609,9 +6722,8 @@
     const set = gmSettings(st, pools), course = gmCourse(set.course), clubs = GM.clubList(pools).map((p) => p.club);
     // Clubs that play the yardage chart (all of them, for M2 until his next range session).
     const charted = clubs.filter((c) => pools[c].chart), allChart = clubs.length > 0 && charted.length === clubs.length;
-    const plays = allChart ? 'Each club plays its yardage chart numbers' : charted.length ? 'Each club plays your real shots, or your yardage chart’s numbers' : 'Each club plays your real shots';
     const live = set.mode === 'live' || !clubs.length, mode = live ? 'live' : set.mode, lefty = set.hand === 'L';
-    const t = round ? GM.totals(round) : null, next = round ? round.cards.find((c) => !c.done) : null;
+    const t = round ? GM.totals(round) : null, next = round ? round.cards.find((c) => !c.done) : null, past = (st.history || []).find((r) => r && C.isNum(r.strokes));
     const tgs = tgState(), tm = tgMatch(tgs), tgGoing = tm && !tm.over ? tgGoingHtml(tm) : '';
     const going = round && next ? `<div class="card">
         <div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title">Round in progress</h3></div>
@@ -6623,33 +6735,37 @@
         <div class="gm-hero"><div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title">${esc(course.name)}</h3></div>
         ${COURSES.list.length > 1 ? `<div class="chips gm-courses" role="group" aria-label="Course">${COURSES.list.map((c) => gmChip('course', c.id, esc(c.name), set.course)).join('')}</div>` : ''}
         <p class="note">${esc(course.place)} · par ${COURSES.par(course)}. ${esc(course.blurb)}</p></div>
-        <ul class="gm-how">
+        ${moreHtml('gm-how', 'How it works', `<ul class="gm-how">
           ${allChart ? '' : `<li>Every shot flies like your real range shots with that club${C.recentSessions(data.sessions).length < data.sessions.filter((s) => shotCount(s)).length ? `, from about your last ${C.RECENT_SHOTS}` : ''}: its distance, its height and your usual shape.${C.recentSessions(data.sessions).length < data.sessions.filter((s) => shotCount(s)).length ? ` A club with fewer than ${GM.RECENT_SOLID} solid shots among them plays all its shots.` : ''} The number on each club is how far it usually goes, so a pure strike flies past it.</li>`}
+          ${clubs.length ? `<li>Your clubs here: ${esc(clubs.join(', '))}.</li>` : ''}
           ${charted.length ? `<li>${allChart ? 'Every club plays its numbers from your yardage chart' : `Clubs on your yardage chart (${esc(charted.join(', '))}) play its numbers`} until a range session from ${esc(C.fmtDate(data.yardageChart.date, { short: true }))} on has them. Your swing still sends them left or right, and a badly timed one is a mis-hit.</li>` : ''}
           <li><strong>Real swing:</strong> put your thumb on the ball, drag down for the backswing, then swipe up through the ball. A gold ring rises at the pace of a perfect tempo: 3 : 1, back to down.</li>
           <li>Quick from the top shuts the face, so it starts ${lefty ? 'right' : 'left'}; slow leaves it open, so it starts ${lefty ? 'left' : 'right'}. Swipe up and to the ${lefty ? 'left' : 'right'} for a draw, up and to the ${lefty ? 'right' : 'left'} for a fade.</li>
           <li>${s3On() ? 'You stand behind the ball. Drag the view sideways to turn, tap where you want to aim, or open the little map to pick a spot' : 'Tap the map to aim'}. The oval shows where most of your shots with that club finish.</li>
           <li>At the range? Choose <strong>From the range</strong> and play the hole with real balls${lvCan() ? ': the page reads each shot off your launch monitor’s screen by itself, with this phone’s camera or on a Mac, or you type it in' : ': type in each shot from the screen'}.</li>
-        </ul>
+          <li>The most a hole can cost is double par. Pars and yardages come from the course scorecard, and the holes from OpenStreetMap’s map of the course: its fairways, greens, tee boxes and bunkers, ${esc(course.water)} and the boundary. The trees are placed between the holes.</li>
+        </ul>`)}
         <div class="field"><span class="label" id="gmTeeL">Tees</span><div class="chips" role="group" aria-labelledby="gmTeeL">${course.tees.map((x) => gmChip('tee', x.id, `${esc(x.name)} · ${x.yds.toLocaleString('en-US')} yds`, set.tee)).join('')}</div></div>
         <div class="field"><span class="label" id="gmHolesL">Holes</span><div class="chips" role="group" aria-labelledby="gmHolesL">${[['all', 'All 18'], ['front', 'Front 9'], ['back', 'Back 9'], ['one', 'One hole']].map(([v, l]) => gmChip('holes', v, l, set.holes)).join('')}</div>
           ${set.holes === 'one' ? `<div class="chips gm-holes" role="group" aria-label="Which hole">${course.holes.map((h) => gmChip('one', h.n, String(h.n), set.one)).join('')}</div>
           <p class="hint">Hole ${+set.one}: par ${course.holes[+set.one - 1].par}, ${course.holes[+set.one - 1].yds[set.tee] || '–'} yds. ${esc(course.holes[+set.one - 1].note)}</p>` : ''}</div>
         <div class="field"><span class="label" id="gmModeL">Shots</span><div class="chips" role="group" aria-labelledby="gmModeL">${GM_MODES.filter(([v]) => clubs.length || v === 'live').map(([v, l]) => gmChip('mode', v, l, mode)).join('')}</div>
           <p class="hint">${live ? 'After each shot at the range, type in its carry and offline from the screen, and it plays on the hole. You can switch during a round.'
-            : mode === 'meter' ? `Three taps: start the swing, set the power, then tap on the green line. Early pulls it ${lefty ? 'right' : 'left'}, late pushes it ${lefty ? 'left' : 'right'}. ${plays}: ${esc(clubs.join(', '))}.`
-            : `A swing like a real one: your tempo sets the clubface and the way you swipe sets the path, so you see what starts a ball left or right and what curves it. ${plays}${charted.length ? '' : ', with your usual shape'}: ${esc(clubs.join(', '))}.`}</p></div>
+            : mode === 'meter' ? `Three taps: start the swing, set the power, then tap on the green line. Early pulls it ${lefty ? 'right' : 'left'}, late pushes it ${lefty ? 'left' : 'right'}.`
+            : 'Drag back, then swipe up through the ball. Your tempo sets the clubface, and your swipe the path.'}</p></div>
         ${live ? '' : `<label class="gm-check"><input type="checkbox" data-change="gm-easy"${set.easy ? ' checked' : ''}> Easy: more room for error</label>
         <label class="gm-check"><input type="checkbox" data-change="gm-hand"${lefty ? ' checked' : ''}> I play left-handed</label>`}
         ${s3Can() ? `<label class="gm-check"><input type="checkbox" data-change="gm-simple"${s3Simple() ? ' checked' : ''}> Simple graphics: for a phone that’s slow or gets hot</label>
         ${s3Simple() === 'closed' ? '<p class="hint">The 3D course was too much for this phone last time and closed the page, so the holes are drawn simply here. Untick the box to try 3D again.</p>' : ''}` : ''}
         <div class="row-actions"><button class="btn block primary" data-action="gm-start">${icon('flag')}<span>Tee off</span></button></div>
-        <p class="gm-src">Pars and yardages come from the course scorecard, and the holes from OpenStreetMap’s map of the course: its fairways, greens, tee boxes and bunkers, ${esc(course.water)} and the boundary. The trees are placed between the holes. The most a hole can cost is double par.</p>
         ${GM_MAP_CREDIT}
       </div>
-      <div id="tgBox">${tgSetupHtml(tgs, set, course)}</div>
-      <div id="gpBox">${gpHtml(set, course, pools)}</div>
-      ${gmHistoryHtml(st, course, round)}`;
+      ${foldsHtml([
+        { id: 'together', ico: 'people', title: 'Play together', say: 'One phone, a hole each', html: () => `<div id="tgBox">${tgSetupHtml(tgState(), set, course)}</div>` },
+        clubs.length && { id: 'plan', ico: 'target', title: 'Plan a tee shot', say: 'Your real shots, on any hole', html: () => `<div id="gpBox">${gpHtml(set, course, pools)}</div>`, draw: gpMount },
+        past && { id: 'gm-past', ico: 'calendar', title: 'Your rounds', say: `Last one ${past.strokes} (${GM.toParText(past.toPar)}), ${C.fmtDate(past.date, { short: true })}`, html: () => gmHistoryHtml(st, course, round) }
+      ].filter(Boolean), 3)}
+      ${past ? '' : gmHistoryHtml(st, course, round)}`;
   }
   function gmHistoryHtml(st, course, round) {
     const hist = (st.history || []).filter((r) => r && C.isNum(r.strokes));
@@ -6663,9 +6779,9 @@
     const MODE_WORDS = { swing: 'real swing', meter: 'swing meter', live: 'from the range' };
     const modesText = (r) => { const m = Array.isArray(r.modes) && r.modes.length ? r.modes : [r.mode]; return m.length === 1 && m[0] === 'swing' ? '' : ' · ' + m.map((x) => MODE_WORDS[x] || x).join(' and '); };
     const withText = (r) => { const w = Array.isArray(r.with) ? r.with.filter((x) => typeof x === 'string' && x) : []; return w.length ? ' · with ' + andList(w) : ''; };
-    return `<h2>Your rounds</h2><div class="card"><ul class="plain gm-rounds">${hist.slice(0, 8).map((r) => `<li><span>${esc(C.fmtDate(r.date, { short: true }))} · ${esc(known(r) ? known(r).name : 'Another course')} · ${esc(r.label || plural(r.holes, 'hole'))} · ${esc(known(r) ? gmTeeName(known(r), r.tee) : cap(String(r.tee || '')))}${esc(modesText(r))}${esc(withText(r))}</span>
+    return `<ul class="plain gm-rounds">${hist.slice(0, 8).map((r) => `<li><span>${esc(C.fmtDate(r.date, { short: true }))} · ${esc(known(r) ? known(r).name : 'Another course')} · ${esc(r.label || plural(r.holes, 'hole'))} · ${esc(known(r) ? gmTeeName(known(r), r.tee) : cap(String(r.tee || '')))}${esc(modesText(r))}${esc(withText(r))}</span>
       <span class="sc">${r.strokes} (${GM.toParText(r.toPar)})</span></li>`).join('')}</ul>
-      ${bestTees.length ? `<p class="hint">Best 18 holes at ${esc(course.name)}: ${bestTees.map((id) => { const b = best[id]; return `${id ? esc(gmTeeName(course, id)) + ' tees ' : ''}${b.strokes} (${GM.toParText(b.toPar)}) on ${esc(C.fmtDate(b.date, { short: true }))}`; }).join('; ')}.</p>` : ''}${erase}</div>`;
+      ${bestTees.length ? `<p class="hint">Best 18 holes at ${esc(course.name)}: ${bestTees.map((id) => { const b = best[id]; return `${id ? esc(gmTeeName(course, id)) + ' tees ' : ''}${b.strokes} (${GM.toParText(b.toPar)}) on ${esc(C.fmtDate(b.date, { short: true }))}`; }).join('; ')}.</p>` : ''}${erase}`;
   }
   // ----- The hole planner: his real shots with a club, laid on a hole from its tee -----
   // A hole of the course and tees chosen above, a club, and every shot the game plays with it
@@ -6674,7 +6790,7 @@
   // flown its own carry and left-right, then rolled out over the real ground. The counts say
   // where they finish. The aim starts down
   // the middle (the hole's line of play) and is his to move, with a tap on the map or the
-  // buttons; the page never suggests one. ui.plan: { open, hole, club, off }. gp: the hole and
+  // buttons; the page never suggests one. ui.plan: { hole, club, off }. gp: the hole and
   // its map, drawn once: the camera is the hole's, from the tee out past his longest shot with
   // any club, so the map stays still while he tries clubs and aims; and the plans so far.
   let gp = null;
@@ -6700,13 +6816,8 @@
   function gpHtml(set, course, pools) {
     const list = GM.clubList(pools);
     if (!list.length) return '';
-    if (!ui.plan.open) {
-      return `<h2>Plan a tee shot</h2><div class="card gp">
-        <p class="note">Lay your real shots with a club on any hole at ${esc(course.name)} and see where they finish: in the fairway, the rough, the sand, the water or the trees.</p>
-        <div class="row-actions"><button type="button" class="btn" data-action="gp-open">${icon('target')}<span>Plan a tee shot</span></button></div></div>`;
-    }
     const n = gpHoleOf(course), def = course.holes.find((h) => h.n === n), club = gpClubOf(pools, course, n, set.tee), air = gpAir(course);
-    return `<h2>Plan a tee shot</h2><div class="card gp">
+    return `<div class="gp">
       <p class="note">Your shots with a club hit from the ${esc(gmTeeName(course, set.tee))} tees at ${esc(course.name)} (the course and tees above): every one the game plays, flown and rolled out over the hole just as the game plays it.</p>
       <div class="field"><span class="label" id="gpHoleL">Hole</span><div class="chips gm-holes" role="group" aria-labelledby="gpHoleL">${course.holes.map((h) => gpChip('gp-hole', h.n, String(h.n), n)).join('')}</div>
         <p class="hint">Hole ${n}: par ${def.par}, ${def.yds[set.tee] || '–'} yds. ${esc(def.note)}</p></div>
@@ -10065,8 +10176,7 @@
         <span class="bk-step"><button type="button" class="bk-sb" data-action="tg-str" data-v="${esc(id)}" data-d="-1" aria-label="${esc(nm)}’s strokes: one fewer"${strokes[k] > 0 ? '' : ' disabled'}>−</button>
         <output aria-label="${esc(nm)}’s strokes">${strokes[k]}</output><button type="button" class="bk-sb" data-action="tg-str" data-v="${esc(id)}" data-d="1" aria-label="${esc(nm)}’s strokes: one more"${strokes[k] < most ? '' : ' disabled'}>+</button></span></li>`;
     }).join('');
-    return `<h2>Play together</h2>
-      <div class="card tg-setup">
+    return `<div class="tg-setup">
         <p class="note">Pass the phone: each player plays a hole with their own clubs, then hands it on. Everyone plays the course, tees and holes above, with the same pins.</p>
         <div class="field"><span class="label" id="tgWhoL">Who’s playing</span>
           <div class="chips" role="group" aria-labelledby="tgWhoL">${chips}</div>
@@ -10314,15 +10424,18 @@
       if (s) { renderSessionDetail(el, s); return; }
       ui.sessionId = null;
     }
+    const all = ui.allSessions || data.sessions.length <= SES_SHOWN + 2;
     el.innerHTML = `
       <div class="row-between"><h2>Sessions</h2>${ui.newSession ? '' : '<button class="btn small ghost" data-action="new-session">+ New session</button>'}</div>
       ${PHOTO ? `<button class="setting-row pic-start" data-action="${pic ? 'pic-back' : 'pic-pick'}"><span class="head-ico">${icon('camera')}</span><span class="set-text"><span class="set-title">${pic ? 'Back to your photos' : 'Add shots from photos'}</span><span class="set-desc">${pic ? (pic.busy ? 'Still reading them' : 'Their shots aren’t saved yet') : 'Of Toptracer’s All shots list, read on this device'}</span></span>${icon('chevron', 'chev')}</button>` : ''}
       ${lvSaveHtml()}
       <button class="setting-row data-link" data-action="open-data"><span class="head-ico">${icon('data')}</span><span class="set-text"><span class="set-title">Data &amp; backup</span><span class="set-desc">Player, baseline, GitHub key and backups</span></span>${icon('chevron', 'chev')}</button>
       ${ui.newSession ? newSessionForm() : ''}
-      ${data.sessions.length ? `<div class="session-list">${data.sessions.slice().reverse().map(sessionCard).join('')}</div>` : emptyState('sessions')}
+      ${data.sessions.length ? `<div class="session-list">${(all ? data.sessions : data.sessions.slice(-SES_SHOWN)).slice().reverse().map(sessionCard).join('')}</div>
+        ${all ? '' : `<div class="row-actions"><button type="button" class="btn ghost block" data-action="all-sessions">Show all ${data.sessions.length} sessions</button></div>`}` : emptyState('sessions')}
     `;
   }
+  const SES_SHOWN = 8;
   function sessionCard(s) {
     const n = shotCount(s);
     const clubs = C.sortClubs(Object.keys(C.clubData([s])));
@@ -11856,7 +11969,7 @@
   function wyOpen() {
     hmSaw('wind');
     Object.assign(ui.book, { yards: true, open: null, fam: null, setup: false });
-    if (ui.tab !== 'rounds') { ui.tab = 'rounds'; ui.openTip = null; hideTip(); render(); } else renderRounds();
+    if (ui.tab !== 'rounds') { ui.tab = 'rounds'; hideTip(); render(); } else renderRounds();
     const t = $('#view-rounds');
     if (t && (t.getBoundingClientRect().top < 0 || bkCur(bkState()))) bkScroll();
     // the others' files, when this phone hasn't loaded them since the page opened
@@ -13022,7 +13135,7 @@
         if (ui.sessionId) { actions['close-session'](); return; }
         ui.sessionsView = 'list'; ui.newSession = false;
       }
-      ui.tab = b.dataset.tab; ui.openTip = null; hideTip(); render();
+      ui.tab = b.dataset.tab; hideTip(); render();
       // Back to a round in progress: straight to the hole, as when it started (once its course is in).
       if (ui.tab === 'game' && gm) { gmScrollTop(); return; }
       window.scrollTo(0, 0);
@@ -13033,7 +13146,7 @@
     'hm-last'(b) { ui.scope = b.dataset.id; actions.tab({ dataset: { tab: 'stats' } }); },
     // the range plan, or the one he's in the middle of; Practice's Range page when there's nothing to build one from
     'hm-range'() {
-      Object.assign(ui, { tab: 'tips', practiceView: 'range', openTip: null });
+      Object.assign(ui, { tab: 'tips', practiceView: 'range' });
       hideTip(); savePractice();
       const st = PLAN ? plState() : null;
       Object.assign(ui.trip, { open: !!st && (!!st.now || plBuild(st, practiceClubs()).blocks.length > 0), done: null, ending: false, clubs: false });
@@ -13050,21 +13163,21 @@
     },
     'hm-course'() {
       const going = !!BK && !!bkGoing(bkState());
-      ui.tab = 'rounds'; ui.openTip = null; hideTip();
+      ui.tab = 'rounds'; hideTip();
       if (going) Object.assign(ui.book, { home: false, open: null, as: null, fam: null, from: null, yards: false });
       render();
       if (going) bkScroll(); else window.scrollTo(0, 0);
     },
     'hm-home'() { practiceOn(SG ? 'short' : 'swing'); actions.tab({ dataset: { tab: 'tips' } }); },
     'hm-try'(b) {
-      const id = b.dataset.id, at = (tab, sel) => { actions.tab({ dataset: { tab } }); const e = $(sel); if (e) e.scrollIntoView({ block: 'start' }); };
+      const id = b.dataset.id, tab = (t) => actions.tab({ dataset: { tab: t } }), at = (t, sel) => { tab(t); const e = $(sel); if (e) e.scrollIntoView({ block: 'start' }); };
       if (id === 'putt' || id === 'chip') actions['sg-open']({ dataset: { test: id } });
       else if (id === 'tracker') { practiceOn('swing'); at('tips', '#ltCard'); }
       else if (id === 'wind') wyOpen();
-      else if (id === 'game') actions.tab({ dataset: { tab: 'game' } });
+      else if (id === 'game') tab('game');
       else if (id === 'video') { practiceOn('swing'); at('tips', '#fvCard'); }
-      else if (id === 'combine') { practiceOn('range'); at('tips', '#combineCard'); }
-      else if (id === 'year') at('progress', '#yearSection');
+      else if (id === 'combine') { practiceOn('range'); tab('tips'); foldTo('combine'); }
+      else if (id === 'year') { tab('progress'); foldTo('year'); }
     },
     // the pinned goal: all of them, on Home (with the box for the next one when they're all done)
     'goals-go'() {
@@ -13322,8 +13435,8 @@
     },
     'bk-open'(b) { Object.assign(ui.book, { open: b.dataset.id, fam: null, from: null }); renderRounds(); window.scrollTo(0, 0); },
     // the practice log's calendar: a range day opens that session in Stats, a round its card in Rounds
-    'prog-day'(b) { ui.scope = b.dataset.id; ui.tab = 'stats'; ui.openTip = null; hideTip(); render(); window.scrollTo(0, 0); },
-    'prog-round'(b) { Object.assign(ui.book, { open: b.dataset.id, fam: null, from: null, home: false, yards: false }); ui.tab = 'rounds'; ui.openTip = null; hideTip(); render(); window.scrollTo(0, 0); },
+    'prog-day'(b) { ui.scope = b.dataset.id; ui.tab = 'stats'; hideTip(); render(); window.scrollTo(0, 0); },
+    'prog-round'(b) { Object.assign(ui.book, { open: b.dataset.id, fam: null, from: null, home: false, yards: false }); ui.tab = 'rounds'; hideTip(); render(); window.scrollTo(0, 0); },
     'bk-back'() { ui.book.open = null; renderRounds(); if (bkCur(bkState()) && !ui.book.fam) bkScroll(); else window.scrollTo(0, 0); },
     'bk-edit'(b) {
       const s = bkState(), r = bkRound(s, b.dataset.id);
@@ -13385,8 +13498,18 @@
     'disp-club'(b) { ui.dispClub = b.dataset.club; renderDispCard(); },
     'shape-club'(b) { ui.shapeClub = b.dataset.club; renderShapeCard(); },
     // his recent sessions pooled, with the card he was looking at brought back into view
-    'shape-recent'() { ui.scope = 'all'; renderStats(); const c = $('#shapeCard'); if (c) c.scrollIntoView({ block: 'start' }); },
+    'shape-recent'() { ui.scope = 'all'; renderStats(); foldTo('shape'); },
     'stat-club'(b) { ui.statClub = b.dataset.club; renderClubCard(); },
+    // A part of the page, opened or closed (here rather than by the browser, so it's drawn as it opens).
+    // One opened low on the screen comes up, so what's in it shows; one closed from its heading, which
+    // stays at the top of the screen while he's in it, goes back to its row.
+    fold(b, e) {
+      e.preventDefault();
+      const d = b.parentElement, open = !d.open;
+      foldSet(b.dataset.id, open);
+      const r = d.getBoundingClientRect(), H = window.innerHeight;
+      if (open ? r.top > H * 0.35 && r.bottom > H - 90 : r.top < 0) d.scrollIntoView({ block: 'start', behavior: open && !REDUCED ? 'smooth' : 'auto' });
+    },
     // The replay updates in place, so a shot that's playing keeps playing.
     'rp-play'() { rpToggle(); },
     'rp-step'(b) {
@@ -13440,7 +13563,6 @@
       renderGame();
     },
     'gm-start'() { gmStartRound(); },
-    'gp-open'() { ui.plan.open = true; gpRefresh(); },
     'gp-hole'(b) { Object.assign(ui.plan, { hole: +b.dataset.v, club: null, off: 0 }); gpRefresh(); },
     'gp-club'(b) { ui.plan.club = b.dataset.v; gpRefresh(); },
     'gp-aim'(b) {
@@ -13592,7 +13714,7 @@
     'lv-first'() { const rd = lv && lv.first; if (!rd || !gm || gm.busy || gm.phase !== 'aim') return; lv.first = null; lvPlay(rd); },
     'lv-save-go'() {
       const d = lvShots().filter((x) => !x.out).map((x) => x.date).sort().pop();
-      Object.assign(ui, { tab: 'sessions', sessionsView: 'list', sessionId: null, newSession: false, lvDay: d || null, openTip: null });
+      Object.assign(ui, { tab: 'sessions', sessionsView: 'list', sessionId: null, newSession: false, lvDay: d || null });
       hideTip();
       render();
       const el = $('#lvSave');
@@ -13727,8 +13849,9 @@
       gmDraw();
     },
     'focus-club'(b) {
-      ui.statClub = b.dataset.club; renderClubCard();
-      const sec = $('#clubSection'); if (sec) sec.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' });
+      ui.statClub = b.dataset.club;
+      if (foldIs('clubs')) renderClubCard();
+      foldTo('clubs', true);
     },
     'goals-edit'() { ui.goalsEdit = true; renderGoals(); const t = $('#goalText'); if (t) t.focus(); },
     'goals-close'() { ui.goalsEdit = false; renderGoals(); },
@@ -13767,7 +13890,7 @@
     },
     'practice-club'(b) {
       ui.practiceClub = b.dataset.club; ui.check = {}; savePractice(true); renderTips();
-      const card = $('#practiceCard'); if (card) card.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' });
+      foldTo('club', true);
     },
     'check-dir'(b) {
       // Update in place so typed numbers stay put.
@@ -13847,7 +13970,7 @@
     'goal-idea'(b) { const t = $('#goalText'); if (t) { t.value = b.dataset.text; $('#goalHint').innerHTML = goalHint(t.value); } },
     'goal-remove'(b) { removeGoal(b.dataset.id); },
     'practice-view'(b) {
-      ui.practiceView = b.dataset.view; ui.openTip = null; hideTip(); savePractice(); renderTips();
+      ui.practiceView = b.dataset.view; hideTip(); savePractice(); renderTips();
       const hero = $('#view-tips .hero');
       if (hero && hero.getBoundingClientRect().top < 0) hero.scrollIntoView({ block: 'start' });
     },
@@ -14003,9 +14126,9 @@
       $$('[data-action="rv-marks"]').forEach((x) => { x.setAttribute('aria-pressed', String(ui.rvMarks)); x.textContent = ui.rvMarks ? 'Hide the lines' : 'Show the lines'; });
     },
     'goto-tip'(b) {
-      ui.tab = 'tips'; ui.openTip = b.dataset.goto; hideTip(); practiceOn('drills'); render();
-      const m = /^([\w-]+):(\d+)$/.exec(b.dataset.drill || '');
-      const d = (m && document.getElementById(`drill-${m[1]}-${m[2]}`)) || (/^[\w-]+$/.test(b.dataset.goto || '') && $(`details[data-focus="${b.dataset.goto}"]`));
+      ui.tab = 'tips'; hideTip(); practiceOn('drills'); render();
+      const m = /^([\w-]+):(\d+)$/.exec(b.dataset.drill || ''), part = /^[\w-]+$/.test(b.dataset.goto || '') ? foldSet('tip-' + b.dataset.goto, true) : null;
+      const d = (m && document.getElementById(`drill-${m[1]}-${m[2]}`)) || part;
       if (d) d.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0);
     },
     'prog-club'(b) { ui.progClub = b.dataset.club; renderProgress(); },
@@ -14166,6 +14289,7 @@
     'pic-save'() { picSave(); },
     'open-data'() { ui.sessionsView = 'data'; ui.sessionId = null; renderSessions(); window.scrollTo(0, 0); },
     'close-data'() { ui.sessionsView = 'list'; renderSessions(); window.scrollTo(0, 0); },
+    'all-sessions'() { ui.allSessions = true; renderSessions(); },
     'new-session'() { ui.newSession = true; renderSessions(); const d = $('#nsDate'); if (d) d.focus(); },
     'cancel-new-session'() { ui.newSession = false; renderSessions(); },
     'create-session'() { createSession(); },
@@ -14601,7 +14725,7 @@
     const open = sid && getSession(sid) ? sid : null;
     if (tab === ui.tab && (tab !== 'sessions' || open === ui.sessionId)) return;
     const spot = focusSpot(document.activeElement);
-    ui.tab = tab; ui.openTip = null; hideTip();
+    ui.tab = tab; hideTip();
     if (tab === 'sessions') Object.assign(ui, { sessionsView: 'list', sessionId: open, editNotes: false, addMode: null });
     render();
     keepFocus(spot);

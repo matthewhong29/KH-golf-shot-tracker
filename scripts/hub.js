@@ -1,4 +1,4 @@
-// A pretend GitHub for the browser checks (photo-check.js, cards-check.js, short-check.js, home-check.js, live-check.js): the
+// A pretend GitHub for the browser checks (photo-check.js, cards-check.js, short-check.js, home-check.js, live-check.js, fold-check.js): the
 // players' data files as they are here, their versions, what was saved, and a switch for each way a save can fail.
 'use strict';
 const fs = require('fs');

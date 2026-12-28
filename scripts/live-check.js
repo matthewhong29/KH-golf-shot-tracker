@@ -338,6 +338,7 @@ const CHECKS = {
   'a game together': async (browser) => {
     const g = await open(browser, { step: true, last: { one: 3 } });
     const pressed = (who) => g.p.evaluate((v) => document.querySelector(`[data-action="tg-who"][data-v="${v}"]`).getAttribute('aria-pressed') === 'true', who);
+    await g.click('#fold-together:not([open])>summary');
     await g.p.waitForFunction(() => { const b = document.querySelector('[data-action="tg-who"][data-v="matthew"]'); return b && !b.disabled; });
     for (const who of ['dad', 'matthew', 'brother']) if ((await pressed(who)) === (who === 'brother')) await g.act('tg-who', `[data-v="${who}"]`);
     await g.act('tg-start');

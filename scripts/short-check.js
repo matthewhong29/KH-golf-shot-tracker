@@ -51,8 +51,9 @@ const CHECKS = {
   async 'a putting test, start to finish'(b) {
     const h = hub(), p = await phone(b, h);
     ok((await all(p, '#view-tips .pv button')).join() === 'Range,Swing,Short game,Drills' && await p.locator('.sg').count() === 2, 'Practice has the section, with both tests in it', await all(p, '#view-tips .pv button'));
-    ok(await p.locator('#sg-putt details[open] .sg-how li').count() === 3 && await text(p, '#sgSync') === '', 'how to do it is open to start with, and there’s nothing to say about saving');
+    ok(await p.locator('#sg-putt details:not([open]) .sg-how li').count() === 3 && await text(p, '#sgSync') === '', 'how to do it is a tap away, and there’s nothing to say about saving');
     await p.click(A('sg-start', { test: 'putt' }));
+    ok(await p.locator('#sg-putt details[open] .sg-how li').count() === 3, 'and it’s open while he does his first');
     ok(await text(p, '#sg-putt .sg-sofar') === 'Nothing marked yet.' && await p.locator(A('sg-save', { test: 'putt' })).isDisabled() && await p.locator('#sg-putt .sg-row').count() === 7, 'seven spots, and nothing to save yet');
     ok(await p.evaluate(() => document.activeElement.id) === 'sg-putt-h', 'a screen reader starts from the test’s heading');
     await mark(p, 'putt', { 3: 5, 4: 4, 5: 2 });
@@ -246,7 +247,7 @@ const CHECKS = {
     ok(/^Reached: Hole 15 of 20 from 3 to 6 ft/.test(await pinned()), 'and the pinned line says so', await pinned());
     ok(await until(() => h.puts.filter((x) => /putting test/.test(x.message)).length === 2), 'both tests saved', h.puts);
     // from another page, the pinned goal opens Home, and its number there opens the test
-    await p.click('nav.tabs [data-tab="stats"]'); await p.click('#subTabs [data-tab="progress"]');
+    await p.click('nav.tabs [data-tab="stats"]'); await p.click('#subTabs [data-tab="progress"]'); await p.click('#fold-bests>summary');
     await until(async () => /Best putting, 3 to 6 ft/.test(await text(p, '#view-progress')));
     const tile = (await all(p, '#view-progress .kpi')).filter((t) => /Best putting/.test(t));
     ok(tile.length === 2 && /80%/.test(tile[0]) && /16 of 20, Dec 27, mat or carpet/.test(tile[0]) && /35%/.test(tile[1]), 'the personal bests list them', tile);

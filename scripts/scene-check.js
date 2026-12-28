@@ -52,7 +52,8 @@ async function open(name, o) {
   }, { pid, first: o.first || {}, can: o.can !== false, last: { course: o.course || 'harding-park', tee: 'white', holes: 'one', one: o.hole || 1, mode: o.mode || 'swing', v: 2 } });
   if (o.monitor) await pg.addInitScript(screen, { tiles: null, share: true, step: false, full: false });
   await pg.goto(`http://localhost:${PORT}/?player=${pid}#${o.tab === 'stats' ? 'numbers' : o.tab || 'game'}`, { waitUntil: 'load' });
-  await pg.waitForSelector(o.tab === 'stats' ? '#replay' : '[data-action="gm-start"]');
+  await pg.waitForSelector(o.tab === 'stats' ? '#fold-replay' : '[data-action="gm-start"]');
+  if (o.tab === 'stats') { await pg.evaluate(() => { const s = document.querySelector('#fold-replay:not([open])>summary'); if (s) s.click(); }); await pg.waitForSelector('#replay'); } // (a phone has it folded away at first)
   const me = { pg, errs };
   me.click = (q) => pg.evaluate((s) => { const e = document.querySelector(s); if (e) e.click(); return !!e; }, q);
   me.run = (frames, ms) => pg.evaluate(([n, ms]) => window.__step(ms, n), [frames, ms || 120]);   // (a film moves on at most 50 ms a frame)
@@ -62,7 +63,7 @@ async function open(name, o) {
   // The average colour of a patch of the picture (u, v: its middle, 0 to 1 across and down).
   me.patch = (u, v, r) => pg.evaluate(([u, v, r]) => { const c = document.querySelector('.gm-canvas'), n = Math.max(2, Math.round(c.width * r)), d = c.getContext('2d').getImageData(Math.round(c.width * u - n / 2), Math.round(c.height * v - n / 2), n, n).data, s = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) { s[0] += d[i]; s[1] += d[i + 1]; s[2] += d[i + 2]; } return s.map((x) => Math.round(x / (d.length / 4))); }, [u, v, r]);
   // the replay's card, and a patch of its picture (as `patch`)
-  me.rp = () => pg.evaluate(() => { const c = document.querySelector('#replay'), q = (s) => c.querySelector(s), v = q('[data-action="rp-view"][aria-pressed="true"]'); return { d3: c.classList.contains('d3'), wait: !q('.rp-wait').hidden, play: q('.rp-play').textContent, view: v ? v.textContent : '', views: [...c.querySelectorAll('[data-action="rp-view"]')].map((e) => e.textContent).join(), what: q('.rp-what .t').textContent, note: q('.note').textContent, label: q('.rp-canvas').getAttribute('aria-label') }; });
+  me.rp = () => pg.evaluate(() => { const c = document.querySelector('#replay'), q = (s) => c.querySelector(s), v = q('[data-action="rp-view"][aria-pressed="true"]'); return { d3: c.classList.contains('d3'), wait: !q('.rp-wait').hidden, play: q('.rp-play').textContent, view: v ? v.textContent : '', views: [...c.querySelectorAll('[data-action="rp-view"]')].map((e) => e.textContent).join(), what: q('.rp-what .t').textContent, note: q('.note') ? q('.note').textContent : '', label: q('.rp-canvas').getAttribute('aria-label') }; });
   me.rpPatch = (u, v, r) => pg.evaluate(([u, v, r]) => { const c = document.querySelector('.rp-canvas'), n = Math.max(2, Math.round(c.width * r)), d = c.getContext('2d').getImageData(Math.round(c.width * u - n / 2), Math.round(c.height * v - n / 2), n, n).data, s = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) { s[0] += d[i]; s[1] += d[i + 1]; s[2] += d[i + 2]; } return s.map((x) => Math.round(x / (d.length / 4))); }, [u, v, r]);
   me.rpSee = async () => { await pg.evaluate(() => document.querySelector('#replay .rp-stage').scrollIntoView({ block: 'center' })); await pg.waitForFunction(() => document.querySelector('#replay .rp-wait').hidden, null, { timeout: 60000, polling: 60 }); };
   me.shot = async (what) => { if (SHOTS) await pg.screenshot({ path: path.join(SHOTS, `${name}-${what}.png`), animations: 'disabled', timeout: 60000 }); };

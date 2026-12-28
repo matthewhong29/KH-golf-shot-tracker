@@ -102,6 +102,6 @@ section('Home');
     const news = H.news({ bests, solid: null, line: null, run: (C.bestRun([m]) || { n: 0 }).n }), num = C.sessionNumbers([m]);
     ok(num.solid && num.solid.n <= num.solid.of && num.best && news.length <= 2 && news.every((q) => q.lead && q.text && !/undefined|NaN|null/.test(q.lead + q.text)), `${p}: his last session’s numbers and news are whole`);
   });
-  ok(/C\.mainSession\(data\.sessions\)/.test((app.match(/function scopeInfo\(\) \{[\s\S]*?\n {2}\}/) || [''])[0]) && /N = C\.sessionNumbers\(sc\.sessions\)/.test((app.match(/function sessionSummary\([\s\S]*?\n {2}\}/) || [''])[0]),
+  ok(/C\.mainSession\(data\.sessions\)/.test((app.match(/function scopeInfo\(\) \{[\s\S]*?\n {2}\}/) || [''])[0]) && /N = C\.sessionNumbers\(sc\.sessions\)[\s\S]*sessionSummary\(sc, hl, work, N\)/.test((app.match(/function renderStats\([\s\S]*?\n {2}\}/) || [''])[0]),
     'Stats opens on the same session and shows the same numbers');
 }

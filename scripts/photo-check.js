@@ -223,9 +223,11 @@ const CHECKS = {
     const marks = s.shots.map((x) => (x.swing ? x.swing : x.target_yds ? 't' + x.target_yds : x.partial ? 'half' : '-') + (x.swing && !x.partial ? '!' : ''));
     ok(marks.join(' ') === '- - - - half half half t145 t145 t145 7:30 - 9:00 10:30 10:30', 'and every ball’s mark is its step’s', marks);
     ok((s.notes || []).some((n) => /range plan/.test(n)), 'with where they come from in the notes', s.notes);
-    // Practice now has the wedge swings and the combine
+    // Practice now has the wedge swings and the combine, on their rows and inside them
     await q.click('nav.tabs [data-tab="tips"]');
-    ok(await q.locator('.wm-cell:not(.full)').count() >= 3 && /\d+of 100|of 100/.test(await text(q, '.card.cb')), 'the wedge matrix and the combine fill in by themselves', await text(q, '.card.wm'));
+    const rows = [await text(q, '#fold-wedges .fold-say'), await text(q, '#fold-combine .fold-say')];
+    for (const id of ['wedges', 'combine']) await q.click(`#fold-${id}>summary`);
+    ok(/^3 of \d+ half swings filled in$/.test(rows[0]) && await q.locator('#fold-wedges .wm-cell:not(.full)').count() >= 3 && /of 100/.test(rows[1]) && /of 100/.test(await text(q, '#combineCard')), 'the wedge matrix and the combine fill in by themselves', rows);
     await q.close();
     await p.close();
   },

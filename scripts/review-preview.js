@@ -29,6 +29,8 @@ const PORT = 8900 + Math.floor(Math.random() * 90);
     await page.waitForTimeout(300);
     await page.evaluate(() => document.querySelector('[data-action="practice-view"][data-view="swing"]').click());
     await page.waitForTimeout(400);
+    await page.evaluate(() => document.querySelectorAll('#view-tips .fold:not([open])>summary').forEach((s) => s.click())); // (only the newest review is open to start with)
+    await page.waitForTimeout(200);
     const sel = `.rv-viewer[data-review="${reviewId}"]`;
     if (!(await page.$(sel))) throw new Error(`review "${reviewId}" isn't on ${player}'s Swing page (is it in the data file, with frames?)`);
     const n = await page.$$eval(`${sel} .rv-thumb`, (t) => t.length);

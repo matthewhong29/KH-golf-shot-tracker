@@ -112,8 +112,8 @@ section('Game: the hole planner (his real shots laid on a hole from its tee)');
   eq(wrong, 0, `every one of ${taps} taps near and past the tee, on every hole of both courses, aims to the side it was tapped`);
   // the page: the planner credits the map, and draws once the setup is up
   const app = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
-  ok(/class="card gp">[\s\S]*?\$\{GM_MAP_CREDIT\}/.test(app) && /gmSetupHtml\(st, pools, round\); gpMount\(\);/.test(app) && /gmResize\(\); gpResize\(\);/.test(app),
-    'the planner credits OpenStreetMap and USGS like every map, and draws once the setup page is up (and again on a resize)');
+  ok(/class="gp">[\s\S]*?\$\{GM_MAP_CREDIT\}/.test(app) && /gmSetupHtml\(st, pools, round\); gpMount\(\);/.test(app) && /id: 'plan',[^\n]*draw: gpMount \}/.test(app) && /gmResize\(\); gpResize\(\);/.test(app),
+    'the planner credits OpenStreetMap and USGS like every map, and draws once the setup page is up or he opens it (and again on a resize)');
   ok(/GM\.planShots\(H, pool, aim, null, \{ equip: data\.equipment \}\)/.test(app), 'the planner flies his shots with his own clubs’ lofts, as the game does');
 }
 

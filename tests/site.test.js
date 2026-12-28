@@ -218,7 +218,7 @@ ok(/if \(typeof j\.content !== 'string' \|\| !j\.content \|\| j\.encoding === 'n
 // drawn golfer with a pretend camera and checks the same thing from outside.)
 {
   const dir = path.join(root, 'vendor', 'mediapipe'), sha = (b) => require('crypto').createHash('sha256').update(b).digest('hex'), read = (f) => fs.readFileSync(path.join(dir, f));
-  const js = fs.readFileSync(path.join(root, 'js', 'tracker.js'), 'utf8'), mine = app.slice(app.indexOf('  // ----- Practice: the live swing tracker -----'), app.indexOf('  function focusCard('));
+  const js = fs.readFileSync(path.join(root, 'js', 'tracker.js'), 'utf8'), mine = app.slice(app.indexOf('  // ----- Practice: the live swing tracker -----'), app.indexOf('  function tipPart('));
   eq(Object.fromEntries(fs.readdirSync(dir).sort().map((f) => [f, sha(read(f))])), {
     LICENSE: '8707eef0533987efc5b155d64761eeb6e20793f50b9bd1a68dad1cf4719d0ed8',
     'pose_landmarker_full.task': '5134a3aad27a58b93da0088d431f366da362b44e3ccfbe3462b3827a839011b1',

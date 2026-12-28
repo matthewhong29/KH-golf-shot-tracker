@@ -176,7 +176,8 @@ section('Practice: drill text stays at 16 px or more in a small picture (item 24
 section('Practice: Drills headings step down one level at a time (item 25)');
 {
   const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'app.js'), 'utf8');
-  ok(/<summary><span class="fnum" aria-hidden="true">\$\{i \+ 1\}<\/span><h3 class="focus-h">/.test(app), 'each focus area’s title is an H3 (under the H2 Tips & drills), so its drills’ H4s don’t skip a level');
+  const view = (app.match(/function renderTips\([\s\S]*?\n {2}\}/) || [''])[0];
+  ok(/<h\$\{level\} class="fold-h">/.test(app) && /drillsView = \(\) => \(t \? [^\n]*\$\{foldsHtml\(parts, 3\)\}/.test(view) && /<div class="drill"[^\n]*\n\s*<h4>/.test((app.match(/function tipPart\([\s\S]*?\n {2}\}/) || [''])[0]), 'each focus area’s title is an H3 (under the H2 Tips & drills), so its drills’ H4s don’t skip a level');
 }
 
 section('Practice: the wedge matrix (each wedge’s carry at 7:30, 9:00 and 10:30)');
