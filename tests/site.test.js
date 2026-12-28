@@ -15,8 +15,14 @@ const css = (html.match(/<style>([\s\S]*?)<\/style>/) || ['', ''])[1];
 {
   const nav = (html.match(/<nav class="tabs"[\s\S]*?<\/nav>/) || [''])[0];
   const btns = nav.match(/<button[^>]*>/g) || [];
-  ok(btns.length === 6 && btns.every((b) => /data-action="tab"/.test(b) && /data-tab="\w+"/.test(b) && /type="button"/.test(b)) && /aria-current="page"/.test(btns[0]),
-    'the tab bar: six buttons with data-tab, the first marked aria-current="page"');
+  const plain = (list) => list.every((b) => /data-action="tab"/.test(b) && /data-tab="\w+"/.test(b) && /type="button"/.test(b)), of = (list) => list.map((b) => (/data-tab="(\w+)"/.exec(b) || [])[1]);
+  ok(plain(btns) && /aria-current="page"/.test(btns[0]), 'the tab bar: buttons with data-tab, the first marked aria-current="page"');
+  eq([of(btns), (nav.match(/<span class="tl">([^<]*)/g) || []).map((x) => x.split('>')[1])], [['home', 'stats', 'tips', 'rounds', 'game'], ['Home', 'Stats', 'Practice', 'Rounds', 'Game']], 'five tabs, each with its name');
+  // Progress and Sessions are pages of Stats, in a row of their own at its top
+  const sub = (html.match(/<nav class="sub-tabs"[\s\S]*?<\/nav>/) || [''])[0], subs = sub.match(/<button[^>]*>/g) || [];
+  ok(plain(subs) && /aria-label="Stats pages" hidden/.test(sub), 'Stats’ pages: a nav of their own, hidden until Stats is open');
+  eq([of(subs), (sub.match(/<button[^>]*>([^<]*)/g) || []).map((x) => x.split('>')[1])], [['stats', 'progress', 'sessions'], ['Numbers', 'Progress', 'Sessions']], 'Numbers, Progress and Sessions');
+  ok(/mark\(\$\$\('nav\.tabs button'\), inStats \? 'stats' : ui\.tab\);\s*mark\(\$\$\('#subTabs button'\), ui\.tab\);/.test(app), 'on any of the three, Stats is the tab you’re on');
   ok(!/role="tab|aria-selected/.test(nav + css) && /setAttribute\('aria-current', 'page'\)/.test(app), 'no half-done tabs pattern left (role=tab, aria-selected); render() moves aria-current');
 }
 
@@ -87,8 +93,13 @@ ok(!/behavior: 'smooth'/.test(app) && (app.match(/behavior: REDUCED \? 'auto' : 
 // The tab is in the address (?player=dad#rounds) and the window's title; a session's details are
 // a history entry of their own, so Back closes them.
 {
-  ok(/function savedTab\(\) \{ const h = hashTab\(\); if \(h\) return h;/.test(app) && /want = q \+ '#' \+ ui\.tab/.test(app) && /function render\(\) \{\s*saveTab\(ui\.tab\);\s*setURL\(\);/.test(app),
+  ok(/function savedTab\(\) \{ const h = hashTab\(\); if \(h\) return h;/.test(app) && /want = q \+ '#' \+ tabHash\(ui\.tab\)/.test(app) && /function render\(\) \{\s*saveTab\(ui\.tab\);\s*setURL\(\);/.test(app),
     'the page opens on the tab in its address and keeps the address in step');
+  // the page's own functions, handed an address: a new visit opens on Home, and so does an old
+  // bookmark's #stats, from when the site opened there; Stats' address is #numbers now
+  const at = (hash, kept) => new Function('window', 'sessionStorage', 'LS', (app.match(/  const TAB_KEY = [\s\S]*?\n {2}function saveTab/) || [''])[0].replace(/\n {2}function saveTab$/, '') + '\nreturn [savedTab(), tabHash(savedTab())];')({ location: { hash } }, { getItem: () => kept || null }, 'x');
+  eq(['', '#stats', '#numbers', '#progress', '#sessions', '#tips', '#rounds', '#game', '#home', '#nonsense'].map((h) => at(h)[0]), ['home', 'home', 'stats', 'progress', 'sessions', 'tips', 'rounds', 'game', 'home', 'home'], 'which tab each address opens on');
+  eq([at('', 'rounds')[0], at('', 'stats'), at('#game', 'rounds')[0]], ['rounds', ['stats', 'numbers'], 'game'], 'with no tab in the address, the one open before a reload');
   ok(/document\.title = \(PAGE_HEADS\[ui\.tab\] \? PAGE_HEADS\[ui\.tab\]\[0\] \+ ' · ' : ''\) \+ playerName\(\)/.test(app), 'the title names the tab: “Rounds · Dad · The H Golf”');
   ok(/'open-session'\(b\) \{[^\n]*pushSession\(b\.dataset\.id\)/.test(app) && /'close-session'\(\) \{ if \(pushedSession\(\) === ui\.sessionId\) \{ history\.back\(\); return; \}/.test(app) && /addEventListener\('popstate'/.test(app),
     'opening a session pushes a history entry, its back button and Back close it');

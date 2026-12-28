@@ -279,7 +279,7 @@ const CHECKS = {
     ok(/Kept/.test(await text(q, '#fvKeepBtn')) && await q.locator('.fv-tempo').count() === 1, 'the same video picked again opens with what he kept');
     await shut(q);
     // on the session's own page, the shot it was has a button
-    await q.click('nav.tabs button[data-tab="sessions"]');
+    await q.click('nav.tabs button[data-tab="stats"]'); await q.click('#subTabs button[data-tab="sessions"]');
     await q.click(`[data-action="open-session"][data-id="${SESSION}"]`);
     ok(await until(async () => await q.locator('.shot-film').count() === 1) && (await text(q, '.shot:has(.shot-film)')).includes(`${SHOTS[5].carry_yds} carry`), 'the session’s page has a button on that shot', await text(q, '.shot:has(.shot-film)'));
     await q.click('.shot-film');

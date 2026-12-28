@@ -1808,6 +1808,33 @@
     var withShots = (sessions || []).filter(function (s) { return sessionShots(s).length; }).sort(compareSessions);
     return withShots.length ? withShots[withShots.length - 1] : null;
   }
+  // The session Stats opens on, and Home shows: the latest with enough shots to say something
+  // (MAIN_SHOTS, 5), or else the latest with any.
+  var MAIN_SHOTS = 5;
+  function mainSession(sessions) {
+    return latestShotSession((sessions || []).filter(function (s) { return sessionShots(s).length >= MAIN_SHOTS; })) || latestShotSession(sessions);
+  }
+  // The numbers at the top of a session, or of several: every ball and club, then solid contact (out
+  // of the full swings it can judge) and on line (out of the solid ones with an offline number,
+  // within GOALS.lineFt), both counting outliers, and the longest solid carry, which leaves them out.
+  // → { balls, clubs, full (full swings), solid: { n, of, pct } or null, line: the same, best: the
+  //   longest's shot, or null }
+  function sessionNumbers(sessions) {
+    var balls = [], shots = [], mis = sessionMishits(sessions || []), odd = sessionOutliers(sessions || []), clubs = {};
+    (sessions || []).forEach(function (s) {
+      balls = balls.concat(sessionShots(s));
+      shots = shots.concat(fullSwings(sessionShots(s)));
+    });
+    balls.forEach(function (x) { clubs[x.club] = true; });
+    var share = function (list, ok) { var n = list.filter(ok).length; return list.length ? { n: n, of: list.length, pct: 100 * n / list.length } : null; };
+    var solid = shots.filter(function (x) { return !mis.has(x); });
+    return {
+      balls: balls.length, clubs: sortClubs(Object.keys(clubs)), full: shots.length,
+      solid: share(shots.filter(judgeable), function (x) { return !mis.has(x); }),
+      line: share(solid.filter(function (x) { return isNum(x.offline_ft); }), function (x) { return Math.abs(x.offline_ft) <= GOALS.lineFt; }),
+      best: solid.filter(function (x) { return isNum(x.carry_yds) && !odd.has(x); }).reduce(function (a, b) { return !a || b.carry_yds > a.carry_yds ? b : a; }, null)
+    };
+  }
   // "From your last session" line for a tip; null when there's no shot data.
   // kind: mishits | launch | miss | carry
   function sessionCallout(kind, sessions) {
@@ -2303,7 +2330,7 @@
     asList: asList, clubData: clubData, entryHasData: entryHasData, metricStat: metricStat, mishits: mishits,
     sessionMishits: sessionMishits, outliers: outliers, sessionOutliers: sessionOutliers, OUTLIER: OUTLIER,
     practiceSwings: practiceSwings, fullSwings: fullSwings, SWING_LENGTHS: SWING_LENGTHS, WEDGES: WEDGES, wedgeMatrix: wedgeMatrix, swingFor: swingFor, COMBINE: COMBINE, combinePoints: combinePoints, combineScore: combineScore, combines: combines, combinePlan: combinePlan, combineText: combineText, combineChange: combineChange, combineShared: combineShared, TEMP: TEMP, tempEffect: tempEffect, tempText: tempText, tempGap: tempGap, bestRun: bestRun, runText: runText, RUN_MIN: RUN_MIN, weekStreak: weekStreak, dateApprox: dateApprox, sessionPractice: sessionPractice, practiceText: practiceText, WARMUP: WARMUP,
-    solidCount: solidCount, solidPct: solidPct, judgeable: judgeable, judged: judged, SOLID_METRIC: SOLID_METRIC, latestShotSession: latestShotSession,
+    solidCount: solidCount, solidPct: solidPct, judgeable: judgeable, judged: judged, SOLID_METRIC: SOLID_METRIC, latestShotSession: latestShotSession, mainSession: mainSession, sessionNumbers: sessionNumbers,
     needsWork: needsWork, NEEDS_WORK: NEEDS_WORK, clubGoals: clubGoals, focusDrills: focusDrills, GOALS: GOALS, LAUNCH_WINDOWS: LAUNCH_WINDOWS,
     mergeGoals: mergeGoals, applyGoals: applyGoals, setupLink: setupLink, setupKeyFrom: setupKeyFrom, qrPath: qrPath, SETUP_KEY: SETUP_KEY,
     sameShot: sameShot, nextShotId: nextShotId, applyEdits: applyEdits, sessionDiff: sessionDiff, emptyEdit: emptyEdit, reconcileLocal: reconcileLocal, mergeLocalSessions: mergeLocalSessions,

@@ -8,6 +8,7 @@
   const SG = window.GolfShort || null;
   const SHAPE = window.GolfShape || null;
   const YR = window.GolfYear || null;
+  const HOME = window.GolfHome;
   const LS = 'golfTracker.v3';
   const REGISTRY_URL = 'data/players.json';
   const OPTIONAL_KEYS = ['club_speed_mph', 'smash_factor', 'spin_rpm'];
@@ -64,11 +65,15 @@
   let local = null;             // this player's edits on this device
   let data = null;              // merged view
   // The tab is in the address (?player=dad#rounds), so a link or a reload opens on it; without
-  // one, the tab open before a reload, kept for this browser tab only (a new visit opens on Stats).
-  const TAB_KEY = LS + '.tab', TAB_IDS = ['stats', 'progress', 'tips', 'rounds', 'game', 'sessions'];
-  function hashTab() { const m = /^#([a-z]+)/.exec(window.location.hash || ''); return m && TAB_IDS.indexOf(m[1]) >= 0 ? m[1] : null; }
-  function savedTab() { const h = hashTab(); if (h) return h; try { const t = sessionStorage.getItem(TAB_KEY); return TAB_IDS.indexOf(t) >= 0 ? t : 'stats'; } catch (e) { return 'stats'; } }
-  function saveTab(t) { try { sessionStorage.setItem(TAB_KEY, t); } catch (e) { /* private mode: it just opens on Stats */ } }
+  // one, the tab open before a reload, kept for this browser tab only (a new visit opens on Home).
+  // Stats has three pages: its own (called Numbers there), Progress and Sessions. Its address is
+  // #numbers, because the site used to open on Stats, so every old bookmark and link ends in
+  // #stats; those open on Home now, as a new visit does.
+  const TAB_KEY = LS + '.tab', TAB_IDS = ['home', 'stats', 'progress', 'sessions', 'tips', 'rounds', 'game'], STAT_TABS = ['stats', 'progress', 'sessions'];
+  function tabHash(t) { return t === 'stats' ? 'numbers' : t; }
+  function hashTab() { const m = /^#([a-z]+)/.exec(window.location.hash || ''), t = !m ? '' : m[1] === 'stats' ? 'home' : m[1] === 'numbers' ? 'stats' : m[1]; return TAB_IDS.indexOf(t) >= 0 ? t : null; }
+  function savedTab() { const h = hashTab(); if (h) return h; try { const t = sessionStorage.getItem(TAB_KEY); return TAB_IDS.indexOf(t) >= 0 ? t : 'home'; } catch (e) { return 'home'; } }
+  function saveTab(t) { try { sessionStorage.setItem(TAB_KEY, t); } catch (e) { /* private mode: it just opens on Home */ } }
   // Practice's club, section and the numbers typed into Check a shot, kept on this phone for each
   // player, so a reload (Safari reloads a page left in the background, say while the camera takes
   // the range screen) or a switch to another player and back keeps them. The typed numbers are
@@ -96,6 +101,9 @@
     saveJSON(key('practice'), { club: ui.practiceClub || null, view: ui.practiceView, check: checkState(ui.check),
       checkAt: typed || !prev ? Date.now() : Number(prev.checkAt) || 0 });
   }
+  // The part of Practice something elsewhere sends him to (render draws it), out from behind the range
+  // plan if that's open. A plan he's in the middle of stays as it is, a tap away on Range.
+  function practiceOn(view) { ui.practiceView = view; Object.assign(ui.trip, { open: false, done: null, ending: false }); savePractice(); }
   // Whether he's in the middle of a range plan on this phone (Practice; plState below): the site opens
   // straight back on it. One left alone for 4 hours is over (plTidy ends it).
   const TRIP_KEEP_MS = 4 * 3600 * 1000;
@@ -183,11 +191,20 @@
   }
   // The address says whose page and which tab: ?player=dad#rounds. It's rewritten in place (the
   // history entry keeps its state, which says when a session's details are open, unless the
-  // player changed).
+  // player changed), except on the way out of Home: that's an entry of its own, so Back (or a swipe
+  // from the edge) comes back to Home rather than leaving the site. Tapping Home from there goes back
+  // to it too (backHome, until popstate), so they don't pile up.
+  let backHome = false;
   function setURL() {
     try {
-      const q = '?player=' + encodeURIComponent(playerId), want = q + '#' + ui.tab;
-      if (window.location.search + window.location.hash !== want) history.replaceState(window.location.search === q ? history.state : null, '', window.location.pathname + want);
+      const q = '?player=' + encodeURIComponent(playerId), want = q + '#' + tabHash(ui.tab), at = window.location.search + window.location.hash, to = window.location.pathname + want;
+      if (at === want || backHome) return;
+      const same = window.location.search === q, st = history.state;
+      if (at === q + '#home') {
+        history.scrollRestoration = 'manual';   // (Home opens at its top)
+        history.pushState({ home: 1 }, '', to);
+        history.scrollRestoration = 'auto';
+      } else if (same && ui.tab === 'home' && st && st.home) { backHome = true; history.back(); } else history.replaceState(same ? st : null, '', to);
     } catch (e) { /* file:// or sandboxed */ }
   }
   // A session's details open as a page of their own in the history, so Back closes them.
@@ -348,6 +365,8 @@
   function tipAttr(lines) { return esc(lines.filter(Boolean).join('\n')); }
   // Line icons on a 24px grid, drawn in the current text colour.
   const ICONS = {
+    home: '<path d="M3.5 11.5 12 4l8.5 7.5"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5.5h4V20"/>',
+    book: '<path d="M5.5 3.5h11a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-11z"/><path d="M8.5 3.5v17"/><path d="M11.5 8.5h4M11.5 12h4"/>',
     target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/>',
     flag: '<path d="M6 21V4"/><path d="M6 4.5h11l-2.2 4 2.2 4H6"/>',
     bolt: '<path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/>',
@@ -369,6 +388,7 @@
     screen: '<rect x="3" y="4.5" width="18" height="12" rx="2.2"/><path d="M8.5 20h7M12 16.5V20"/>',
     wind: '<path d="M3 9h9.6a2.7 2.7 0 1 0-2.7-2.7"/><path d="M3 13h14.6a2.9 2.9 0 1 1-2.9 2.9"/><path d="M3 17h6.2a2.1 2.1 0 1 1-2.1 2.1"/>',
     calm: '<circle cx="12" cy="12" r="5.5"/>',
+    same: '<path d="M5.5 9.3h13M5.5 14.7h13"/>',
     into: '<path d="M12 4v16"/><path d="M6.5 14.5 12 20l5.5-5.5"/>',
     behind: '<path d="M12 20V4"/><path d="M6.5 9.5 12 4l5.5 5.5"/>',
     across: '<path d="M4 12h16"/><path d="M14.5 6.5 20 12l-5.5 5.5"/>',
@@ -1177,18 +1197,25 @@
     if (ui.tab !== 'rounds') bkGpsStop();
     if (ui.tab !== 'sessions') leaveData();
     renderHeader();
+    goalsPlace();
     renderGoals();
     renderBanner();
-    // The sections are pages (each has its own address, like #rounds): the one shown is aria-current.
-    $$('nav.tabs button').forEach((b) => { if (b.dataset.tab === ui.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    // The sections are pages (each has its own address, like #rounds): the one shown is aria-current,
+    // in the tab bar and, on Stats, in the row of its three pages.
+    const inStats = STAT_TABS.indexOf(ui.tab) >= 0;
+    const mark = (list, t) => list.forEach((b) => { if (b.dataset.tab === t) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    mark($$('nav.tabs button'), inStats ? 'stats' : ui.tab);
+    mark($$('#subTabs button'), ui.tab);
+    $('#subTabs').hidden = !inStats;
     $$('section.view').forEach((v) => { v.hidden = v.dataset.view !== ui.tab; });
     pageHead();
-    ({ stats: renderStats, progress: renderProgress, tips: renderTips, rounds: renderRounds, game: renderGame, sessions: renderSessions })[ui.tab]();
+    ({ home: renderHome, stats: renderStats, progress: renderProgress, tips: renderTips, rounds: renderRounds, game: renderGame, sessions: renderSessions })[ui.tab]();
     fitTabs(); // after the tab is drawn: what it holds can change the phone's layout width
     lvSync();
   }
   // The page's title on a computer (the tab bar does this job on a phone).
   const PAGE_HEADS = {
+    home: ['Home', 'Where to go next, your last session, and the one thing to work on.'],
     stats: ['Stats', 'Every number from the range screens, club by club.'],
     progress: ['Progress', 'How each club has changed, your personal bests, and your year in one picture.'],
     tips: ['Practice', 'What to aim for at the range, your swing live and on video, your short game, and drills.'],
@@ -1203,8 +1230,8 @@
     t.textContent = h[0];
     sub.textContent = h[1];
   }
-  // Six tabs: when a tab's name won't fit (a narrow phone, or a wide font), only the tab
-  // you're on shows its name; the others keep their icons, and their names for screen readers.
+  // Five tabs, each with its name. When one won't fit (a very narrow phone, or a wide font), only the
+  // tab you're on shows its name; the others keep their icons, and their names for screen readers.
   // Narrower still (a phone zoomed to 200%), where that would squeeze the others under 30px,
   // every tab shows just its icon.
   function fitTabs() {
@@ -1227,8 +1254,23 @@
     const meta = $('meta[name="apple-mobile-web-app-title"]');
     if (meta) meta.setAttribute('content', playerName() + ' · Golf');
   }
-  // ----- Goals pinned above every tab: personal goals and goals from a coach -----
+  // ----- Goals: personal ones and ones from a coach. Home has them in full; every other tab keeps
+  // the first one pinned at its top, in one line that opens them -----
   const GOALS_SHOWN = 3;
+  // On Home they come after what to work on; anywhere else, above the page. (At 1600px and wider
+  // they're always in full, beside the page.)
+  function goalsPlace() {
+    const el = $('#goalsBar'), before = ui.tab === 'home' ? $('#homeMore') : $('#banner');
+    if (!el || !before) return;
+    if (el.nextElementSibling !== before) before.parentNode.insertBefore(el, before);
+    el.classList.toggle('mini', ui.tab !== 'home');
+  }
+  // The line: a goal he's reached first (it's waiting for his tick), or else the first on his list.
+  function goalsLine(active, done) {
+    if (!active.length && !done.length) return '';
+    const met = active.find((g) => (goalResult(g) || {}).state === 'done'), g = met || active[0], more = active.length - 1;
+    return `<button type="button" class="gs${met ? ' reached' : ''}" data-action="goals-go"><span class="gs-ico">${icon(g ? 'target' : 'check')}</span><span class="gs-t"><span class="sr">${esc(playerName())}’s goals: </span>${g ? `${met ? '<strong>Reached:</strong> ' : ''}${esc(g.text)}` : 'Every goal is done. Add the next one'}</span>${more > 0 ? `<span class="gs-n">+${more}<span class="sr"> more</span></span>` : ''}${icon('chevron', 'chev')}</button>`;
+  }
   // Goals that check themselves (js/goals.js): what each one measures, and how it's going. Worked
   // out once for the same data, rounds and day, because the bar is drawn again on every render.
   let goalMemo = { data: null, sig: '', me: null, out: {} };
@@ -1273,7 +1315,7 @@
     if (!el) return;
     const goals = data.goals || [];
     const active = goals.filter((g) => !g.done), done = goals.filter((g) => g.done);
-    const title = `<h3 class="gb-title"><span class="gb-ico">${icon('target')}</span>${esc(playerName())}’s goals</h3>`;
+    const title = `<h3 class="gb-title"><span class="gb-ico">${icon('target')}</span>${esc(playerName())}’s goals</h3>`, line = goalsLine(active, done);
     if (ui.goalsEdit) {
       // A goal half typed stays, with the cursor, when the bar is drawn again (a save finishing,
       // or goals arriving from another phone).
@@ -1287,7 +1329,7 @@
         ${m ? `<label class="gm-check gb-use"><input type="checkbox" data-change="goal-check" data-id="${esc(g.id)}"${g.check === false ? '' : ' checked'}><span>Let the tracker check it<small>${esc(cap(GG.what(m, plClub)))}.</small></span></label>` : ''}</li>`;
       };
       const ideas = GG && bundle ? GG.ideas(goalMe().me, active) : [];
-      el.innerHTML = `<div class="gb">
+      el.innerHTML = `${line}<div class="gb">
         <div class="gb-head">${title}<button class="btn small" data-action="goals-close">Finish</button></div>
         <div class="gb-add">
           <label for="goalText">New goal</label>
@@ -1305,7 +1347,7 @@
         ${done.length ? `<h4 class="gb-sub">Done</h4><ul class="gb-edit-list">${done.map(row).join('')}</ul>` : ''}
         ${goalSyncNote()}
         <p class="hint">${ghReady() ? 'Goals save straight to GitHub, so they show on every phone.'
-          : 'Goals added here are saved on this phone. To keep them on every phone, add a GitHub key once in Sessions → Data &amp; backup.'}</p>
+          : 'Goals added here are saved on this phone. To keep them on every phone, add a GitHub key once in Stats → Sessions → Data &amp; backup.'}</p>
       </div>`;
       const input = $('#goalText');
       if (input && typed) { input.value = typed; $('#goalHint').innerHTML = goalHint(typed); }
@@ -1325,7 +1367,7 @@
       return;
     }
     const shown = ui.goalsAll ? active : active.slice(0, GOALS_SHOWN);
-    el.innerHTML = `<div class="gb">
+    el.innerHTML = `${line}<div class="gb">
       <div class="gb-head">${title}<button class="btn small ghost" data-action="goals-edit">Edit</button></div>
       ${active.length ? `<ul class="gb-list">${shown.map((g) => `<li class="gb-item${(goalResult(g) || {}).state === 'done' ? ' reached' : ''}">
           <button class="gb-check" data-action="goal-done" data-id="${esc(g.id)}" aria-label="Mark done: ${esc(g.text)}"><span aria-hidden="true">✓</span></button>
@@ -1372,8 +1414,8 @@
     if (go.session) ui.scope = go.session;
     if (go.club) { if (go.tab === 'stats') ui.statClub = go.club; else ui.progClub = go.club; }
     if (go.metric) ui.progMetric = go.metric;
-    if (go.at === 'combine') ui.practiceView = 'range';
-    if (go.at === 'short') ui.practiceView = 'short';
+    if (go.at === 'combine') practiceOn('range');
+    if (go.at === 'short') practiceOn('short');
     if (go.tab === 'rounds') Object.assign(ui.book, { open: null, fam: null, setup: false, home: true, yards: false }); // his rounds, not the hole he's on
     render();
     const at = go.tab === 'stats' && go.club ? '#clubSection' : go.at === 'log' ? '#logSection' : go.at === 'all' ? '#progAllCard' : go.at === 'combine' ? '#combineCard' : go.at === 'short' ? '#sg-' + go.test : go.tab === 'progress' ? '#progTrendCard' : '';
@@ -1770,7 +1812,7 @@
         : `${whyNot()}, so this is the copy of ${who}’s shots this phone saved last time.${again}`;
     }
     if (data.sessions.length) return `${whyNot()}: only the sessions added on this phone are shown.${again}`;
-    if (window.location.protocol === 'file:') return `Couldn’t load ${file}. If you opened index.html straight from your computer, serve the folder instead (for example python3 -m http.server), or use Sessions → Data &amp; backup → Import JSON.`;
+    if (window.location.protocol === 'file:') return `Couldn’t load ${file}. If you opened index.html straight from your computer, serve the folder instead (for example python3 -m http.server), or use Stats → Sessions → Data &amp; backup → Import JSON.`;
     return k === 'offline' ? `No signal: ${who}’s shots aren’t on this phone yet.${again}`
       : k === 'http' ? `Couldn’t load ${who}’s shots: the site answered ${bundleError.status || 'with an error'}.${again}`
         : `${who}’s shots didn’t download properly.${again}`;
@@ -1809,16 +1851,104 @@
   // father" and "Matthew's brother", which a word match on Matthew would catch.)
   function isMatthew() { return playerId === 'matthew'; }
   function sendTo(what) { return isMatthew() ? `send the ${what} to Claude` : `text the ${what} to Matthew`; }
-  function emptyState(onSessionsTab) {
+  // on: 'sessions' or 'home', for a page that has the way to add photos on it.
+  function emptyState(on) {
     if (bundleStatus === 'loading' && !data.sessions.length) return skeleton();
     if (bundleStatus === 'missing' && window.location.protocol !== 'file:') {
       return `<div class="card empty-card">${EMPTY_ART}<h3>Not on this phone yet</h3>
         <p>${loadKind() === 'offline' ? `${esc(playerName())}’s shots load the first time the page opens with signal.` : `${esc(playerName())}’s shots didn’t load. Try again in a minute.`}</p>
         <p><button type="button" class="btn small ghost" data-action="reload-data">Try again</button></p></div>`;
     }
+    const photos = on === 'sessions' ? 'tap “Add shots from photos” above' : `tap “After the range” ${on === 'home' ? 'above' : 'on Home'}`;
     return `<div class="card empty-card">${EMPTY_ART}<h3>No sessions yet</h3>
-      <p>${!PHOTO ? `After a range session, ${sendTo('screen photos')}.` : onSessionsTab ? `After a range session, tap “Add shots from photos” above, or ${sendTo('photos')}.` : `After a range session, add your photos of the screen on the Sessions tab, or ${sendTo('photos')}.`}</p>
-      <p class="hint">${onSessionsTab ? 'You can also tap “+ New session” and type the shots in.' : 'You can type shots in there too.'}</p></div>`;
+      <p>After a range session, ${PHOTO ? `${photos} to add your photos of the screen, or ${sendTo('photos')}` : sendTo('screen photos')}.</p>
+      <p class="hint">${on === 'sessions' ? 'You can also tap “+ New session” and type the shots in.' : 'You can type shots in too, under Stats → Sessions.'}</p></div>`;
+  }
+
+  // ----- Home: where he is, his last session, the one thing to work on, his goals (goalsPlace puts
+  // them there) and something he hasn't tried. What it says is js/home.js's, and its numbers are
+  // C.sessionNumbers', which Stats opens on too, so the two always agree -----
+  let hmDay = '';  // the day it was drawn: "today" and "yesterday" move on (see visibilitychange)
+  // Features that leave nothing else behind when he uses them: key('seen'), { wind: 1 }.
+  function hmSeen() { const s = loadJSON(key('seen')); return s && typeof s === 'object' ? s : {}; }
+  function hmSaw(id) { const s = hmSeen(); if (!s[id]) saveJSON(key('seen'), Object.assign(s, { [id]: 1 })); }
+  // What he's used already, or can't on this phone, so it isn't something to try.
+  function hmUsed() {
+    const s = hmSeen(), g = gmState(), test = (k) => !SG || data.tests.some((t) => t.test === k);
+    return { putt: test('putt'), chip: test('chip'), tracker: !TRACK || !BODY || !!BODY.can() || ltSaved().sessions.length > 0, wind: !!s.wind,
+      game: !GM || !!g.round || (g.history || []).length > 0, video: !SWING || !!s.video, combine: C.combines(data.sessions).length > 0, year: !yrNow() || !!s.year };
+  }
+  // The four places. One with something half done, or waiting for him, says so in green.
+  function hmTiles(pc) {
+    const tile = (action, ico, title, sub, on) => `<button type="button" class="hm-tile${on ? ' on' : ''}" data-action="${action}"><span class="head-ico">${icon(ico)}</span><span class="hm-t">${title}</span><span class="hm-s">${esc(sub)}</span></button>`;
+    const st = PLAN ? plState() : null, now = st && st.now, balls = st && !now ? plBuild(st, pc).balls : 0, wait = st && !now ? plWaiting() : null, read = lvShots().filter((x) => !x.out).length;
+    const round = BK ? bkGoing(bkState()) : null, sg = SG ? sgState() : {}, test = SG ? SG.KINDS.find((k) => sg[k]) : null;
+    return `<div class="hm-tiles" role="group" aria-labelledby="hmWhere">
+      ${tile('hm-range', now ? 'run' : 'target', 'At the range', now ? `Step ${now.at + 1} of ${now.steps.length}` : balls ? `${balls}-ball plan` : 'What to aim for', !!now)}
+      ${pic ? tile('hm-after', 'camera', 'After the range', pic.busy ? 'Reading photos' : 'Photos to check', true)
+        : read ? tile('hm-after', 'camera', 'After the range', `${plural(read, 'shot')} to save`, true)
+          : wait ? tile('hm-after', 'camera', 'After the range', `Photos from ${C.fmtDate(wait.date, { short: true })}`, true)
+            : tile('hm-after', 'camera', 'After the range', PHOTO ? 'Add your photos' : 'Add your shots')}
+      ${round ? tile('hm-course', 'book', 'On the course', `Back to hole ${round.cards[bkClamp(round.idx | 0, 0, round.cards.length - 1)].n}`, true) : tile('hm-course', 'book', 'On the course', 'Keep your score')}
+      ${tile('hm-home', 'flag', 'At home', test ? `${test === 'putt' ? 'Putting' : 'Chipping'} test going` : SG ? 'Putting tests' : 'Your swing', !!test)}
+    </div>`;
+  }
+  // Beside the date's tile: "Sunday", or how rough the date is ("On or before the 16th").
+  function hmWhen(s) {
+    const d = dateParts(s.date), rough = dateApprox(s) && d ? cap((/\((.*)\)/.exec(sessionDate(s)) || ['', ''])[1]) : '';
+    return d ? `<span class="sr">${esc(C.fmtDate(s.date, { short: true }))}, </span>${esc(rough || d.weekday)} · ` : '';
+  }
+  function hmLastHtml() {
+    const s = C.mainSession(data.sessions);
+    if (!s) return '';
+    const N = C.sessionNumbers([s]), prev = prevShotSession(s), run = C.bestRun([s]), delta = (x, kind) => (x && prev ? rateDelta(prev, s, kind) : null);
+    const cell = (label, v, unit, sub) => `<div><dt>${label}</dt><dd><span class="hm-v">${v}${unit ? `\u00a0<small>${unit}</small>` : ''}</span><span class="hm-sub">${esc(sub)}</span></dd></div>`;
+    const cells = [N.solid && cell('Solid', C.roundHalfEven(N.solid.pct, 0) + '%', '', `${N.solid.n} of ${N.solid.of}`), N.line && cell('On line', C.roundHalfEven(N.line.pct, 0) + '%', '', `${N.line.n} of ${N.line.of}`),
+      N.best && cell('Longest', C.roundHalfEven(N.best.carry_yds, 0), 'yds', C.clubName(N.best.club, data.clubs))].filter(Boolean);
+    const news = HOME.news({ bests: GG ? GG.newBests(data.sessions, s.id).map((b) => GG.bestWords(b, plClub)) : [], solid: delta(N.solid, 'solid'), line: delta(N.line, 'line'), run: run ? run.n : 0 });
+    const ago = HOME.ago(s.date, hmDay), ICO = { best: 'trend', up: 'behind', down: 'into', same: 'same', run: 'bolt' };
+    return `<div class="card hm-last">
+      <div class="card-head">${calTile(s.date)}<div><h3 class="card-title">Last session${ago ? `<span class="hm-ago">, ${ago}</span>` : ''}</h3><p class="hm-when">${hmWhen(s)}${esc(C.shortDevice(s.device))} · <span class="nb">${plural(N.balls, 'shot')}</span></p></div></div>
+      ${cells.length ? `<dl class="hm-nums" style="--n:${cells.length}">${cells.join('')}</dl>` : ''}
+      ${news.length ? `<ul class="hm-news">${news.map((x) => `<li class="${x.kind}">${icon(ICO[x.kind])}<span><strong>${esc(x.lead)}:</strong> ${keepDates(x.text)}</span></li>`).join('')}</ul>` : ''}
+      <div class="row-actions"><button type="button" class="btn small ghost" data-action="hm-last" data-id="${esc(s.id)}">See the whole session</button></div></div>`;
+  }
+  // How his latest rounds went, for HOME.work.
+  function hmCourse() {
+    const list = BK ? bkRecent(bkDone(bkState())) : [], S = list.length ? BK.stats(list) : null;
+    return S ? { w: BK.weakness(S), date: list[0].date, rounds: list.length } : null;
+  }
+  function hmWorkHtml(pc) {
+    const w = PLAN ? HOME.work(plInfo(pc), hmCourse()) : null;
+    if (!w) return '';
+    const card = (ico, title, text, sub, buttons) => `<div class="card hm-work"><div class="card-head"><span class="head-ico">${icon(ico)}</span><h3 class="card-title">${esc(title)}</h3></div>
+      <p class="note">${esc(text)}</p>${sub ? `<p class="hint">${keepDates(sub)}</p>` : ''}
+      <div class="row-actions">${buttons}</div></div>`;
+    const plan = '<button type="button" class="btn small ghost" data-action="hm-range">See the range plan</button>';
+    if (w.kind === 'course') {
+      const kind = SG ? { putting: 'putt', short: 'chip' }[w.w.key] : '', many = w.rounds > 1, n = Math.round(10 * (many ? w.w.per18 : w.w.strokes)) / 10, name = w.w.key === 'putting' ? 'putting' : 'short game';
+      return card('flag', `Work on your ${name}`, `It cost you the most on the course: ${n} strokes ${many ? `a round over your last ${w.rounds}` : 'in your last round'}.`, '',
+        `${kind ? `<button type="button" class="btn small ghost" data-action="sg-open" data-test="${kind}">Take the ${kind === 'putt' ? 'putting' : 'chipping'} test</button>` : ''}<button type="button" class="btn small ghost" data-action="goto-tip" data-goto="short">See the drills</button>`);
+    }
+    if (w.kind === 'fresh') {
+      const m = /^\d{4}-(\d{2})/.exec(w.last), when = m ? new Date(2026, +m[1] - 1, 1).toLocaleDateString('en-US', { month: 'long' }) : '';
+      return card('target', 'Get fresh numbers', `${w.clubs.length === w.of ? 'None of your clubs has' : `${w.clubs.length} of your ${w.of} clubs don’t have`} range numbers from the last 6 weeks${when ? `: the newest are from ${when}` : ''}. The plan for your next trip starts with them.`, '', plan);
+    }
+    if (w.kind === 'ok') return card('check', 'Every club’s on target', 'Every club with enough shots to judge is hitting its goals. The range plan keeps them all going.', '', plan);
+    const dk = focusDrillKey(w.focus, w.club), d = dk ? drillFor(dk) : null;
+    return card('target', `Work on your ${plClub(w.club)}`, w.focus.text, w.focus.why ? `${w.date ? C.fmtDate(w.date, { short: true }) + ': ' : ''}${w.focus.why}` : '',
+      `${d ? `<button type="button" class="btn small ghost" data-action="goto-tip" data-goto="${esc(dk.split(':')[0])}" data-drill="${esc(dk)}">Drill: ${esc(fillText(d.name))}</button>` : plan}`);
+  }
+  function renderHome() {
+    const el = $('#view-home'), more = $('#homeMore');
+    plTidy();
+    hmDay = todayISO();
+    const pc = practiceClubs(), cards = [hmLastHtml(), hmWorkHtml(pc)].filter(Boolean), t = bundle ? HOME.tryFor(hmUsed(), hmDay) : null;
+    el.innerHTML = `<h3 class="hm-h" id="hmWhere">Where are you?</h3>
+      ${hmTiles(pc)}
+      ${data.sessions.length ? `<div class="hm-grid">${cards.join('')}</div>` : emptyState('home')}`;
+    more.innerHTML = t ? `<h3 class="hm-h">Something to try</h3>
+      <button type="button" class="setting-row" data-action="hm-try" data-id="${t.id}"><span class="head-ico">${icon(t.icon)}</span><span class="set-text"><span class="set-title">${esc(t.title)}</span><span class="set-desc">${esc(t.text)}</span></span>${icon('chevron', 'chev')}</button>` : '';
   }
 
   // ----- Stats -----
@@ -1827,10 +1957,9 @@
     let id = ui.scope;
     if (id !== 'all' && !getSession(id)) id = null;
     if (id === 'all' && !withShots.length) id = null;
-    // By default the latest session with enough shots to say something (5 or more), or else
-    // the latest with any.
-    const enough = withShots.filter((s) => shotCount(s) >= 5);
-    if (!id) id = enough.length ? enough[enough.length - 1].id : withShots.length ? withShots[withShots.length - 1].id : (data.sessions.length ? data.sessions[data.sessions.length - 1].id : null);
+    // By default the one Home shows: the latest with enough shots to say something, or else the
+    // latest with any.
+    if (!id) id = (C.mainSession(data.sessions) || data.sessions[data.sessions.length - 1] || { id: null }).id;
     ui.scope = id;
     // the pooled choice: his latest sessions, about his last 250 shots, so old ones don't hold the numbers back
     if (id === 'all') { const recent = C.recentSessions(withShots); return { id, sessions: recent, all: withShots, cut: recent.length < withShots.length }; }
@@ -2086,33 +2215,13 @@
   }
   // The session at a glance: big numbers, any new records, then what needs work, then the highlights.
   function sessionSummary(sc, hl, work) {
-    const isAll = sc.id === 'all', shots = [], mis = new Set(), odd = new Set(), balls = [];
-    sc.sessions.forEach((s) => {
-      C.sessionShots(s).forEach((x) => balls.push(x));
-      C.fullSwings(C.sessionShots(s)).forEach((x) => shots.push(x));
-      C.sessionMishits([s]).forEach((x) => mis.add(x));
-      C.sessionOutliers([s]).forEach((x) => odd.add(x));
-    });
-    // Solid contact and on line count outliers; the longest carry leaves them out.
-    const solid = shots.filter((x) => !mis.has(x));
-    const tiles = [], skip = new Set(['work']);
-    if (shots.length) {
-      const prev = isAll ? null : prevShotSession(sc.session);
-      const clubs = new Set(balls.map((x) => x.club));
-      tiles.push(kpi({ label: 'Shots', value: String(balls.length), sub: plural(clubs.size, 'club') + (isAll ? ` · ${plural(sc.sessions.length, 'session')}` : '') }));
-      // solid contact from the shots it can judge (a carry or a launch)
-      const judged = shots.filter(C.judgeable), sj = judged.filter((x) => !mis.has(x)).length, sp = judged.length ? sj / judged.length * 100 : null;
-      if (sp != null) tiles.push(kpi({ label: 'Solid contact', value: C.roundHalfEven(sp, 0) + '%', meter: sp, sub: `${sj} of ${judged.length}${balls.length > judged.length ? ' full swings' : ''}`, delta: prev ? rateDelta(prev, sc.session, 'solid') : null }));
-      const off = solid.filter((x) => C.isNum(x.offline_ft));
-      if (off.length) {
-        const on = off.filter((x) => Math.abs(x.offline_ft) <= C.GOALS.lineFt).length, lp = on / off.length * 100;
-        tiles.push(kpi({ label: 'On line', value: C.roundHalfEven(lp, 0) + '%', meter: lp, sub: `${on} of ${off.length} within 10 yds`, delta: prev ? rateDelta(prev, sc.session, 'line') : null }));
-      }
-      const carried = solid.filter((x) => C.isNum(x.carry_yds) && !odd.has(x));
-      if (carried.length) {
-        const best = carried.reduce((a, b) => (b.carry_yds > a.carry_yds ? b : a));
-        tiles.push(kpi({ label: 'Longest carry', value: C.fmtRaw(best.carry_yds), unit: 'yds', sub: C.clubName(best.club, data.clubs) }));
-      }
+    const isAll = sc.id === 'all', N = C.sessionNumbers(sc.sessions), tiles = [], skip = new Set(['work']);
+    if (N.full) {
+      const prev = isAll ? null : prevShotSession(sc.session), S = N.solid, L = N.line, delta = (kind) => (prev ? rateDelta(prev, sc.session, kind) : null);
+      tiles.push(kpi({ label: 'Shots', value: String(N.balls), sub: plural(N.clubs.length, 'club') + (isAll ? ` · ${plural(sc.sessions.length, 'session')}` : '') }));
+      if (S) tiles.push(kpi({ label: 'Solid contact', value: C.roundHalfEven(S.pct, 0) + '%', meter: S.pct, sub: `${S.n} of ${S.of}${N.balls > S.of ? ' full swings' : ''}`, delta: delta('solid') }));
+      if (L) tiles.push(kpi({ label: 'On line', value: C.roundHalfEven(L.pct, 0) + '%', meter: L.pct, sub: `${L.n} of ${L.of} within 10 yds`, delta: delta('line') }));
+      if (N.best) tiles.push(kpi({ label: 'Longest carry', value: C.fmtRaw(N.best.carry_yds), unit: 'yds', sub: C.clubName(N.best.club, data.clubs) }));
       skip.add('count'); skip.add('solid');
     }
     const items = hl.filter((h) => !skip.has(h.id));
@@ -3303,6 +3412,7 @@
     if (y) box.innerHTML = yrCardHtml(y);
   }
   async function yrMake() {
+    hmSaw('year');
     const y = yrNow(), name = `${playerId}-${y.R.year}.png`, who = playerName(), names = data.clubs;
     if (yrPic && yrPic.url) URL.revokeObjectURL(yrPic.url);
     yrPic = null;
@@ -4818,6 +4928,7 @@
 
   // A file he picked. One he's kept swings from opens with them.
   function fvPicked(file) {
+    hmSaw('video');
     fvLoad().then(() => {
       const kept = fvMine().filter((s) => s.size === file.size && s.name === file.name);
       fvOpen(file, kept, kept[0] ? kept[0].id : null);
@@ -9115,7 +9226,7 @@
     if (!LIVE) return '';
     if (!m) { const l = lvLogLine(true); return l ? `<div class="gm-lv-over">${l}</div>` : ''; }
     const list = m.players.map((p) => ({ p, n: lvShots(p.id).filter((x) => !x.out).length })).filter((q) => q.n);
-    return list.length ? `<p class="hint">Shots read off the screen, ready to add on each player’s Sessions tab: ${esc(andList(list.map((q) => `${q.p.name} ${q.n}`)))}.</p>` : '';
+    return list.length ? `<p class="hint">Shots read off the screen, ready to add from each player’s Home (After the range): ${esc(andList(list.map((q) => `${q.p.name} ${q.n}`)))}.</p>` : '';
   }
 
   // ----- The big screen: hands free -----
@@ -10209,7 +10320,7 @@
       ${lvSaveHtml()}
       <button class="setting-row data-link" data-action="open-data"><span class="head-ico">${icon('data')}</span><span class="set-text"><span class="set-title">Data &amp; backup</span><span class="set-desc">Player, baseline, GitHub key and backups</span></span>${icon('chevron', 'chev')}</button>
       ${ui.newSession ? newSessionForm() : ''}
-      ${data.sessions.length ? `<div class="session-list">${data.sessions.slice().reverse().map(sessionCard).join('')}</div>` : emptyState(true)}
+      ${data.sessions.length ? `<div class="session-list">${data.sessions.slice().reverse().map(sessionCard).join('')}</div>` : emptyState('sessions')}
     `;
   }
   function sessionCard(s) {
@@ -11600,8 +11711,10 @@
   // Rounds of 9 holes or more make the averages (a round given up after a hole or two would
   // pull them down); the latest round stands in when there's no such round yet.
   const BK_MIN_HOLES = 9;
+  function bkFull(done) { return done.filter((r) => bkPlayed(r) >= BK_MIN_HOLES); }
+  function bkRecent(done) { const full = bkFull(done); return full.length ? full.slice(0, 5) : done.slice(0, 1); }
   function bkMainHtml(s) {
-    const cur = bkCur(s), done = bkDone(s), full = done.filter((r) => bkPlayed(r) >= BK_MIN_HOLES), recent = (full.length ? full : done).slice(0, full.length ? 5 : 1), S = BK.stats(recent);
+    const cur = bkCur(s), done = bkDone(s), full = bkFull(done), recent = bkRecent(done), S = BK.stats(recent);
     const hero = `<div class="card bk-hero">
         <p class="bk-kick">${done.length ? 'Your stat book' : 'Stat book'}</p>
         <h3>${done.length ? 'Playing today?' : 'Keep a stat book on the course'}</h3>
@@ -11741,6 +11854,7 @@
     return out;
   }
   function wyOpen() {
+    hmSaw('wind');
     Object.assign(ui.book, { yards: true, open: null, fam: null, setup: false });
     if (ui.tab !== 'rounds') { ui.tab = 'rounds'; ui.openTip = null; hideTip(); render(); } else renderRounds();
     const t = $('#view-rounds');
@@ -12903,6 +13017,11 @@
   // ---------------------------------------------------------------------------
   const actions = {
     tab(b) {
+      // Sessions, tapped again from a session or a page of its own: back to the list
+      if (b.dataset.tab === 'sessions' && ui.tab === 'sessions') {
+        if (ui.sessionId) { actions['close-session'](); return; }
+        ui.sessionsView = 'list'; ui.newSession = false;
+      }
       ui.tab = b.dataset.tab; ui.openTip = null; hideTip(); render();
       // Back to a round in progress: straight to the hole, as when it started (once its course is in).
       if (ui.tab === 'game' && gm) { gmScrollTop(); return; }
@@ -12910,6 +13029,49 @@
       gmScrollOnLoad = ui.tab === 'game' && !ui.game.setup && (!!gmState().round || !!tgState().match);
     },
     player(b) { if (b.dataset.id !== playerId) switchPlayer(b.dataset.id); },
+    // Home
+    'hm-last'(b) { ui.scope = b.dataset.id; actions.tab({ dataset: { tab: 'stats' } }); },
+    // the range plan, or the one he's in the middle of; Practice's Range page when there's nothing to build one from
+    'hm-range'() {
+      Object.assign(ui, { tab: 'tips', practiceView: 'range', openTip: null });
+      hideTip(); savePractice();
+      const st = PLAN ? plState() : null;
+      Object.assign(ui.trip, { open: !!st && (!!st.now || plBuild(st, practiceClubs()).blocks.length > 0), done: null, ending: false, clubs: false });
+      render();
+      window.scrollTo(0, 0);
+      const h = $('#plTitle'); if (h) h.focus({ preventScroll: true });
+    },
+    // photos he's in the middle of checking, shots read off the launch monitor's screen, or new photos
+    'hm-after'() {
+      if (pic || !PHOTO) { Object.assign(ui, { tab: 'sessions', sessionsView: pic ? 'photos' : 'list', sessionId: null }); render(); window.scrollTo(0, 0); return; }
+      if (lvShots().some((x) => !x.out)) { actions['lv-save-go'](); return; }
+      const p = PLAN && !plState().now ? plWaiting() : null;
+      picPick(p ? p.date : '');
+    },
+    'hm-course'() {
+      const going = !!BK && !!bkGoing(bkState());
+      ui.tab = 'rounds'; ui.openTip = null; hideTip();
+      if (going) Object.assign(ui.book, { home: false, open: null, as: null, fam: null, from: null, yards: false });
+      render();
+      if (going) bkScroll(); else window.scrollTo(0, 0);
+    },
+    'hm-home'() { practiceOn(SG ? 'short' : 'swing'); actions.tab({ dataset: { tab: 'tips' } }); },
+    'hm-try'(b) {
+      const id = b.dataset.id, at = (tab, sel) => { actions.tab({ dataset: { tab } }); const e = $(sel); if (e) e.scrollIntoView({ block: 'start' }); };
+      if (id === 'putt' || id === 'chip') actions['sg-open']({ dataset: { test: id } });
+      else if (id === 'tracker') { practiceOn('swing'); at('tips', '#ltCard'); }
+      else if (id === 'wind') wyOpen();
+      else if (id === 'game') actions.tab({ dataset: { tab: 'game' } });
+      else if (id === 'video') { practiceOn('swing'); at('tips', '#fvCard'); }
+      else if (id === 'combine') { practiceOn('range'); at('tips', '#combineCard'); }
+      else if (id === 'year') at('progress', '#yearSection');
+    },
+    // the pinned goal: all of them, on Home (with the box for the next one when they're all done)
+    'goals-go'() {
+      if (!(data.goals || []).some((g) => !g.done)) ui.goalsEdit = true;
+      actions.tab({ dataset: { tab: 'home' } });
+      $('#goalsBar').scrollIntoView({ block: 'start' });
+    },
     'bk-kept'() { const r = bkCur(bkState()); ui.book.kept = r ? r.group || r.id : null; renderRounds(); },
     'bk-home'() { Object.assign(ui.book, { home: true, as: null, fam: null, from: null }); renderRounds(); window.scrollTo(0, 0); },
     'bk-resume'() { Object.assign(ui.book, { home: false, open: null, as: null, fam: null, from: null }); renderRounds(); bkScroll(); },
@@ -13841,7 +14003,7 @@
       $$('[data-action="rv-marks"]').forEach((x) => { x.setAttribute('aria-pressed', String(ui.rvMarks)); x.textContent = ui.rvMarks ? 'Hide the lines' : 'Show the lines'; });
     },
     'goto-tip'(b) {
-      ui.tab = 'tips'; ui.practiceView = 'drills'; ui.openTip = b.dataset.goto; hideTip(); savePractice(); render();
+      ui.tab = 'tips'; ui.openTip = b.dataset.goto; hideTip(); practiceOn('drills'); render();
       const m = /^([\w-]+):(\d+)$/.exec(b.dataset.drill || '');
       const d = (m && document.getElementById(`drill-${m[1]}-${m[2]}`)) || (/^[\w-]+$/.test(b.dataset.goto || '') && $(`details[data-focus="${b.dataset.goto}"]`));
       if (d) d.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0);
@@ -13916,7 +14078,7 @@
     'yr-share'() { navigator.share({ files: [yrPic.file] }).catch(() => { /* he changed his mind */ }); },
     'yr-save'() { download(yrPic.name, yrPic.blob, 'image/png'); },
     'sg-open'(b) {
-      ui.tab = 'tips'; ui.practiceView = 'short'; hideTip(); savePractice(); render();
+      ui.tab = 'tips'; hideTip(); practiceOn('short'); render();
       const box = $('#sg-' + b.dataset.test);
       if (box) box.scrollIntoView({ block: 'start' });
     },
@@ -14430,6 +14592,7 @@
   // entry's state which session's details are open.
   window.addEventListener('popstate', () => {
     if (C.setupKeyFrom(window.location.hash)) return; // a setup link: the hashchange below takes it
+    if (backHome) { backHome = false; setURL(); return; } // he tapped Home, and it's drawn already
     if (fvOn()) { fvBack(); return; } // a swing video or the live tracker's open: Back closes it
     if (sm) smDrop();
     const want = urlPlayer();
@@ -14459,6 +14622,7 @@
     if (document.hidden && gm) gmMeterReset();
     if (document.hidden && gmMo) gmMotionStop();  // no reading the phone's motion in a pocket
     if (!document.hidden && ui.tab === 'tips' && plRunning() && !tripGoing()) renderTips(); // a range plan left for hours is over (plTidy)
+    if (!document.hidden && ui.tab === 'home' && (hmDay !== todayISO() || (plRunning() && !tripGoing()))) renderHome();
     if (!rp) return;
     if (document.hidden && rp.playing) rpPause(true);
     else if (!document.hidden && rp.autoPaused) rpResume();

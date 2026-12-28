@@ -51,7 +51,7 @@ async function open(name, o) {
     Object.defineProperty(window, 'GolfScene', { configurable: true, get: () => SC, set: (v) => { SC = v; v.pacer = () => ({ k: 0.5, fine: 0.6, poor: false, begin() { return this; }, took() { return this; } }); } });
   }, { pid, first: o.first || {}, can: o.can !== false, last: { course: o.course || 'harding-park', tee: 'white', holes: 'one', one: o.hole || 1, mode: o.mode || 'swing', v: 2 } });
   if (o.monitor) await pg.addInitScript(screen, { tiles: null, share: true, step: false, full: false });
-  await pg.goto(`http://localhost:${PORT}/?player=${pid}#${o.tab || 'game'}`, { waitUntil: 'load' });
+  await pg.goto(`http://localhost:${PORT}/?player=${pid}#${o.tab === 'stats' ? 'numbers' : o.tab || 'game'}`, { waitUntil: 'load' });
   await pg.waitForSelector(o.tab === 'stats' ? '#replay' : '[data-action="gm-start"]');
   const me = { pg, errs };
   me.click = (q) => pg.evaluate((s) => { const e = document.querySelector(s); if (e) e.click(); return !!e; }, q);

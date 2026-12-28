@@ -46,7 +46,7 @@ function unserve() { return new Promise((res) => { if (!srv) return res(); srv.o
     const state = () => page.evaluate(() => ({
       title: document.title, app: (document.querySelector('script[src^="js/app.js"]') || {}).getAttribute('src'),
       banner: document.getElementById('banner').hidden ? '' : document.getElementById('banner').innerText.trim(),
-      stats: (document.getElementById('view-stats') || { innerText: '' }).innerText.length
+      page: document.getElementById('view-home').innerText
     }));
     const caches = () => page.evaluate(async () => { const out = {}; for (const k of await caches.keys()) out[k] = (await (await caches.open(k)).keys()).map((r) => r.url.replace(location.origin, '')); return out; });
 
@@ -78,20 +78,21 @@ function unserve() { return new Promise((res) => { if (!srv) return res(); srv.o
     await ctx.setOffline(true);
     await page.reload(); await page.waitForTimeout(1500);
     let s = await state();
-    check(/Dad/.test(s.title) && s.stats > 100 && /^No signal: showing Dad’s shots/.test(s.banner), `offline, a reload opens the page: “${s.title}”, “${s.banner}”`);
+    const whole = (t) => /Last session[\s\S]*Solid\s+\d+%[\s\S]*See the whole session/.test(t);   // Home, with his numbers on it
+    check(/Dad/.test(s.title) && whole(s.page) && /^No signal: showing Dad’s shots/.test(s.banner), `offline, a reload opens the page: “${s.title}”, “${s.banner}”`);
     await page.evaluate(() => document.querySelector('#players button[data-id="brother"]').click()); await page.waitForTimeout(1200);
     s = await state();
     check(/^No signal: M3’s shots aren’t on this phone yet/.test(s.banner) && !/No sessions yet/.test(await page.evaluate(() => document.body.innerText)), `a player never opened here: “${s.banner}”`);
     await page.goto(BASE); await page.waitForTimeout(1200);
     s = await state();
-    check(/The H Golf/.test(s.title) && s.stats > 0, `offline, the home screen’s address (./) opens: “${s.title}”`);
+    check(/The H Golf/.test(s.title) && s.page.length > 0, `offline, the home screen’s address (./) opens: “${s.title}”`);
 
     // 3. No server at all (signal, but the site unreachable): the same.
     await ctx.setOffline(false);
     await unserve();
     await page.goto(BASE + '?player=dad'); await page.waitForTimeout(1500);
     s = await state();
-    check(/Dad/.test(s.title) && s.stats > 100, 'with the site unreachable, it still opens from the worker');
+    check(/Dad/.test(s.title) && whole(s.page), 'with the site unreachable, it still opens from the worker');
     b = await body();
     check(b.where === 'worker' && b.sees === null, `and so does the swing tracker ${b.bad || ''}`);
 
@@ -117,7 +118,7 @@ function unserve() { return new Promise((res) => { if (!srv) return res(); srv.o
     await unserve();
     await page.reload(); await page.waitForTimeout(1500);
     const s2 = await state();
-    check(s2.app === s.app && s2.stats > 100, `and with no signal after that, it’s the new page that opens (${s2.app})`);
+    check(s2.app === s.app && whole(s2.page), `and with no signal after that, it’s the new page that opens (${s2.app})`);
     check(!errors.length, `no errors on the page ${JSON.stringify(errors)}`);
   } finally {
     await browser.close();

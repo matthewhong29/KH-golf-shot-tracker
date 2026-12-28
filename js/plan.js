@@ -52,6 +52,8 @@
     return C.sortClubs(me.have).filter(function (c) { return isStale(me, c); }).map(function (c, i) { return { c: c, i: i, d: last(c) }; })
       .sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : a.i - b.i; }).map(function (o) { return o.c; });
   }
+  // Whether most of the bag has no recent numbers, so those clubs come first.
+  function bagCheck(me) { var n = staleClubs(me).length; return n >= 4 && n >= 0.6 * me.have.length; }
   // His clubs, the one that needs work most first: the ones Practice marks "Needs work", then the
   // rest, each by how far short of its goals it is (solid 9 in 10, on line 8 in 10, in its zone 7
   // in 10), counting for less from only a few shots. Ones with old numbers come last.
@@ -91,8 +93,7 @@
   function build(me, size, opts) {
     opts = opts || {};
     var off = opts.off || {}, room = size + SPARE, got = {}, stale = staleClubs(me), list = needs(me);
-    // most of the bag has no recent numbers: they come first
-    var bagCheck = stale.length >= 4 && stale.length >= 0.6 * me.have.length;
+    var bag = bagCheck(me);   // the whole bag needs fresh numbers
     function put(id, steps, more) {
       var n = sum(steps.map(function (s) { return s.balls; }));
       if (!steps.length || n > room) return false;
@@ -131,16 +132,16 @@
       if (wedge || (me.lastWedges || '') < (me.lastCombine || '')) { wedges(); combine(); } else { combine(); wedges(); }
     }
     var one = function (id, i) { if (list[i] && room >= 15) work(id, list[i], 10, size < 50 || i ? 5 : 10); };
-    if (bagCheck && !pick) { fresh(stale.length); tests(); if (list[0] && !busy[list[0].club] && !got.fresh) one('work', 0); }
+    if (bag && !pick) { fresh(stale.length); tests(); if (list[0] && !busy[list[0].club] && !got.fresh) one('work', 0); }
     else {
       one('work', 0);
       tests();
-      fresh(bagCheck ? stale.length : size >= 80 ? size / 20 - 1 : 2);
+      fresh(bag ? stale.length : size >= 80 ? size / 20 - 1 : 2);
       if (size >= 80 && list[1] && !list[1].stale) one('more', 1);
       if (size >= 100 && list[2] && !list[2].stale) one('more2', 2);
     }
 
-    var order = bagCheck ? ['warm', 'work', 'fresh', 'wedges', 'combine'] : ['warm', 'work', 'more', 'more2', 'wedges', 'fresh', 'combine'];
+    var order = bag ? ['warm', 'work', 'fresh', 'wedges', 'combine'] : ['warm', 'work', 'more', 'more2', 'wedges', 'fresh', 'combine'];
     var blocks = order.map(function (id) { return got[id]; }).filter(Boolean);
     return { size: size, blocks: blocks, balls: sum(blocks.map(function (b) { return b.off ? 0 : b.balls; })) };
   }
@@ -378,7 +379,7 @@
 
   return {
     SIZES: SIZES, STALE_DAYS: STALE_DAYS, KEEP: KEEP, KINDS: KINDS, DRILLS: DRILLS,
-    needs: needs, staleClubs: staleClubs, wedgeFor: wedgeFor, build: build, stepsOf: stepsOf, usualSize: usualSize, pace: pace,
+    needs: needs, staleClubs: staleClubs, bagCheck: bagCheck, wedgeFor: wedgeFor, build: build, stepsOf: stepsOf, usualSize: usualSize, pace: pace,
     minutes: minutes, label: label, name: name, ballWords: ballWords, spans: spans, marks: marks, COST: COST,
     trouble: trouble, forFile: forFile, merge: merge, put: put, onDay: onDay
   };

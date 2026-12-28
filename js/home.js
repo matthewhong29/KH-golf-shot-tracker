@@ -1,0 +1,84 @@
+// GolfHome: what Home says (README, "Home"): how long ago a session was, the news from it, the one
+// thing to work on next, and something on the site he hasn't tried. Which session it is and its
+// numbers are C.mainSession and C.sessionNumbers, which Stats uses too, and the club to work on is
+// the range plan's first (js/plan.js), so the pages always agree. No DOM, so the tests load it.
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./plan.js'));
+  else root.GolfHome = factory(root.GolfPlan);
+})(typeof self !== 'undefined' ? self : this, function (PLAN) {
+  'use strict';
+  // Days from one YYYY-MM-DD to another, or null when either isn't one.
+  function days(a, b) {
+    var at = function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d || '') ? Date.parse(d) : NaN; }, n = Math.round((at(b) - at(a)) / 864e5);
+    return isFinite(n) ? n : null;
+  }
+  // "today", "yesterday", "5 days ago", "3 weeks ago", "4 months ago"; '' for a day it can't read or
+  // one still to come. today: YYYY-MM-DD.
+  function ago(iso, today) {
+    var d = days(iso, today), many = function (n, w) { return n + ' ' + w + (n === 1 ? '' : 's') + ' ago'; };
+    if (d == null || d < 0) return '';
+    if (d < 2) return d ? 'yesterday' : 'today';
+    return d < 14 ? many(d, 'day') : d < 60 ? many(Math.round(d / 7), 'week') : d < 700 ? many(Math.round(d / 30.4), 'month') : many(Math.round(d / 365), 'year');
+  }
+
+  // ----- The news from his last session: two lines at most, what says most first -----
+  // x: { bests: GolfGoals.bestWords' ({ head, text }) for each record it set, solid and line: how each
+  // changed since the session before ({ dir: 'up' | 'down', text: '12 points vs Nov 29' }, or { text:
+  // 'About the same as Nov 29' }, or null), run: the most solid, on-line shots in a row }
+  // → [{ kind: 'best' | 'up' | 'down' | 'same' | 'run', lead, text }]
+  function news(x) {
+    var out = [], b = x.bests || [], n = b.length, parts = [['Solid contact', x.solid], ['On line', x.line]].filter(function (p) { return p[1]; });
+    if (n) out.push({ kind: 'best', lead: n === 1 ? 'New personal best' : n + ' new personal bests', text: b[0].head + ', ' + b[0].text + (n > 1 ? ', and ' + (n - 1) + ' more' : '') });
+    ['up', 'down'].forEach(function (dir) {
+      parts.forEach(function (p) { if (p[1].dir === dir) out.push({ kind: dir, lead: p[0] + ' ' + dir, text: p[1].text }); });
+    });
+    if (!out.length && parts.length) out.push({ kind: 'same', lead: parts.map(function (p, i) { return i ? p[0].toLowerCase() : p[0]; }).join(' and '), text: parts[0][1].text.charAt(0).toLowerCase() + parts[0][1].text.slice(1) });
+    if (out.length < 2 && x.run >= 5) out.push({ kind: 'run', lead: 'Best run', text: x.run + ' solid, on-line shots in a row' });
+    return out.slice(0, 2);
+  }
+
+  // ----- The one thing to work on -----
+  // me: what the page builds a range plan from (GolfPlan.build's), or null before he has any clubs.
+  // course: how his latest rounds went, or null: { w (BK.weakness's), date (the last one's), rounds }.
+  // What cost him most on the course comes first when it's putting or the shots round the green, which
+  // the range can't see; then the clubs with no recent numbers, when that's most of the bag; then the
+  // club that needs it most.
+  // → { kind: 'course', w, rounds } | { kind: 'fresh', clubs, of, last } | { kind: 'club', club, focus,
+  //   date } | { kind: 'ok' } (every club it can judge is on target), or null: nothing to go on yet
+  function work(me, course) {
+    var today = me && me.today, w = course && course.w, d = course ? days(course.date, course.today || today) : null;
+    if (w && w.clear && w.tied.length === 1 && (w.key === 'putting' || w.key === 'short') && d != null && d <= PLAN.STALE_DAYS) return { kind: 'course', w: w, rounds: course.rounds };
+    if (!me || !me.have.length) return null;
+    if (PLAN.bagCheck(me)) {
+      var old = PLAN.staleClubs(me);
+      return { kind: 'fresh', clubs: old, of: me.have.length, last: old.reduce(function (m, c) { var l = (me.clubs[c] && me.clubs[c].last) || ''; return l > m ? l : m; }, '') };
+    }
+    var need = PLAN.needs(me)[0];
+    if (!need) return null;
+    return need.focus.kind ? { kind: 'club', club: need.club, focus: need.focus, date: need.date } : { kind: 'ok' };
+  }
+
+  // ----- Something to try -----
+  // What's on the site that he hasn't used yet, one a day in turn, so it's never the same nudge twice
+  // running. used: { id: true }; at: { month: 1 to 12, year }, for the ones with a season.
+  var TRIES = [
+    { id: 'putt', icon: 'flag', title: 'Take the putting test', text: '35 putts from 3 to 9 ft, on a mat or a green, and it says which golfers putt like you.' },
+    { id: 'tracker', icon: 'body', title: 'Track your swing live', text: 'Stand the phone up. It times your swing and watches your head, hips and back.' },
+    { id: 'wind', icon: 'wind', title: 'See what the wind does', text: 'How far each of your clubs goes into a wind, or with one behind you.' },
+    { id: 'game', icon: 'flag', title: 'Play a real course', text: 'Harding Park or Edgewood Tahoe, with your own shots from the range.' },
+    { id: 'video', icon: 'play', title: 'Step through a swing video', text: 'Frame by frame, with your tempo and lines you can draw on it.' },
+    { id: 'combine', icon: 'target', title: 'Score a range trip', text: 'The combine: 3 balls at each of your targets, scored out of 100.' },
+    { id: 'chip', icon: 'target', title: 'Take the chipping test', text: '20 chips from 5 to 20 yds: how many stop within 5 ft?' },
+    { id: 'year', icon: 'trend', title: 'Your year in one picture', text: 'Your best numbers of the year, ready to text.', season: true }
+  ];
+  function tries(used, at) {
+    return TRIES.filter(function (t) { return !(used || {})[t.id] && (!t.season || !at || at.month === 12 || at.month === 1); });
+  }
+  // The one for a day (YYYY-MM-DD), or null when he's used everything.
+  function tryFor(used, today) {
+    var m = /^(\d{4})-(\d{2})/.exec(today || ''), list = tries(used, m ? { month: +m[2] } : null), d = days('2026-01-01', today) || 0;
+    return list.length ? list[((d % list.length) + list.length) % list.length] : null;
+  }
+
+  return { ago: ago, news: news, work: work, tries: tries, tryFor: tryFor, TRIES: TRIES };
+});

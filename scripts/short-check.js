@@ -50,7 +50,7 @@ const PUTTS = { 3: 5, 4: 4, 5: 3, 6: 1, 7: 1, 8: 1, 9: 0 };
 const CHECKS = {
   async 'a putting test, start to finish'(b) {
     const h = hub(), p = await phone(b, h);
-    ok((await all(p, '.pv button')).join() === 'Range,Swing,Short game,Drills' && await p.locator('.sg').count() === 2, 'Practice has the section, with both tests in it', await all(p, '.pv button'));
+    ok((await all(p, '#view-tips .pv button')).join() === 'Range,Swing,Short game,Drills' && await p.locator('.sg').count() === 2, 'Practice has the section, with both tests in it', await all(p, '#view-tips .pv button'));
     ok(await p.locator('#sg-putt details[open] .sg-how li').count() === 3 && await text(p, '#sgSync') === '', 'how to do it is open to start with, and there’s nothing to say about saving');
     await p.click(A('sg-start', { test: 'putt' }));
     ok(await text(p, '#sg-putt .sg-sofar') === 'Nothing marked yet.' && await p.locator(A('sg-save', { test: 'putt' })).isDisabled() && await p.locator('#sg-putt .sg-row').count() === 7, 'seven spots, and nothing to save yet');
@@ -216,7 +216,8 @@ const CHECKS = {
     ok(await until(async () => /Putting cost the most/.test(await text(p, '.bk-strokes'))) && await text(p, '.bk-work ' + A('sg-open', { test: 'putt' })) === 'Putting test', 'when putting cost the most, the stat book offers the test', await text(p, '.bk-strokes'));
     await p.click('.bk-work ' + A('sg-open', { test: 'putt' }));
     ok(await until(async () => await p.locator('#sg-putt').count() === 1) && await p.evaluate(() => { const r = document.querySelector('#sg-putt').getBoundingClientRect(); return r.top >= -2 && r.top < 500; }), 'which opens on it');
-    // a goal in his own words that the test measures
+    // a goal in his own words that the test measures, on Home
+    await p.click('nav.tabs [data-tab="home"]');
     await p.click(A('goals-edit'));
     await p.fill('#goalText', 'Hole 15 of 20 from 3 to 6 ft');
     ok(/can check this one: .*putts from 3 to 6 ft/.test(await text(p, '#goalHint')), 'the tracker says how it’ll check it', await text(p, '#goalHint'));
@@ -224,17 +225,32 @@ const CHECKS = {
     await p.click(A('goals-close'));
     const goal = () => p.locator('.gb-item', { hasText: 'Hole 15 of 20' }).first().textContent().then((t) => t.replace(/\s+/g, ' ').trim());
     ok(/No putting test/.test(await goal()), 'with no test since, it says so', await goal());
+    // Home's "At home" is where the tests are; a goal reached there shows on Practice's pinned line at once
+    const pinned = () => text(p, '#goalsBar .gs').then((t) => t.replace(/^Dad’s goals: /, ''));   // (said to a screen reader)
+    await p.click(A('hm-home'));
+    ok(await until(async () => await p.locator('#sg-putt').count() === 1), 'Home’s “At home” opens the tests');
     await doTest(p, 'putt', PUTTS);
-    ok(/13 of 20/.test(await goal()) && !/Reached/.test(await goal()), 'not there yet', await goal());
+    ok(/13 of 20/.test(await goal()) && !/Reached/.test(await goal()) && !/^Reached/.test(await pinned()), 'not there yet', [await goal(), await pinned()]);
+    await p.click('nav.tabs [data-tab="home"]');
+    ok(await text(p, '.hm-tile.on') === '', 'a test that’s finished isn’t half done', await text(p, '.hm-tile.on'));
+    await p.click(A('hm-home'));
     await p.clock.setSystemTime(new Date('2026-12-27T16:20:00'));
-    await doTest(p, 'putt', { 3: 5, 4: 5, 5: 4, 6: 2, 7: 2, 8: 2, 9: 1 });
+    await p.click(A('sg-start', { test: 'putt' }));
+    await mark(p, 'putt', { 3: 5, 4: 5 });
+    await p.click('nav.tabs [data-tab="home"]');
+    ok(await text(p, '.hm-tile.on') === 'At homePutting test going', 'one he’s in the middle of is, on Home', await text(p, '.hm-tile.on'));
+    await p.click(A('hm-home'));
+    await mark(p, 'putt', { 5: 4, 6: 2, 7: 2, 8: 2, 9: 1 });
+    await p.click(A('sg-save', { test: 'putt' }));
     ok(/Reached/.test(await goal()) && /16 of 20/.test(await goal()), 'reached, by the test alone', await goal());
+    ok(/^Reached: Hole 15 of 20 from 3 to 6 ft/.test(await pinned()), 'and the pinned line says so', await pinned());
     ok(await until(() => h.puts.filter((x) => /putting test/.test(x.message)).length === 2), 'both tests saved', h.puts);
-    // from another tab, the goal's number opens the test
-    await p.click('nav.tabs [data-tab="progress"]');
+    // from another page, the pinned goal opens Home, and its number there opens the test
+    await p.click('nav.tabs [data-tab="stats"]'); await p.click('#subTabs [data-tab="progress"]');
     await until(async () => /Best putting, 3 to 6 ft/.test(await text(p, '#view-progress')));
     const tile = (await all(p, '#view-progress .kpi')).filter((t) => /Best putting/.test(t));
     ok(tile.length === 2 && /80%/.test(tile[0]) && /16 of 20, Dec 27, mat or carpet/.test(tile[0]) && /35%/.test(tile[1]), 'the personal bests list them', tile);
+    await p.click(A('goals-go'));
     await p.locator('.gb-item', { hasText: 'Hole 15 of 20' }).locator(A('goal-open')).click();
     ok(await until(async () => await p.locator('#sg-putt').count() === 1) && await p.evaluate(() => { const r = document.querySelector('#sg-putt').getBoundingClientRect(); return r.top >= -2 && r.top < 500; }), 'the goal’s number opens the test it’s from');
     await p.close();

@@ -302,12 +302,13 @@ const CHECKS = {
     await g.act('lv-stop');
     const waiting = (await g.log()).length;
     ok(new RegExp(`${waiting} shots read`).test(await g.card()), 'stopped, the card says how many shots are waiting', await g.card());
-    // Sessions: looked over, one marked, then added
-    await g.click('nav.tabs [data-tab="sessions"]');
+    // Home says so, and goes to them: looked over, one marked, then added
+    await g.click('nav.tabs [data-tab="home"]');
+    ok((await g.text('.hm-tile.on')) === `After the range${waiting} shots to save`, 'Home says they’re waiting', await g.text('.hm-tile.on'));
+    await g.act('hm-after');
     await g.p.waitForSelector('#lvSave');
-    ok(/Shots read off the screen/.test(await g.text('#lvSave')), 'Sessions offers them');
-    await g.act('lv-day'); await g.p.waitForTimeout(100);
-    await g.click('.lv-list [data-action="lv-part"]');
+    ok(/Shots read off the screen/.test(await g.text('#lvSave')) && !(await g.p.evaluate(() => document.querySelector('#view-sessions').hidden)), 'and goes to them on Sessions');
+    await g.click('.lv-list [data-action="lv-part"]');   // (the day's open already)
     ok(await g.p.evaluate(() => document.querySelector('.lv-list [data-action="lv-part"]').getAttribute('aria-pressed') === 'true'), 'one can be marked a part swing');
     await g.snap('sessions');
     await g.act('lv-save');
@@ -357,7 +358,7 @@ const CHECKS = {
     ok(await g.until(async () => /See the results/.test(await g.foot()), 15000), 'and the hole’s result, for both', await g.foot());
     ok(await g.until(async () => !(await g.big()) && /Play again/.test(await g.text('#view-game')), 14000) && free(await g.itself()), 'then the results, out of the big screen', await g.itself());
     const a = await g.log('dad'), b = await g.log('matthew');
-    ok(a.length && b.length && a.concat(b).every((x) => x.played || x.back) && /ready to add on each player’s Sessions tab/.test(await g.text('#view-game')), 'each player’s shots are his own, and the results say where they are', [a.length, b.length]);
+    ok(a.length && b.length && a.concat(b).every((x) => x.played || x.back) && /ready to add from each player’s Home/.test(await g.text('#view-game')), 'each player’s shots are his own, and the results say where they are', [a.length, b.length]);
     await g.done();
   },
 
@@ -463,7 +464,7 @@ const CHECKS = {
     const day = '2026-12-20', shot = (i, club, carry) => ({ id: 'x' + i, date: day, r: { time: '10:0' + i, club, carry_yds: carry, total_yds: carry + 6, ball_speed_mph: 90 + i, launch_deg: 18, apex_ft: 60, landing_deg: null, hang_time_s: null, curve_ft: null, offline_ft: 9 }, played: true });
     const g = await open(browser, { w: 390, h: 844, share: false, first: { 'dad.live': { v: 1, shots: [shot(1, '7i', 121.4), shot(2, '7i', 118.2), shot(3, 'PW', 81.9)] } } });
     let asks = 0; g.p.on('dialog', (d) => { asks++; d.accept(); });
-    await g.click('nav.tabs [data-tab="sessions"]');
+    await g.click('nav.tabs [data-tab="stats"]'); await g.click('#subTabs [data-tab="sessions"]');
     await g.p.waitForSelector('#lvSave');
     ok(/Dec 20, 2026.*3 shots/.test(await g.text('#lvSave')), 'shots from another day wait under that day', await g.text('#lvSave'));
     await g.act('lv-day'); await g.p.waitForTimeout(100);

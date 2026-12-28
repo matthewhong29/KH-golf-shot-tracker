@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Checks the page against the design's rules in a browser: every player and every tab, at 320 and
-// 390 px (a phone) and 1280 px (a computer), with the goals card and its edit form, every club's shot
+// 390 px (a phone) and 1280 px (a computer), with Home's goals and their edit form, every club's shot
 // shape, his year's picture made, shared and saved, a session's page, a range plan walked through, a
 // swing video opened, drawn on, kept and compared, the short-game tests, everyone's yardages in the
 // wind, a hole of a round, a game together and shots from photos. It fails on errors in the console,
@@ -20,7 +20,7 @@ const BASE = `http://localhost:${PORT}/`;
 const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return i > 0 && process.argv[i + 1] ? process.argv[i + 1].split(',') : def; };
 const FAMILY = require('../data/players.json').players, PLAYERS_ALL = FAMILY.map((p) => p.id);
 const PLAYERS = arg('players', ['dad', 'matthew', 'brother']);
-const TABS = arg('tabs', ['stats', 'progress', 'tips', 'rounds', 'game', 'sessions']);
+const TABS = arg('tabs', ['home', 'stats', 'progress', 'tips', 'rounds', 'game', 'sessions']);
 const WIDTHS = arg('widths', ['320', '390', '1280']).map(Number);
 // A range plan hit in step with the made-up photos (tests/fixtures/range-screen.json).
 const PLAN = { id: 'plan-made-up', date: '2026-12-20', steps: [
@@ -160,10 +160,14 @@ if (require.main !== module) return;
         page.on('pageerror', (e) => add('console errors', e.message.split('\n')[0], `${pid} ${tab} @${w}`));
         page.on('dialog', (d) => d.accept()); // picking up on a hole asks first
         page.on('console', (m) => { if (m.type() === 'error' && !BLOCKED.test((m.location() || {}).url || '') && !BLOCKED.test(m.text())) add('console errors', m.text().split('\n')[0].slice(0, 160), `${pid} ${tab} @${w}`); });
-        await page.goto(`${BASE}?player=${pid}#stats`, { waitUntil: 'load' });
+        await page.goto(`${BASE}?player=${pid}`, { waitUntil: 'load' });
         await page.waitForTimeout(1200);
+        // the tab he's on: one of the five, or the page of Stats
+        const here = () => page.evaluate(() => [document.querySelector('nav.tabs button[aria-current="page"]'), document.querySelector('#subTabs:not([hidden]) button[aria-current="page"]')].filter(Boolean).pop().dataset.tab);
+        if (await here() !== 'home') add('console errors', `the page opened on ${await here()}`, `${pid} load @${w}`);
         for (tab of TABS) {
-          await page.evaluate((t) => document.querySelector(`nav.tabs button[data-tab="${t}"]`).click(), tab);
+          if (!(await click(`nav.tabs button[data-tab="${tab}"]`))) { await click('nav.tabs button[data-tab="stats"]'); await click(`#subTabs button[data-tab="${tab}"]`); } // Progress and Sessions are pages of Stats
+          if (await here() !== tab) add('console errors', `the tab opens ${await here()}`, `${pid} ${tab} @${w}`);
           await page.waitForTimeout(600);
           // the Game tab with its hole planner open, so its map, counts and table are checked too
           if (tab === 'game' && await page.evaluate(() => { const b = document.querySelector('[data-action="gp-open"]'); if (b) b.click(); return !!b; })) await page.waitForTimeout(900);
@@ -193,8 +197,8 @@ if (require.main !== module) return;
             }
           }
           // the goals card: every goal, the edit form as he types, an idea picked, a goal the tracker is
-          // told to leave alone, and where a goal's number comes from
-          if (tab === 'stats') {
+          // told to leave alone, and where a goal's number comes from; then the one pinned on every other tab
+          if (tab === 'home') {
             const has = (q) => page.evaluate((x) => { const e = document.querySelector(x); return e ? e.textContent.trim() : ''; }, q), bad = (what) => add('console errors', what, `${pid} goals @${w}`);
             const type = (t) => page.evaluate((v) => { const e = document.querySelector('#goalText'); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }, t);
             await click('[data-action="goals-all"]');
@@ -212,8 +216,13 @@ if (require.main !== module) return;
             if (off !== false || await page.$('[data-action="goal-open"][data-id="goal-check-0"]')) bad('a goal he turned the check off for is still checked');
             await click('[data-action="goal-open"][data-id="goal-check-1"]');
             await page.waitForTimeout(300);
-            const at = await page.evaluate(() => { const e = document.querySelector('#progAllCard'); return e && document.querySelector('nav.tabs button[aria-current="page"]').dataset.tab === 'progress' ? Math.round(e.getBoundingClientRect().top) : null; });
+            const at = await here() === 'progress' ? await page.evaluate(() => { const e = document.querySelector('#progAllCard'); return e ? Math.round(e.getBoundingClientRect().top) : null; }) : null;
             if (at == null || at < -4 || at > 200) bad(`a goal’s line doesn’t open the clubs’ trends (${at})`);
+            const line = (await has('#goalsBar .gs .gs-t')).replace(/^.*?’s goals: (Reached: )?/, '');
+            await click('[data-action="goals-go"]');
+            await page.waitForTimeout(200);
+            const goals = await page.evaluate(() => Array.from(document.querySelectorAll('#goalsBar .gb-item'), (e) => e.textContent));
+            if (await here() !== 'home' || !line || !goals.some((g) => g.includes(line))) bad(`the pinned goal, “${line}”, isn’t one of those it opens (${await here()})`);
           }
           // his year as one picture, on a phone that can share one: made, sent and saved
           if (tab === 'progress') {
