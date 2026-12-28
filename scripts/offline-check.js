@@ -65,7 +65,14 @@ function unserve() { return new Promise((res) => { if (!srv) return res(); srv.o
     check(!all.some((u) => /^https?:/.test(u)), 'nothing from another site is kept (GitHub, fonts, YouTube)');
 
     // The swing tracker's 13 MB: not fetched until it's used, then kept (one copy of each, an older one's gone).
-    const body = () => page.evaluate(async () => { const e = await GolfTracker.start(() => {}); const out = { where: e.where, open: e.open, sees: await e.read(new ImageData(32, 32)) }; e.stop(); return out; }).catch((e) => ({ bad: e.message.split('\n')[0] }));
+    // (He gets to it on Practice's Swing page, which brings js/tracker.js; then it's back Home.)
+    const body = async () => {
+      await page.click('nav.tabs [data-tab="tips"]'); await page.click('[data-action="practice-view"][data-view="swing"]');
+      const out = await page.waitForFunction(() => !!window.GolfTracker, null, { timeout: 8000 })
+        .then(() => page.evaluate(async () => { const e = await GolfTracker.start(() => {}); const r = { where: e.where, open: e.open, sees: await e.read(new ImageData(32, 32)) }; e.stop(); return r; })).catch((e) => ({ bad: e.message.split('\n')[0] }));
+      await page.click('nav.tabs [data-tab="home"]');
+      return out;
+    };
     check(!all.some((u) => /mediapipe/.test(u)), 'the swing tracker’s files aren’t fetched until it’s used');
     await page.evaluate(async () => (await caches.open((await caches.keys()).find((k) => /:courses$/.test(k)).replace(/courses$/, 'body'))).put('vendor/mediapipe/vision_bundle.js?v=0.9.9', new Response('old')));
     let b = await body();

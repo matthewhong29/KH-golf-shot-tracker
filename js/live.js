@@ -1191,9 +1191,6 @@
   }
 
   // ----- In the browser: the shared window, or the camera -----
-  var DOM = typeof document !== 'undefined' && typeof window !== 'undefined';
-  function canShare() { return DOM && !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia); }
-  function canFilm() { return DOM && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
   function canvas(w, h) { var c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; }
   function now() { return performance.now(); }
   // The part of a picture a place covers, in its pixels.
@@ -1498,6 +1495,6 @@
     look: look, stripOf: stripOf, beam: beam, alignAt: alignAt, readLine: readLine, valuesOf: valuesOf,
     nameOf: nameOf, piecesOf: piecesOf, findNames: findNames, findNumbers: findNumbers, pair: pair, unitsFor: unitsFor, finder: finder, find: find, layOut: layOut,
     placeOf: placeOf, roomy: roomy, placesFrom: placesFrom, shifted: shifted, readPlace: readPlace, nameAt: nameAt, readName: readName, rectOf: rectOf, settleLooks: settleLooks, enough: enough, expecting: expecting, cut: cut,
-    boxFrom: boxFrom, okBox: okBox, canShare: canShare, canFilm: canFilm, reader: reader
+    boxFrom: boxFrom, okBox: okBox, reader: reader
   };
 });

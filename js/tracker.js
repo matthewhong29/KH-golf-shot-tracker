@@ -97,15 +97,6 @@
 
   // ----- In the page -----
   var SRC = document.currentScript && document.currentScript.src;
-  // Why this browser can't: 'camera' (it won't share one: a page that isn't https, or a very old browser),
-  // 'old' (no WebAssembly with SIMD, which iPhones have from iOS 16.4), or '' when it can.
-  function can() {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return 'camera';
-    try {
-      if (typeof DecompressionStream !== 'function' || !WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]))) return 'old';
-    } catch (e) { return 'old'; } // (Lockdown Mode turns WebAssembly off)
-    return '';
-  }
   // Starts it. tell(0 to 1) as its files come. → { where: 'worker' or 'page', read(ImageData) → a promise of
   // what look() says, stop() }. Fails with 'net' (its files didn't come) or 'broken'.
   function start(tell) {
@@ -148,5 +139,5 @@
         read: function (im) { return new Promise(function (yes, no) { setTimeout(function () { if (!live) { no(new Error('stopped')); return; } try { yes(look(lm, im)); } catch (e) { no(e); } }, 0); }); } };
     });
   }
-  window.GolfTracker = { can: can, start: start, SIZE: SIZE, VERSION: VERSION, FILES: FILES };
+  window.GolfTracker = { start: start, SIZE: SIZE, VERSION: VERSION, FILES: FILES };
 })();

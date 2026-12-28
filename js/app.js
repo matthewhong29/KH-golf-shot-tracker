@@ -34,6 +34,54 @@
   }
 
   // ---------------------------------------------------------------------------
+  // The big parts: the 3D course, the swing clip, the photo reader, the launch monitor's reader and the
+  // swing tools. They're a third of the code and most visits use none of them, so index.html only names
+  // them (<script type="later">) and part() brings one in the first time it's wanted, or a little before:
+  // the Game tab and Practice's Swing page ask for theirs as they open, and the photo reader comes while
+  // he's picking his photos. (sw.js keeps them all, so after a visit with signal they're here without any.)
+  // Until a part's in, its names here are null.
+  // ---------------------------------------------------------------------------
+  let SC = null, GC = null, PHOTO = null, LIVE = null, SWING = null, TRACK = null, BODY = null;
+  const PARTS = {
+    scene: [['scene'], () => { SC = window.GolfScene; return SC; }],
+    club: [['club'], () => { GC = window.GolfClub; return GC; }],
+    photo: [['photo-net', 'photo'], () => { PHOTO = window.GolfPhoto; return PHOTO; }],
+    screen: [['photo-net', 'photo', 'live-net', 'live'], () => { LIVE = window.GolfLive; return LIVE; }],
+    swing: [['swing', 'track', 'tracker'], () => { SWING = window.GolfSwing; TRACK = window.GolfTrack; BODY = window.GolfTracker; return SWING && TRACK && BODY; }]
+  };
+  const partFiles = new Map(), partsIn = new Map();
+  function partFile(f) {
+    const tag = document.querySelector(`script[data-src^="js/${f}.js"]`);
+    if (tag && !partFiles.has(f)) {
+      partFiles.set(f, new Promise((yes, no) => {
+        const s = document.createElement('script');
+        s.src = tag.dataset.src;
+        if (/^http/.test(window.location.protocol)) s.integrity = tag.dataset.sri;   // (a page from before an update never runs a newer one)
+        s.async = false;   // (they come together, and run in the order they're asked for)
+        s.onload = yes;
+        s.onerror = () => { s.remove(); no(new Error('part')); };
+        document.head.appendChild(s);
+      }));
+    }
+    return partFiles.get(f);
+  }
+  // A promise that it's in. It fails when a file of it doesn't come, and the next one to ask tries again.
+  function part(name) {
+    const [files, take] = PARTS[name];
+    if (!partsIn.has(name)) {
+      partsIn.set(name, Promise.all(files.map(partFile)).then(() => { if (!take()) throw new Error('part'); })
+        .catch(() => { partsIn.delete(name); files.forEach((f) => partFiles.delete(f)); throw new Error('part'); }));
+    }
+    return partsIn.get(name);
+  }
+  function partGone(what) { return `${cap(what)} didn’t load. Check the signal and try again, or reload the page.`; }
+  // Something he's tapped that needs one: done at once if it's in. If it takes a while, he's told what's coming.
+  function withPart(name, what, go) {
+    const slow = setTimeout(() => toast(`Getting ${what}…`), 500);
+    part(name).then(() => { clearTimeout(slow); go(); }, () => { clearTimeout(slow); toast(partGone(what), 6000); });
+  }
+
+  // ---------------------------------------------------------------------------
   // Players and per-player state
   // ---------------------------------------------------------------------------
   function loadJSON(key) { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } }
@@ -534,12 +582,12 @@
       .replace(/\{age\}/g, C.isNum(pl.age) ? String(pl.age) : '');
   }
   let toastTimer;
-  function toast(msg) {
+  function toast(msg, ms) {
     const t = $('#toast');
     t.textContent = msg;
     t.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+    toastTimer = setTimeout(() => t.classList.remove('show'), ms || 2600);
   }
   function download(name, text, type) {
     const a = document.createElement('a');
@@ -1848,11 +1896,9 @@
     <ellipse class="ea-hole" cx="136" cy="97.5" rx="5.5" ry="2"/>
     <circle class="ea-ball" cx="118" cy="94" r="6.5" stroke-width="2.5"/>
   </svg>`;
-  function skeleton() {
-    return `<div class="skel" role="status"><span class="sr">Loading</span>
-      <div class="card"><span class="sk sk-title"></span><div class="sk-tiles"><span class="sk sk-tile"></span><span class="sk sk-tile"></span><span class="sk sk-tile"></span><span class="sk sk-tile"></span></div><span class="sk sk-line"></span><span class="sk sk-line short"></span></div>
-      <div class="card"><span class="sk sk-title"></span><span class="sk sk-line"></span><span class="sk sk-line"></span><span class="sk sk-line short"></span></div></div>`;
-  }
+  // The grey shapes the page opens with, from index.html (taken before the first drawing replaces them).
+  const SKELETON = $('.skel') ? $('.skel').outerHTML : '';
+  function skeleton() { return SKELETON; }
   // Photos and videos go to Matthew, who adds them with Claude; on his own page, straight to
   // Claude. (His page is the player id matthew: the others' relationship reads "Matthew's
   // father" and "Matthew's brother", which a word match on Matthew would catch.)
@@ -1868,7 +1914,7 @@
     }
     const photos = on === 'sessions' ? 'tap “Add shots from photos” above' : `tap “After the range” ${on === 'home' ? 'above' : 'on Home'}`;
     return `<div class="card empty-card">${EMPTY_ART}<h3>No sessions yet</h3>
-      <p>After a range session, ${PHOTO ? `${photos} to add your photos of the screen, or ${sendTo('photos')}` : sendTo('screen photos')}.</p>
+      <p>After a range session, ${photos} to add your photos of the screen, or ${sendTo('photos')}.</p>
       <p class="hint">${on === 'sessions' ? 'You can also tap “+ New session” and type the shots in.' : 'You can type shots in too, under Stats → Sessions.'}</p></div>`;
   }
 
@@ -1882,8 +1928,8 @@
   // What he's used already, or can't on this phone, so it isn't something to try.
   function hmUsed() {
     const s = hmSeen(), g = gmState(), test = (k) => !SG || data.tests.some((t) => t.test === k);
-    return { putt: test('putt'), chip: test('chip'), tracker: !TRACK || !BODY || !!BODY.can() || ltSaved().sessions.length > 0, wind: !!s.wind,
-      game: !GM || !!g.round || (g.history || []).length > 0, video: !SWING || !!s.video, combine: C.combines(data.sessions).length > 0, year: !yrNow() || !!s.year };
+    return { putt: test('putt'), chip: test('chip'), tracker: !!ltCan() || ltSaved().sessions.length > 0, wind: !!s.wind,
+      game: !GM || !!g.round || (g.history || []).length > 0, video: !!s.video, combine: C.combines(data.sessions).length > 0, year: !yrNow() || !!s.year };
   }
   // The four places. One with something half done, or waiting for him, says so in green.
   function hmTiles(pc) {
@@ -1895,7 +1941,7 @@
       ${pic ? tile('hm-after', 'camera', 'After the range', pic.busy ? 'Reading photos' : 'Photos to check', true)
         : read ? tile('hm-after', 'camera', 'After the range', `${plural(read, 'shot')} to save`, true)
           : wait ? tile('hm-after', 'camera', 'After the range', `Photos from ${C.fmtDate(wait.date, { short: true })}`, true)
-            : tile('hm-after', 'camera', 'After the range', PHOTO ? 'Add your photos' : 'Add your shots')}
+            : tile('hm-after', 'camera', 'After the range', 'Add your photos')}
       ${round ? tile('hm-course', 'book', 'On the course', `Back to hole ${round.cards[bkClamp(round.idx | 0, 0, round.cards.length - 1)].n}`, true) : tile('hm-course', 'book', 'On the course', 'Keep your score')}
       ${tile('hm-home', 'flag', 'At home', test ? `${test === 'putt' ? 'Putting' : 'Chipping'} test going` : SG ? 'Putting tests' : 'Your swing', !!test)}
     </div>`;
@@ -2521,8 +2567,7 @@
   function r3Prepare(spec) {
     if (r3.ready || !s3On()) return Promise.resolve(s3On());
     if (!r3.making) {
-      s3Mark('start');
-      r3.making = Promise.all([SC.makeHole(spec), SC.ready()]).then(([W]) => { r3Keep(spec, W); r3.ready = true; return true; })
+      r3.making = part('scene').then(() => { s3Mark('start'); return Promise.all([SC.makeHole(spec), SC.ready()]); }).then(([W]) => { r3Keep(spec, W); r3.ready = true; return true; })
         .catch((e) => { s3.off = true; s3Mark(null); console.warn('The replay stays flat: ' + e.message); return false; })
         .then((ok) => { r3.making = null; return ok; });
     }
@@ -4135,7 +4180,7 @@
     const st = plState(), wait = st.now ? null : plWaiting(), row = (action, ico, title, desc, more) => `<button type="button" class="setting-row pl-row${more || ''}" data-action="${action}"><span class="head-ico">${icon(ico)}</span><span class="set-text"><span class="set-title">${esc(title)}</span><span class="set-desc">${desc}</span></span>${icon('chevron', 'chev')}</button>`;
     if (st.now) return row('pl-open', 'run', 'Carry on with your range plan', esc(`Step ${st.now.at + 1} of ${st.now.steps.length}: ${plName(st.now.steps[st.now.at])}`), ' on');
     const plan = plBuild(st, pc);
-    return (wait && PHOTO ? row('pl-photos', 'camera', `Add your shots from ${C.fmtDate(wait.date, { short: true })}`, 'Photos of the All shots list: your plan marks which balls were which') : '')
+    return (wait ? row('pl-photos', 'camera', `Add your shots from ${C.fmtDate(wait.date, { short: true })}`, 'Photos of the All shots list: your plan marks which balls were which') : '')
       + (plan.blocks.length ? row('pl-open', 'target', 'Range plan', plan.balls ? `${plural(plan.balls, 'ball')} for your next trip<span class="pl-in">: ${esc(plSummary(plan))}</span>` : 'Pick what goes in it') : '');
   }
 
@@ -4272,7 +4317,7 @@
       <h2 id="plTitle" tabindex="-1">Plan finished</h2>
       <div class="card"><h3>Now add your shots</h3>
         <p class="note">Before you leave, take photos of the range’s All shots list: straight on, every column showing, and a few of the same rows in each photo as in the one before. Then add them here, now or later, and each ball is marked from the plan.</p>
-        ${PHOTO ? `<div class="row-actions"><button class="btn primary block" data-action="pl-photos">${icon('camera')}Add shots from photos</button></div>` : ''}
+        <div class="row-actions"><button class="btn primary block" data-action="pl-photos">${icon('camera')}Add shots from photos</button></div>
         <p class="se-sync" id="plSync">${plSyncHtml(p.id)}</p></div>
       <div class="card"><h3>${plural(plBalls(p.steps), 'ball')}${mins > 1 ? ` in ${mins} minutes` : ''}</h3>${plListHtml(p.steps, null)}</div>`;
   }
@@ -4682,7 +4727,8 @@
   }
   function swingView() {
     const list = data.reviews || [], notes = swingNotes(), ex = list.length ? null : exampleReview(), day = notes.length ? notes[0].date || '' : '', newest = day.length > 7 ? C.fmtDate(day, { short: true }) : swingNoteDay(day);
-    fvLoad(); // (his kept swings come in when they've been read)
+    fvLoad(); // (his kept swings come in when they've been read, and their tempos with the swing tools)
+    if (!SWING) part('swing').then(fvCardPaint, () => { /* asked for again when he opens one */ });
     return ltCard() + fvCard() + foldsHtml([
       ...list.map(reviewPart),
       notes.length && { id: 'sw-notes', ico: 'coach', title: 'Swing notes', say: plural(notes.length, 'note') + (newest ? `, the last ${newest}` : ''), html: swingNotesHtml },
@@ -4695,8 +4741,7 @@
   // He opens one from his phone, steps through it a frame at a time, marks its moments (which times
   // his tempo) and draws on it; two he's kept can be compared side by side. A kept video is saved on
   // this phone only (IndexedDB): no video, picture or time of one is ever sent anywhere, and they
-  // aren't in the backup. js/swing.js does the sums (window.GolfSwing).
-  const SWING = window.GolfSwing;
+  // aren't in the backup. js/swing.js does the sums (SWING, once part('swing') is in).
   let fv = null;       // the video that's open
   let duo = null;      // the two being compared
   let fvKept = null;   // the swings kept on this phone (everyone's), once they've been read
@@ -4739,8 +4784,8 @@
     const at = (s) => String(s.date || '') + ' ' + String(s.time || '') + ' ' + String(s.added || '');
     return (fvKept || []).filter((s) => s.player === playerId).sort((a, b) => at(b).localeCompare(at(a)));
   }
-  function fvTempo(s) { return SWING.tempo(s.marks, s.slow, s.fps); }
-  function fvWhole(s) { return SWING.whole(s.marks, s.slow, s.dur || 0); }
+  function fvTempo(s) { return SWING && SWING.tempo(s.marks, s.slow, s.fps); }
+  function fvWhole(s) { return SWING && SWING.whole(s.marks, s.slow, s.dur || 0); }
   function fvId() { return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); }
   // In Safari on an iPhone, and not from its Home Screen: what a page keeps is cleared once Safari's been
   // used for a week without opening the page. A Home Screen page has its own store, which isn't.
@@ -4760,8 +4805,7 @@
 
   // ----- Its card on Practice's Swing page -----
   function fvCard() {
-    if (!SWING) return '';
-    const list = fvMine(), shown = fvAllShown ? list : list.slice(0, 4), times = SWING.tempos(list.map(fvTempo)), whole = list.filter(fvWhole).length;
+    const list = fvMine(), shown = fvAllShown ? list : list.slice(0, 4), times = SWING && SWING.tempos(list.map(fvTempo)), whole = list.filter(fvWhole).length;
     const files = {}; list.forEach((s) => { files[s.video] = s.size || 0; });
     const room = Object.keys(files).reduce((t, k) => t + files[k], 0);
     return `<div class="card" id="fvCard"><div class="card-head"><span class="head-ico">${icon('play')}</span><h3 class="card-title">Your swing on video</h3></div>
@@ -4788,7 +4832,7 @@
   // On a session's page, each shot he's kept a swing of has a button that opens it: { shot's id → swing's }.
   function fvFilms(s) {
     const m = new Map();
-    if (SWING) fvMine().forEach((k) => { if (k.shot && k.shot.session === s.id && !m.has(k.shot.id)) m.set(k.shot.id, k.id); });
+    fvMine().forEach((k) => { if (k.shot && k.shot.session === s.id && !m.has(k.shot.id)) m.set(k.shot.id, k.id); });
     return m;
   }
   function fvShotsKey(s) { return Array.from(fvFilms(s)).join(); }
@@ -5090,7 +5134,7 @@
     fvTouches();
     if (window.ResizeObserver) { fv.ro = new ResizeObserver(() => { if (fv) vpFit(fv.p); }); fv.ro.observe($('#fvStage')); }
     const me = fv;
-    vpLoad(p, file).then(() => {
+    part('swing').then(() => vpLoad(p, file)).then(() => {
       if (fv !== me) return;
       $('#fvWait').hidden = true;
       $('.fv-panel', el).inert = false;
@@ -5116,10 +5160,10 @@
         }
         fvPaint();
       });
-    }).catch(() => {
+    }).catch((e) => {
       if (fv !== me) return;
       const hevc = /quicktime|mp4|m4v/i.test(file.type || '') || /\.(mov|mp4|m4v)$/i.test(file.name || '');
-      $('#fvWait').innerHTML = `<span><strong>This browser can’t play that video.</strong><br>${hevc ? 'An iPhone films in a format some browsers can’t open. It opens in Safari on the iPhone; or set the iPhone’s Camera settings, Formats, to Most Compatible before you film.' : 'Try one filmed with the phone’s own camera.'}</span>`;
+      $('#fvWait').innerHTML = e && e.message === 'part' ? `<span><strong>It didn’t open.</strong><br>${esc(partGone('the swing tools'))}</span>` : `<span><strong>This browser can’t play that video.</strong><br>${hevc ? 'An iPhone films in a format some browsers can’t open. It opens in Safari on the iPhone; or set the iPhone’s Camera settings, Formats, to Most Compatible before you film.' : 'Try one filmed with the phone’s own camera.'}</span>`;
       el.classList.add('dead');
       fv.gone = true;
     });
@@ -5724,7 +5768,7 @@
   // The one on the right follows the one on the left (GolfSwing.across): moment for moment, or both at
   // real speed from impact. s: [{ rec, p, m: its moments with the finish filled in }].
   function duoOpen(right) {
-    if (fvOn()) return;
+    if (fvOn() || !SWING) return;   // (there's no button for it until it's in)
     const list = fvMine().filter(fvWhole);
     if (list.length < 2) { toast('Mark the start, the top and impact on two swings and keep them first'); return; }
     const b = list.find((s) => s.id === right) || list[0], rest = list.filter((s) => s !== b), a = rest.find((s) => s.view === b.view && s.club === b.club) || rest.find((s) => s.view === b.view) || rest[0];
@@ -5869,12 +5913,11 @@
   }
 
   // ----- Practice: the live swing tracker -----
-  // The phone stands where it can see him. js/tracker.js (window.GolfTracker) finds his joints in its
-  // camera's pictures, and js/track.js (window.GolfTrack) makes a swing of them: lines on him as he moves,
+  // The phone stands where it can see him. js/tracker.js (BODY) finds his joints in its
+  // camera's pictures, and js/track.js (TRACK) makes a swing of them: lines on him as he moves,
   // and right after each swing his tempo, what his head, hips and back did, and what to work on.
   // No picture ever leaves the phone, and none is kept once the window's closed: only what each session came
   // to, in numbers, on this phone (key('track')), and those aren't in the data files or the backup.
-  const TRACK = window.GolfTrack, BODY = window.GolfTracker;
   let lt = null; // the window, when it's open
   // The camera's last few seconds are kept, small, so that a swing can be gone back to once it's over.
   const LT_LONG = 3.4, LT_MOST = 210, LT_SIDE = 324, LT_CLIPS = 10, LT_SESSIONS = 30;
@@ -5901,13 +5944,22 @@
   function ltFileTall() { const h = data.player && data.player.height_in; return C.isNum(h) ? h : null; }
   function ltTall() { const s = ltSaved(), of = ltFileTall(); return s.tall > 0 && (s.of || null) === of ? s.tall : of; }
 
+  // Why this browser can't: 'camera' (it won't share one: a page that isn't https, or a very old browser),
+  // 'old' (no WebAssembly with SIMD, which iPhones have from iOS 16.4), or '' when it can.
+  function ltCan() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return 'camera';
+    try {
+      if (typeof DecompressionStream !== 'function' || !WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]))) return 'old';
+    } catch (e) { return 'old'; } // (Lockdown Mode turns WebAssembly off)
+    return '';
+  }
+
   // ----- Its card on Practice's Swing page -----
   function ltPast(s) {
     return [`${C.fmtDate(s.date)}: ${s.n} swing${s.n === 1 ? '' : 's'}`, s.tempo ? `, ${s.tempo.mean.toFixed(1)} to 1${s.timed > 1 ? ' on average' : ''}` : '', '.', s.most ? ` ${s.most.title} in ${s.most.n} of them.` : ''].join('');
   }
   function ltCard() {
-    if (!TRACK || !BODY) return '';
-    const no = BODY.can(), past = ltSaved().sessions.slice(-3).reverse();
+    const no = ltCan(), past = ltSaved().sessions.slice(-3).reverse();
     return `<div class="card" id="ltCard"><div class="card-head"><span class="head-ico">${icon('body')}</span><h3 class="card-title">Track your swing live</h3></div>
       <p class="note">Stand your phone where it can see you, and swing. It draws lines on your body as you move. Right after each swing it tells you your tempo, what your head and hips did, and what to work on.</p>
       ${no ? `<p class="hint">${esc(LT_CANT[no])}</p>` : `<button type="button" class="btn block fv-pick" data-action="lt-open">${icon('body')}Track my swing</button>`}
@@ -5924,7 +5976,8 @@
 
   // ----- The window: first, where to stand the phone -----
   function ltOpen() {
-    if (fvOn() || !TRACK || !BODY || BODY.can()) return;
+    if (fvOn() || ltCan()) return;
+    if (!BODY) { withPart('swing', 'the swing tracker', () => { if ($('#ltCard')) ltOpen(); }); return; }
     const back = focusSpot(document.activeElement), saved = ltSaved();
     const el = fvShell('Track your swing live', `<div class="fv-top">
         <button type="button" class="fv-x" data-action="fv-close" aria-label="Close the tracker">${icon('close')}</button>
@@ -6506,7 +6559,7 @@
   // follows the shot as television does; otherwise it shows the hole from above for aiming, then the
   // shot from behind the ball. Each stroke is saved as it's hit, so a reload carries on where he was.
   // Rounds are saved on this phone, for each player.
-  const GM = window.GolfGame, COURSES = window.GolfCourses, GC = window.GolfClub;
+  const GM = window.GolfGame, COURSES = window.GolfCourses;
   const GM_HOLD = 1.1;      // seconds a finished shot stays on screen before the map comes back
   const GM_POS0 = -0.32;    // the swing meter's left end, past the line
   const GM_PUTT_END = 1.1;  // the putting meter's right end
@@ -6596,6 +6649,9 @@
   function renderGameNow() {
     const el = $('#view-game');
     if (!GM || !COURSES || !FL) { el.innerHTML = '<div class="card"><p class="empty">The game didn’t load. Reload the page to try again.</p></div>'; return; }
+    // the swing clip and the 3D course come while he's setting up (a round goes without the clip until it's in)
+    if (!GC) part('club').then(gmClipWarm, () => {});
+    if (!SC && s3On()) part('scene').catch(() => {});
     const st = gmState(), pools = gmPools(), round = gmRound(st), t = tgState(), m = tgMatch(t);
     // A game together shows when it was picked, or when it's under way and a round alone isn't.
     // With both under way and neither picked (after a reload or a change of player), the setup
@@ -6653,8 +6709,7 @@
   // copies onto its own canvas before drawing the ball, the aim and the words over it. A phone that
   // can't draw WebGL 2 on a graphics card keeps the flat drawing (js/flight.js), and one too slow to
   // move the pictures smoothly (SC.pacer) gets still ones (s3.still).
-  const SC = window.GolfScene;
-  const s3 = { off: !SC, still: false, worlds: new Map(), making: new Map(), pace: null, mark: null };
+  const s3 = { off: false, able: null, still: false, worlds: new Map(), making: new Map(), pace: null, mark: null };
   // This phone's graphics (LS.graphics): nothing for 3D, 'simple' for the flat drawing (his own choice,
   // before a round), or 'closed' when 3D shut the page here, as a phone short of memory does before opening
   // it again by itself. It's found out from a mark, 'trying', that's down while 3D starts up and while its
@@ -6669,14 +6724,27 @@
   }
   window.addEventListener('pagehide', () => s3Mark(null));   // (he's leaving: not a page that shut itself)
   document.addEventListener('visibilitychange', () => { if (document.hidden) s3Mark(null); });
-  function s3Can() { return !s3.off && SC.supported(); }
+  // Whether this browser draws WebGL 2 on a graphics card: one that has to work the pictures out itself
+  // takes seconds over each, so it keeps the flat drawing. (A check can ask for it anyway: GOLF_3D =
+  // 'software'.)
+  function s3Able() {
+    try {
+      const gl = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true });
+      if (!gl) return false;
+      const x = gl.getExtension('WEBGL_debug_renderer_info'), name = String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER)), end = gl.getExtension('WEBGL_lose_context');
+      const ok = (window.GOLF_3D === 'software' || !/swiftshader|llvmpipe|softpipe|software|basic render/i.test(name)) && gl.getParameter(gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS) >= 2 && gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) >= 16 && gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 4096;
+      if (end) end.loseContext();
+      return ok;
+    } catch (e) { return false; }
+  }
+  function s3Can() { if (s3.able === null) s3.able = s3Able(); return s3.able && !s3.off; }
   function s3On() { return s3Can() && !s3Simple(); }
   function s3Waiting(id) { return s3On() && !s3.worlds.has(id); }
   function s3Prepare(course) {
     if (!s3Waiting(course.id)) return Promise.resolve(s3On());
     if (!s3.making.has(course.id)) {
-      s3Mark('start');
-      s3.making.set(course.id, COURSES.sky(course.id).then((c) => SC.skyLand(c.sky)).catch(() => null)   // (the hills are only for looks)
+      const hills = COURSES.sky(course.id).catch(() => null);   // (they're only for looks)
+      s3.making.set(course.id, part('scene').then(() => { s3Mark('start'); return hills; }).then((c) => c && SC.skyLand(c.sky)).catch((e) => { if (!SC) throw e; })
         .then(() => Promise.all([SC.make(course, GM.groundOf(course), GM.madeBoxes(course)), SC.ready()]))
         .then(([W, S]) => {
           if (s3.worlds.size > 1) s3.worlds.delete(s3.worlds.keys().next().value);
@@ -8853,18 +8921,20 @@
   // iPad mirrored to it. What it sees stays on the phone: only the shots it reads are kept (lvLog). LV_KEY
   // is this phone's, not a player's: { units (the ones he's set himself), boxes, aspect and hand (when
   // he'd rather mark the numbers himself), device (which launch monitor it is) }.
-  const LIVE = window.GolfLive;
   const LV_KEY = LS + '.live';
   // lv: { by ('camera' or 'screen'), on, face (which camera), reader, state ('look' for the numbers,
   // 'wait' for the first shot, 'read'), info, since (when that began), last (the last shot read), clash
   // (numbers it read that don't go together), first (the shot that was on the screen when it started),
   // queued, note, held, timer, lock, asleep, mark }
   let lv = null;
-  function lvCan() { return !!(LIVE && (LIVE.canFilm() || LIVE.canShare())); }
+  function lvCanFilm() { return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
+  function lvCanShare() { return !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia); }   // (only a computer can share a window)
+  function lvCan() { return lvCanFilm() || lvCanShare(); }
   function lvOn() { return !!(lv && lv.on); }
   function lvSettings() {
     const s = loadJSON(LV_KEY), o = s && typeof s === 'object' && !Array.isArray(s) ? s : {}, out = { boxes: {}, units: {}, aspect: C.isNum(o.aspect) && o.aspect > 0 ? o.aspect : 0, hand: o.hand === true, device: typeof o.device === 'string' ? o.device : '' };
-    LIVE.FIELDS.forEach((f) => {
+    if (!LIVE) Object.assign(out, { boxes: out.hand && o.boxes || {}, units: o.v === 2 && o.units || {} });   // (as they were kept: they're looked over once the reader's in)
+    else LIVE.FIELDS.forEach((f) => {
       const b = out.hand && o.boxes && o.boxes[f.id], u = o.units && o.units[f.id];
       if (LIVE.okBox(b)) out.boxes[f.id] = { x: +b.x, y: +b.y, w: +b.w, h: +b.h };
       if (o.v === 2 && f.units.indexOf(u) >= 0) out.units[f.id] = u;
@@ -8886,10 +8956,11 @@
     none: 'There’s no camera to use on this one.',
     gone: 'The camera stopped. Start it again.',
     share: 'No window was shared. If you picked one and it still didn’t share, the Mac has to let the browser record the screen: System Settings, Privacy & Security, Screen Recording. Then reload this page.',
-    broken: 'Something went wrong. Try again.'
+    broken: 'Something went wrong. Try again.',
+    part: partGone('the reader')
   };
   function lvHowHtml() {
-    const film = LIVE.canFilm(), share = LIVE.canShare();   // (only a computer can share a window)
+    const film = lvCanFilm(), share = lvCanShare();
     const mac = `<p class="gm-lv-k">With the iPad mirrored to this computer</p><ol>
         <li>Mirror the iPad to a Mac: with a cable, open QuickTime Player, choose File, then New Movie Recording, and pick the iPad next to the red button (there’s no need to record). Or use AirPlay: on the iPad, Control Center, Screen Mirroring, then this Mac.</li>
         <li>Choose <strong>Share the launch monitor’s window</strong> here and pick that window. The first time, the Mac asks to let the browser record the screen: allow it in System Settings, then reload this page.</li>
@@ -8915,7 +8986,7 @@
   // What it's doing, in a few words, and what he can do about it.
   function lvSay2() {
     const cam = lv.by === 'camera', wait = Date.now() - lv.since, r = lv.reader;
-    if (!lv.on) return { t: cam ? 'Starting the camera…' : 'Starting…', s: cam ? `Allow the camera when ${LIVE.canShare() ? 'the browser' : 'your phone'} asks.` : 'Pick the window that shows the launch monitor.', k: 'wait' };
+    if (!lv.on) return { t: cam ? 'Starting the camera…' : 'Starting…', s: cam ? `Allow the camera when ${lvCanShare() ? 'the browser' : 'your phone'} asks.` : 'Pick the window that shows the launch monitor.', k: 'wait' };
     if (lv.asleep) return { t: 'Resting', s: 'It starts again when you’re back.', k: 'wait' };
     if (r.paused()) return { t: 'Paused', s: 'Shots on the screen aren’t played.', k: 'off' };
     if (lv.state === 'look') {
@@ -8934,7 +9005,8 @@
     if (!lvCan()) return '';
     const note = lv && lv.note ? `<p class="gm-lv-note">${esc(lv.note)}</p>` : '';
     if (!lv || !lv.by) {
-      const film = LIVE.canFilm(), share = LIVE.canShare();
+      const film = lvCanFilm(), share = lvCanShare();
+      if (!LIVE) part('screen').catch(() => { /* asked for again when he starts it */ });
       return `<div class="gm-lv" id="gmLv"><p class="gm-lv-t">Hit real balls on this hole</p>
         <p class="hint">It reads each shot off your launch monitor’s screen and plays it here by itself.</p>${note}
         ${share ? '<button type="button" class="btn block" data-action="lv-start" data-by="screen">Share the launch monitor’s window</button>' : ''}
@@ -9005,7 +9077,7 @@
   }
   // The camera's picture. The back camera first, as sharp as it goes: the words are small.
   function lvFilm(face) { return navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: face }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 15 } } }); }
-  function lvWhy(e, by) { return by === 'screen' ? (e && e.name === 'NotAllowedError' ? 'share' : 'broken') : { NotAllowedError: 'blocked', SecurityError: 'blocked', NotReadableError: 'busy', AbortError: 'busy', NotFoundError: 'none', OverconstrainedError: 'none', DevicesNotFoundError: 'none' }[e && e.name] || 'broken'; }
+  function lvWhy(e, by) { return e && e.message === 'part' ? 'part' : by === 'screen' ? (e && e.name === 'NotAllowedError' ? 'share' : 'broken') : { NotAllowedError: 'blocked', SecurityError: 'blocked', NotReadableError: 'busy', AbortError: 'busy', NotFoundError: 'none', OverconstrainedError: 'none', DevicesNotFoundError: 'none' }[e && e.name] || 'broken'; }
   // Starts watching. The browser asks first, and only when it's a tap that asked (so nothing's waited for
   // before then).
   function lvStart(by, face) {
@@ -9013,9 +9085,10 @@
     lvEnd();
     const me = lv = { by, on: false, face: face || 'environment', reader: null, state: 'look', info: {}, since: Date.now(), last: null, first: null, queued: null, note: '', held: false };
     lvRender();
-    const got = by === 'camera' ? lvFilm(me.face) : navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 10, max: 15 } }, audio: false });
+    const got = by === 'camera' ? lvFilm(me.face) : navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 10, max: 15 } }, audio: false }), reader = part('screen').catch((e) => e);
     got.then(async (stream) => {
-      if (lv !== me) { stream.getTracks().forEach((t) => t.stop()); return; }
+      const gone = await reader;
+      if (lv !== me || gone) { stream.getTracks().forEach((t) => t.stop()); if (gone) throw gone; return; }
       const r = me.reader = LIVE.reader({ camera: by === 'camera', settle: by === 'camera' ? 500 : 700, onShot: lvShot, onRead: lvRead, onState: lvState, onEnd: () => { if (lv === me && !me.asleep) lvOff(by === 'camera' ? LV_BAD.gone : 'Sharing stopped.'); }, onError: lvError });
       await r.start(stream);
       for (let i = 0; i < 60 && !r.ready(); i++) await new Promise((ok) => setTimeout(ok, 100));
@@ -9334,7 +9407,6 @@
   }
   // After a round: the same, and for a game together, whose are waiting.
   function lvOverLine(m) {
-    if (!LIVE) return '';
     if (!m) { const l = lvLogLine(true); return l ? `<div class="gm-lv-over">${l}</div>` : ''; }
     const list = m.players.map((p) => ({ p, n: lvShots(p.id).filter((x) => !x.out).length })).filter((q) => q.n);
     return list.length ? `<p class="hint">Shots read off the screen, ready to add from each player’s Home (After the range): ${esc(andList(list.map((q) => `${q.p.name} ${q.n}`)))}.</p>` : '';
@@ -10427,7 +10499,7 @@
     const all = ui.allSessions || data.sessions.length <= SES_SHOWN + 2;
     el.innerHTML = `
       <div class="row-between"><h2>Sessions</h2>${ui.newSession ? '' : '<button class="btn small ghost" data-action="new-session">+ New session</button>'}</div>
-      ${PHOTO ? `<button class="setting-row pic-start" data-action="${pic ? 'pic-back' : 'pic-pick'}"><span class="head-ico">${icon('camera')}</span><span class="set-text"><span class="set-title">${pic ? 'Back to your photos' : 'Add shots from photos'}</span><span class="set-desc">${pic ? (pic.busy ? 'Still reading them' : 'Their shots aren’t saved yet') : 'Of Toptracer’s All shots list, read on this device'}</span></span>${icon('chevron', 'chev')}</button>` : ''}
+      <button class="setting-row pic-start" data-action="${pic ? 'pic-back' : 'pic-pick'}"><span class="head-ico">${icon('camera')}</span><span class="set-text"><span class="set-title">${pic ? 'Back to your photos' : 'Add shots from photos'}</span><span class="set-desc">${pic ? (pic.busy ? 'Still reading them' : 'Their shots aren’t saved yet') : 'Of Toptracer’s All shots list, read on this device'}</span></span>${icon('chevron', 'chev')}</button>
       ${lvSaveHtml()}
       <button class="setting-row data-link" data-action="open-data"><span class="head-ico">${icon('data')}</span><span class="set-text"><span class="set-title">Data &amp; backup</span><span class="set-desc">Player, baseline, GitHub key and backups</span></span>${icon('chevron', 'chev')}</button>
       ${ui.newSession ? newSessionForm() : ''}
@@ -10553,7 +10625,7 @@
       if (ui.imp.text && !ui.imp.parsed) setImportParsed(C.parsePaste(ui.imp.text));
       else renderImportPreview();
     }
-    if (SWING && n) fvLoad(); // (the shots he's kept a swing video of get their buttons when they've been read)
+    if (n) fvLoad(); // (the shots he's kept a swing video of get their buttons when they've been read)
   }
   function screenAvgCard(s) {
     const sa = s.screen_averages || {};
@@ -10842,13 +10914,13 @@
   // flattened, for the crops), k0 (the flat picture's first row), thumb, taken }]; date, bay, temp:
   // the session's; open: the shot being fixed; all: every shot listed, not just the first few; fix: the shot whose numbers looked odd, being put right; other: the question whose number he's typing; club:
   // the club being changed; plan, fit, clubOk: the range plan's part (picPlan). A row's key is "page:row".
-  const PHOTO = window.GolfPhoto || null;
+  // none: the reader (part('photo')) didn't load.
   const PIC_Z = 1.75;   // the flattened list's pixels for each of the reader's
   const PIC_MAX = 40;   // photos at once
   const PIC_FEW = 5;    // shots listed until he asks for the rest
   let pic = null, picRun = 0;
   function picPick(date) {
-    if (!PHOTO) { toast('The photo reader didn’t load. Reload the page and try again.'); return; }
+    part('photo').catch(() => { /* asked for again once he's picked them */ });
     if (pic && date) pic.hint = date;
     picPick.date = date || '';
     $('#picFile').click();
@@ -10899,8 +10971,15 @@
   // Reads the waiting photos one by one, a row at a time with a breath between, so the page
   // stays live and shows how far it's got.
   async function picRead() {
-    const run = ++picRun, breath = () => new Promise((r) => setTimeout(r, 0));
-    pic.busy = true;
+    const run = ++picRun, breath = () => new Promise((r) => setTimeout(r, 0)), shown = () => ui.tab === 'sessions' && ui.sessionsView === 'photos';
+    Object.assign(pic, { busy: true, none: false, at: null });
+    try { await part('photo'); } catch (e) {
+      if (run !== picRun) return;
+      Object.assign(pic, { busy: false, none: true });
+      if (shown()) renderSessions();
+      return;
+    }
+    if (run !== picRun) return;
     for (let i = 0; pic && i < pic.pages.length; i++) {
       const pg = pic.pages[i];
       if (pg.state !== 'wait') continue;
@@ -10927,7 +11006,7 @@
     }
     if (!pic) return;
     pic.busy = false;
-    if (ui.tab === 'sessions' && ui.sessionsView === 'photos') { renderSessions(); window.scrollTo(0, 0); }
+    if (shown()) { renderSessions(); window.scrollTo(0, 0); }
   }
   function picStop() { picRun++; pic = null; }
   function picProgress() {
@@ -11167,10 +11246,15 @@
     if (!pic) { ui.sessionsView = 'list'; renderSessions(); return; }
     const back = `<button class="back" data-action="pic-close">${icon('chevron')}All sessions</button><h2>Shots from photos</h2>`;
     if (pic.busy) {
-      el.innerHTML = `${back}<div class="card"><h3 id="picNow" role="status">Reading the photos</h3><div class="pic-bar"><i id="picBar"></i></div>
+      el.innerHTML = `${back}<div class="card"><h3 id="picNow" role="status">${PHOTO ? 'Reading the photos' : 'Getting the photo reader…'}</h3><div class="pic-bar"><i id="picBar"></i></div>
         <p class="note">It’s all done on this device: the photos aren’t uploaded or kept, only their numbers.</p>
         <div class="row-actions"><button class="btn small ghost" data-action="pic-close">Cancel</button></div></div>`;
       picProgress();
+      return;
+    }
+    if (pic.none) {
+      el.innerHTML = `${back}<div class="card"><h3>Not read yet</h3><p class="note">${esc(partGone('the photo reader'))} (After a reload, pick your photos again.)</p>
+        <div class="row-actions"><button class="btn" data-action="pic-reread">Try again</button><button class="btn ghost" data-action="pic-close">Cancel</button></div></div>`;
       return;
     }
     const v = picLook(), notes = picNotes(v), n = v.keep.length, name = esc(playerName());
@@ -11285,7 +11369,7 @@
   // ----- Shots read off the launch monitor's screen in the game (lvShots), ready to go in his sessions -----
   // A day at a time, to look over (the club, a part swing, one to leave out) and add as that day's session.
   function lvSaveHtml() {
-    const all = LIVE ? lvShots() : [];
+    const all = lvShots();
     if (!all.length) return '';
     const days = Array.from(new Set(all.map((x) => x.date))).sort().reverse(), dev = lvSettings().device || LV_DEVICES[0], other = LV_DEVICES.indexOf(dev) < 0;
     return `<div class="card lv-save" id="lvSave">
@@ -13156,7 +13240,7 @@
     },
     // photos he's in the middle of checking, shots read off the launch monitor's screen, or new photos
     'hm-after'() {
-      if (pic || !PHOTO) { Object.assign(ui, { tab: 'sessions', sessionsView: pic ? 'photos' : 'list', sessionId: null }); render(); window.scrollTo(0, 0); return; }
+      if (pic) { Object.assign(ui, { tab: 'sessions', sessionsView: 'photos', sessionId: null }); render(); window.scrollTo(0, 0); return; }
       if (lvShots().some((x) => !x.out)) { actions['lv-save-go'](); return; }
       const p = PLAN && !plState().now ? plWaiting() : null;
       picPick(p ? p.date : '');
@@ -14229,6 +14313,7 @@
       if (a && b.dataset.yes) toast(`${plural(a.keys.length, 'ball')} changed to ${plClub(a.s.club)}`);
     },
     'pic-pick'(b) { picPick(b && b.dataset ? b.dataset.date : ''); },
+    'pic-reread'() { if (pic && !pic.busy) picRead(); renderSessions(); },
     'pic-back'() { ui.sessionsView = 'photos'; ui.sessionId = null; renderSessions(); window.scrollTo(0, 0); },
     'pic-close'() {
       if (pic && !pic.busy && pic.list && pic.list.rows.length && !confirm('Leave without adding these shots?')) return;

@@ -254,12 +254,22 @@ ok(/localStorage\.setItem\(GH_TOKEN, token\); \} catch \(e\) \{ throw new Error\
   const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
   ok(swStamped(sw, html) === sw, 'sw.js’s list and version are current (run node scripts/stamp.js)');
   const listed = eval((sw.match(/const SHELL = (\[[^\]]*\]);/) || [])[1] || '[]');
-  const tags = Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g), (m) => m[1]);
-  eq(listed, ['index.html'].concat(tags), 'the worker keeps index.html and exactly the scripts index.html asks for');
-  eq(shellList(html).length, tags.length + 1, 'shellList reads them from index.html');
+  const tags = Array.from(html.matchAll(/<script (?:defer src|type="later" data-src)="([^"]+)"/g), (m) => m[1]);
+  eq(listed, ['index.html'].concat(tags), 'the worker keeps index.html and exactly the scripts index.html names');
+  eq([shellList(html).length, (html.match(/<script\b/g) || []).length], [tags.length + 1, tags.length], 'shellList reads them from index.html, and there are no others');
+  // js/app.js loads the big ones (part) from the tags index.html keeps for them
+  const parts = Object.values(eval('({' + (/const PARTS = \{([\s\S]*?)\n {2}\};/.exec(app) || [])[1] + '})')).map((x) => x[0]), later = Array.from(html.matchAll(/<script type="later" data-src="js\/([\w-]+)\.js/g), (m) => m[1]);
+  eq(Array.from(new Set([].concat(...parts))).sort(), later.slice().sort(), 'every part the page loads when it’s used has its tag, and every tag its part');
+  ok(later.length === 9 && later.every((f) => !tags.slice(0, tags.length - later.length).some((t) => t.startsWith('js/' + f + '.js'))) && parts.every((l) => l.every((f) => ({ photo: ['photo-net'], live: ['photo', 'live-net'] }[f] || []).every((n) => l.indexOf(n) >= 0 && l.indexOf(n) < l.indexOf(f)))), 'none of them is fetched as the page opens, and each comes after what it needs');
+  ok(Array.from(html.matchAll(/data-sri="([^"]*)"/g)).length === later.length && /s\.integrity = tag\.dataset\.sri/.test(app), 'and each is checked against the page’s own copy before it runs');
+  // a button's name written twice in one list: only the last would work
+  ['actions', 'changes', 'inputs'].forEach((l) => {
+    const names = Array.from((new RegExp(`\\n {2}const ${l} = \\{\\n([\\s\\S]*?)\\n {2}\\};`).exec(app) || ['', ''])[1].matchAll(/^ {4}'?([\w-]+)'?(?:\(|: )/gm), (m) => m[1]);
+    eq([names.length > 5, names.filter((n, i) => names.indexOf(n) !== i)], [true, []], `each of ${l}’ names is there once`);
+  });
   ok(/if \(url\.origin !== scope\.origin \|\| url\.pathname\.indexOf\(scope\.pathname\) !== 0\) return;/.test(sw) && /if \(req\.method !== 'GET'\) return;/.test(sw), 'requests to other sites (and anything but GET) never reach the worker’s caches');
-  ok(/fetch\(req\.url, \{ cache: 'no-cache'/.test(sw) && /headers\.set\('X-Offline-Copy', '1'\)/.test(sw) && /k\.indexOf\(PREFIX\) === 0 && KEEP\.indexOf\(k\) < 0/.test(sw) && !/caches\.open\(SHELL_CACHE\)\)\.put|await c\.put[^\n]*\n[^\n]*SHELL_CACHE/.test(sw),
-    'the page is revalidated with the site every time; old caches (only this site’s) go when a new worker takes over');
+  ok(/fetch\(e\.request\.url, \{ cache: 'no-cache'/.test(sw) && /headers\.set\('X-Offline-Copy', '1'\)/.test(sw) && /k\.indexOf\(PREFIX\) === 0 && KEEP\.indexOf\(k\) < 0/.test(sw) && (sw.match(/caches\.open\(SHELL_CACHE\)/g) || []).length === 1 && /async function getShell\(\) \{\s*const c = await caches\.open\(SHELL_CACHE\)/.test(sw),
+    'the page is revalidated with the site every time; old caches (only this site’s) go when a new worker takes over, and only installing opens this version’s');
   ok(/navigator\.serviceWorker\.register\('sw\.js'\)/.test(app) && /worker-src 'self'/.test(html), 'app.js registers it, and the CSP allows a worker from the site');
   ok(['courses', 'body'].every((k) => new RegExp(`PREFIX \\+ '${k}'`).test(sw)) && /KEEP = \[[^\]]*COURSE_CACHE, BODY_CACHE\]/.test(sw) && !listed.some((f) => /vendor|courses\//.test(f)), 'a new version keeps the courses and the swing tracker’s files he has, and never fetches them all to install');
 }

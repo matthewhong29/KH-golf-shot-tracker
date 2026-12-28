@@ -2313,24 +2313,6 @@ void main() {
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, m.d);
   };
 
-  // supported() → whether this browser draws WebGL 2 on a graphics card: one that has to work the
-  // pictures out itself takes seconds over each, so it keeps the flat drawing. (A check can ask for it
-  // anyway: GOLF_3D = 'software'.)
-  var can = null;
-  function supported() {
-    if (can !== null) return can;
-    can = false;
-    try {
-      var c = document.createElement('canvas'), gl = c.getContext('webgl2', { failIfMajorPerformanceCaveat: true });
-      if (gl) {
-        var x = gl.getExtension('WEBGL_debug_renderer_info'), name = String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
-        can = (self.GOLF_3D === 'software' || !/swiftshader|llvmpipe|softpipe|software|basic render/i.test(name)) && gl.getParameter(gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS) >= 2 && gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) >= 16 && gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 4096;
-        x = gl.getExtension('WEBGL_lose_context');
-        if (x) x.loseContext();
-      }
-    } catch (e) { /* it can't */ }
-    return can;
-  }
   // One renderer for the page, made the first time it's needed (and again if the graphics card is
   // taken away, as a phone does to a page left in the background); null where it can't be.
   var shared = null, remade = 0;
@@ -2352,5 +2334,5 @@ void main() {
   return { REACH: REACH, toByte: toByte, eachNear: eachNear, groundMaps: groundMaps, worldOf: worldOf, holeOf: holeOf, sunFor: sunFor, skyTop: skyTop, skyLand: skyLand, mown: mown, MOW: MOW, seedOf: seedOf,
     onGround: onGround, facing: facing, behindCam: behindCam, puttCam: puttCam, flyover: flyover, shotCams: shotCams, inTheWay: inTheWay, shadeAt: shadeAt, pick: pick,
     noiseTexture: noiseTexture, grassTile: grassTile, sandTile: sandTile, leafTile: leafTile, cutoutMips: cutoutMips, tree: tree, CARD: CARD, SHAPE: SHAPE, painted: painted, make: make, makeHole: makeHole, madeHole: madeHole, madeCams: madeCams, work: work,
-    sees: sees, drawBall: drawBall, drawShot: drawShot, pacer: pacer, supported: supported, renderer: renderer, ready: ready };
+    sees: sees, drawBall: drawBall, drawShot: drawShot, pacer: pacer, renderer: renderer, ready: ready };
 });

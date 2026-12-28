@@ -1,13 +1,16 @@
 /* The H Golf Shot Tracker: the service worker, so the page opens with no signal (a reload, or
    opening it from the home screen at the range), as it was on the last visit with signal.
    node scripts/stamp.js writes VERSION and SHELL below from index.html (index.html and each
-   stamped script), so a deploy that changes a script installs a new worker, which drops the old
-   caches. Registered by js/app.js.
+   stamped script it names, the big ones the page loads only when they're used as well), so a deploy
+   that changes a script installs a new worker, which drops the old caches. Registered by js/app.js.
    - The page (index.html) and the data files (data/*.json): the network first, so the page is
-     never out of date when online; the last copy only when there's no signal. A data file's
-     copy comes marked X-Offline-Copy, so the page says "No signal".
+     never out of date when online; the last copy only when there's no signal, when the signal's so
+     weak that the page hasn't begun to come after 4 seconds, or when the site's having trouble (it
+     answers with an error like a 503). A data file's copy comes marked X-Offline-Copy, so the page
+     says "No signal".
    - The stamped scripts (js/app.js?v=1a2b3c4d): from the cache, since a changed script has a
-     new address.
+     new address. A new version copies the ones that haven't changed from the last one's cache, so an
+     update brings down only what's new.
    - A course's map and heights (js/courses/*), and the live swing tracker's own files (13 MB, in
      vendor/mediapipe): cached the first time they're used.
    - Anything from another site (GitHub's API, Google Fonts, YouTube) and everything else goes
@@ -16,7 +19,7 @@
    (reads use caches.match with its name, which never creates it): an old worker still answering
    during an update writes only to the shared caches, so it can't bring back one that's dropped. */
 'use strict';
-const VERSION = '3d447f66';
+const VERSION = '12a9b058';
 const SHELL = [
   'index.html',
   'js/core.js?v=8271cf23',
@@ -27,7 +30,6 @@ const SHELL = [
   'js/drillart.js?v=3969f498',
   'js/review.js?v=c7bf5c85',
   'js/flight.js?v=ed522155',
-  'js/scene.js?v=c759ad18',
   'js/courses.js?v=e021f882',
   'js/game.js?v=c8066151',
   'js/book.js?v=3ab53c03',
@@ -35,15 +37,16 @@ const SHELL = [
   'js/year.js?v=655869dc',
   'js/wind.js?v=417ae426',
   'js/shape.js?v=ef3898dd',
-  'js/swing.js?v=1eafd34d',
-  'js/track.js?v=3c443213',
-  'js/tracker.js?v=ab8382ce',
+  'js/app.js?v=a8f8620b',
+  'js/scene.js?v=8a89c9b9',
   'js/club.js?v=8e4a6c81',
   'js/photo-net.js?v=9256c559',
   'js/photo.js?v=6b930b33',
   'js/live-net.js?v=1ae5328d',
-  'js/live.js?v=362be0ec',
-  'js/app.js?v=d71eba7b'
+  'js/live.js?v=1912995a',
+  'js/swing.js?v=1eafd34d',
+  'js/track.js?v=3c443213',
+  'js/tracker.js?v=90de2881'
 ];
 
 // This site's caches only (other sites on the same github.io origin share the cache storage).
@@ -51,12 +54,41 @@ const PREFIX = 'hgolf:' + new URL(self.registration.scope).pathname + ':';
 const SHELL_CACHE = PREFIX + 'shell-' + VERSION, RUNTIME_CACHE = PREFIX + 'runtime', DATA_CACHE = PREFIX + 'data', COURSE_CACHE = PREFIX + 'courses', BODY_CACHE = PREFIX + 'body';
 const KEEP = [SHELL_CACHE, RUNTIME_CACHE, DATA_CACHE, COURSE_CACHE, BODY_CACHE];
 const at = (p) => new URL(p, self.registration.scope).href;
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const PATIENCE = 4000, HEAD_START = 3000;   // ms: for the site's page to begin to come; for a page that's opening to fetch its own files
 
-self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL_CACHE)
-    .then((c) => c.addAll(SHELL.map((u) => new Request(at(u), { cache: 'reload' }))))
-    .then(() => self.skipWaiting()));
-});
+// Whether a file is the one its address names: its v is the start of the SHA-1 of what's in it
+// (scripts/stamp.js). Half way through a deploy the site can still answer with the old one.
+async function right(url, r) {
+  const v = new URL(url).searchParams.get('v') || '';
+  if (!/^[0-9a-f]{8}$/.test(v)) return true;   // (the swing tracker's files go by their version)
+  const sum = new Uint8Array(await crypto.subtle.digest('SHA-1', await r.clone().arrayBuffer()));
+  return Array.from(sum.subarray(0, 4), (b) => b.toString(16).padStart(2, '0')).join('') === v;
+}
+// A script it has, of this version or a newer page's.
+async function have(url) { return (await caches.match(url, { cacheName: SHELL_CACHE })) || caches.match(url, { cacheName: RUNTIME_CACHE }); }
+
+// This version's files. A script that's on this phone already (the last version's, or one the page has
+// just fetched for itself) is copied, and only the others are fetched, behind anything the page asks for.
+self.addEventListener('install', (e) => { e.waitUntil(getShell().then(() => self.skipWaiting())); });
+async function getShell() {
+  const c = await caches.open(SHELL_CACHE), scripts = SHELL.slice(1);
+  const copy = async (u) => { const r = await caches.match(at(u)); if (!r || !(await right(at(u), r))) return u; await c.put(at(u), r); return null; };
+  let left = (await Promise.all(scripts.map(copy))).filter(Boolean);
+  if (left.length && self.registration.active) { await wait(HEAD_START); left = (await Promise.all(left.map(copy))).filter(Boolean); }
+  await Promise.all(left.map(async (u) => {
+    for (const cache of ['default', 'reload']) {
+      const r = await fetch(at(u), { cache, credentials: 'same-origin', priority: 'low' });
+      if (r.ok && (await right(at(u), r))) { await c.put(at(u), r); return; }
+    }
+    throw new Error(u + ' isn’t this version’s');   // (the browser tries again the next time the page opens)
+  }));
+  const names = async (r) => { const t = await r.clone().text(); return scripts.every((u) => t.indexOf('"' + u + '"') >= 0); };
+  let page = await caches.match(at('index.html'), { cacheName: RUNTIME_CACHE });
+  if (!page || !(await names(page))) page = await fetch(at('index.html'), { cache: 'reload', credentials: 'same-origin' });
+  if (!page.ok || !(await names(page))) throw new Error('index.html isn’t this version’s');
+  await c.put(at('index.html'), page);
+}
 // The old caches go: this site's older versions, and scripts kept on the way that this version
 // doesn't use.
 self.addEventListener('activate', (e) => {
@@ -74,26 +106,44 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url), scope = new URL(self.registration.scope);
   if (url.origin !== scope.origin || url.pathname.indexOf(scope.pathname) !== 0) return; // another site: the network
   const path = url.pathname.slice(scope.pathname.length);
-  if (path === 'index.html' || (req.mode === 'navigate' && path === '')) e.respondWith(page(req));
+  if (path === 'index.html' || (req.mode === 'navigate' && path === '')) e.respondWith(page(e));
   else if (/^data\/[\w.-]+\.json$/.test(path)) e.respondWith(dataFile(req, url));
   else if (/^js\/courses\/[\w.-]+\.js$/.test(path)) e.respondWith(oneCopy(e, COURSE_CACHE, url));
   else if (/^vendor\/mediapipe\/[\w.-]+$/.test(path) && url.searchParams.has('v')) e.respondWith(oneCopy(e, BODY_CACHE, url));
-  else if (/^js\/[\w.-]+\.js$/.test(path) && url.searchParams.has('v')) e.respondWith(script(req));
+  else if (/^js\/[\w.-]+\.js$/.test(path) && url.searchParams.has('v')) e.respondWith(script(e));
   // anything else: the network, as if there were no worker
 });
 
 // The page: always asked of the site (revalidating, past the browser's 10-minute cache), and its
-// newest copy kept for when there's no signal.
-async function page(req) {
+// newest copy kept for when there's no signal, too little to bring it, or a site that can't answer.
+// (What a weak signal does bring, in the end, is there for the next time.)
+async function page(e) {
   const c = await caches.open(RUNTIME_CACHE);
-  try {
-    const r = await fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' });
+  let stored = null;
+  const net = fetch(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }).then((r) => {
     if (r.redirected) return Response.redirect(r.url, 302);
-    if (r.ok) await c.put(at('index.html'), r.clone());
+    if (r.ok) stored = c.put(at('index.html'), r.clone()).catch(() => { /* cut off: the last good copy stays */ });
     return r;
-  } catch (err) {
-    return (await c.match(at('index.html'))) || (await caches.match(at('index.html'), { cacheName: SHELL_CACHE })) || Response.error();
+  });
+  e.waitUntil(net.then(() => stored, () => {}));
+  try {
+    const r = await Promise.race([net, wait(PATIENCE)]);
+    if (r && r.status < 500) return r;
+  } catch (err) { return (await kept()) || Response.error(); }
+  return (await kept()) || net;
+}
+// The copy to open: the newest whose scripts are all here (one that came just before the signal went can
+// be missing some).
+async function kept() {
+  let last = null;
+  for (const name of [RUNTIME_CACHE, SHELL_CACHE]) {
+    const r = await caches.match(at('index.html'), { cacheName: name });
+    if (!r) continue;
+    const need = Array.from((await r.clone().text()).matchAll(/ src="(js\/[\w.-]+\.js\?v=[0-9a-f]+)"/g), (m) => at(m[1]));
+    if ((await Promise.all(need.map(have))).every(Boolean)) return r;
+    last = last || r;
   }
+  return last;
 }
 // A data file: the site's copy when it can be had (an error like a 500 comes through as it is);
 // with no signal, the last good copy, marked.
@@ -120,6 +170,7 @@ async function oneCopy(e, name, url) {
   const r = await fetch(e.request);
   if (r.ok) {
     const copy = r.clone(), keep = async () => {
+      if (!(await right(url.href, copy))) return;
       const old = (await c.keys()).filter((k) => new URL(k.url).pathname === url.pathname && k.url !== url.href);
       await Promise.all(old.map((k) => c.delete(k)));
       await c.put(url.href, copy);
@@ -130,10 +181,13 @@ async function oneCopy(e, name, url) {
 }
 // A stamped script: its address changes with its contents, so the cached copy is the right one.
 // One this version didn't install (a newer page's, fetched before its worker is in) is kept too.
-async function script(req) {
-  const hit = (await caches.match(req.url, { cacheName: SHELL_CACHE })) || (await caches.match(req.url, { cacheName: RUNTIME_CACHE }));
+async function script(e) {
+  const url = e.request.url, hit = await have(url);
   if (hit) return hit;
-  const r = await fetch(req);
-  if (r.ok) await (await caches.open(RUNTIME_CACHE)).put(req.url, r.clone());
+  const r = await fetch(e.request);
+  if (r.ok) {
+    const copy = r.clone(), keep = async () => { if (await right(url, copy)) await (await caches.open(RUNTIME_CACHE)).put(url, copy); };
+    e.waitUntil(keep().catch(() => { /* cut off, or no room: it's fetched again next time */ }));
+  }
   return r;
 }
