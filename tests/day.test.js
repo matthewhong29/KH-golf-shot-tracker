@@ -78,6 +78,12 @@ eq(pictured(find('matthew', '2026-05-01-toptracer')).news, [], 'M2’s first day
   eq(news([A2, B], 'b', { goals: ['One', 'Two'] }), ['goal: Goal reached: One', 'goal: Goal reached: Two', 'best: 3 new bests'], 'or the count alone');
 }
 
+// the week's challenge: said when it was better than a usual day, after any goal, with a line to itself
+const wk = (o, id = '2026-12-06-toptracer') => pictured(find('brother', id), o).news.map((n) => n.text);
+eq([wk({ week: 84 }), wk({ week: 84, goals: ['Hit 10 in a row'] }).slice(0, 2)], [['This week’s challenge: 84 (50 is a usual day)', ...wk({})], ['Goal reached: Hit 10 in a row', 'This week’s challenge: 84 (50 is a usual day)']], 'a good day in the week’s challenge comes first, on top of what else was new');
+eq([wk({ week: 50 }), wk({ week: 12 }), wk({ week: null })], [wk({}), wk({}), wk({})], 'a usual one, a poor one or none says nothing');
+ok(real.every((x) => pictured(x, { week: 90, goals: ['a', 'b', 'c'] }).news.length <= D.NEWS + 1), 'never more than four lines');
+
 section('a day at the range in one picture: its words');
 
 const all = real.map((x) => { const P = pictured(x, { goals: ['Hit 10 in a row'] }); return [D.title(x.f.who), D.when(P), D.alt(P, x.f.who, x.f.names)].concat(D.caption(P)).join(' | '); });

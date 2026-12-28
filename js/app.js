@@ -9,6 +9,7 @@
   const SHAPE = window.GolfShape || null;
   const YR = window.GolfYear || null;
   const HOME = window.GolfHome;
+  const WEEK = window.GolfWeek || null;
   const LS = 'golfTracker.v3';
   const REGISTRY_URL = 'data/players.json';
   const OPTIONAL_KEYS = ['club_speed_mph', 'smash_factor', 'spin_rpm'];
@@ -419,6 +420,7 @@
     book: '<path d="M5.5 3.5h11a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-11z"/><path d="M8.5 3.5v17"/><path d="M11.5 8.5h4M11.5 12h4"/>',
     target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/>',
     flag: '<path d="M6 21V4"/><path d="M6 4.5h11l-2.2 4 2.2 4H6"/>',
+    cup: '<path d="M7.5 3.5h9V10a4.5 4.5 0 0 1-9 0z"/><path d="M7.5 5.5H4c0 3.2 1.4 5 3.8 5.4M16.5 5.5H20c0 3.2-1.4 5-3.8 5.4"/><path d="M12 14.5v3.2M8.5 20.5h7M9.7 20.5c0-1.7.9-2.8 2.3-2.8s2.3 1.1 2.3 2.8"/>',
     bolt: '<path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/>',
     launch: '<path d="M3 20h18"/><path d="M4.5 20 18 6.5"/><path d="M11.5 20a7.5 7.5 0 0 0-2.2-5.3"/>',
     line: '<path d="M12 21V4"/><path d="M7 9l5-5 5 5"/>',
@@ -2001,9 +2003,89 @@
     const pc = practiceClubs(), cards = [hmLastHtml(), hmWorkHtml(pc)].filter(Boolean), t = bundle ? HOME.tryFor(hmUsed(), hmDay) : null;
     el.innerHTML = `<h3 class="hm-h" id="hmWhere">Where are you?</h3>
       ${hmTiles(pc)}
-      ${data.sessions.length ? `<div class="hm-grid">${cards.join('')}</div>` : emptyState('home')}`;
+      ${data.sessions.length ? `<div class="hm-grid">${cards.join('')}</div>` : emptyState('home')}
+      <div id="hmWeek">${wkHtml()}</div>`;
+    wkLater();
     more.innerHTML = t ? `<h3 class="hm-h">Something to try</h3>
       <button type="button" class="setting-row" data-action="hm-try" data-id="${t.id}"><span class="head-ico">${icon(t.icon)}</span><span class="set-text"><span class="set-title">${esc(t.title)}</span><span class="set-desc">${esc(t.text)}</span></span>${icon('chevron', 'chev')}</button>` : '';
+  }
+
+  // ----- Home: this week's challenge (js/week.js) -----
+  // The same one for every player, worked out from their data files as this phone has them (tgData), so
+  // nothing about it is saved. The others' files are looked at again while Home's up, so somebody else's
+  // range day turns up here by itself.
+  const WK_EVERY = 600000;  // how often they're looked at
+  let wkGot = null, wkTimer = 0;  // the week as worked out from the same data: { m, ds, people, rows, read, tables and past (the weeks before: wkLater) }
+  function wkNow() {
+    const m = WEEK ? WEEK.mondayOf(todayISO()) : null;
+    if (!m || !WEEK.on(m)) return null;
+    const ds = players.map((p) => (p.id === playerId ? data : tgData(p.id)));
+    if (wkGot && wkGot.m === m && wkGot.ds.length === ds.length && ds.every((d, i) => d === wkGot.ds[i])) return wkGot;
+    const people = players.map((p, i) => ({ id: p.id, name: p.name, sessions: ds[i] ? ds[i].sessions : [], tests: ds[i] ? ds[i].tests : [] })), read = WEEK.reader();
+    return (wkGot = { m, ds, people, rows: WEEK.table(people, m, read), read, tables: [], past: null });
+  }
+  // How long is left, from today: "until Sunday".
+  function wkUntil(m) { const left = C.dayOf(WEEK.sundayOf(m)) - C.dayOf(todayISO()); return left > 1 ? 'until Sunday' : left === 1 ? 'until tomorrow' : 'last day today'; }
+  function wkHtml() {
+    const w = wkNow();
+    if (!w) return '';
+    const k = WEEK.kindOf(w.m), top = WEEK.leaders(w.rows), aim = WEEK.aimSays(w.people, w.rows, w.m, playerId), away = players.filter((p, i) => !w.ds[i]).map((p) => p.name);
+    const row = (r) => {
+      const go = r.go, s = go && !go.few ? go.score : null, lead = r.place === 1 ? `<span class="wk-lead">${top.length > 1 ? 'Level' : 'Leads'}</span>` : '';
+      return `<li${r.who.id === playerId ? ' class="me"' : ''}><span class="wk-n">${esc(r.who.name)}${lead}</span>${s == null ? `<span class="wk-none">${go ? 'No score yet' : away.indexOf(r.who.name) < 0 ? 'Not yet' : 'Not loaded yet'}</span>` : `<span class="wk-s"><span class="sr">Score: </span>${s}</span><span class="wk-bar" aria-hidden="true"><i style="width:${s}%"></i></span>`}${go ? `<span class="wk-d">${esc(WEEK.says(go))}</span>` : ''}</li>`;
+    };
+    const any = w.rows.some((r) => r.go);
+    return `<div class="card wk"><div class="card-head"><span class="head-ico">${icon('cup')}</span><div><h3 class="card-title">This week’s challenge</h3><p class="hm-when"><strong>${esc(k.name)}</strong> · <span class="nb">${wkUntil(w.m)}</span></p></div></div>
+      <div class="wk-in${any ? ' two' : ''}">
+      <p class="note">${esc(cap(k.what))}, compared with your usual. At home, a putting or chipping test counts too.</p>
+      ${any ? `<div class="wk-all"><ol class="wk-rows">${w.rows.map(row).join('')}</ol><p class="hint">The line at 50 is a usual day.</p></div>` : ''}
+      <div>${away.length ? `<p class="wk-aim">${esc(andList(away))} ${away.length > 1 ? 'haven’t' : 'hasn’t'} loaded on this phone yet.</p>` : any ? '' : '<p class="wk-aim">Nobody’s been yet.</p>'}${aim ? `<p class="wk-aim">${esc(aim)}</p>` : ''}
+      ${away.length ? '' : '<div class="row-actions"><button type="button" class="btn small ghost" data-action="wk-text">Text it to the family</button></div>'}</div></div>
+      <div id="wkPast">${w.past ? wkPastHtml(w) : ''}</div>
+      ${howHtml('wk-how', `Everyone’s scored from 1 to 99 against their own usual days, with the same clubs and as many balls: 50 is a usual one, and 75 beats 3 of them in 4. So the best week wins, not the best golfer. Your best day from Monday to Sunday counts: at the range with at least ${WEEK.BALLS} shots to go by, or at home with a putting or chipping test of at least ${WEEK.BALLS} balls. There’s nothing to type in: it’s worked out from the shots and tests you add, and ones added late still count for the day they were hit. The challenge changes every Monday: on line, then your number (a club’s number is its usual carry), then solid contact.`, 'How it’s scored')}
+    </div>`;
+  }
+  // Who won last week, the weeks won this year, and each week before this one.
+  function wkPastHtml(w) {
+    const P = w.past, day = (iso) => C.fmtDate(iso, { short: true }), say = [WEEK.lastSays(P, w.m), WEEK.wonSays(w.people, P)].filter(Boolean).join(' ');
+    return P.weeks.length ? `${say ? `<p class="wk-last">${esc(say)}</p>` : ''}${moreHtml('wk-past', 'Past weeks', `<ul class="wk-weeks">${P.weeks.map((x) => `<li><strong>${esc(x.kind.name)}</strong><span class="muted">${esc(day(x.monday))} to ${esc(day(WEEK.sundayOf(x.monday)))}</span><span>${esc(WEEK.scores(x.rows))}</span></li>`).join('')}</ul>`)}` : '';
+  }
+  // What a day of his this week counts for, on the session's own page or the test's (test: which): '' for
+  // any other week, or with too few balls to go by.
+  function wkGoHtml(date, test) {
+    const m = WEEK ? WEEK.mondayOf(todayISO()) : null;
+    if (!m || !WEEK.on(m) || !(date >= m && date <= WEEK.sundayOf(m))) return '';
+    const go = WEEK.goes({ sessions: data.sessions, tests: data.tests }, m).find((g) => g.date === date && g.kind === (test || WEEK.kindOf(m).id));
+    return go && !go.few ? `<p class="wk-go">${icon('cup')}<span>This week’s challenge: <strong>${go.score}</strong>, where 50 is a usual day. ${esc(WEEK.says(go))}. <button type="button" class="link-btn" data-action="wk-go">See everyone’s</button></span></p>` : '';
+  }
+  // The card again, when somebody's file has come in.
+  function wkDraw() {
+    const box = $('#hmWeek');
+    if (ui.tab !== 'home' || !box) return;
+    const spot = focusSpot(document.activeElement);
+    box.innerHTML = wkHtml();
+    keepFocus(spot);
+    wkLater();
+  }
+  // Once Home's up: the weeks before this one, a few at a time (a year of them is a lot of sums, and he may
+  // be scrolling), then the others' files.
+  function wkLater() {
+    clearTimeout(wkTimer);
+    wkTimer = setTimeout(function more() {
+      const w = ui.tab === 'home' ? wkNow() : null, box = $('#wkPast');
+      if (!w || !box) return;
+      if (!w.past) {
+        const list = WEEK.back(w.m), t0 = performance.now();
+        while (w.tables.length < list.length && performance.now() - t0 < 10) w.tables.push(WEEK.table(w.people, list[w.tables.length], w.read));
+        if (w.tables.length < list.length) { wkTimer = setTimeout(more, 30); return; }
+        w.past = WEEK.past(w.people, w.m, w.tables);
+        box.innerHTML = wkPastHtml(w);
+      }
+      wkFetch();
+    }, 1200);
+  }
+  function wkFetch() {
+    if (!document.hidden && ui.tab === 'home' && WEEK && WEEK.on(WEEK.mondayOf(todayISO()))) players.forEach((p) => tgFetch(p.id, wkDraw, WK_EVERY));
   }
 
   // ----- Parts that fold -----
@@ -3586,7 +3668,8 @@
   function dyNow(s) {
     const got = (g) => { try { return g.check !== false && GG.reachedIn(g, goalMeasure(g), goalMe().me, s.id); } catch (e) { return false; } };
     const prev = prevShotSession(s), won = (data.goals || []).filter(got).map((g) => g.text);
-    const D = DAY.of(data.sessions, s.id, { names: data.clubs, goals: won, prev: prev && prev.session }), alt = DAY.alt(D, playerName(), data.clubs);
+    const m = WEEK ? WEEK.mondayOf(todayISO()) : null, go = m && WEEK.on(m) && !dateApprox(s) ? WEEK.goes({ sessions: data.sessions, tests: [] }, m).find((g) => g.date === s.date && !g.few) : null;
+    const D = DAY.of(data.sessions, s.id, { names: data.clubs, goals: won, prev: prev && prev.session, week: go ? go.score : null }), alt = DAY.alt(D, playerName(), data.clubs);
     return { D, alt, key: [playerId, s.id, alt, JSON.stringify(D.clubs)].join('|') };
   }
   // The buttons under a session, or the picture and its own once it's made. at: 'home' (which has a button
@@ -4506,6 +4589,7 @@
     return `<p class="sg-when">${esc(C.fmtDate(t.date))} · ${esc(SG.placeOf(T.id, t.where))}</p>
       <div class="kpis">${tiles.join('')}</div>
       ${full.map((b) => `<p class="sg-say">${esc(SG.says(t, b))}</p>`).join('')}
+      ${wkGoHtml(t.date, T.id)}
       ${steady.length ? `<p class="sg-say">Your last ${SG.RECENT} there together: ${esc(andList(steady.map((x) => `${Math.round(x.l.pct)}% ${chip ? 'within 5 ft' : 'from ' + x.b.band.name}`)))}. That’s steadier than any one test.</p>` : ''}
       <div class="row-actions"><button type="button" class="btn primary" data-action="sg-start" data-test="${T.id}">Do the test again</button>${d ? `<button type="button" class="btn ghost" data-action="goto-tip" data-goto="short" data-drill="${esc(drill)}">Drill: ${esc(fillText(d.name))} ${icon('chevron')}</button>` : ''}</div>
       ${table}
@@ -10165,7 +10249,7 @@
   // his data file as this phone last had it, with his changes made here: read, never written.
   const TG_KEY = LS + '.together', TG_MAX = 4;
   const TG_GAMES = [['stroke', 'Stroke play'], ['skins', 'Skins']];
-  const tgTried = new Set(), tgMemo = new Map();
+  const tgAsked = new Map(), tgMemo = new Map();
   let tgShowing = false;
   function tgState() { const t = loadJSON(TG_KEY); return Object.assign(t && typeof t === 'object' && !Array.isArray(t) ? t : {}, { tg: 1 }); }
   function tgStore(t) { gmStore(t); }
@@ -10203,7 +10287,8 @@
     const lo = C.reconcileLocal(file.sessions, loadLocal(LS + '.' + id + '.local')).local;
     const d = {
       clubs: Object.assign({}, file.clubs || {}, lo.clubs || {}), equipment: file.equipment || null, yardageChart: C.yardageChart(file.yardage_chart),
-      sessions: C.mergeLocalSessions(file.sessions, lo).map((x) => Object.assign({}, x.s, { _source: x.source })), file
+      sessions: C.mergeLocalSessions(file.sessions, lo).map((x) => Object.assign({}, x.s, { _source: x.source })), file,
+      tests: SG ? SG.merge(file.short_game_tests, lo.tests, lo.testsGone) : []
     };
     tgMemo.set(id, { k, b, l, d });
     return d;
@@ -10221,23 +10306,34 @@
   // reads the repo, as each player's own page does (the site can be a minute behind a round or
   // goal this phone just saved there), and the site's copy then only fills in for a file this
   // phone doesn't have. So does a copy from the service worker (no signal).
-  function tgFetch(id, done) {
-    const p = players.find((x) => x.id === id);
-    if (!p || id === playerId || tgTried.has(id)) return;
-    tgTried.add(id);
+  // done: what to do when there's something new in it, whoever asked for it first. every: look
+  // again this long after the last time (Home's challenge); with a key, only when the last look
+  // at the folder (recheck) says it's changed since. tgAsked: { at, sha, wait (null once it's in) }.
+  function tgFetch(id, done, every) {
+    const p = players.find((x) => x.id === id), was = tgAsked.get(id);
+    if (!p || id === playerId) return;
+    if (was && was.wait) { if (done && was.wait.indexOf(done) < 0) was.wait.push(done); return; }
+    if (was && !(every && (was.sha && ghReady() ? ghLooked.at > was.at && ghLooked.sha[p.file] && ghLooked.sha[p.file] !== was.sha : Date.now() - was.at >= every))) return;
+    const ask = { at: Date.now(), sha: null, wait: done ? [done] : [] };
+    tgAsked.set(id, ask);
     const site = (fill) => fetch(p.file, { cache: 'no-cache' }).then((r) => {
       if (!r.ok) return null;
       const copy = fill || !!r.headers.get('X-Offline-Copy');
       return r.json().then((d) => ({ d, copy }));
     });
-    const load = ghReady() ? ghGetFile(p.file).then((f) => ({ d: JSON.parse(f.text), copy: false }), () => site(true)) : site(false);
+    const load = ghReady() ? ghGetFile(p.file).then((f) => { const d = JSON.parse(f.text); ask.sha = f.sha; return { d, copy: false }; }).catch(() => site(true)) : site(false);
     load.then((got) => {
-      if (!got || !got.d || !Array.isArray(got.d.sessions)) return;
+      if (!got || !got.d || !Array.isArray(got.d.sessions)) throw new Error('no file');
+      if (got.copy) ask.at = 0;
       const k = LS + '.' + id + '.bundle', old = loadJSON(k);
-      if ((got.copy && old) || JSON.stringify(old) === JSON.stringify(got.d)) return;
+      if ((got.copy && old) || JSON.stringify(old) === JSON.stringify(got.d)) return false;
       saveJSON(k, got.d);
-      if (done) done();
-    }).catch(() => { /* no signal: this phone's copy, if it has one */ });
+      return true;
+    }).catch(() => { ask.at = 0; return false; }).then((news) => { // no signal: this phone's copy, if it has one, and Home's next look tries again
+      const wait = ask.wait;
+      ask.wait = null;
+      if (news) wait.forEach((f) => f());
+    });
   }
   // Once a file comes in: the setup's players again, or the turn of a player whose shots weren't here.
   function tgFetchAll() {
@@ -10637,6 +10733,7 @@
         ${s._source === 'edited' ? `<div class="edited"><span class="badge">Edited on this device</span><button class="btn small ghost" data-action="revert-session">Revert to file version</button></div>${editWords(s.id) ? `<p class="hint" style="margin-top:6px">Changed here: ${esc(editWords(s.id))}. Anything fixed in the data file still shows.</p>` : ''}` : ''}
         ${s._source === 'local' ? '<div class="edited"><span class="badge">Added on this device</span></div>' : ''}
         ${s._source === 'file' ? '' : `<p class="se-sync" id="seSync" role="status">${sessionSyncHtml(s)}</p>`}
+        ${dateApprox(s) ? '' : wkGoHtml(s.date)}
         ${dyCan(s) ? `<div class="dy" data-id="${esc(s.id)}" data-at="session">${dyHtml(s, 'session')}</div>` : ''}
       </div>
       ${newBests ? `<div class="card pb-card">${newBests}</div>` : ''}
@@ -13759,7 +13856,7 @@
       b.setAttribute('aria-expanded', String(ui.game.card));
     },
     'tg-quit'() { tgEnd(); },
-    'tg-retry'() { tgTried.clear(); tgFetchAll(); setTimeout(() => { if (ui.tab === 'game' && !gm) renderGame(); }, 1500); renderGame(); },
+    'tg-retry'() { tgAsked.clear(); tgFetchAll(); setTimeout(() => { if (ui.tab === 'game' && !gm) renderGame(); }, 1500); renderGame(); },
     'tg-again'() {
       const t = tgState();
       t.match = null;
@@ -14332,6 +14429,19 @@
     'dy-share'() { navigator.share({ files: [dyPic.file] }).catch(() => { /* he changed his mind */ }); },
     'dy-save'() { download(dyPic.name, dyPic.blob, 'image/png'); },
     'dy-shut'(b) { const at = b.closest('.dy').dataset.at; dyDrop(); dyPaint(); const x = $(`.dy[data-at="${at}"] [data-action="dy-make"]`); if (x) x.focus(); },
+    'wk-go'() {
+      actions.tab({ dataset: { tab: 'home' } });
+      const box = $('#hmWeek');
+      if (box) box.scrollIntoView({ block: 'start' });
+    },
+    // This week's challenge, in a sentence or two with the site's address: to a message, or copied for one.
+    async 'wk-text'() {
+      const w = wkNow();
+      if (!w) return;
+      const text = WEEK.text(w.rows, w.m, `Until Sunday, ${C.fmtDate(WEEK.sundayOf(w.m), { short: true })}`), url = window.location.origin + window.location.pathname;
+      if (navigator.share) { navigator.share({ text, url }).catch(() => { /* he changed his mind */ }); return; }
+      try { await navigator.clipboard.writeText(`${text} ${url}`); toast('Copied. Paste it into a message.'); } catch (e) { toast('This browser won’t copy it.'); }
+    },
     'sg-open'(b) {
       ui.tab = 'tips'; hideTip(); practiceOn('short'); render();
       const box = $('#sg-' + b.dataset.test);
@@ -14902,7 +15012,7 @@
   // ---------------------------------------------------------------------------
   // Start: draw from cached copies right away, then refresh from the files.
   // ---------------------------------------------------------------------------
-  let lastFetch = 0, fetching = null;
+  let lastFetch = 0, fetching = null, ghLooked = { at: 0, sha: {} }; // ghLooked: each data file's sha at the last look at their folder
   // quiet: a re-check (below); if it doesn't get through, the page stays as it was.
   function fetchBundle(quiet) {
     const id = playerId, file = playerInfo().file;
@@ -14957,6 +15067,7 @@
   function recheck(age) {
     // (a look still going after a minute is taken as stuck, say by the phone sleeping mid-look)
     if (document.hidden || navigator.onLine === false || Date.now() - lastFetch < Math.max(age, fetching ? 60000 : 0)) return;
+    if (!ghReady()) wkFetch();
     const file = playerInfo().file;
     if (!ghReady() || !bundleSha || bundleStatus !== 'fresh') { fetchBundle(true); return; }
     const id = playerId, sha = bundleSha, dir = file.indexOf('/') > 0 ? file.slice(0, file.lastIndexOf('/')) : '';
@@ -14964,6 +15075,7 @@
     const p = ghRequest('GET', `contents/${dir}?ref=${encodeURIComponent(github.branch)}&t=${Date.now()}`)
       .then((list) => {
         if (fetching === p) fetching = null;
+        if (Array.isArray(list)) { ghLooked = { at: Date.now(), sha: {} }; list.forEach((x) => { if (x && x.path) ghLooked.sha[x.path] = x.sha; }); wkFetch(); }
         if (id !== playerId) return;
         const f = Array.isArray(list) ? list.find((x) => x && x.path === file) : null;
         if (f && f.sha === sha && bundleSha === sha) { syncGoals(); syncRounds(false); return; }

@@ -9,7 +9,7 @@
 })(typeof self !== 'undefined' ? self : this, function (C, GG, YR) {
   'use strict';
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  var NEWS = 3, RUN = 5;   // lines of news at most; a run worth telling, when there's nothing newer
+  var NEWS = 3, RUN = 5;   // lines of news at most (and one for the week's challenge); a run worth telling, when there's nothing newer
 
   function isNum(v) { return typeof v === 'number' && isFinite(v); }
   function whole(v) { return C.roundHalfEven(v, 0); }
@@ -20,9 +20,9 @@
   // The day: { id, date, rough (only its month is known), device, balls, clubs: [{ club, n (balls), avg
   // (its average carry, or null), dots: [{ v (yds it carried), ok (it's in the average) }] }], left (whether
   // any isn't), solid, line (each { n, of, pct } or null), best (the longest solid one, or null), news:
-  // [{ kind: 'goal' | 'best' | 'up' | 'combine' | 'run', text }] }, or null with no such session.
+  // [{ kind: 'goal' | 'week' | 'best' | 'up' | 'combine' | 'run', text }] }, or null with no such session.
   // o: { names (his names for his clubs), goals (the words of any goal he reached that day), prev (the
-  // session to set it against, or null) }.
+  // session to set it against, or null), week (his score in this week's challenge that day, or null) }.
   function of(sessions, id, o) {
     var s = (sessions || []).filter(function (x) { return x && x.id === id; })[0];
     if (!s) return null;
@@ -42,13 +42,15 @@
   }
   function news(sessions, s, o) {
     var out = (o.goals || []).map(function (t) { return { kind: 'goal', text: 'Goal reached: ' + t }; }), names = function (c) { var t = C.clubName(c, o.names); return t.charAt(0).toLowerCase() + t.slice(1); };
+    var week = isNum(o.week) && o.week > 50, most = NEWS + (week ? 1 : 0);
+    if (week) out.push({ kind: 'week', text: 'This week’s challenge: ' + o.week + ' (50 is a usual day)' });
     var bests = GG.newBests(sessions, s.id).map(function (b) {
       if (b.kind === 'run') return 'Longest run yet: ' + b.v + ' solid and on line in a row';
       if (b.kind === 'combine') return 'Best combine yet: ' + b.v + ' of 100';
       if (b.kind === 'line') return 'Straightest day yet: ' + b.v + '% on line';
       if (b.kind === 'solid') return 'Best contact yet: ' + b.v + '% solid';
       return b.carry ? 'Longest ' + names(b.club) + ' yet: ' + b.carry.v + ' yds' : 'Fastest ' + names(b.club) + ' yet: ' + b.speed.v + ' mph';
-    }), room = NEWS - out.length, combine = C.combineScore(s);
+    }), room = most - out.length, combine = C.combineScore(s);
     // as many as there's room for, the last line saying how many more there are
     if (bests.length > room) bests = room < 1 ? [] : bests.slice(0, room - 1).concat(count(bests.length - room + 1, (room > 1 ? 'more ' : '') + 'new best'));
     bests.forEach(function (t) { out.push({ kind: 'best', text: t }); });
@@ -62,7 +64,7 @@
     }
     var run = C.bestRun([s]);
     if (!out.length && run && run.n >= RUN) out.push({ kind: 'run', text: 'Best run: ' + run.n + ' solid and on line in a row' });
-    return out.slice(0, NEWS);
+    return out.slice(0, most);
   }
 
   // ----- In words -----
@@ -161,17 +163,22 @@
     // what was new
     D.news.forEach(function (n, i) {
       var y = news + 24 + i * 64 + 22;
-      pen.disc(P + 21, y - 12, 21, n.kind === 'goal' || n.kind === 'best' ? GREEN : '#dcefe4');
-      sign(x, n.kind, P + 21, y - 12, n.kind === 'goal' || n.kind === 'best' ? '#fff' : GREEN);
+      pen.disc(P + 21, y - 12, 21, big(n.kind) ? GREEN : '#dcefe4');
+      sign(x, n.kind, P + 21, y - 12, big(n.kind) ? '#fff' : GREEN);
       text(n.text, P + 60, y, 700, 38, INK, W - 2 * P - 60);
     });
     return canvas;
   }
-  // A line's sign, in its disc: a tick for a goal, a star for a best, an arrow for up, a target for a combine, a run of dots.
+  function big(kind) { return kind === 'goal' || kind === 'best' || kind === 'week'; }
+  // A line's sign, in its disc: a tick for a goal, a cup for the challenge, a star for a best, an arrow for up, a dot for anything else.
   function sign(x, kind, X, Y, fill) {
     x.fillStyle = fill; x.strokeStyle = fill; x.lineWidth = 4; x.lineCap = 'round'; x.lineJoin = 'round';
     x.beginPath();
     if (kind === 'goal') { x.moveTo(X - 9, Y + 1); x.lineTo(X - 2.5, Y + 7.5); x.lineTo(X + 9.5, Y - 6.5); x.stroke(); return; }
+    if (kind === 'week') {
+      x.moveTo(X - 6.5, Y - 10); x.lineTo(X + 6.5, Y - 10); x.lineTo(X + 6.5, Y - 4); x.quadraticCurveTo(X + 6, Y + 2.5, X, Y + 3.5); x.quadraticCurveTo(X - 6, Y + 2.5, X - 6.5, Y - 4); x.closePath(); x.fill();
+      x.moveTo(X, Y + 3); x.lineTo(X, Y + 9); x.moveTo(X - 5.5, Y + 10); x.lineTo(X + 5.5, Y + 10); x.stroke(); return;
+    }
     if (kind === 'up') { x.moveTo(X, Y + 9); x.lineTo(X, Y - 8); x.moveTo(X - 7.5, Y - 1); x.lineTo(X, Y - 9); x.lineTo(X + 7.5, Y - 1); x.stroke(); return; }
     if (kind === 'best') {
       for (var i = 0; i < 10; i++) { var a = -Math.PI / 2 + i * Math.PI / 5, k = i % 2 ? 5.2 : 12.5; x[i ? 'lineTo' : 'moveTo'](X + k * Math.cos(a), Y + k * Math.sin(a)); }

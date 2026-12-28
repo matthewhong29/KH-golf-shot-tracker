@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Checks Home (js/home.js, and "Home" in js/app.js) end to end in a browser with a pretend GitHub:
 // the four places and Back to Home from each, a range plan, photos, a round and an old link picked up
-// where they were left, its numbers against Stats', everything there is to try, the goals, a page left
-// open overnight, and a phone with no sessions, no signal or no key. Needs Playwright (preinstalled in
+// where they were left, its numbers against Stats', everything there is to try, the goals, the week's
+// challenge from Monday to the next one, a page left open overnight, and a phone with no sessions, no
+// signal or no key. Needs Playwright (preinstalled in
 // Claude's cloud sessions). Usage: node scripts/home-check.js [dir for screenshots]
 //        (PORT=8816 to choose the port, ONLY=part of a check's name for just that one)
 'use strict';
@@ -12,7 +13,8 @@ const path = require('path');
 const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const HOME = require('../js/home.js');
-const { hub, until, FILES } = require('./hub.js');
+const WEEK = require('../js/week.js');
+const { hub, until, again, FILES } = require('./hub.js');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`, OUT = process.argv[2] || '', DAY = '2026-12-20';
 let bad = 0, good = 0;
@@ -217,6 +219,93 @@ const CHECKS = {
     await p.waitForSelector('.hm-last'); await tab(p, 'rounds');
     ok(await p.locator('#goalsBar .gb').isVisible() && !(await p.locator('#goalsBar .gs').isVisible()), 'on a wide screen they stay in full, beside the page');
     await p.close();
+  },
+
+  async 'the week’s challenge'(b) {
+    // Monday, and nobody's been: what it is, and his usual
+    const h = hub(), p = await phone(b, h, { at: '2026-12-28T10:00:00' }), card = () => text(p, '#hmWeek .wk'), rows = () => all(p, '.wk-rows li');
+    const look = async (to) => { await p.clock.setSystemTime(new Date(to)); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.clock.runFor(2000); };
+    const usual = WEEK.aim({ sessions: h.file('dad').sessions, tests: [] }, '2026-12-28', null);
+    await p.waitForSelector('.wk');
+    ok(/^This week’s challenge ?Keep it on line · until Sunday How many of your solid shots finish within 10 yds of the line/.test(await card()) && !(await rows()).length, 'Monday: the challenge, and no table yet', await card());
+    ok(await until(async () => { await p.clock.runFor(300); return /Nobody’s been yet\./.test(await card()); }) && (await card()).includes(`You usually have ${usual.usual} of ${usual.of} on line.`), 'nobody’s been, and his usual', [await card(), usual]);
+    ok(await p.evaluate(() => { const y = (q) => document.querySelector(q).getBoundingClientRect().top; return y('.hm-work') < y('.wk') && y('.wk') < y('#goalsBar'); }), 'it’s after what to work on, and before his goals');
+    await picture(p, 'week-empty');
+    // M3 goes on Tuesday and his photos go in on his phone: Dad's page, left open, has him by itself
+    h.change('brother', (j) => j.sessions.push(again(j, '2026-12-29', 60)));
+    await look('2026-12-29T18:00:00');
+    ok(await until(async () => (await rows()).length === 3), 'somebody else’s day turns up on a page left open', await card());
+    const m3 = () => WEEK.best({ sessions: h.file('brother').sessions, tests: [] }, '2026-12-28'), said = (go) => `Score: ${go.score}${WEEK.says(go)}`;
+    ok((await rows()).join('|') === `M3Leads${said(m3())}|DadNot yet|M2Not yet`, 'M3 leads, with what he did and what’s usual', [await rows(), m3()]);
+    ok(/You usually have \d+ of \d+ on line\.( About \d+ would take the lead\.)?/.test(await card()), 'and Dad’s told what it takes', await card());
+    // Dad goes: his session's own page says what it counts for, and the way back is to the table
+    h.change('dad', (j) => j.sessions.push(again(j, '2026-12-30', 60)));
+    await look('2026-12-30T18:00:00');
+    await p.reload(); await p.waitForSelector('.wk-rows'); await p.clock.runFor(2000);
+    const dad = WEEK.best({ sessions: h.file('dad').sessions, tests: [] }, '2026-12-28'), order = [['Dad', dad.score], ['M3', m3().score]].sort((x, y) => y[1] - x[1]);
+    ok(await until(async () => (await rows()).filter((r) => /Score/.test(r)).map((r) => r.replace(/(Leads|Level)?Score: (\d\d?).*/, ' $2')).join() === order.map((x) => x.join(' ')).join().replace(/(\d+)/g, (n) => n)) || order[0][1] === order[1][1], 'the best one’s first', [await rows(), order]);
+    ok(await p.locator('.wk-rows .me').count() === 1 && /^Dad/.test(await text(p, '.wk-rows .me')), 'and his own is marked');
+    await picture(p, 'week');
+    await p.click('.hm-last ' + A('hm-last')); await p.click('#subTabs [data-tab="sessions"]'); await p.click(A('open-session'));
+    ok((await text(p, '.wk-go')).startsWith(`This week’s challenge: ${dad.score}, where 50 is a usual day. ${WEEK.says(dad)}.`), 'a session’s own page says what it counts for', await text(p, '.wk-go'));
+    await p.click(A('wk-go'));
+    ok(await until(async () => await isAt(p, 'home', '#home') && await inView(p, '.wk')), 'and leads to everyone’s', await at(p));
+    // a putting test at home counts too
+    await p.click(A('hm-home')); await p.click('#sg-putt ' + A('sg-start'));
+    for (const s of [3, 4, 5, 6]) await p.click(`#sg-putt ${A('sg-got', { spot: s, v: 4 })}`);
+    await p.click('#sg-putt ' + A('sg-save'));
+    ok(await text(p, '#sg-putt .wk-go') === 'This week’s challenge: 50, where 50 is a usual day. 16 of 20 putts made. No usual to go by yet, so it counts as 50. See everyone’s', 'and so does a putting test, on its own card', await text(p, '#sg-putt .wk-go'));
+    await tab(p, 'home');
+    // to the family: the standings, and the site's plain address
+    await p.evaluate(() => { navigator.share = (d) => { window.sent = d; return Promise.resolve(); }; });
+    await p.click(A('wk-text'));
+    const sent = await p.evaluate(() => window.sent);
+    ok(sent && sent.url === BASE && /^This week’s golf challenge: Keep it on line \(.*\)\. .*M2 hasn’t been yet\. Until Sunday, Jan 3\.$/.test(sent.text) && !/undefined|null|NaN/.test(sent.text), 'text it: the standings and the address', sent);
+    await p.evaluate(() => { navigator.share = undefined; Object.defineProperty(navigator, 'clipboard', { value: { writeText: (t) => { window.copied = t; return Promise.resolve(); } }, configurable: true }); });
+    await p.click(A('wk-text'));
+    ok(await until(async () => await p.evaluate(() => window.copied) === `${sent.text} ${BASE}`) && /Copied/.test(await text(p, '#toast')), 'or copied, where the browser can’t share', await p.evaluate(() => window.copied));
+    // Saturday, Sunday, and Monday's new one with who won
+    await look('2027-01-02T10:00:00');
+    ok(/until tomorrow/.test(await text(p, '.wk .hm-when')), 'Saturday', await text(p, '.wk .hm-when'));
+    await look('2027-01-03T10:00:00');
+    ok(/last day today/.test(await text(p, '.wk .hm-when')), 'Sunday', await text(p, '.wk .hm-when'));
+    await look('2027-01-04T09:00:00');
+    const top = order[0][1] === order[1][1] ? 'Dad and M3 shared last week with ' : `${order[0][0]} won last week with `;
+    ok(await until(async () => { await p.clock.runFor(300); return (await text(p, '.wk-last')).startsWith(top + order[0][1] + '.'); }) && /Hit your number · until Sunday/.test(await card()) && !(await rows()).length, 'Monday: a new challenge, and who won the last', [await card(), order]);
+    ok(new RegExp(`Weeks won in 2027: ${order[0][0]} 1, `).test(await text(p, '.wk-last')), 'and the weeks won', await text(p, '.wk-last'));
+    await p.click('[data-more="wk-past"] summary');
+    ok(await text(p, '.wk-weeks li') === `Keep it on lineDec 28 to Jan 3${order.map((x) => x.join(' ')).join(', ')}`, 'with every week before it', await text(p, '.wk-weeks li'));
+    await picture(p, 'week-next');
+    await p.close();
+  },
+
+  async 'the week’s challenge, with a key and without signal'(b) {
+    // with a key, somebody's new day comes down by itself, and a file that hasn't changed isn't read again
+    const h = hub(), key = { githubToken: 'test-key-not-real' };
+    let p = await phone(b, h, { at: '2026-12-29T10:00:00', first: key });
+    const card = () => text(p, '#hmWeek .wk'), pass = async (min) => { for (let i = 0; i < min * 2; i++) { await p.clock.runFor(30000); await p.waitForTimeout(20); } };
+    ok(await until(async () => { await p.clock.runFor(300); return /Nobody’s been yet\./.test(await card()); }), 'with a key: nobody’s been', await card());
+    const n = h.reads.length;
+    await pass(30);
+    ok(h.reads.length === n && new Set(h.reads).size === 3, 'half an hour on Home reads no file again when none has changed', [n, h.reads]);
+    h.change('matthew', (j) => { j.short_game_tests = [{ id: 'putt-2026-12-29-1', test: 'putt', date: '2026-12-29', where: 'mat', got: { 3: 5, 4: 4, 5: 3, 6: 3, 7: 2, 8: 1, 9: 1 } }]; });
+    await pass(4);
+    ok(await until(async () => /M2LeadsScore: 5019 of 35 putts made/.test(await card())) && h.reads.length === n + 1, 'and M2’s putting test turns up in a few minutes, his file the only one read', [await card(), h.reads.slice(n)]);
+    await p.close();
+    // a first visit whose signal goes before the others' files come: it doesn't say nobody's been
+    const g = hub(), gone = { status: 503, body: '' };
+    const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', isMobile: true, hasTouch: true }), q = await ctx.newPage();
+    let some = false;
+    await ctx.route(/fonts\.(googleapis|gstatic)\.com|api\.github\.com|ytimg/, (r) => r.abort());
+    await ctx.route(new RegExp(`localhost:${PORT}/data/\\w+_golf_data\\.json`), (r) => (some || /dad_golf/.test(r.request().url()) ? g.site(r) : r.fulfill(gone)));
+    await q.clock.install({ time: new Date('2026-12-29T10:00:00') });
+    await q.goto(BASE + '?player=dad'); await q.waitForSelector('.wk'); await q.clock.runFor(2000); await q.waitForTimeout(200);
+    const says = () => text(q, '#hmWeek .wk');
+    ok(/M2 and M3 haven’t loaded on this phone yet\./.test(await says()) && !/Nobody’s been/.test(await says()) && !(await q.locator(A('wk-text')).count()), 'the others’ files not in: it says so, and there’s nothing to text', await says());
+    some = true;
+    for (let i = 0; i < 6; i++) { await q.clock.runFor(30000); await q.waitForTimeout(40); }
+    ok(await until(async () => { await q.clock.runFor(500); return /Nobody’s been yet\./.test(await says()) && await q.locator(A('wk-text')).count() === 1; }), 'and it puts that right by itself once they are', await says());
+    await ctx.close();
   },
 
   async 'old links, and a page left open'(b) {

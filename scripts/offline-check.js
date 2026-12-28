@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Checks the service worker (sw.js) end to end in a browser, on a copy of the site: the page
-// opens with no signal after one visit (a reload, and opening it from the home screen), says
-// "No signal" in plain words, the live swing tracker starts with none once it's been used, and a
-// new deploy is picked up as soon as there's signal again (never an out-of-date page when online).
+// opens with no signal after one visit (a reload, and opening it from the home screen), with every
+// player's shots that came down on it, says "No signal" in plain words, the live swing tracker starts
+// with none once it's been used, and a new deploy is picked up as soon as there's signal again (never
+// an out-of-date page when online).
 // Needs Playwright (preinstalled in Claude's cloud
 // sessions). Usage: node scripts/offline-check.js   (PORT=8815 to choose the port)
 'use strict';
@@ -19,6 +20,7 @@ const SITE = fs.mkdtempSync(path.join(os.tmpdir(), 'offline-check-'));
 // the copy: the page and what it loads (not the QR code's library, the swing frames or git)
 ['index.html', 'sw.js', 'manifest.webmanifest', 'favicon.svg', 'apple-touch-icon.png', 'icons', 'js', 'data', 'scripts', 'vendor/mediapipe']
   .forEach((f) => fs.cpSync(path.join(ROOT, f), path.join(SITE, f), { recursive: true }));
+fs.rmSync(path.join(SITE, 'data', 'brother_golf_data.json')); // (M3's never comes down: the others' do, for Home's challenge)
 
 let srv = null;
 function serve() {
@@ -87,9 +89,11 @@ function unserve() { return new Promise((res) => { if (!srv) return res(); srv.o
     let s = await state();
     const whole = (t) => /Last session[\s\S]*Solid\s+\d+%[\s\S]*See the whole session/.test(t);   // Home, with his numbers on it
     check(/Dad/.test(s.title) && whole(s.page) && /^No signal: showing Dad’s shots/.test(s.banner), `offline, a reload opens the page: “${s.title}”, “${s.banner}”`);
-    await page.evaluate(() => document.querySelector('#players button[data-id="brother"]').click()); await page.waitForTimeout(1200);
-    s = await state();
-    check(/^No signal: M3’s shots aren’t on this phone yet/.test(s.banner) && !/No sessions yet/.test(await page.evaluate(() => document.body.innerText)), `a player never opened here: “${s.banner}”`);
+    const go = async (id) => { await page.evaluate((x) => document.querySelector(`#players button[data-id="${x}"]`).click(), id); await page.waitForTimeout(1200); s = await state(); };
+    await go('matthew');
+    check(/M2/.test(s.title) && whole(s.page) && /^No signal: showing M2’s shots/.test(s.banner), `and so does the page of a player never opened here, whose shots Home fetched: “${s.title}”, “${s.banner}”`);
+    await go('brother');
+    check(/^No signal: M3’s shots aren’t on this phone yet/.test(s.banner) && !/No sessions yet/.test(await page.evaluate(() => document.body.innerText)), `one whose shots never came down: “${s.banner}”`);
     await page.goto(BASE); await page.waitForTimeout(1200);
     s = await state();
     check(/The H Golf/.test(s.title) && s.page.length > 0, `offline, the home screen’s address (./) opens: “${s.title}”`);

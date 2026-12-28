@@ -198,8 +198,8 @@ section('Game: playing together (pass the phone, each player with their own club
     'a round alone started after a game together shows the round, not the game');
   ok(/Object\.assign\(ui\.game, \{ card: false, tg: false \}\);   \/\/ a finished round alone shows its summary/.test(act('gm-next')), 'a finished round alone shows its own summary');
   // the other players' files: from the repo with a key (the site's copy only fills in), and fetched in a game too
-  const fetchOf = app.slice(app.indexOf('  function tgFetch(id, done) {'), app.indexOf('  function tgFetchAll() {'));
-  ok(/ghReady\(\) \? ghGetFile\(p\.file\)\.then\(\(f\) => \(\{ d: JSON\.parse\(f\.text\), copy: false \}\), \(\) => site\(true\)\) : site\(false\)/.test(fetchOf) && /if \(\(got\.copy && old\)/.test(fetchOf),
+  const fetchOf = app.slice(app.indexOf('  function tgFetch(id, done, every) {'), app.indexOf('  function tgFetchAll() {'));
+  ok(/ghReady\(\) \? ghGetFile\(p\.file\)\.then\(\(f\) => \{ const d = JSON\.parse\(f\.text\); ask\.sha = f\.sha; return \{ d, copy: false \}; \}\)\.catch\(\(\) => site\(true\)\) : site\(false\)/.test(fetchOf) && /if \(\(got\.copy && old\)/.test(fetchOf),
     'with a GitHub key another player’s file comes from the repo, and the site’s copy never replaces one this phone has');
   ok(/function renderTogether\(el, t, m\) \{\n    gmStop\(\);\n    tgFetchAll\(\);/.test(app) && /id="tgMissing"/.test(app), 'opening the page straight into a game fetches the other players’ newest files too');
   // strokes set by hand count for 18 holes and scale, with a way back

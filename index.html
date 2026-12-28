@@ -26,6 +26,7 @@
 <script defer src="js/plan.js?v=98d37335"></script>
 <script defer src="js/home.js?v=a1a9f03b"></script>
 <script defer src="js/short.js?v=da233d9f"></script>
+<script defer src="js/week.js?v=b397fc22"></script>
 <script defer src="js/drillart.js?v=3969f498"></script>
 <script defer src="js/review.js?v=c7bf5c85"></script>
 <script defer src="js/flight.js?v=ed522155"></script>
@@ -36,7 +37,7 @@
 <script defer src="js/year.js?v=d0a469e9"></script>
 <script defer src="js/wind.js?v=417ae426"></script>
 <script defer src="js/shape.js?v=ef3898dd"></script>
-<script defer src="js/app.js?v=12a35e8b"></script>
+<script defer src="js/app.js?v=2f8f688e"></script>
 <!-- The big ones, which most visits don't use: a browser leaves these alone, and app.js loads each the first time
      it's wanted ("The big parts"). The second hash is of the whole file, so that a page opened before an update
      never runs a newer one. -->
@@ -46,7 +47,7 @@
 <script type="later" data-src="js/photo.js?v=6b930b33" data-sri="sha384-B78Sh8u9h4BkinJDRaclqOvvAoREa931yOlSu7nE2wsacmBflNPuin5Wa/Ry/I7l"></script>
 <script type="later" data-src="js/live-net.js?v=1ae5328d" data-sri="sha384-9yqbKYhe+pJqJgkpRpN7lyh7WEb9eCYRVR97+1SKL55Hoi0ZL2B+9LvjM9+8qe6I"></script>
 <script type="later" data-src="js/live.js?v=1912995a" data-sri="sha384-JjBrNzzcv7Me6z491QwQiO1OPFK6FTOnZFEOjkRe3/dg8vL9J1jplbmMzqw53mlr"></script>
-<script type="later" data-src="js/day.js?v=3b3d13aa" data-sri="sha384-lTTHQUZxf8YlfFayGFj5L7WJA9ioWHB7tFpxW3c143gAucKw0gD3aedb0pW9K5a0"></script>
+<script type="later" data-src="js/day.js?v=c6915286" data-sri="sha384-qebrj7u7Itgj+8zoPGcT7dxKqyBFZFtw1yR696icjoMBB4hmxodw9Pv8YW/qS8fN"></script>
 <script type="later" data-src="js/swing.js?v=1eafd34d" data-sri="sha384-8aE2YaQL84/5zGcwWNR33IXwypzI+PEVqH42s5hECdj11BR5qyQyEtyZzT6MTCGn"></script>
 <script type="later" data-src="js/track.js?v=3c443213" data-sri="sha384-LhrqYItt33tnYpULpf69ZicRVHWW2dxCzN0j9al8z4w18Uj6BKaaH0Paa0srSKih"></script>
 <script type="later" data-src="js/tracker.js?v=90de2881" data-sri="sha384-ZQBTd1xpP2eMUf0MZLvfvZvmudm+/EdBMHmktJ0omlTFfT3f2LaGaR35iRz1vN56"></script>
@@ -1078,11 +1079,35 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 .hm-news .down .ico{color:var(--nw-ink)}
 .hm-news .same .ico{color:var(--muted)}
 .hm-work .hint{margin-top:6px}
-.hm-grid>.card:last-child{margin-bottom:8px}
-@media (min-width:900px){.hm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-bottom:18px}.hm-grid>.card,.hm-grid>.card:last-child{margin-bottom:0}.hm-grid>.card:only-child{grid-column:1/-1}}
+#hmWeek>.card{margin-bottom:8px}
+@media (min-width:900px){.hm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-bottom:18px}.hm-grid>.card{margin-bottom:0}.hm-grid>.card:only-child{grid-column:1/-1}}
 /* (his picture to text opens in one of them: the other keeps its own height) */
 .hm-grid:has(.yr-pic){align-items:start}
 @media (min-width:1024px){#view-home>.hm-h{margin-top:0}}
+/* ----- Home: this week's challenge: everyone's score out of 99, and a line at 50, a usual day ----- */
+.wk-aim{margin-top:12px;font-size:17px;font-weight:600;line-height:1.45}
+.wk-aim+.wk-aim{margin-top:2px}
+.wk-rows{list-style:none;margin:14px 0 0;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.wk-rows li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;column-gap:12px;padding:12px 14px;border-top:1px solid var(--line)}
+.wk-rows li:first-child{border-top:0}
+.wk-rows .me{background:var(--surface-2)}
+.wk-n{font-size:1.1rem;font-weight:750;letter-spacing:-.015em}
+.wk-lead{margin-left:9px;padding:1px 10px;border-radius:999px;background:var(--g600);color:#fff;font-size:16px;font-weight:700;letter-spacing:0;white-space:nowrap}
+.wk-s{font-size:1.7rem;font-weight:750;letter-spacing:-.035em;line-height:1.1;font-variant-numeric:tabular-nums}
+.wk-none{font-size:17px;color:var(--muted)}
+.wk-bar{grid-column:1/-1;position:relative;height:10px;margin:9px 0 7px;border-radius:5px;background:var(--soft-2)}
+.wk-bar i{display:block;height:100%;border-radius:5px;background:var(--g600)}
+.wk-bar::after{content:"";position:absolute;left:calc(50% - 1px);top:-4px;bottom:-4px;width:2px;border-radius:1px;background:var(--ink-2)}
+.wk-d{grid-column:1/-1;font-size:16px;line-height:1.4;color:var(--ink-2)}
+.wk-rows+.hint{margin-top:8px}
+.wk-last{margin-top:14px;font-size:17px;line-height:1.45}
+.wk-weeks{list-style:none}
+.wk-weeks li{display:flex;flex-direction:column;padding:10px 0;border-top:1px solid var(--line);font-size:17px;line-height:1.4}
+.wk-weeks li:first-child{border-top:0}
+.wk-weeks .muted{font-size:16px}
+@media (min-width:900px){.wk-in.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);grid-template-rows:auto 1fr;column-gap:28px;align-items:start}.wk-in.two .wk-all{grid-column:2;grid-row:1/3}.wk-in.two .wk-rows{margin-top:0}}
+.wk-go{display:flex;gap:10px;margin-top:12px;font-size:17px;line-height:1.45}
+.wk-go .ico{flex:none;margin-top:1px;color:var(--g600)}
 @media (max-width:359px){.hm-tile{padding:12px}.hm-nums>div{padding:10px 4px 10px 8px}.hm-v{font-size:1.55rem}}
 .gb{position:relative;overflow:hidden;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:16px 16px 14px;box-shadow:var(--shadow)}
 .gb-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}

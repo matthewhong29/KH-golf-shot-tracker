@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks the page against the design's rules in a browser: every player and every tab, at 320 and
 // 390 px (a phone) and 1280 px (a computer), as it opens and with every part that folds and every
-// explanation open, with Home's goals and their edit form, every club's shot
+// explanation open, with Home's goals and their edit form, a week's challenge with everybody in it, every club's shot
 // shape, his year's picture made, shared and saved, a session's page, a range plan walked through, a
 // swing video opened, drawn on, kept and compared, the short-game tests, everyone's yardages in the
 // wind, a hole of a round, a game together and shots from photos. It fails on errors in the console,
@@ -11,6 +11,7 @@
 // Usage: node scripts/ui-check.js [--players dad,brother] [--tabs stats,game] [--widths 390]
 //        (PORT=8815 to choose the port)
 'use strict';
+const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const { spawn } = require('child_process');
@@ -20,6 +21,7 @@ const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`;
 const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return i > 0 && process.argv[i + 1] ? process.argv[i + 1].split(',') : def; };
 const FAMILY = require('../data/players.json').players, PLAYERS_ALL = FAMILY.map((p) => p.id);
+const { again } = require('./hub.js'), FILE = (p) => JSON.parse(fs.readFileSync(path.join(ROOT, p.file), 'utf8'));
 const PLAYERS = arg('players', ['dad', 'matthew', 'brother']);
 const TABS = arg('tabs', ['home', 'stats', 'progress', 'tips', 'rounds', 'game', 'sessions']);
 const WIDTHS = arg('widths', ['320', '390', '1280']).map(Number);
@@ -154,6 +156,33 @@ if (require.main !== module) return;
           if (!text.includes(`${names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' : ''}${names[names.length - 1]}’s numbers load the first time this phone has a signal.`)) add('console errors', 'with no signal, the yardages don’t say whose numbers are missing', where);
           await check(first, w, where);
           await first.close();
+        }
+        // a week's challenge with everybody in it: his own day and a putting test, one of the others with a day and
+        // the other with too few balls, last week's winner, and his session's and his test's own pages
+        if (TABS.includes('home')) {
+          const where = (what) => `${pid} home (the challenge${what}) @${w}`, bad = (what) => add('console errors', what, where('')), others = FAMILY.filter((p) => p.id !== pid), c2 = await browser.newContext(Object.assign({ viewport: { width: w, height: phone ? 844 : 860 }, deviceScaleFactor: 1, serviceWorkers: 'block' }, phone ? { isMobile: true, hasTouch: true } : {}));
+          await c2.route(BLOCKED, (r) => r.abort());
+          await c2.route(/api\.github\.com/, (r) => r.abort());
+          const seed = Object.fromEntries(FAMILY.map((p) => [`golfTracker.v3.${p.id}.local`, { sessions: [again(FILE(p), '2026-12-30', p.id === others[1].id ? 40 : 60), again(FILE(p), '2027-01-05', p.id === others[1].id ? 12 : 50)], edits: {}, plans: [],
+            tests: p.id === pid ? TESTS.concat({ ...TESTS[0], id: 'putt-check-week', date: '2027-01-06' }) : [], goals: { added: [], edits: {}, removed: [] } }]));
+          await c2.addInitScript((o) => { Object.keys(o).forEach((k) => { if (!localStorage.getItem(k)) localStorage.setItem(k, JSON.stringify(o[k])); }); }, seed);
+          const p = await c2.newPage();
+          p.on('pageerror', (e) => bad(e.message.split('\n')[0]));
+          await p.clock.install({ time: new Date('2027-01-06T12:00:00') });
+          await p.goto(`${BASE}?player=${pid}`, { waitUntil: 'load' });
+          for (let i = 0; i < 40 && !(await p.$('.wk-last')) || i < 6; i++) { await p.clock.runFor(400); await p.waitForTimeout(60); }
+          const got = await p.evaluate(() => ({ rows: Array.from(document.querySelectorAll('.wk-rows li'), (e) => e.innerText.replace(/\s+/g, ' ')), last: (document.querySelector('.wk-last') || { textContent: '' }).textContent, me: document.querySelectorAll('.wk-rows .me').length }));
+          if (got.rows.length !== 3 || got.rows.filter((r) => /Score: \d+/.test(r)).length < 2 || !/^\S+ \w+ last week with \d+\. Weeks won in 2027: /.test(got.last.replace(/^(\S+(, \S+)*) and /, '')) || got.me !== 1 || /undefined|NaN|null/.test(got.rows.join() + got.last)) bad(`the table came out as ${JSON.stringify(got)}`);
+          await check(p, w, where(''));
+          await p.evaluate(() => document.querySelectorAll('.wk details').forEach((d) => { d.open = true; }));
+          await check(p, w, where(', all open'));
+          for (const [go, box] of [[['nav.tabs button[data-tab="stats"]', '#subTabs button[data-tab="sessions"]', '[data-action="open-session"]'], '.detail-extra .wk-go'], [['nav.tabs button[data-tab="home"]', '[data-action="hm-home"]'], '#sg-putt .wk-go']]) {
+            for (const q of go) { await p.evaluate((x) => { const b = document.querySelector(x); if (b) b.click(); }, q); await p.waitForTimeout(150); }
+            await p.waitForTimeout(500); // (the page fades in)
+            if (!(await p.$(box))) bad(`${box} doesn’t say what it counts for`);
+            await check(p, w, where(` ${box}`));
+          }
+          await c2.close();
         }
         const page = await ctx.newPage();
         const click = (q) => page.evaluate((x) => { const b = document.querySelector(x); if (b && !b.disabled) b.click(); return !!b && !b.disabled; }, q);

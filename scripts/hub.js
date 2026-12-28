@@ -1,22 +1,26 @@
 // A pretend GitHub for the browser checks (photo-check.js, cards-check.js, short-check.js, home-check.js, live-check.js, fold-check.js): the
 // players' data files as they are here, their versions, what was saved, and a switch for each way a save can fail.
+// again() makes a day at the range out of a real one, for a check of the week's challenge (ui-check.js too).
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const FILES = { dad: 'data/dad_golf_data.json', brother: 'data/brother_golf_data.json', matthew: 'data/matthew_golf_data.json' };
-// h.files: each file's text and version; h.puts: the saves ({ file, message }); h.down: no signal;
+// h.files: each file's text and version; h.puts: the saves ({ file, message }); h.reads: each time a whole file's read
+// from GitHub; h.change(pid, fn): another phone's save, fn given the file to change; h.down: no signal;
 // h.conflicts: how many saves another phone gets in before (h.meanwhile(f) is what it changed).
 function hub() {
-  const h = { files: {}, puts: [], down: false, conflicts: 0 };
+  const h = { files: {}, puts: [], reads: [], down: false, conflicts: 0 };
   Object.values(FILES).forEach((f) => { h.files[f] = { text: fs.readFileSync(path.join(ROOT, f), 'utf8'), sha: 's0' }; });
   h.file = (pid) => JSON.parse(h.files[FILES[pid]].text);
+  h.change = (pid, fn) => { const f = h.files[FILES[pid]], j = JSON.parse(f.text); fn(j); f.text = JSON.stringify(j, null, 2) + '\n'; f.sha += '+'; };
   h.route = async (r) => {
     const q = r.request(), m = /contents\/(data\/[\w.]+)/.exec(q.url());
     if (h.down) return r.abort('internetdisconnected');
     if (!m) return r.fulfill({ json: /contents\/data\?/.test(q.url()) ? Object.keys(h.files).map((f) => ({ path: f, name: path.basename(f), sha: h.files[f].sha })) : {} });
     const f = h.files[m[1]];
     if (!f) return r.fulfill({ status: 404, json: {} });
+    if (q.method() !== 'PUT') h.reads.push(m[1]);
     if (q.method() !== 'PUT') return r.fulfill({ json: { content: Buffer.from(f.text).toString('base64'), encoding: 'base64', sha: f.sha } });
     const body = q.postDataJSON();
     if (h.conflicts) { h.conflicts--; h.meanwhile(f); f.sha = 'other' + h.conflicts; return r.fulfill({ status: 409, json: { message: 'does not match' } }); }
@@ -29,5 +33,10 @@ function hub() {
   h.site = (r) => (h.down ? r.abort() : r.fulfill({ contentType: 'application/json', body: h.files['data/' + /(\w+_golf_data\.json)/.exec(r.request().url())[1]].text }));
   return h;
 }
+// A day at the range: a player's latest day of `n` balls or more, again on this date (its first n; every one, by default).
+function again(file, date, n) {
+  const s = file.sessions.filter((x) => (x.shots || []).length >= (n || 40)).sort((a, b) => (a.date < b.date ? -1 : 1)).pop(), id = date + '-toptracer';
+  return { id, date, device: 'Toptracer Range', shot_level_data: true, shots: s.shots.slice(0, n).map((x, i) => ({ ...x, id: `${id}-${String(i + 1).padStart(3, '0')}` })) };
+}
 async function until(fn, ms = 6000) { for (const t0 = Date.now(); Date.now() - t0 < ms; await new Promise((r) => setTimeout(r, 50))) if (await fn()) return true; return false; }
-module.exports = { hub, until, FILES };
+module.exports = { hub, until, again, FILES };
