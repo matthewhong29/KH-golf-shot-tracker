@@ -95,6 +95,9 @@ const CHECKS = {
     const now = async (want, msg) => { await until(async () => came().length >= want.length); const got = came(); ok(got.join() === want.slice().sort().join(), msg, got); came.had.push(...got); };
     await p.goto(st.base + '?player=dad');
     await p.waitForSelector('.hm-last');
+    await p.click('.hm-last [data-action="dy-make"]');
+    ok(await p.waitForSelector('.hm-last .yr-pic').then(() => true, () => false), 'Text it makes his picture');
+    await now(['day'], 'and brings what draws it');
     await swing(p);
     await now(['swing', 'track', 'tracker'], 'Practice’s Swing page brings the swing tools');
     await photos(p);
@@ -116,9 +119,15 @@ const CHECKS = {
   },
   async 'a part that doesn’t come'(b, ok) {
     const st = await site(), p = await phone(b, ok, st), film = () => p.setInputFiles('#fvFile', path.join(FIX, 'swing.mp4'));
-    const no = { swing: { status: 503 }, photo: { status: 503 } };
+    const no = { swing: { status: 503 }, photo: { status: 503 }, day: { status: 503 } };
     st.say = (u) => no[(/^js\/([\w-]+)\.js/.exec(u) || [])[1]] || null;
     await p.goto(st.base + '?player=dad');
+    await p.click('.hm-last [data-action="dy-make"]');
+    ok(await until(async () => /The picture didn’t load\. Check the signal/.test(await p.text('#toast.show'))), 'Text it says its picture didn’t load', await p.text('#toast'));
+    delete no.day;
+    ok(await p.text('.hm-last [data-action="dy-make"]') === 'Text it' && await p.locator('.hm-last [data-action="dy-make"]').isEnabled(), 'and the button’s there to try again');
+    await p.click('.hm-last [data-action="dy-make"]');
+    ok(await p.waitForSelector('.hm-last .yr-pic').then(() => true, () => false), 'which makes it once there’s signal');
     await swing(p);
     ok(await p.locator('[data-action="lt-open"]').count() === 1 && await p.locator('#fvFile').count() === 1, 'with the swing tools missing, the page is all there');
     await p.click('[data-action="lt-open"]');

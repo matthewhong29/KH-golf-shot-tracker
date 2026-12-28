@@ -396,6 +396,18 @@
     }
   }
 
+  // Whether this session is the one he reached a goal in: he was there once it was hit, and hadn't been
+  // since he set it. (A goal keeps its day once he's ticked it off.)
+  function reachedIn(goal, m, me, id) {
+    var all = withShots(me), at = all.map(function (s) { return s.id; }).indexOf(id);
+    if (!m || at < 0 || (all[at].date || '') < (goal.added || '')) return false;
+    // as it stood after the first n of his sessions
+    var there = function (n) { return check(goal, m, Object.assign({}, me, { sessions: all.slice(0, n), today: n ? all[n - 1].date : me.today })).state === 'done'; };
+    if (!there(at + 1)) return false;
+    for (var n = at; n >= 0; n--) { if (there(n)) return false; if (n && (all[n - 1].date || '') < (goal.added || '')) break; }
+    return true;
+  }
+
   // ----- Goals to pick from -----
   // A few he could set next, each one read() understands, a step on from where he is now. goals:
   // the ones he has open, so the same kind isn't offered twice.
@@ -485,5 +497,5 @@
       was: 'Was ' + (c ? c.was + ' yds' + (same ? '' : ', ' + short(c.on)) : '') + (both ? (same ? ' and ' : ', and ') : '') + (s ? s.was + ' mph, ' + short(s.on) : '') };
   }
 
-  return { read: read, what: what, check: check, ideas: ideas, hasClub: hasClub, typicalOf: typicalOf, bests: bests, newBests: newBests, bestWords: bestWords, BEST_SHOTS: BEST_SHOTS, BEST_DAY: BEST_DAY };
+  return { read: read, what: what, check: check, reachedIn: reachedIn, ideas: ideas, hasClub: hasClub, typicalOf: typicalOf, bests: bests, newBests: newBests, bestWords: bestWords, BEST_SHOTS: BEST_SHOTS, BEST_DAY: BEST_DAY };
 });

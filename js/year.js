@@ -97,11 +97,9 @@
 
   // ----- The picture -----
   var W = 1080, P = 64, TOP = 524, INK = '#0d1117', INK2 = '#363e48', MUTED = '#5b6470', GREEN = '#0b7a4b', DEEP = '#093b27', LEAST = 28;
-  // Draws it on this canvas, which it sizes. o: { who, names, asOf: 'YYYY-MM-DD' while the year's still
-  // going }.
-  function draw(canvas, R, o) {
-    var list = tiles(R, o.names), mapped = R.map.length >= MAP_MIN, rows = Math.ceil(list.length / 2);
-    var H = mapped ? 1350 : TOP + rows * 200 + P - 20;
+  // A picture this wide (W) and H tall on this canvas: white, with the mark at its top and a few words on
+  // the right there (corner), and what to draw the rest with. js/day.js's picture starts here too.
+  function pen(canvas, H, corner) {
     canvas.width = W; canvas.height = H;
     var x = canvas.getContext('2d');
     var font = function (w, s) { x.font = w + ' ' + s + 'px Inter, system-ui, sans-serif'; };
@@ -118,8 +116,6 @@
     };
     var round = function (X, Y, w, h, r) { x.beginPath(); if (x.roundRect) x.roundRect(X, Y, w, h, r); else x.rect(X, Y, w, h); };
     var disc = function (X, Y, r, fill, line, lw) { x.beginPath(); x.arc(X, Y, r, 0, 2 * Math.PI); if (fill) { x.fillStyle = fill; x.fill(); } if (line) { x.strokeStyle = line; x.lineWidth = lw; x.stroke(); } };
-    // the signs for the best run's balls and the longest shot, on the map and beside their numbers
-    var sign = { run: function (X, Y, r) { disc(X, Y, r, DEEP, '#fff', 2.5); }, long: function (X, Y, r) { disc(X, Y, r * 1.9, null, INK, 4); disc(X, Y, r * 0.8, INK); } };
 
     x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
     // the mark, as in favicon.svg
@@ -130,7 +126,16 @@
     x.strokeStyle = '#fff'; x.lineWidth = 2; x.lineCap = 'round'; x.beginPath(); x.moveTo(31.2, 14.6); x.lineTo(31.2, 6.2); x.stroke();
     x.restore();
     text('The H Golf', P + 82, P + 45, 750, 38, INK);
-    if (o.asOf) { var asOf = 'As of ' + C.fmtDate(o.asOf, { short: true }); font(550, 32); text(asOf, W - P - x.measureText(asOf).width, P + 44, 550, 32, MUTED); }
+    if (corner) { font(550, 32); text(corner, W - P - x.measureText(corner).width, P + 44, 550, 32, MUTED); }
+    return { x: x, font: font, text: text, round: round, disc: disc };
+  }
+  // Draws it on this canvas, which it sizes. o: { who, names, asOf: 'YYYY-MM-DD' while the year's still
+  // going }.
+  function draw(canvas, R, o) {
+    var list = tiles(R, o.names), mapped = R.map.length >= MAP_MIN, rows = Math.ceil(list.length / 2), H = mapped ? 1350 : TOP + rows * 200 + P - 20;
+    var pn = pen(canvas, H, o.asOf ? 'As of ' + C.fmtDate(o.asOf, { short: true }) : ''), x = pn.x, font = pn.font, text = pn.text, round = pn.round, disc = pn.disc;
+    // the signs for the best run's balls and the longest shot, on the map and beside their numbers
+    var sign = { run: function (X, Y, r) { disc(X, Y, r, DEEP, '#fff', 2.5); }, long: function (X, Y, r) { disc(X, Y, r * 1.9, null, INK, 4); disc(X, Y, r * 0.8, INK); } };
     text(title(R, o.who), P, 240, 800, 96, INK, W - 2 * P);
     var hit = R.shots === 1 ? 'shot hit' : 'shots hit';
     font(750, 52);
@@ -172,5 +177,5 @@
     return canvas;
   }
 
-  return { W: W, MAP_MIN: MAP_MIN, years: years, pick: pick, of: of, when: when, tiles: tiles, title: title, caption: caption, alt: alt, draw: draw };
+  return { W: W, MAP_MIN: MAP_MIN, MONTHS: MONTHS, pen: pen, years: years, pick: pick, of: of, when: when, tiles: tiles, title: title, caption: caption, alt: alt, draw: draw };
 });

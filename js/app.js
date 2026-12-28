@@ -41,12 +41,13 @@
   // he's picking his photos. (sw.js keeps them all, so after a visit with signal they're here without any.)
   // Until a part's in, its names here are null.
   // ---------------------------------------------------------------------------
-  let SC = null, GC = null, PHOTO = null, LIVE = null, SWING = null, TRACK = null, BODY = null;
+  let SC = null, GC = null, PHOTO = null, LIVE = null, SWING = null, TRACK = null, BODY = null, DAY = null;
   const PARTS = {
     scene: [['scene'], () => { SC = window.GolfScene; return SC; }],
     club: [['club'], () => { GC = window.GolfClub; return GC; }],
     photo: [['photo-net', 'photo'], () => { PHOTO = window.GolfPhoto; return PHOTO; }],
     screen: [['photo-net', 'photo', 'live-net', 'live'], () => { LIVE = window.GolfLive; return LIVE; }],
+    day: [['day'], () => { DAY = window.GolfDay; return DAY; }],
     swing: [['swing', 'track', 'tracker'], () => { SWING = window.GolfSwing; TRACK = window.GolfTrack; BODY = window.GolfTracker; return SWING && TRACK && BODY; }]
   };
   const partFiles = new Map(), partsIn = new Map();
@@ -75,10 +76,11 @@
     return partsIn.get(name);
   }
   function partGone(what) { return `${cap(what)} didn’t load. Check the signal and try again, or reload the page.`; }
-  // Something he's tapped that needs one: done at once if it's in. If it takes a while, he's told what's coming.
-  function withPart(name, what, go) {
+  // Something he's tapped that needs one: done at once if it's in. If it takes a while, he's told what's
+  // coming, and if it doesn't come, that it didn't (no: anything to put back then).
+  function withPart(name, what, go, no) {
     const slow = setTimeout(() => toast(`Getting ${what}…`), 500);
-    part(name).then(() => { clearTimeout(slow); go(); }, () => { clearTimeout(slow); toast(partGone(what), 6000); });
+    part(name).then(() => { clearTimeout(slow); go(); }, () => { clearTimeout(slow); toast(partGone(what), 6000); if (no) no(); });
   }
 
   // ---------------------------------------------------------------------------
@@ -1964,7 +1966,7 @@
       <div class="card-head">${calTile(s.date)}<div><h3 class="card-title">Last session${ago ? `<span class="hm-ago">, ${ago}</span>` : ''}</h3><p class="hm-when">${hmWhen(s)}${esc(C.shortDevice(s.device))} · <span class="nb">${plural(N.balls, 'shot')}</span></p></div></div>
       ${cells.length ? `<dl class="hm-nums" style="--n:${cells.length}">${cells.join('')}</dl>` : ''}
       ${news.length ? `<ul class="hm-news">${news.map((x) => `<li class="${x.kind}">${icon(ICO[x.kind])}<span><strong>${esc(x.lead)}:</strong> ${keepDates(x.text)}</span></li>`).join('')}</ul>` : ''}
-      <div class="row-actions"><button type="button" class="btn small ghost" data-action="hm-last" data-id="${esc(s.id)}">See the whole session</button></div></div>`;
+      <div class="dy" data-id="${esc(s.id)}" data-at="home">${dyHtml(s, 'home')}</div></div>`;
   }
   // How his latest rounds went, for HOME.work.
   function hmCourse() {
@@ -2269,25 +2271,9 @@
   // the luck of a few shots gets an arrow.
   // It must have 5 or more full swings with a club this one has, as the default session pick wants 5
   // shots (one 9 iron recalled from memory isn't a session to measure against).
-  function prevShotSession(s) {
-    if (!s) return null;
-    const list = data.sessions.slice().sort(C.compareSessions), i = list.findIndex((x) => x.id === s.id);
-    const count = (x) => { const o = {}; C.fullSwings(C.sessionShots(x)).forEach((y) => { o[y.club] = (o[y.club] || 0) + 1; }); return o; };
-    const mine = count(s);
-    for (let j = i - 1; j >= 0; j--) {
-      const c = count(list[j]);
-      if (Object.keys(c).some((k) => mine[k] && c[k] >= 5)) return { session: list[j] };
-    }
-    return null;
-  }
-  // Each shot of a session as { club, ok } for a rate: solid contact, or on line (solid shots).
-  function rateShots(s, kind) {
-    const mis = C.sessionMishits([s]);
-    return C.fullSwings(C.sessionShots(s)).map((x) => ({ club: x.club, ok: kind === 'solid' ? (C.judgeable(x) ? !mis.has(x) : null)
-      : mis.has(x) || !C.isNum(x.offline_ft) ? null : Math.abs(x.offline_ft) <= C.GOALS.lineFt }));
-  }
+  function prevShotSession(s) { const p = C.prevSession(data.sessions, s); return p && { session: p }; }
   function rateDelta(prev, cur, kind) {
-    const rc = C.rateChange(rateShots(prev.session, kind), rateShots(cur, kind)), ps = prev.session;
+    const rc = C.rateChange(C.rateShots(prev.session, kind), C.rateShots(cur, kind)), ps = prev.session;
     // Another session the same day is "your earlier session that day"; a day with several gets its device and clubs.
     // A date that's only roughly known (M2's August sessions) is named by its month, never "that day".
     const sameDay = data.sessions.filter((x) => x.date === ps.date).length > 1, rough = dateApprox(ps) || dateApprox(cur);
@@ -3540,10 +3526,9 @@
     return { list, R, asOf, alt, key: [alt, R.map.length, asOf].join('|') };
   }
   function yrCardHtml(y) {
-    const R = y.R, pic = yrPic && yrPic.key === y.key ? yrPic : null, can = pic && pic.file && navigator.canShare && navigator.canShare({ files: [pic.file] });
+    const R = y.R, pic = yrPic && yrPic.key === y.key ? yrPic : null;
     return `${y.list.length > 1 ? `<div class="chips" role="group" aria-label="Year">${y.list.map((v) => `<button type="button" class="chip" data-action="yr-year" data-v="${v}" aria-pressed="${v === R.year}">${v}</button>`).join('')}</div>` : ''}
-      ${pic && pic.url ? `<img class="yr-pic" src="${pic.url}" alt="${esc(y.alt)}">
-        <div class="row-actions">${can ? '<button type="button" class="btn primary" data-action="yr-share">Share</button>' : ''}<button type="button" class="btn ${can ? 'ghost' : 'primary'}" data-action="yr-save">Save it</button></div>`
+      ${pic && pic.url ? picHtml(pic, y.alt, 'yr')
       : `<p class="note">${esc(plural(R.shots, 'shot'))} in ${esc(YR.when(R))}. Put it in one picture to text: your best run${R.map.length >= YR.MAP_MIN ? ', your longest shot and where the balls finished' : ' and your longest shot'}.</p>
         ${pic ? '<p class="note" role="status">The picture couldn’t be made on this browser.</p>' : ''}
         <div class="row-actions"><button type="button" class="btn primary" data-action="yr-make">Make the picture</button></div>`}
@@ -3555,21 +3540,75 @@
   }
   async function yrMake() {
     hmSaw('year');
-    const y = yrNow(), name = `${playerId}-${y.R.year}.png`, who = playerName(), names = data.clubs;
+    const y = yrNow(), who = playerName(), names = data.clubs;
     if (yrPic && yrPic.url) URL.revokeObjectURL(yrPic.url);
     yrPic = null;
-    let made = { key: y.key, bad: true };
+    yrPic = Object.assign({ key: y.key }, await picOf(`${playerId}-${y.R.year}.png`, (c) => YR.draw(c, y.R, { who, names, asOf: y.asOf })));
+    yrPaint();
+    picSeen($('#yrCard'));
+  }
+  // A picture drawn on a canvas, ready to show, share and save: { url, blob, file (null: save only), name },
+  // or { bad } when this browser can't make one.
+  async function picOf(name, draw) {
     try {
       // its lettering first, or the picture would come out in another typeface
       if (document.fonts && document.fonts.load) await Promise.all(['800 62px Inter', '550 32px Inter'].map((f) => document.fonts.load(f).catch(() => {})));
-      const blob = await new Promise((yes) => YR.draw(document.createElement('canvas'), y.R, { who, names, asOf: y.asOf }).toBlob(yes, 'image/png'));
-      if (blob) {
-        made = { key: y.key, url: URL.createObjectURL(blob), blob, file: null, name };
-        try { made.file = new File([blob], name, { type: 'image/png' }); } catch (e) { /* an older browser: save only */ }
-      }
-    } catch (e) { /* it says so */ }
-    yrPic = made;
-    yrPaint();
+      const blob = await new Promise((yes) => draw(document.createElement('canvas')).toBlob(yes, 'image/png'));
+      if (!blob) return { bad: true };
+      const pic = { url: URL.createObjectURL(blob), blob, file: null, name };
+      try { pic.file = new File([blob], name, { type: 'image/png' }); } catch (e) { /* an older browser: save only */ }
+      return pic;
+    } catch (e) { return { bad: true }; }
+  }
+  function picShares(pic) { return !!(pic && pic.file && navigator.canShare && navigator.canShare({ files: [pic.file] })); }
+  // One that's made, under the buttons that send it, so they come where the one he tapped was, not a
+  // screen farther down. act: whose buttons they are ('yr' or 'dy'); shut: whether it can be put away.
+  function picHtml(pic, alt, act, shut) {
+    const can = picShares(pic);
+    return `<div class="row-actions">${can ? `<button type="button" class="btn primary" data-action="${act}-share">Share</button>` : ''}<button type="button" class="btn ${can ? 'ghost' : 'primary'}" data-action="${act}-save">Save it</button>${shut ? `<button type="button" class="btn ghost" data-action="${act}-shut">Close</button>` : ''}</div>
+      <img class="yr-pic" src="${pic.url}" alt="${esc(alt)}">`;
+  }
+  // Then on to it: all of it on the screen, and the first of its buttons ready.
+  function picSeen(box) {
+    const img = box && $('.yr-pic', box), b = img && $('.btn', img.previousElementSibling);
+    if (!img) return;
+    img.decode().catch(() => {}).then(() => { if (img.isConnected) box.scrollIntoView({ block: 'nearest', behavior: REDUCED ? 'auto' : 'smooth' }); });
+    if (b) b.focus({ preventScroll: true });
+  }
+  // ----- A day at the range as one picture, to text (js/day.js) -----
+  // Home's last session and a session's own page offer it. It's made when he asks, and shown before it's
+  // shared. dyPic: the one made here, { id (its session's), key (what it says, so one with old numbers goes),
+  // alt, url, blob, file, name }, or { id, key, bad } when it couldn't be.
+  const DY_MIN = 5;   // balls with a carry it takes to be worth one
+  let dyPic = null;
+  function dyCan(s) { return !!YR && !!s && C.sessionShots(s).filter((x) => C.isNum(x.carry_yds)).length >= DY_MIN; }
+  // What a session's picture says now (once DAY's in): { D, alt, key }.
+  function dyNow(s) {
+    const got = (g) => { try { return g.check !== false && GG.reachedIn(g, goalMeasure(g), goalMe().me, s.id); } catch (e) { return false; } };
+    const prev = prevShotSession(s), won = (data.goals || []).filter(got).map((g) => g.text);
+    const D = DAY.of(data.sessions, s.id, { names: data.clubs, goals: won, prev: prev && prev.session }), alt = DAY.alt(D, playerName(), data.clubs);
+    return { D, alt, key: [playerId, s.id, alt, JSON.stringify(D.clubs)].join('|') };
+  }
+  // The buttons under a session, or the picture and its own once it's made. at: 'home' (which has a button
+  // to the whole session too) or 'session'.
+  function dyHtml(s, at) {
+    const pic = DAY && dyPic && dyPic.id === s.id && dyPic.key === dyNow(s).key ? dyPic : null;
+    if (pic && pic.url) return picHtml(pic, pic.alt, 'dy', true);
+    const row = [at === 'home' && `<button type="button" class="btn small ghost" data-action="hm-last" data-id="${esc(s.id)}">See the whole session</button>`,
+      dyCan(s) && `<button type="button" class="btn small ghost" data-action="dy-make" data-id="${esc(s.id)}">Text it</button>`].filter(Boolean).join('');
+    return `${row ? `<div class="row-actions">${row}</div>` : ''}${pic ? '<p class="note" role="status">The picture couldn’t be made on this browser.</p>' : ''}`;
+  }
+  function dyPaint() { $$('.dy').forEach((el) => { const s = getSession(el.dataset.id); if (s) el.innerHTML = dyHtml(s, el.dataset.at); }); }
+  function dyDrop() { if (dyPic && dyPic.url) URL.revokeObjectURL(dyPic.url); dyPic = null; }
+  async function dyMake(id, at) {
+    const s = getSession(id);
+    if (!s) return;
+    const now = dyNow(s), who = playerName(), names = data.clubs;
+    const pic = await picOf(`${playerId}-range-${now.D.rough ? s.date.slice(0, 7) : s.date}.png`, (c) => DAY.draw(c, now.D, { who, names }));
+    dyDrop();
+    dyPic = Object.assign({ id, key: now.key, alt: now.alt }, pic);
+    dyPaint();
+    picSeen($(`.dy[data-at="${at}"]`));
   }
   // ----- Progress: the practice log (range days on a calendar, weeks in a row) -----
   const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -10598,6 +10637,7 @@
         ${s._source === 'edited' ? `<div class="edited"><span class="badge">Edited on this device</span><button class="btn small ghost" data-action="revert-session">Revert to file version</button></div>${editWords(s.id) ? `<p class="hint" style="margin-top:6px">Changed here: ${esc(editWords(s.id))}. Anything fixed in the data file still shows.</p>` : ''}` : ''}
         ${s._source === 'local' ? '<div class="edited"><span class="badge">Added on this device</span></div>' : ''}
         ${s._source === 'file' ? '' : `<p class="se-sync" id="seSync" role="status">${sessionSyncHtml(s)}</p>`}
+        ${dyCan(s) ? `<div class="dy" data-id="${esc(s.id)}" data-at="session">${dyHtml(s, 'session')}</div>` : ''}
       </div>
       ${newBests ? `<div class="card pb-card">${newBests}</div>` : ''}
       <div class="card">
@@ -14284,6 +14324,14 @@
     'yr-make'(b) { b.disabled = true; b.textContent = 'Making the picture…'; return yrMake(); },
     'yr-share'() { navigator.share({ files: [yrPic.file] }).catch(() => { /* he changed his mind */ }); },
     'yr-save'() { download(yrPic.name, yrPic.blob, 'image/png'); },
+    'dy-make'(b) {
+      const id = b.dataset.id, at = b.closest('.dy').dataset.at;
+      b.disabled = true; b.textContent = 'Making the picture…';
+      withPart('day', 'the picture', () => dyMake(id, at), dyPaint);
+    },
+    'dy-share'() { navigator.share({ files: [dyPic.file] }).catch(() => { /* he changed his mind */ }); },
+    'dy-save'() { download(dyPic.name, dyPic.blob, 'image/png'); },
+    'dy-shut'(b) { const at = b.closest('.dy').dataset.at; dyDrop(); dyPaint(); const x = $(`.dy[data-at="${at}"] [data-action="dy-make"]`); if (x) x.focus(); },
     'sg-open'(b) {
       ui.tab = 'tips'; hideTip(); practiceOn('short'); render();
       const box = $('#sg-' + b.dataset.test);

@@ -248,10 +248,34 @@ if (require.main !== module) return;
             const sent = await page.evaluate(() => window.sent && [window.sent.name, window.sent.type, window.sent.size > 20000].join(' ')), name = `${pid}-2026.png`;
             if (sent !== `${name} image/png true` || (await saved) !== name) bad(`his picture was shared as ${sent} and saved as ${await saved}`);
           }
+          // a day at the range as one picture, from Home's last session and from a session's own page: made, sent,
+          // saved and closed again
+          const texted = async (at) => {
+            const where = `${pid} ${at} (the picture to text) @${w}`, bad = (what) => add('console errors', what, where), day = await page.evaluate((x) => { const e = document.querySelector(`.dy[data-at="${x}"]`); return e && e.dataset.id; }, at);
+            await page.evaluate(() => { window.sent = null; navigator.canShare = (d) => !!(d && d.files && d.files.length); navigator.share = (d) => { window.sent = d.files[0]; return Promise.resolve(); }; });
+            if (!day || !(await page.$(`.dy[data-at="${at}"] [data-action="dy-make"]`))) return bad('there’s no picture of the day to make');
+            await click(`.dy[data-at="${at}"] [data-action="dy-make"]`);
+            const pic = await page.waitForSelector(`.dy[data-at="${at}"] .yr-pic`, { timeout: 10000 }).then((i) => i.evaluate((x) => x.decode().then(() => ({ w: x.naturalWidth, h: x.naturalHeight, alt: x.alt }))), () => null);
+            if (!pic || pic.w !== 1080 || pic.h < 800 || pic.h > 1800 || !/ at the range, .*: shots \d+ \(.* Average carry: /.test(pic.alt)) bad(`the picture of ${day} came out as ${JSON.stringify(pic)}`);
+            await page.waitForTimeout(700);
+            // Share's under his thumb, and he can see it and the picture's numbers without scrolling
+            const eye = await page.evaluate((x) => { const top = (e) => Math.round(e.getBoundingClientRect().top), d = document.querySelector(`.dy[data-at="${x}"]`), nav = document.querySelector('nav.tabs').getBoundingClientRect(); return { on: (document.activeElement || {}).dataset && document.activeElement.dataset.action, share: top(d.querySelector('[data-action="dy-share"]')), pic: top(d.querySelector('.yr-pic')), end: Math.round(d.querySelector('.yr-pic').getBoundingClientRect().bottom), low: nav.top > innerHeight / 2 ? Math.round(nav.top) : innerHeight }; }, at);
+            if (eye.on !== 'dy-share' || eye.share < 0 || eye.share > eye.pic || (phone && eye.end > eye.low + 1 && eye.share > 60)) bad(`once it’s made, Share and the picture aren’t both in front of him: ${JSON.stringify(eye)}`);
+            await check(page, w, where);
+            await click(`.dy[data-at="${at}"] [data-action="dy-share"]`);
+            const saved = page.waitForEvent('download', { timeout: 5000 }).then((d) => d.suggestedFilename(), () => 'nothing');
+            await click(`.dy[data-at="${at}"] [data-action="dy-save"]`);
+            const sent = await page.evaluate(() => window.sent && [window.sent.name, window.sent.type, window.sent.size > 20000].join(' ')), name = await saved;
+            if (sent !== `${name} image/png true` || !new RegExp(`^${pid}-range-2\\d{3}-\\d\\d(-\\d\\d)?\\.png$`).test(name)) bad(`his picture was shared as ${sent} and saved as ${name}`);
+            await click(`.dy[data-at="${at}"] [data-action="dy-shut"]`);
+            if (await page.$('.dy .yr-pic') || !(await page.$(`.dy[data-at="${at}"] [data-action="dy-make"]:not([disabled])`))) bad('closing the picture doesn’t bring the button back');
+          };
+          if (tab === 'home') await texted('home');
           // the latest session's own page
           if (tab === 'sessions' && await click('[data-action="open-session"]')) {
             await page.waitForTimeout(200);
             await check(page, w, `${pid} sessions (a session) @${w}`);
+            if (await page.$('.dy[data-at="session"]')) await texted('session');
             await click('[data-action="close-session"]');
             await page.waitForTimeout(300);
           }

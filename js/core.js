@@ -1782,6 +1782,26 @@
     return out;
   }
 
+  // The session to set this one against: the last one before it with 5 or more full swings of a club he
+  // hit in both, or null.
+  function prevSession(sessions, s) {
+    var count = function (x) { var o = {}; fullSwings(sessionShots(x)).forEach(function (y) { o[y.club] = (o[y.club] || 0) + 1; }); return o; };
+    var list = (sessions || []).slice().sort(compareSessions), mine = s ? count(s) : {}, at = -1;
+    list.forEach(function (x, i) { if (s && x.id === s.id) at = i; });
+    for (var j = at - 1; j >= 0; j--) {
+      var c = count(list[j]);
+      if (Object.keys(c).some(function (k) { return mine[k] && c[k] >= 5; })) return list[j];
+    }
+    return null;
+  }
+  // A session's shots for rateChange. kind: 'solid' (the ones it can judge) or 'line' (the solid ones
+  // with an offline number).
+  function rateShots(s, kind) {
+    var mis = sessionMishits([s]);
+    return fullSwings(sessionShots(s)).map(function (x) {
+      return { club: x.club, ok: kind === 'solid' ? (judgeable(x) ? !mis.has(x) : null) : mis.has(x) || !isNum(x.offline_ft) ? null : Math.abs(x.offline_ft) <= GOALS.lineFt };
+    });
+  }
   // The change in a rate (solid contact, or on line) from one session to the next, judged
   // only on the clubs he hit in both, each weighted by the fewer of its two counts, so a
   // session of mostly hybrids isn't set against one of mostly wedges. a, b: [{ club, ok }]
@@ -2325,7 +2345,7 @@
     fmtNum: fmtNum, fmtDir: fmtDir, fmtRaw: fmtRaw, fmtRawDir: fmtRawDir, fmtRange: fmtRange,
     fmtAvg: fmtAvg, fmtSigned: fmtSigned, fmtDate: fmtDate, shortDevice: shortDevice, plural: plural,
     summarize: summarize, median: median,
-    normClub: normClub, clubRank: clubRank, sortClubs: sortClubs, clubName: clubName, launchFloor: launchFloor, misKind: misKind, rateChange: rateChange,
+    normClub: normClub, clubRank: clubRank, sortClubs: sortClubs, clubName: clubName, launchFloor: launchFloor, misKind: misKind, rateChange: rateChange, rateShots: rateShots, prevSession: prevSession,
     sessionShots: sessionShots, hasSummary: hasSummary, isSummaryOnly: isSummaryOnly, compareSessions: compareSessions, recentSessions: recentSessions, RECENT_SHOTS: RECENT_SHOTS, yardageChart: yardageChart, chartMid: chartMid,
     asList: asList, clubData: clubData, entryHasData: entryHasData, metricStat: metricStat, mishits: mishits,
     sessionMishits: sessionMishits, outliers: outliers, sessionOutliers: sessionOutliers, OUTLIER: OUTLIER,

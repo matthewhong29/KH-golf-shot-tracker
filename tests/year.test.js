@@ -7,6 +7,7 @@ const path = require('path');
 const { eq, ok, section, C } = global.T;
 const Y = require('../js/year.js');
 const BK = require('../js/book.js');
+const { canvas, wrong } = require('./canvas.js');
 
 section('your year in one picture: the numbers');
 
@@ -81,32 +82,7 @@ const round = (id, date, over, name) => ({ id, date, name: name || 'Sharp Park',
 
 section('your year in one picture: the drawing');
 
-// A pretend canvas: it notes the words, the rectangles and the dots. Its letters are as wide as the
-// widest of their kind in Inter at its boldest (a share of their size), so what fits here fits there.
-const WIDE = [[/ /, 0.27], [/[ijlI]/, 0.29], [/[’',.:;!]/, 0.36], [/[()t|/f]/, 0.41], [/[r1-]/, 0.47], [/[mM]/, 0.94], [/w/, 0.86], [/[W%@…]/, 1.06], [/[a-z]/, 0.65], [/\d/, 0.69], [/./, 0.78]];
-const wideOf = (t) => Array.from(String(t)).reduce((n, ch) => n + WIDE.find((w) => w[0].test(ch))[1], 0);
-function canvas() {
-  const c = { words: [], dots: [], rects: [], bad: [], width: 0, height: 0 };
-  const num = (what, a) => { if (!a.every((v) => typeof v === 'number' && isFinite(v))) c.bad.push(what + ' ' + a.join(', ')); };
-  let base = [0, 0, 1], stack = [], arc = null;
-  const at = (X, Y) => [base[0] + X * base[2], base[1] + Y * base[2]];
-  const ctx = {
-    font: '', fillStyle: '', strokeStyle: '', lineWidth: 1, lineCap: '', textAlign: 'left', textBaseline: '',
-    save() { stack.push(base.slice()); }, restore() { base = stack.pop(); }, translate(X, Y) { num('translate', [X, Y]); base = [...at(X, Y), base[2]]; }, scale(a) { num('scale', [a]); base[2] *= a; }, clip() {},
-    beginPath() { arc = null; }, closePath() {}, moveTo(...a) { num('moveTo', a); }, lineTo(...a) { num('lineTo', a); }, rect(...a) { num('rect', a); }, roundRect(...a) { num('roundRect', a); },
-    arc(X, Y, r) { num('arc', [X, Y, r]); arc = { X, Y, r }; }, fill() { if (arc) c.dots.push({ ...arc, fill: ctx.fillStyle }); }, stroke() { if (arc) c.dots.push({ ...arc, line: ctx.strokeStyle }); },
-    fillRect(X, Y, w, h) { num('fillRect', [X, Y, w, h]); c.rects.push({ X: at(X, Y)[0], Y: at(X, Y)[1], w: w * base[2], h: h * base[2] }); },
-    size() { return +/ (\d+(?:\.\d+)?)px /.exec(ctx.font)[1]; },
-    measureText(t) { return { width: wideOf(t) * ctx.size() }; },
-    fillText(t, X, Y) { num('fillText', [X, Y]); c.words.push({ t, X, Y, w: ctx.measureText(t).width, s: ctx.size(), fill: ctx.fillStyle }); }
-  };
-  c.getContext = (kind) => (kind === '2d' ? ctx : null);
-  return c;
-}
 const drawn = (R, o) => { const c = canvas(); eq(Y.draw(c, R, o), c, 'it gives the canvas back'); return c; };
-// what no picture may do: a number that isn't one, words outside it, too small, or over the next column
-const wrong = (c) => c.bad.concat(c.words.filter((w) => w.X < 0 || w.X + w.w > Y.W - 40 || w.Y - w.s < 0 || w.Y > c.height - 30).map((w) => 'outside: ' + w.t), c.words.filter((w) => w.s < 28).map((w) => 'small: ' + w.t),
-  c.words.filter((w, i) => c.words.some((v, j) => j > i && w.X < v.X + v.w && v.X < w.X + w.w && w.Y - w.s * 0.7 < v.Y && v.Y - v.s * 0.7 < w.Y)).map((w) => 'over another: ' + w.t));
 [['Dad', dad, 'dad'], ['M2', m2, 'matthew'], ['M3', m3, 'brother']].forEach(([who, R, id]) => {
   const c = drawn(R, { who, names: family[id].names, asOf: '2026-12-27' });
   eq([c.width, c.height, wrong(c)], [1080, 1350, []], `${who}’s: 1080 by 1350, and every word has its own space`);

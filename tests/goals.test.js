@@ -218,6 +218,17 @@ eq(line('Hit 14 fairways', '2026-06-01', rs), 'Best so far: 12 of 18 fairways at
 eq(line('Hit 60% of fairways', '2026-06-01', rs), 'done: 12 of 18 fairways at Pine Hill, Jun 5', 'fairways as a share');
 eq(line('Hit 3 greens', '2026-06-01', rs), 'done: 3 of 18 greens at Pine Hill, Jun 12', 'greens');
 
+// The day he reached one (for that day's picture): the first since he set it, ticked off or not
+const won = (text, added, who, o) => { const g = Object.assign({ id: 'g', text, added, done: false }, o); return who.sessions.filter((s) => G.reachedIn(g, G.read(text), who, s.id)).map((s) => s.date); };
+eq(won('Hit 10 consistent shots in a row', '2026-06-01', me), ['2026-06-07'], 'the day he hit his 10 in a row');
+eq(won('Hit 10 consistent shots in a row', '2026-06-01', me, { done: true }), ['2026-06-07'], 'and it’s still that day once he’s ticked it off');
+eq([won('Hit 15 in a row', '2026-06-01', me), won('Hit 10 in a row', '2026-06-20', me)], [[], []], 'no day when he isn’t there, or was before he set it');
+eq(won('90% solid contact', '2026-05-01', golfer([day('2026-05-10', hit('7i', 30, 120)), day('2026-05-17', hit('7i', 20, 120), Array.from({ length: 10 }, () => top('7i'))), day('2026-05-24', hit('7i', 30, 120))])), ['2026-05-10'], 'the first time, not every time he’s back there');
+eq(won('Carry my 7 iron 120 yds', '2026-05-15', golfer([day('2026-05-10', hit('7i', 10, 110)), day('2026-05-24', hit('7i', 10, 118)), day('2026-06-07', hit('7i', 40, 126)), day('2026-06-14', hit('7i', 10, 130))])), ['2026-06-07'], 'the day its typical carry got there');
+eq(won('3 weeks in a row at the range', '2026-05-01', golfer([day('2026-05-10', hit('7i', 5, 120)), day('2026-05-12', hit('7i', 5, 120)), day('2026-05-20', hit('7i', 5, 120)), day('2026-05-26', hit('7i', 5, 120))])), ['2026-05-20'], 'weeks in a row, as they stood that day');
+eq(won('Break 90', '2026-06-01', golfer([D1, D2, D3], { rounds: [R1, R2] })), [], 'one he reaches on the course isn’t a day at the range');
+eq([G.reachedIn({ text: 'Keep my head still' }, null, me, D2.id), G.reachedIn({ text: 'Hit 10 in a row', added: '2026-06-01' }, G.read('Hit 10 in a row'), me, 'nope')], [false, false], 'nor is a plain reminder, or a day that isn’t there');
+
 // Every kind says how it's measured, in one sentence with no gaps in it
 ['Hit 10 in a row', '90% solid contact', 'Hit my 7 iron straighter', 'Fix my slice', 'Carry my 7 iron 120', 'Hit my driver 200 yards', 'Hit a 200 yard drive', '100 mph ball speed', 'Gain 10 yards', 'Increase club speed and distance', 'Go to the range every week', 'Hit 100 balls a week',
   'Score 60 on the combine', 'Break 100', 'Get to a 20 handicap', 'Under 36 putts', 'No three-putts', 'Hit 7 fairways', 'Make a birdie'].forEach((t) => {
