@@ -1,0 +1,205 @@
+// Tests for accounts (js/account.js): signing in, and each person's data kept in their account, with a pretend
+// Firebase (tests/cloud.js). Loaded by tests/core.test.js, which runs them all:
+//   node tests/core.test.js
+// With Google's emulators running on this computer (README, "Accounts"), EMULATORS=1 puts the same questions
+// to them, so the pretend one answers the way they do and firestore.rules is tried for real.
+'use strict';
+const { eq, ok, section } = global.T;
+const fs = require('fs');
+const path = require('path');
+const A = require('../js/account.js');
+const { cloud, emulators } = require('./cloud.js');
+const REAL = !!process.env.EMULATORS, CFG = { apiKey: 'a-key', projectId: 'demo-golf' };
+
+section('Accounts: what’s typed, and what goes wrong, in words');
+{
+  const t = (o) => A.trouble(o);
+  eq([t({ name: ' ' }), t({ name: 'x'.repeat(41) }), t({ name: ' Sam  Lee ' }), t({ email: 'sam@example' }), t({ email: ' sam@example.com ' }), t({ email: 'sam example.com' }), t({ email: 'a@b@c.com' }), t({ password: '' }), t({ password: 'x' }), t({ fresh: '1234567' }), t({ fresh: '12345678' }), t({})],
+    ['NO_NAME', 'LONG_NAME', '', 'INVALID_EMAIL', '', 'INVALID_EMAIL', 'INVALID_EMAIL', 'NO_PASSWORD', '', 'WEAK_PASSWORD', '', ''], 'what’s wrong with what’s typed is found before anything’s sent');
+  const s = (code) => A.says({ code });
+  eq([s('INVALID_LOGIN_CREDENTIALS') === s('EMAIL_NOT_FOUND') && s('EMAIL_NOT_FOUND') === s('INVALID_PASSWORD'), /Forgot/.test(s('INVALID_PASSWORD'))], [true, true], 'a wrong password and an email with no account read the same, so nobody can find out who has one');
+  ok(/isn’t working on this site/.test(s('OPERATION_NOT_ALLOWED')) && /OPERATION_NOT_ALLOWED/.test(s('OPERATION_NOT_ALLOWED')) && /API_KEY/.test(s('API_KEY')), 'when the site’s settings are wrong it says so, with the code for whoever runs it');
+  eq([s('SOMETHING_NEW'), A.says(new Error('x'))], ['Something went wrong. Try again in a minute (it said SOMETHING_NEW).', 'Something went wrong. Try again in a minute.'], 'and an answer it doesn’t know still reads as a sentence');
+  const src = fs.readFileSync(path.join(__dirname, '../js/account.js'), 'utf8'), codes = [...src.matchAll(/fault\('([A-Z_]+)'/g)].map((m) => m[1]).filter((c) => c !== 'CONFLICT');
+  eq(codes.filter((c) => /Something went wrong/.test(s(c))), [], 'every fault of its own has its words');
+}
+{
+  const long = '⛳️'.repeat(150000) + 'end', at = A.cut(long);
+  eq([at.length, at.join('') === long, at.every((p) => p.length <= A.PIECE), at.some((p) => /[\uD800-\uDBFF]$/.test(p)), A.cut(''), A.cut('x'.repeat(A.PIECE)).length, A.cut('x'.repeat(A.PIECE + 1)).map((p) => p.length)],
+    [2, true, true, false, [''], 1, [A.PIECE, 1]], 'a file in pieces goes back together the same');
+  const two = 'x'.repeat(A.PIECE - 1) + '🏌' + 'y';
+  eq([A.cut(two).map((p) => p.length), A.cut(two).join('') === two], [[A.PIECE - 1, 3], true], 'and a picture character is never cut in two');
+  const rules = fs.readFileSync(path.join(__dirname, '../firestore.rules'), 'utf8');
+  eq([rules.includes(`d.text.size() <= ${A.PIECE}`), rules.includes(`d.name.size() <= ${A.LONGEST_NAME}`), A.PIECES, /matches\('\[0-9\]\|\[1-3\]\[0-9\]'\)/.test(rules)], [true, true, 40, true], 'the database’s rules have the same limits');
+  eq([(rules.match(/\ballow\b[^;]*;/g) || []).length, (rules.match(/if mine\(uid\)/g) || []).length, /allow (read|list|write)/.test(rules)], [4, 4, false], 'every line of them asks whose it is, and none lets anyone list');
+  ok(A.claims('x.' + Buffer.from(JSON.stringify({ name: 'Zoë 🏌', email_verified: true })).toString('base64url') + '.y').name === 'Zoë 🏌' && JSON.stringify(A.claims('nonsense')) === '{}', 'a sign-in pass is read, whatever letters are in the name');
+}
+
+const g = REAL ? emulators() : cloud(), fails = (p) => p.then(() => 'it worked', (e) => e.code);
+// A phone: what it keeps, and how far its clock has gone on.
+function phone(net) {
+  let kept = null;
+  const p = { ahead: 0, get kept() { return kept && JSON.parse(kept); }, set kept(v) { kept = v && JSON.stringify(v); } };
+  p.acc = A.make({ config: CFG, fetch: net || g.fetch, keep: { get: () => p.kept, set: (v) => { p.kept = v; } }, now: () => Date.now() + p.ahead, slow: REAL ? 5000 : 400 });
+  return p;
+}
+const since = () => { const n = g.asked.length; return () => g.asked.slice(n); };
+
+async function run() {
+  if (REAL) await g.wipe();
+  section('Accounts: a new one, and its data' + (REAL ? ' (on Google’s emulators)' : ''));
+  const a = phone(), b = phone();
+  eq([a.acc.me(), await fails(a.acc.getFile()), await fails(a.acc.putFile('{}', null)), await fails(a.acc.look())], [null, 'SIGNED_OUT', 'SIGNED_OUT', 'SIGNED_OUT'], 'nobody’s signed in on a new phone, and nothing’s sent');
+  const me = await a.acc.create({ name: ' Uncle  Ray ', email: ' Ray@Example.com ', password: 'fairway-1', weekly: true });
+  eq([me.name, me.email, me.sure, me.weekly, me.family, me.out, /^\w{20,}$/.test(me.uid)], ['Uncle Ray', 'ray@example.com', false, true, null, false, true], 'a new account: the name tidied, the email not confirmed yet');
+  eq([a.kept.due, 'password' in a.kept, JSON.stringify(a.kept).includes('fairway-1')], [false, false, false], 'the person’s record went up, and the password is nowhere on the phone');
+  eq((await g.inbox()).map((m) => [m.to, m.type]), [['ray@example.com', 'VERIFY_EMAIL']], 'and an email went out to confirm the address');
+  eq(await a.acc.getFile(), { text: null, sha: null }, 'there’s no data yet');
+  const one = await a.acc.putFile('{"player":{"name":"Uncle Ray"}}', null);
+  eq([await a.acc.getFile(), await a.acc.look()], [{ text: '{"player":{"name":"Uncle Ray"}}', sha: one }, one], 'saved, and read back with the same version');
+
+  section('Accounts: another phone');
+  eq([await fails(b.acc.signIn('ray@example.com', 'fairway-2')), await fails(b.acc.signIn('nobody@example.com', 'fairway-1'))].map((c) => A.says({ code: c }) === A.says({ code: 'INVALID_LOGIN_CREDENTIALS' })), [true, true], 'a wrong password and an unknown email are turned away, in the same words');
+  eq([b.kept, await fails(b.acc.signIn('ray@example', 'x')), await fails(b.acc.signIn('ray@example.com', ''))], [null, 'INVALID_EMAIL', 'NO_PASSWORD'], 'and nothing’s kept of it');
+  eq(await b.acc.signIn('RAY@example.com', 'fairway-1'), me, 'the right one opens the same account, with the name and the weekly email as they were');
+  eq(await b.acc.getFile(), { text: '{"player":{"name":"Uncle Ray"}}', sha: one }, 'and the same data');
+  eq(await fails(phone().acc.create({ name: 'Ray 2', email: 'ray@example.com', password: 'fairway-1' })), 'EMAIL_EXISTS', 'one account to an email');
+  eq([await fails(phone().acc.create({ name: 'Ray', email: 'r@example.com', password: 'short' })), await fails(phone().acc.create({ name: '', email: 'r@example.com', password: 'long enough' }))], ['WEAK_PASSWORD', 'NO_NAME'], 'and a short password or no name doesn’t make one');
+
+  section('Accounts: two phones saving');
+  const two = await b.acc.putFile('from b', one);
+  ok(two !== one && (await a.acc.look()) === two, 'a save gives the version a new name, which the other phone sees');
+  const clash = await a.acc.putFile('from a', one).catch((e) => e);
+  eq([clash.code, clash.status, (await a.acc.getFile()).text], ['CONFLICT', 409, 'from b'], 'a save made from an old version is refused, and nothing’s written over');
+  const three = await a.acc.putFile('from b, then a', two);
+  eq(await b.acc.getFile(), { text: 'from b, then a', sha: three }, 'read it again, and it saves');
+  const c = phone(), d = phone();
+  await c.acc.create({ name: 'Cam', email: 'cam@example.com', password: 'bunker-shot' });
+  await d.acc.signIn('cam@example.com', 'bunker-shot');
+  await c.acc.putFile('first', null);
+  eq([await fails(d.acc.putFile('also first', null)), (await d.acc.getFile()).text], ['CONFLICT', 'first'], 'two first saves: the second is told, not lost');
+
+  section('Accounts: a lot of data');
+  const big = JSON.stringify({ shots: Array.from({ length: 9000 }, (_, i) => ({ id: `2026-12-28-${i}`, club: '7i', carry_yds: i % 200, note: i % 50 ? '' : '🏌️ “pure” é' })) });
+  const four = await a.acc.putFile(big, three);
+  eq([big.length > 2 * A.PIECE, four.split('/')[1], (await a.acc.getFile()).text === big, (await b.acc.getFile()).text === big, b.kept.n], [true, String(A.cut(big).length), true, true, A.cut(big).length], 'a big file goes up in pieces and comes back whole, on both phones');
+  const small = await b.acc.putFile('small again', four);
+  eq([(await a.acc.getFile()).text, a.kept.n, (await g.records()).filter((n) => n.startsWith(`people/${me.uid}/`))], ['small again', 1, [`people/${me.uid}/file/0`]], 'and when it shrinks, the pieces left over go');
+  eq(await fails(a.acc.putFile('x'.repeat(A.PIECE * A.PIECES + 1), small)), 'TOO_BIG', 'more than an account holds is refused before it’s sent');
+
+  section('Accounts: only ever your own');
+  // Cam's phone, asking for Ray's records with Cam's pass.
+  const bad = phone((u, q) => g.fetch(u, Object.assign({}, q, { body: String(q.body).split('people/' + c.kept.uid).join('people/' + me.uid) })));
+  bad.kept = Object.assign({}, c.kept, { n: 1 });
+  eq([await fails(bad.acc.getFile()), await fails(bad.acc.look()), await fails(bad.acc.putFile('mine now', small)), await fails(bad.acc.putFile('mine now', null)), await fails(bad.acc.change({ name: 'Not Ray' }))], ['PERMISSION_DENIED', 'PERMISSION_DENIED', 'PERMISSION_DENIED', 'PERMISSION_DENIED', 'PERMISSION_DENIED'],
+    'one person can’t read, look at, write over or rename another');
+  eq([(await a.acc.getFile()).text, a.acc.me().name], ['small again', 'Uncle Ray'], 'and theirs is as it was');
+  // Things the rules turn away, in his own place: each is one change to a save that's allowed.
+  const odd = async (edit, go) => { const p = phone((u, q) => (/:commit/.test(u) ? g.fetch(u, Object.assign({}, q, { body: JSON.stringify(edit(JSON.parse(q.body))) })) : g.fetch(u, q))); p.kept = c.kept; return fails(go(p.acc)); };
+  const field = (k, v) => (b) => { if (v) b.writes[0].update.fields[k] = v; else delete b.writes[0].update.fields[k]; return b; }, name = (n) => (b) => { b.writes[0].update.name = n(b.writes[0].update.name); delete b.writes[0].currentDocument; return b; };
+  const save = (acc) => acc.getFile().then((f) => acc.putFile('ok', f.sha)), who = (acc) => acc.change({ name: 'Cam' });
+  eq([await odd((b) => b, save), await odd((b) => b, who)], ['it worked', 'it worked'], 'his own saves go through');
+  eq([await odd(field('extra', { stringValue: 'x' }), save), await odd(field('text', { stringValue: 'x'.repeat(A.PIECE + 1) }), save), await odd(field('text', { integerValue: '5' }), save), await odd(field('stamp'), save), await odd(name((n) => n.replace(/\d+$/, '40')), save), await odd(name((n) => n.replace(/\d+$/, '1x')), save), await odd(name((n) => n.replace('/file/', '/other/')), save)],
+    Array(7).fill('PERMISSION_DENIED'), 'something extra, a piece too long, one that isn’t words or has no stamp, a 41st piece, or another place is refused');
+  eq([await odd(field('name', { stringValue: '' }), who), await odd(field('name', { stringValue: 'x'.repeat(41) }), who), await odd(field('weekly', { stringValue: 'yes' }), who), await odd(field('admin', { booleanValue: true }), who), await odd(field('family', { stringValue: 'x'.repeat(21) }), who), await odd(name((n) => n.replace(/people\/.*/, 'people/somebody')), who), await odd(name((n) => n.replace(/people\/.*/, 'settings/all')), who)],
+    Array(7).fill('PERMISSION_DENIED'), 'and so is a person’s record with no name, a long one, more in it than there should be, or somebody else’s');
+
+  section('Accounts: changes to the person');
+  await a.acc.change({ name: 'Ray', weekly: false, family: 'dad' });
+  await b.acc.getFile();
+  eq([b.acc.me().name, b.acc.me().weekly, b.acc.me().family, a.kept.due], ['Ray', false, 'dad', false], 'a new name, the weekly email and whose page is theirs reach the other phone with the data');
+  eq([await fails(a.acc.change({ name: ' ' })), a.acc.me().name], ['NO_NAME', 'Ray'], 'an empty name changes nothing');
+  g.down = true;
+  eq([await fails(a.acc.change({ weekly: true })), a.acc.me().weekly, a.kept.due, await fails(a.acc.getFile())], ['OFFLINE', true, true, 'OFFLINE'], 'with no signal it’s changed here and waits');
+  g.down = false;
+  await b.acc.getFile();
+  const before = b.acc.me().weekly;
+  await a.acc.getFile(); await b.acc.getFile();
+  eq([before, a.kept.due, a.acc.me().weekly, b.acc.me().weekly], [false, false, true, true], 'and goes up with the next look, over what was there');
+
+  section('Accounts: the hour’s pass');
+  let asked = since();
+  await a.acc.look(); await a.acc.look();
+  eq(asked(), ['batchGet', 'batchGet'], 'a pass that’s still good is used again');
+  a.ahead = 3590e3; asked = since();
+  await Promise.all([a.acc.look(), a.acc.getFile(), a.acc.look()]);
+  eq(asked().filter((x) => x === 'token').length, 1, 'about to run out, it’s renewed once, however many ask at a time');
+  a.ahead = 0;
+  let turned = 0;
+  const e = phone((u, q) => (/firestore/.test(u) && !turned++ ? Promise.resolve(new Response('{"error":{"code":401,"message":"Missing or invalid authentication.","status":"UNAUTHENTICATED"}}', { status: 401 })) : g.fetch(u, q)));
+  e.kept = a.kept; asked = since();
+  eq([(await e.acc.getFile()).text, asked()], ['small again', ['token', 'token', 'batchGet']], 'one the database won’t take is renewed, and it asks again');
+  const f = phone((u, q) => (/firestore/.test(u) ? Promise.resolve(new Response('{"error":{"code":401,"message":"No.","status":"UNAUTHENTICATED"}}', { status: 401 })) : g.fetch(u, q)));
+  f.kept = a.kept;
+  eq([await fails(f.acc.getFile()), f.acc.me().out], ['UNAUTHENTICATED', false], 'but only once');
+  const h = phone();
+  h.kept = Object.assign({}, a.kept, { refresh: 'nonsense' });
+  eq([await fails(h.acc.getFile()), h.acc.me().out, h.acc.me().name, await fails(h.acc.look())], ['SIGNED_OUT', true, 'Ray', 'SIGNED_OUT'], 'a phone Google has signed out says so, and still knows whose it is');
+
+  section('Accounts: when the answer doesn’t come');
+  const slow = phone((u, q) => new Promise((ok2, no) => { q.signal.addEventListener('abort', () => no(new Error('aborted'))); }));
+  if (!REAL) eq([await fails(slow.acc.signIn('ray@example.com', 'fairway-1')), slow.kept], ['SLOW', null], 'no answer: it gives up and says so');
+  const cafe = phone(() => Promise.resolve(new Response('<html>Welcome to our wifi</html>')));
+  eq([await fails(cafe.acc.signIn('ray@example.com', 'fairway-1')), cafe.kept], ['OFFLINE', null], 'a café’s own page in place of the answer counts as no signal');
+  let only = 0;
+  const half = phone((u, q) => (/firestore/.test(u) && only++ < 9 ? Promise.reject(new TypeError('gone')) : g.fetch(u, q)));
+  eq([await fails(half.acc.signIn('ray@example.com', 'fairway-1')), half.kept], ['OFFLINE', null], 'signed in but whose page isn’t known yet: it’s as if he hadn’t, so he can try again');
+  only = 0;
+  const born = phone((u, q) => (/firestore/.test(u) && only++ < 1 ? Promise.reject(new TypeError('gone')) : g.fetch(u, q)));
+  const bm = await born.acc.create({ name: 'Bo', email: 'bo@example.com', password: 'nine-iron' });
+  eq([bm.name, born.kept.due, (await g.records()).includes('people/' + bm.uid)], ['Bo', true, false], 'a new account whose record didn’t get through is made all the same');
+  await born.acc.getFile();
+  eq([born.kept.due, (await g.records()).includes('people/' + bm.uid)], [false, true], 'and it goes up with the next look');
+  let hold;
+  const quick = phone(async (u, q) => { const r = await g.fetch(u, q); if (/token/.test(u)) await new Promise((go) => { hold = go; }); return r; });
+  quick.kept = a.kept;
+  const late = fails(quick.acc.getFile());
+  while (!hold) await new Promise((go) => setTimeout(go, 5));
+  quick.acc.signOut(); hold();
+  eq([await late, quick.kept], ['SIGNED_OUT', null], 'signed out while it was asking: nothing of the answer is kept');
+  if (!REAL) {
+    g.full = true;
+    ok(/tomorrow/.test(A.says({ code: await fails(a.acc.putFile('x', small)) })), 'when the day’s free use is spent it says it’s safe here and goes up tomorrow');
+    g.full = false; g.unset = true;
+    eq(await fails(phone().acc.signIn('ray@example.com', 'fairway-1')), 'OPERATION_NOT_ALLOWED', 'email and password not switched on in the console has its own code');
+    g.unset = false;
+    const k = A.make({ config: { apiKey: 'wrong', projectId: 'demo-golf' }, fetch: g.fetch, keep: { get: () => null, set() { /* nothing */ } } });
+    eq(await fails(k.signIn('ray@example.com', 'fairway-1')), 'API_KEY', 'and so does a wrong key');
+  }
+
+  section('Accounts: the emails, and the password');
+  eq(await a.acc.confirmed(), false, 'the address isn’t confirmed until the link’s been tapped');
+  await g.tap((await g.inbox()).find((m) => m.to === 'ray@example.com' && m.type === 'VERIFY_EMAIL'));
+  eq([await a.acc.confirmed(), a.acc.me().sure], [true, true], 'then it is');
+  await a.acc.confirm();
+  eq((await g.inbox()).filter((m) => m.to === 'ray@example.com' && m.type === 'VERIFY_EMAIL').length, REAL ? 1 : 2, 'and it can be sent again');
+  const n = (await g.inbox()).length;
+  eq([await fails(phone().acc.forgot('nobody@example.com')), (await g.inbox()).length - n, await fails(phone().acc.forgot('nobody'))], ['it worked', 0, 'INVALID_EMAIL'], 'forgot, with an email nobody has: it says the same, and nothing’s sent');
+  await phone().acc.forgot('Ray@example.com');
+  const reset = (await g.inbox()).find((m) => m.type === 'PASSWORD_RESET');
+  eq(reset && reset.to, 'ray@example.com', 'and with his, a link comes');
+  await new Promise((go) => setTimeout(go, REAL ? 1100 : 0));   // (Google counts these in seconds)
+  await g.tap(reset, 'new-fairway-1');
+  a.ahead = 3590e3;
+  // (The emulators leave out this one: a new password expires every other phone's sign-in.)
+  eq([await fails(a.acc.look()), a.acc.me().out, await fails(phone().acc.signIn('ray@example.com', 'fairway-1')) !== 'it worked'], REAL ? ['it worked', false, true] : ['SIGNED_OUT', true, true], 'a new password signs the other phones out, and the old one’s no good');
+  a.ahead = 0;
+  eq([(await a.acc.signIn('ray@example.com', 'new-fairway-1')).out, (await a.acc.getFile()).text], [false, 'small again'], 'signed in again, everything’s there');
+  await b.acc.signIn('ray@example.com', 'new-fairway-1');
+  await new Promise((go) => setTimeout(go, REAL ? 1100 : 0));
+  eq([await fails(a.acc.password('not it', 'even-newer-1')) !== 'it worked', await fails(a.acc.password('new-fairway-1', 'short')), await fails(a.acc.password('new-fairway-1', 'even-newer-1'))], [true, 'WEAK_PASSWORD', 'it worked'], 'changing it asks for the old one first');
+  b.ahead = 3590e3;
+  eq([await fails(b.acc.look()), (await a.acc.getFile()).text], [REAL ? 'it worked' : 'SIGNED_OUT', 'small again'], 'and this phone carries on while the others sign in again');
+
+  section('Accounts: signing out, and deleting one');
+  a.acc.signOut();
+  eq([a.kept, a.acc.me(), await fails(a.acc.getFile())], [null, null, 'SIGNED_OUT'], 'signed out, nothing’s kept');
+  await a.acc.signIn('ray@example.com', 'even-newer-1');
+  const f5 = await a.acc.getFile();
+  await a.acc.putFile(big, f5.sha);
+  eq([await fails(a.acc.remove('')), await fails(a.acc.remove('not it')) !== 'it worked', (await a.acc.getFile()).text === big], ['NO_PASSWORD', true, true], 'deleting asks for the password, and a wrong one deletes nothing');
+  await a.acc.remove('even-newer-1');
+  eq([a.kept, (await g.records()).filter((x) => x.includes(me.uid)), await fails(a.acc.signIn('ray@example.com', 'even-newer-1')) !== 'it worked'], [null, [], true], 'then every piece of it goes, and the account with it');
+  eq((await g.records()).filter((x) => x.includes(c.kept.uid)).length, 2, 'and nobody else’s');
+}
+global.T.wait.push(run().catch((err) => ok(false, 'accounts: ' + (err && err.stack || err))));
