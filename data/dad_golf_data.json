@@ -3,8 +3,7 @@
     "name": "Dad",
     "relationship": "Matthew's father",
     "age": 56,
-    "height_in": 73,
-    "level": "beginner"
+    "height_in": 73
   },
   "units": {
     "carry_yds": "yards (flat carry)",
@@ -78,13 +77,6 @@
   },
   "baseline_session_id": "2026-08-rapsodo",
   "personal_goals": [
-    {
-      "id": "goal-2026-12-20-1jn3",
-      "text": "Test",
-      "source": "me",
-      "added": "2026-12-20",
-      "done": false
-    },
     {
       "id": "goal-2026-12-20-ayuw",
       "text": "Increase club speed and distance",
