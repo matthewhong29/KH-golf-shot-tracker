@@ -6693,8 +6693,12 @@
   const GM_HOLES = { all: '18 holes', front: 'Front 9', back: 'Back 9' };
   const GM_MODES = [['swing', 'Real swing'], ['meter', 'Swing meter'], ['live', 'From the range']];
   const GM_MODE_OK = { swing: 1, meter: 1, live: 1 };
-  // The course maps are OpenStreetMap's (ODbL), which asks for this wherever they're shown.
-  const GM_MAP_CREDIT = '<p class="gm-src">Course map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · Elevation: <a href="https://www.usgs.gov/3d-elevation-program" target="_blank" rel="noopener">USGS 3DEP</a></p>';
+  // Where a course's map comes from, shown wherever the map is: OpenStreetMap's licence (ODbL) asks for
+  // its name, and so does the Overture Maps Foundation, which passed on the surveyed courses' maps.
+  function gmCredit(course) {
+    const link = (url, name) => `<a href="${url}" target="_blank" rel="noopener">${name}</a>`, real = !!course.surveyed;
+    return `<p class="gm-src">Course map © ${link('https://www.openstreetmap.org/copyright', 'OpenStreetMap contributors')}${real ? `, ${link('https://docs.overturemaps.org/attribution/', 'Overture Maps Foundation')}` : ''} · ${real ? 'Elevation and trees' : 'Elevation'}: ${link('https://www.usgs.gov/3d-elevation-program', 'USGS 3DEP')}</p>`;
+  }
   const GM_FROM = { rough: 'from the rough', bunker: 'from the sand', trees: 'punched out from under the trees' };
   const GM_WHERE = { fairway: 'In the fairway', rough: 'In the rough', bunker: 'In a bunker', trees: 'Under the trees', green: 'On the green', fringe: 'On the fringe', tee: 'On the tee' };
   let gm = null;
@@ -6715,7 +6719,7 @@
     // anything a saved copy holds that this course doesn't have goes back to the default
     if (!COURSES.get(set.course)) set.course = COURSES.list[0].id;
     const course = gmCourse(set.course);
-    if (course && !course.tees.some((t) => t.id === set.tee)) set.tee = course.tees.some((t) => t.id === 'white') ? 'white' : course.tees[0].id;
+    if (course) set.tee = bkTeeOf(course, set.tee);
     if (!GM_HOLES[set.holes] && set.holes !== 'one') set.holes = 'all';
     if (course && !course.holes.some((h) => h.n === +set.one)) set.one = 1;
     set.easy = set.easy === true;
@@ -6934,7 +6938,7 @@
           <li>Quick from the top shuts the face, so it starts ${lefty ? 'right' : 'left'}; slow leaves it open, so it starts ${lefty ? 'left' : 'right'}. Swipe up and to the ${lefty ? 'left' : 'right'} for a draw, up and to the ${lefty ? 'right' : 'left'} for a fade.</li>
           <li>${s3On() ? 'You stand behind the ball. Drag the view sideways to turn, tap where you want to aim, or open the little map to pick a spot' : 'Tap the map to aim'}. The oval shows where most of your shots with that club finish.</li>
           <li>At the range? Choose <strong>From the range</strong> and play the hole with real balls${lvCan() ? ': the page reads each shot off your launch monitor’s screen by itself, with this phone’s camera or on a Mac, or you type it in' : ': type in each shot from the screen'}.</li>
-          <li>The most a hole can cost is double par. Pars and yardages come from the course scorecard, and the holes from OpenStreetMap’s map of the course: its fairways, greens, tee boxes and bunkers, ${esc(course.water)} and the boundary. The trees are placed between the holes.</li>
+          <li>The most a hole can cost is double par. Pars and yardages come from ${course.by ? `${esc(course.by)}’s copy of the scorecard` : 'the course scorecard'}, and the holes from OpenStreetMap’s map of the course: its ${andList(['fairways', 'greens', 'tee boxes', 'bunkers', 'boundary'])}${course.water ? `, and ${esc(course.water)}` : ''}. ${course.surveyed ? `Every tree is a real one, standing where the USGS’s laser survey found it in ${course.surveyed}, at its real height.` : 'The trees are placed between the holes.'}</li>
         </ul>`)}
         <div class="field"><span class="label" id="gmTeeL">Tees</span><div class="chips" role="group" aria-labelledby="gmTeeL">${course.tees.map((x) => gmChip('tee', x.id, `${esc(x.name)} · ${x.yds.toLocaleString('en-US')} yds`, set.tee)).join('')}</div></div>
         <div class="field"><span class="label" id="gmHolesL">Holes</span><div class="chips" role="group" aria-labelledby="gmHolesL">${[['all', 'All 18'], ['front', 'Front 9'], ['back', 'Back 9'], ['one', 'One hole']].map(([v, l]) => gmChip('holes', v, l, set.holes)).join('')}</div>
@@ -6949,7 +6953,7 @@
         ${s3Can() ? `<label class="gm-check"><input type="checkbox" data-change="gm-simple"${s3Simple() ? ' checked' : ''}> Simple graphics: for a phone that’s slow or gets hot</label>
         ${s3Simple() === 'closed' ? '<p class="hint">The 3D course was too much for this phone last time and closed the page, so the holes are drawn simply here. Untick the box to try 3D again.</p>' : ''}` : ''}
         <div class="row-actions"><button class="btn block primary" data-action="gm-start">${icon('flag')}<span>Tee off</span></button></div>
-        ${GM_MAP_CREDIT}
+        ${gmCredit(course)}
       </div>
       ${foldsHtml([
         { id: 'together', ico: 'people', title: 'Play together', say: 'One phone, a hole each', html: () => `<div id="tgBox">${tgSetupHtml(tgState(), set, course)}</div>` },
@@ -7023,7 +7027,7 @@
         </div>
         <p class="gp-aim-t" aria-live="polite"></p></div>
         <div class="gp-out"></div></div>
-      ${GM_MAP_CREDIT}
+      ${gmCredit(course)}
     </div>`;
   }
   function gpWait(box, text, retry) {
@@ -7273,7 +7277,7 @@
           <button type="button" class="btn small ghost" data-action="${who ? 'tg-quit' : 'gm-quit'}">${who ? 'End game' : 'End round'}</button>
         </div>
         <div class="gm-scorecard"${ui.game.card ? '' : ' hidden'}>${ui.game.card ? (who && m ? tgCardHtml(m, tgSum(m)) : gmScorecardHtml(round)) : ''}</div>
-        ${GM_MAP_CREDIT}
+        ${gmCredit(course)}
       </div>`;
   }
   function gmScorecardHtml(round) {
@@ -12494,12 +12498,14 @@
 
   // ----- Starting a round -----
   // The setup's choices: the last round's course, tees and holes, then any picked just now. A
-  // course picked just now starts with the tees he last played there.
+  // course picked just now starts with the tees he last played there, or the ones most like the last
+  // round's.
   function bkSet(s) {
     const last = s.last || {}, now = ui.book.set || {}, out = { course: COURSES && COURSES.list.length ? COURSES.list[0].id : '', tee: 'white', holes: 'all', name: '', date: todayISO() };
     ['course', 'tee', 'holes', 'name'].forEach((k) => { if (typeof last[k] === 'string') out[k] = last[k]; });
     Object.assign(out, now);
-    if (now.course && !now.tee) out.tee = bkLastTee(s, out.course) || out.tee;
+    const from = bkCourse(last.course), to = bkCourse(now.course);
+    if (to && !now.tee) out.tee = bkLastTee(s, to.id) || (from && COURSES.teeLike(from, to, out.tee)) || out.tee;
     return out;
   }
   // The tees he last played on a course, or null.
@@ -12731,7 +12737,7 @@
         </header>
         ${def && def.note ? `<p class="bk-hnote">${esc(def.note)}</p>` : ''}
         ${bkGpsHtml(r, c)}
-        ${course ? '' : bkSetParHtml(c, bkCourse(r.course))}
+        ${course && !course.by ? '' : bkSetParHtml(c, bkCourse(r.course))}
         ${c.par >= 4 ? bkTeeHtml(r, c) : ''}
         ${c.par === 5 ? bkSecHtml(c) : ''}
         ${bkAppHtml(c, r)}
@@ -12742,7 +12748,7 @@
         ${bkPuttsHtml(c)}
         ${bkScoreHtml(c)}
         ${bkNavHtml(r, i)}
-        ${course ? GM_MAP_CREDIT : ''}
+        ${course ? gmCredit(course) : ''}
       </article>
       ${bkEndHtml(r, team)}`;
   }
@@ -12765,7 +12771,7 @@
       </section>`;
   }
   function bkAllHtml(team) {
-    const r = team.find((x) => x.id === playerId).r, i = bkClamp(r.idx | 0, 0, r.cards.length - 1), c = r.cards[i], mapped = !!(r.course && COURSES && COURSES.get(r.course)), listed = bkCourse(r.course);
+    const r = team.find((x) => x.id === playerId).r, i = bkClamp(r.idx | 0, 0, r.cards.length - 1), c = r.cards[i], listed = bkCourse(r.course);
     const done = (x, j) => !!x.r.cards[j] && BK.holeParts(x.r.cards[j]).done;
     // the hole's yardage from each set of tees in play, and its handicap: “White 386 · Red 342 yds · Hcp 6”
     const tees = [...new Set(team.filter((x) => x.r.cards[i] && C.isNum(x.r.cards[i].yds)).map((x) => `${x.r.teeName ? esc(x.r.teeName) + ' ' : ''}${x.r.cards[i].yds}`))];
@@ -12792,16 +12798,17 @@
           </div>
         </header>
         ${bkGpsHtml(r, c, true)}
-        ${mapped ? '' : bkSetParHtml(c, listed, true)}
+        ${listed && !listed.by ? '' : bkSetParHtml(c, listed, true)}
         ${team.map((x) => bkSaidHtml(x, i)).join('')}
         ${bkNavHtml(r, i)}
       </article>
       ${bkEndHtml(r, team)}`;
   }
   // The hole's par, yardage and handicap to set: there from the start on a course he typed in, and
-  // behind a button on a listed one without a map, for a hole that's different on the card in his
-  // hand (his next round there starts with it: BK.fixHole). all: on everyone's page, where a listed
-  // course's yardages (each player's own tees') are left to their own pages.
+  // behind a button on a listed one whose card nobody has checked at the course (`by`), for a hole
+  // that's different on the card in his hand (his next round there starts with it: BK.fixHole).
+  // all: on everyone's page, where a listed course's yardages (each player's own tees') are left to
+  // their own pages.
   function bkSetParHtml(c, listed, all) {
     const fields = `<div class="bk-setpar"><div class="chips bk-pars" role="group" aria-label="Par">${[3, 4, 5].map((p) => bkPick('bk-par', p, 'Par ' + p, c.par === p)).join('')}</div>
           ${all && listed ? '' : `<label class="bk-hyds"><input type="number" inputmode="numeric" min="50" max="700" value="${C.isNum(c.yds) ? c.yds : ''}" placeholder="Yardage" data-input="bk-hyds" aria-label="The hole’s yardage"><span>yds</span></label>`}
@@ -13777,8 +13784,8 @@
     },
     // ----- Game -----
     'gm-set'(b) {
-      const st = gmState(), k = b.dataset.k, v = k === 'one' ? Number(b.dataset.v) : b.dataset.v;
-      st.last = Object.assign(gmSettings(st, gmPools()), { [k]: v });
+      const st = gmState(), k = b.dataset.k, v = k === 'one' ? Number(b.dataset.v) : b.dataset.v, set = gmSettings(st, gmPools());
+      st.last = Object.assign(set, k === 'course' ? { course: v, tee: COURSES.teeLike(gmCourse(set.course), gmCourse(v), set.tee) } : { [k]: v });
       gmStore(st);
       if (k === 'course') COURSES.prefetch(v);
       renderGame();

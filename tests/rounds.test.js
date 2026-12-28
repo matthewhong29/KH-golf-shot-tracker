@@ -313,12 +313,13 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
   B.check(Object.assign({}, nr, { slope: null }), w);
   ok(w.some((m) => /without a slope/.test(m)), 'and warns about a rating without a slope');
 
-  // the courses' cards: the handicap row, 1 to 18, odd on the front nine and even on the back
+  // the courses' cards: the handicap row, 1 to 18, odd on one nine and even on the other (the front has the
+  // even ones at Sharp Park)
   const GC = require('../js/courses.js');
   GC.list.forEach((c) => {
-    const row = c.holes.map((h) => h.hcp);
-    eq([row.slice().sort((x, y) => x - y).join(), row.slice(0, 9).every((x) => x % 2), row.slice(9).every((x) => !(x % 2))], [Array.from({ length: 18 }, (x, i) => i + 1).join(), true, true],
-      c.name + ': the card’s handicap row, every number from 1 to 18 once, odd on the front and even on the back');
+    const row = c.holes.map((h) => h.hcp), odd = c.id === 'sharp-park' ? 0 : 1;
+    eq([row.slice().sort((x, y) => x - y).join(), row.slice(0, 9).every((x) => x % 2 === odd), row.slice(9).every((x) => x % 2 !== odd)], [Array.from({ length: 18 }, (x, i) => i + 1).join(), true, true],
+      c.name + ': the card’s handicap row, every number from 1 to 18 once, odd on one nine and even on the other');
   });
   const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'app.js'), 'utf8');
   ok(/BK\.courseHoles\(course, tee, past, want\)/.test(app) && B.courseHoles(require('../js/courses.js').get('harding-park'), 'white', [])[0].hcp === 13 && /rating: o\.rate\.rating, slope: o\.rate\.slope/.test(app), 'a round on a listed course starts with its handicap row, and with the rating and slope from the setup');
@@ -500,8 +501,7 @@ section('Rounds: review fixes (the index’s caps, paired nines, saved rounds, G
     'poplar-creek': [70, { Black: [2988, 3081, 6069], Gold: [2749, 2825, 5574], Silver: [2577, 2579, 5156], Yellow: [2348, 2345, 4693] }],
     'crystal-springs': [72, { Blue: [3396, 3154, 6550], White: [3203, 2980, 6183], Gold: [2948, 2718, 5666], Red: [2802, 2494, 5296] }]
   };
-  eq(GC.cards.map((c) => c.id), Object.keys(SAYS), 'four courses with a scorecard and no map');
-  GC.cards.forEach((c) => {
+  Object.keys(SAYS).map((id) => GC.card(id)).forEach((c) => {
     const [par, tees] = SAYS[c.id], out = {};
     c.tees.forEach((t) => { const y = c.holes.map((h) => h.yds[t.id]); out[t.name] = [sum(y.slice(0, 9)), sum(y.slice(9)), t.yds]; });
     eq([GC.par(c), out], [par, tees], `${c.name}: par ${par}, and every set of tees adds up to the card’s nines and total`);
@@ -511,8 +511,8 @@ section('Rounds: review fixes (the index’s caps, paired nines, saved rounds, G
     ok(c.by && c.place && c.sources.length >= 2 && c.sources.every((x) => x.title && /^https:\/\//.test(x.url)), `${c.name}: says whose card it is, and lists its sources`);
     eq(c.tees.filter((t) => t.rating != null || t.slope != null || t.nines).length, 0, `${c.name}: no course rating or slope (those come only from the USGA’s database)`);
   });
-  eq([GC.get('sharp-park'), GC.list.length, GC.card('sharp-park').name, GC.card('harding-park') === GC.get('harding-park'), GC.card('nowhere')], [null, 2, 'Sharp Park', true, null],
-    'the game sees only the courses with a map; the stat book finds either kind');
+  eq([GC.list.length, GC.cards, GC.card('sharp-park') === GC.get('sharp-park'), GC.card('nowhere')], [6, [], true, null],
+    'all four are on the map now, so none is left with only a card');
 
   // a round there starts with the card's numbers, and with what he changed on his last one
   const SP = GC.card('sharp-park');
@@ -533,6 +533,8 @@ section('Rounds: review fixes (the index’s caps, paired nines, saved rounds, G
   const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'app.js'), 'utf8');
   ok(/COURSES\.list\.concat\(COURSES\.cards\)/.test(app) && /holes: course \? BK\.courseHoles\(course, tee, past, want\) : typed/.test(app) && (app.match(/'bk-(?:par|hyds|hhcp)'\([a-z]+\) \{[^\n]*bkHoleFact\(/g) || []).length === 3 && /function bkHoleFact\([\s\S]{0,400}bkFixed\(c, x\.r\)/.test(app),
     'the setup lists both kinds of course, and a change to a hole’s par, yardage or handicap is remembered');
+  ok(/\$\{course && !course\.by \? '' : bkSetParHtml\(c, bkCourse\(r\.course\)\)\}/.test(app) && /\$\{listed && !listed\.by \? '' : bkSetParHtml\(c, listed, true\)\}/.test(app),
+    'a hole can be changed to what his own card says wherever nobody has checked the card yet, map or no map');
 }
 
 // ----- One phone keeping everyone's cards -----

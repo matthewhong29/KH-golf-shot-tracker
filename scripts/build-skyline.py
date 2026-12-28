@@ -3,18 +3,19 @@
 all the way round, written to js/courses/COURSE-sky.js.
 
 Usage:
-  python3 scripts/build-skyline.py COURSE DIR [--look FILE.png]
+  python3 scripts/build-skyline.py COURSE DIR [--look FILE.png] [--dry]
 
-COURSE: harding-park or edgewood-tahoe (a course with its map in js/courses/COURSE.js, whose
-origin says where it is). DIR: a folder outside the repo for the height tiles it needs, which it
+COURSE: a course with its map in js/courses/COURSE.js, whose origin says where it is. DIR: a folder outside the repo for the height tiles it needs, which it
 fetches there with curl when they're missing: AWS Terrain Tiles, the public elevation-tiles-prod
 bucket (https://elevation-tiles-prod.s3.amazonaws.com/terrarium/Z/X/Y.png), from the USGS's 3D
 Elevation Program in the US (public domain). --look also draws what it worked out, to check it.
+--dry: a dam holds the course's lake up (Crystal Springs), so land nearby that lies lower than it is dry:
+it's stood a metre above the water, because the page draws whatever is lower as water.
 Needs numpy and Pillow.
 
 What it does: takes the ground's height every 50 yds round the course, out to 1,500 yds. Beyond that
 it stands 30 m above the middle of the course (higher than the page's cameras fly, so little land is
-hidden) and looks along every quarter of a degree, from 1.1 km out to 80 km, allowing for the
+hidden) and looks along every quarter of a degree, from there out to 80 km, allowing for the
 Earth's curve and the air bending light. Along each line it finds the skyline (the highest the land
 reaches) and, every tenth of a degree from the bottom up to it, the land seen there: how far off it
 is and which way it slopes. The page makes real hills of that, right from any height, lit by the
@@ -26,6 +27,7 @@ from PIL import Image
 
 START, END, PERCH = 1100.0, 80000.0, 30.0   # metres: from and to, and how high above the ground it's seen from
 WIDE, WIDE_STEP, WIDE_Z = 1500, 50, 13  # yards: the near land's square, half its width and how far apart its heights are
+LAP = 230                               # yards: how far inside its edge the hills beyond start (the page sinks the last 220 yds of it under them)
 NEAR_Z, FAR_Z, NEAR_TO = 12, 10, 14000  # zoom 12 (about 30 m a pixel) out to 14 km, zoom 10 beyond
 N, UNIT = 1440, 0.01                    # directions; degrees for each step of a skyline angle
 STEP = 0.1                              # degrees a row of the picture of the land
@@ -37,6 +39,8 @@ def main():
     args = sys.argv[1:]
     look = args[args.index('--look') + 1] if '--look' in args else None
     if look: del args[args.index('--look'):args.index('--look') + 2]
+    dry = '--dry' in args
+    if dry: args.remove('--dry')
     if len(args) != 2: raise SystemExit(__doc__)
     cid, folder = args
     src = open(os.path.join('js', 'courses', cid + '.js')).read()
@@ -72,7 +76,12 @@ def main():
     eye = float(heights(np.zeros(1), np.zeros(1), NEAR_Z)[0]) + PERCH
     # the near land, row by row from the south-west corner, in tenths of a metre above the lowest
     side = np.arange(-WIDE, WIDE + 1, WIDE_STEP) * 0.9144; we, wn = np.meshgrid(side, side)
-    wide = heights(we, wn, WIDE_Z); wlo = float(np.floor(wide.min()))
+    wide = heights(we, wn, WIDE_Z)
+    if dry:
+        lake = float(re.search(r'"lake":([-\d.]+)', open(os.path.join('js', 'courses', cid + '-elev.js')).read()).group(1)) * 0.3048
+        low = wide < lake - 1.5; print(f'{low.sum()} spots under the lake raised to {lake + 1:.1f} m; {(abs(wide - lake) <= 1.5).sum()} spots of the lake itself, {np.median(wide[abs(wide - lake) <= 1.5]):.1f} m')
+        wide = np.where(low, lake + 1, np.where(abs(wide - lake) <= 1.5, np.minimum(wide, lake), wide))
+    wlo = float(np.floor(wide.min()))
     ds = [START]
     while ds[-1] < END: ds.append(ds[-1] + max(20 if ds[-1] < NEAR_TO else 60, ds[-1] * 0.003))
     ds = np.array(ds)
@@ -81,8 +90,12 @@ def main():
         usual = np.median(np.stack([np.roll(h, k) for k in range(-3, 4)]), axis=0)
         return np.where(h - usual > max(45, d * 0.015), usual, h)
     el = np.stack([np.degrees(np.arctan2(ring(d) - eye - d * d / (2 * R_EFF), d)) for d in ds])   # steps out, directions
-    high = np.maximum.accumulate(el, axis=0); top = high[-1]
-    LOW = math.floor(el[0].min() / STEP) * STEP - STEP
+    # the near land has a grid of its own out to its square's edge, so each line starts there: starting
+    # nearer would draw a hill inside the square twice, the second time as a wall
+    start = np.maximum(START, (WIDE - LAP) * 0.9144 / np.maximum(abs(sx), abs(sy))); out = ds[:, None] >= start
+    first = el[out.argmax(axis=0), np.arange(N)]
+    high = np.maximum.accumulate(np.where(out, el, -90), axis=0); top = high[-1]
+    LOW = math.floor(first.min() / STEP) * STEP - STEP
     rows = int(math.ceil((top.max() - LOW) / STEP)) + 2
     dist = np.empty((rows, N))
     for r in range(rows):   # the first spot along each line that stands as high as this row (or the skyline's own, above it)

@@ -988,7 +988,7 @@ section('Game: Edgewood Tahoe');
 const EW = CO.get('edgewood-tahoe'), EM = EW.map;
 ok(CO.list.every((c) => CO.FILES[c.id] && CO.FILES[c.id].length === 2 && CO.FILES[c.id].every((f) => fs.existsSync(path.join(__dirname, '..', f.split('?')[0])))) && CO.list.every((c) => CO.loaded(c.id)), 'every course lists its two files (map and heights), and they’re there');
 
-eq([CO.list.map((c) => c.id), EW.holes.map((h) => h.n)], [['harding-park', 'edgewood-tahoe'], Array.from({ length: 18 }, (_, i) => i + 1)], 'two courses; Edgewood’s holes 1–18 in order');
+eq([CO.list.map((c) => c.id), EW.holes.map((h) => h.n)], [['harding-park', 'edgewood-tahoe', 'sharp-park', 'lincoln-park', 'poplar-creek', 'crystal-springs'], Array.from({ length: 18 }, (_, i) => i + 1)], 'six courses (tests/courses.test.js has the four near home); Edgewood’s holes 1–18 in order');
 eq(EW.holes.map((h) => h.par), [4, 4, 5, 5, 3, 4, 3, 4, 4, 4, 4, 3, 4, 4, 4, 5, 3, 5], 'pars from the scorecard (OSM has the 17th, a par 3, as a par 4)');
 eq([CO.par(EW), CO.par(EW, [1, 2, 3, 4, 5, 6, 7, 8, 9])], [72, 36], 'par 72: 36 out, 36 in');
 eq(EW.holes.map((h) => h.yds.red), [343, 322, 413, 378, 107, 309, 112, 325, 342, 353, 259, 127, 315, 334, 309, 451, 107, 437], 'Edgewood: Red yardages (GolfPass and Greenskeeper.org)');
@@ -1001,7 +1001,7 @@ EW.holes.forEach((h) => EW.tees.forEach((t) => {
   if (GG.lieAt(H, H.start.x, H.start.z) !== 'fairway' || GG.lieAt(H, H.green.x, H.green.z) !== 'green' || GG.lieAt(H, pin.x, pin.z) !== 'green') ewBad.push(`${h.n} ${t.id}: tee, green or pin`);
 }));
 eq(ewBad, [], 'Edgewood: every tee within 12 yds of its yardage on a tee box, every green and pin on its green');
-// The trees' places are made up, so none may stand in the way of a straight tee shot, from any tees.
+// The trees' places are made up on these two, so none may stand in the way of a straight tee shot, from any tees.
 const inTheWay = [];
 [HP, EW].forEach((c) => c.tees.forEach((t) => c.holes.filter((h) => h.par > 3).forEach((h) => {
   const H = GG.buildHole(c, h.n, t.id);

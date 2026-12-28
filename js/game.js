@@ -211,31 +211,51 @@
 
   // The course's ground, shared by all its holes and built once: the boundary and the lake,
   // every green, fairway, tee box, bunker, practice area, wood and cart path, the trees
-  // (filed by square), and the stakes along the boundary.
+  // (filed by square), and the stakes along the boundary. A surveyed course (scripts/
+  // build-surveyed-course.py) has more: which kind each tree is, how high its ponds stand, a marsh,
+  // the roads, and the sea past a beach, which is only to look at (out of bounds: lakePlays is false).
+  // Its real trees can stand in a fairway, as in the wide ones two holes share at Sharp Park: under one
+  // of those (`inFair`) isn't fairway.
   var GROUNDS = {};
   function groundOf(course) {
     if (GROUNDS[course.id]) return GROUNDS[course.id];
-    var m = course.map, rnd = FL.rng(seedOf(course.id));
+    var m = course.map, rnd = FL.rng(seedOf(course.id)), kinds = m.treeKinds || [m.treeKind || 'cypress'], joins = m.joins || [];
     function item(poly) { return { poly: poly, bb: bboxOf(poly) }; }
     // The greens, bunkers, fairways and tee boxes with their corners rounded (see rounded).
     var G = {
-      boundary: m.boundary, bb: bboxOf(m.boundary), lake: m.lake,
+      boundary: m.boundary, bb: bboxOf(m.boundary), lake: m.lake || m.sea || null, lakePlays: !!m.lake, beach: m.beach || null,
       greens: m.greens.map(roundedAs('green')).map(item), bunkers: m.bunkers.map(roundedAs('bunker')).map(item), tees: m.tees.map(roundedAs('tee')).map(item),
-      ranges: m.ranges.map(item), woods: m.woods.map(item), ponds: (m.ponds || []).map(roundedAs('bunker')).map(item), treeKind: m.treeKind || 'cypress',
+      ranges: m.ranges.map(item), woods: m.woods.map(item), treeKind: kinds[0], treeKinds: kinds,
+      ponds: (m.ponds || []).map(roundedAs('bunker')).map(function (p, i) {
+        var o = item(p);
+        if (m.marsh && m.marsh.indexOf(i) >= 0) o.marsh = true; else if (m.pondY) o.y = m.pondY[i] / 3;   // (its surface, yds above the sea)
+        return o;
+      }),
       fairways: m.fairways.map(roundedAs('fairway')).map(function (p, i) { var o = item(p); o.spine = spineOf(m.fairwaySpine ? m.fairwaySpine[i] : axisOf(p), p); return o; }),
       paths: m.paths, pathStrips: stripsOf(m.paths, PATH_W / 2), grid: {}, obStakes: [], lakeStakes: [],
-      trees: m.trees.map(function (t) { return { x: t[0], z: t[1], h: t[2], r: t[3], tone: t[4] }; })
+      roadStrips: (m.roads || []).reduce(function (out, r) { return out.concat(stripsOf([r[1]], r[0])); }, []), belt: m.belt || null,
+      trees: m.trees.map(function (t) { var o = { x: t[0], z: t[1], h: t[2], r: t[3], tone: t[4] }; if (t[5]) o.kind = kinds[t[5]]; return o; })
     };
+    var fair = G.fairways.concat(G.ranges);
     G.trees.forEach(function (t) {
+      if (fair.some(function (o) { return inBox(o.bb, t.x, t.z) && inPoly(o.poly, t.x, t.z); })) t.inFair = true;
       for (var cx = Math.floor((t.x - t.r) / CELL); cx <= Math.floor((t.x + t.r) / CELL); cx++) {
         for (var cz = Math.floor((t.z - t.r) / CELL); cz <= Math.floor((t.z + t.r) / CELL); cz++) (G.grid[cx + ',' + cz] = G.grid[cx + ',' + cz] || []).push(t);
       }
     });
     var nb = m.boundary.length;
     for (var i = 0; i < nb; i++) {
+      if (joins.indexOf(i) >= 0) continue;   // across a road from one part of the course to the next: no fence
       var a = m.boundary[i], b = m.boundary[(i + 1) % nb], lake = isLakeEdge(m, i), len = Math.hypot(b[0] - a[0], b[1] - a[1]);
       for (var d = 0; d < len; d += lake ? STAKES.lake : STAKES.ob) (lake ? G.lakeStakes : G.obStakes).push([a[0] + (b[0] - a[0]) * d / len, a[1] + (b[1] - a[1]) * d / len]);
     }
+    G.ponds.forEach(function (o) {   // red stakes round a marsh, which doesn't show what it is as water does
+      for (var j = 0, d = 0, n = o.poly.length; o.marsh && j < n; j++) {
+        var a = o.poly[j], b = o.poly[(j + 1) % n], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        for (; d < len; d += STAKES.lake) G.lakeStakes.push([a[0] + (b[0] - a[0]) * d / len, a[1] + (b[1] - a[1]) * d / len]);
+        d -= len;
+      }
+    });
     G.elev = elevOf(course.elev);
     G.clouds = [0, 1, 2, 3].map(function () { return { x: rnd(), y: 0.2 + rnd() * 0.55, w: 0.12 + rnd() * 0.12 }; });
     G.hills = [0, 1, 2].map(function () { return rnd() * 6.28; });
@@ -410,8 +430,8 @@
 
   // What the ball is lying on: 'green' (this hole's), 'fringe', 'fairway' (any fairway, tee
   // box, practice ground, or another hole's green, which plays as fairway), 'rough',
-  // 'bunker', 'trees' (under a tree), 'water' (the lake beyond the boundary, or a pond) or
-  // 'ob' (beyond the boundary).
+  // 'bunker', 'trees' (under a tree), 'water' (the lake beyond the boundary, or a pond, a creek
+  // or a marsh) or 'ob' (beyond the boundary).
   function lieAt(H, x, z) {
     var G = H.ground, I = G.index || (G.index = indexOf(G)), ck = Math.floor(x / IDX) + ',' + Math.floor(z / IDX), c = I.cells[ck], i, o;
     if (inBox(H.green.bb, x, z) && inPoly(H.green.poly, x, z)) return 'green';
@@ -419,13 +439,13 @@
       for (i = 0; i < c.bunkers.length; i++) { o = c.bunkers[i]; if (inBox(o.bb, x, z) && inPoly(o.poly, x, z)) return 'bunker'; }
       for (i = 0; i < c.ponds.length; i++) { o = c.ponds[i]; if (inBox(o.bb, x, z) && inPoly(o.poly, x, z)) return 'water'; }
     }
-    if (!onCourse(G, I, c, ck, x, z)) return inPoly(G.lake, x, z) ? 'water' : 'ob';
+    if (!onCourse(G, I, c, ck, x, z)) return G.lakePlays && inPoly(G.lake, x, z) ? 'water' : 'ob';
     if (inBox(H.green.bb, x, z) && inPoly(H.green.fringePoly, x, z)) return 'fringe';
     if (H.teeBox && inPoly(H.teeBox, x, z)) return 'fairway';
-    if (c) for (i = 0; i < c.fair.length; i++) { o = c.fair[i]; if (inBox(o.bb, x, z) && inPoly(o.poly, x, z)) return 'fairway'; }
-    var near = treesNear(G, x, z);
-    for (i = 0; i < near.length; i++) if (Math.hypot(x - near[i].x, z - near[i].z) < near[i].r) return 'trees';
-    return 'rough';
+    var near = treesNear(G, x, z), under = false, fair = true;
+    for (i = 0; i < near.length; i++) if (Math.hypot(x - near[i].x, z - near[i].z) < near[i].r) { under = true; if (near[i].inFair) fair = false; }
+    if (c && fair) for (i = 0; i < c.fair.length; i++) { o = c.fair[i]; if (inBox(o.bb, x, z) && inPoly(o.poly, x, z)) return 'fairway'; }
+    return under ? 'trees' : 'rough';
   }
   // Whether a spot is water or out of bounds (a pond, the lake, or past the boundary): what
   // lieAt would say, without the rest of its work.
@@ -1860,7 +1880,7 @@
         var yy = y - (G.elev ? heightAt(G, t.x, t.z) / 3 - (h0 || 0) : 0);
         if (yy >= t.h || yy < 0) continue;
         var d = Math.hypot(dx, dz), lo = PINE_LEAVES * t.h;
-        if (d < TRUNK || (G.treeKind === 'pine' ? yy > lo && d < r * (1 - (yy - lo) / (t.h - lo)) : d < r && yy > LEAVES * t.h)) return { i: i, t: sm[i].t, tree: t, p: p };
+        if (d < TRUNK || ((t.kind || G.treeKind) === 'pine' ? yy > lo && d < r * (1 - (yy - lo) / (t.h - lo)) : d < r && yy > LEAVES * t.h)) return { i: i, t: sm[i].t, tree: t, p: p };
       }
     }
     return null;

@@ -8,10 +8,12 @@
 // round on it starts (load), so the page doesn't fetch every course on every visit: its map
 // (COURSE.js: the ground as mapped in OpenStreetMap, © OpenStreetMap contributors, ODbL)
 // and the height of its ground (COURSE-elev.js: from the USGS 3D Elevation Program). In
-// node every course's files are loaded at once.
+// node every course's files are loaded at once. `surveyed`: its heights and every one of its
+// trees come from the USGS's laser survey of that year.
 //
 // And courses with a scorecard and no map (cards), for the stat book only. card(id) finds a
-// course of either kind.
+// course of either kind. `by`: whose scorecard it is, when nobody has checked it against the
+// one at the course yet, so the page says so.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require);
   else root.GolfCourses = factory(null);
@@ -119,109 +121,225 @@
     elev: null
   };
 
-  var LIST = [HARDING, EDGEWOOD];
-
-  // ----- Scorecards without a map -----
-  // Courses for the Rounds tab's stat book: the men's pars and handicap row and each set of
-  // tees' yardages, hole by hole. They're GolfPass's cards (`by`), each backed up by another
-  // site's: where two sites' cards differ, the one a third site agrees with. Nobody has checked
-  // them against the card at the course yet, so the page says whose they are and lets a player
-  // change a hole that's different on the card in his hand. No course rating or slope: those
-  // come only from the USGA's database (CLAUDE.md).
+  // ----- The courses near home -----
+  // Four public ones, cheaper than the two above, that the family could really play. Their cards are
+  // GolfPass's (`by`), each backed up by another site's: where two sites' cards differ, the one a third
+  // site agrees with. Nobody has checked them against the card at the course yet, so the page says whose
+  // they are and lets a player change a hole that's different on the card in his hand. No course rating or
+  // slope: those come only from the USGA's database (CLAUDE.md). The holes were matched to the map by
+  // their yardages (scripts/build-surveyed-course.py says how); the notes say what the map and the survey
+  // show, and what golfers' guides add.
   function scorecard(o) {
     var sum = function (xs) { return xs.reduce(function (t, v) { return t + v; }, 0); };
-    return {
+    var c = {
       id: o.id, name: o.name, place: o.place, by: o.by,
       tees: o.tees.map(function (t) { return { id: t[0].toLowerCase(), name: t[0], yds: sum(t[1]) }; }),
       holes: o.par.map(function (p, i) {
-        var yds = {};
+        var yds = {}, h = { n: i + 1, par: p, hcp: o.hcp[i], yds: yds };
         o.tees.forEach(function (t) { yds[t[0].toLowerCase()] = t[1][i]; });
-        return { n: i + 1, par: p, hcp: o.hcp[i], yds: yds };
+        if (o.notes) h.note = o.notes[i];
+        return h;
       }),
       sources: o.sources.map(function (x) { return { title: x[0], url: x[1] }; })
     };
+    ['blurb', 'water', 'surveyed'].forEach(function (k) { if (o[k]) c[k] = o[k]; });
+    return c;
   }
-  var CARDS = [
-    // Offcourse has the same handicap row, and the same Blue and White but for the 16th (360 and
-    // 368); its Red is longer (5,699), so Red and Gold are the least sure.
-    scorecard({
-      id: 'sharp-park', name: 'Sharp Park', place: 'Pacifica, California', by: 'GolfPass',
-      par: [4, 4, 4, 5, 3, 4, 4, 3, 5, 4, 4, 3, 5, 4, 3, 4, 4, 5],
-      hcp: [6, 16, 8, 12, 10, 2, 4, 18, 14, 1, 3, 7, 11, 5, 17, 9, 15, 13],
-      tees: [
-        ['Blue', [362, 332, 360, 453, 193, 408, 405, 99, 471, 414, 413, 205, 551, 383, 142, 368, 340, 491]],
-        ['White', [353, 319, 348, 443, 175, 393, 376, 93, 455, 407, 401, 185, 519, 362, 134, 360, 319, 483]],
-        ['Red', [334, 289, 315, 433, 146, 335, 360, 87, 444, 363, 361, 161, 461, 355, 119, 360, 262, 458]],
-        ['Gold', [282, 235, 321, 390, 125, 325, 330, 91, 385, 335, 326, 130, 430, 310, 116, 268, 271, 417]]
-      ],
-      sources: [
-        ['Scorecard (GolfPass)', 'https://www.golfpass.com/travel-advisor/courses/3891-sharp-park-golf-course'],
-        ['Scorecard, the handicap row and the Blue and White tees (Offcourse)', 'https://offcourse.co/courses/scorecard/sharp-park-golf-course']
-      ]
-    }),
-    // Greenskeeper.org has the same card, every number.
-    scorecard({
-      id: 'lincoln-park', name: 'Lincoln Park', place: 'San Francisco, California', by: 'GolfPass',
-      par: [4, 4, 3, 4, 4, 4, 4, 3, 4, 4, 4, 3, 5, 4, 4, 3, 3, 4],
-      hcp: [3, 11, 15, 7, 1, 17, 9, 13, 5, 18, 14, 6, 8, 12, 16, 4, 10, 2],
-      tees: [
-        ['Blue', [316, 257, 156, 321, 359, 285, 334, 170, 309, 268, 265, 203, 500, 259, 282, 239, 240, 383]],
-        ['White', [299, 245, 140, 313, 344, 267, 325, 163, 294, 256, 260, 193, 486, 251, 277, 229, 230, 376]],
-        ['Red', [281, 231, 133, 304, 336, 251, 314, 150, 279, 246, 247, 177, 464, 242, 272, 219, 218, 368]]
-      ],
-      sources: [
-        ['Scorecard (GolfPass)', 'https://www.golfpass.com/travel-advisor/courses/4012-lincoln-park-golf-course'],
-        ['Scorecard (Greenskeeper.org)', 'https://www.greenskeeper.org/northern_california/san_francisco_and_north_bay_area/lincoln_park_golf_course/scorecard.cfm']
-      ]
-    }),
-    // BlueGolf has the same handicap row, and 18Birdies the Black tees at the same 6,069 yds.
-    scorecard({
-      id: 'poplar-creek', name: 'Poplar Creek', place: 'San Mateo, California', by: 'GolfPass',
-      par: [5, 4, 3, 4, 3, 4, 3, 4, 5, 4, 4, 3, 4, 5, 3, 5, 3, 4],
-      hcp: [11, 1, 3, 5, 9, 17, 7, 13, 15, 2, 12, 8, 6, 10, 14, 16, 18, 4],
-      tees: [
-        ['Black', [519, 421, 205, 403, 173, 286, 202, 308, 471, 455, 321, 209, 407, 537, 158, 475, 137, 382]],
-        ['Gold', [493, 397, 175, 374, 159, 259, 171, 266, 455, 421, 287, 175, 374, 503, 126, 460, 127, 352]],
-        ['Silver', [465, 370, 142, 365, 135, 237, 160, 255, 448, 391, 259, 153, 326, 494, 111, 425, 104, 316]],
-        ['Yellow', [446, 341, 115, 340, 96, 229, 142, 234, 405, 368, 227, 130, 316, 469, 84, 386, 79, 286]]
-      ],
-      sources: [
-        ['Scorecard (GolfPass)', 'https://www.golfpass.com/travel-advisor/courses/240-poplar-creek-golf-course'],
-        ['Scorecard, the handicap row (BlueGolf)', 'https://course.bluegolf.com/bluegolf/course/course/poplarcreekgc1/detailedscorecard.htm'],
-        ['The Black tees’ length (18Birdies)', 'https://18birdies.com/golf-courses/club/8a16e290-86ac-11e4-8c28-020000005b00/poplar-creek-golf-course']
-      ]
-    }),
-    // BlueGolf has the same Blue tees, hole by hole.
-    scorecard({
-      id: 'crystal-springs', name: 'Crystal Springs', place: 'Burlingame, California', by: 'GolfPass',
-      par: [4, 4, 3, 5, 4, 4, 5, 3, 4, 4, 3, 4, 3, 4, 4, 5, 4, 5],
-      hcp: [7, 1, 13, 15, 5, 11, 17, 9, 3, 16, 12, 4, 10, 2, 14, 18, 6, 8],
-      tees: [
-        ['Blue', [382, 408, 202, 494, 386, 420, 480, 203, 421, 358, 148, 392, 150, 417, 319, 461, 382, 527]],
-        ['White', [373, 391, 153, 477, 374, 405, 466, 175, 389, 332, 136, 357, 145, 397, 304, 444, 353, 512]],
-        ['Gold', [328, 357, 139, 423, 337, 391, 441, 171, 361, 283, 125, 323, 140, 335, 273, 426, 337, 476]],
-        ['Red', [312, 352, 132, 423, 330, 379, 363, 158, 353, 248, 101, 302, 136, 330, 243, 411, 316, 407]]
-      ],
-      sources: [
-        ['Scorecard (GolfPass)', 'https://www.golfpass.com/travel-advisor/courses/15523-crystal-springs-golf-course'],
-        ['Scorecard, the Blue tees (BlueGolf)', 'https://course.bluegolf.com/bluegolf/course/course/crystalspringsgc/detailedscorecard.htm']
-      ]
-    })
-  ];
+  // Where a surveyed course's map comes from, for its sources: `what` is its shape in OpenStreetMap.
+  function mapped(what) {
+    return [
+      ['Course map: OpenStreetMap (© OpenStreetMap contributors, ODbL)', 'https://www.openstreetmap.org/' + what],
+      ['The map by way of the Overture Maps Foundation', 'https://docs.overturemaps.org/attribution/'],
+      ['Elevation and trees: USGS 3D Elevation Program, its 2023 laser survey', 'https://registry.opendata.aws/usgs-lidar/']
+    ];
+  }
+  // Offcourse has the same handicap row, and the same Blue and White but for the 16th (360 and
+  // 368); its Red is longer (5,699), so Red and Gold are the least sure.
+  var SHARP = scorecard({
+    id: 'sharp-park', name: 'Sharp Park', place: 'Pacifica, California', by: 'GolfPass', surveyed: 2023,
+    blurb: 'A public course by Alister MacKenzie from 1932, beside the Pacific: cypress trees, the Laguna Salada marsh, and four holes up in the hills across the highway.',
+    water: 'the Laguna Salada marsh',
+    par: [4, 4, 4, 5, 3, 4, 4, 3, 5, 4, 4, 3, 5, 4, 3, 4, 4, 5],
+    hcp: [6, 16, 8, 12, 10, 2, 4, 18, 14, 1, 3, 7, 11, 5, 17, 9, 15, 13],
+    tees: [
+      ['Blue', [362, 332, 360, 453, 193, 408, 405, 99, 471, 414, 413, 205, 551, 383, 142, 368, 340, 491]],
+      ['White', [353, 319, 348, 443, 175, 393, 376, 93, 455, 407, 401, 185, 519, 362, 134, 360, 319, 483]],
+      ['Red', [334, 289, 315, 433, 146, 335, 360, 87, 444, 363, 361, 161, 461, 355, 119, 360, 262, 458]],
+      ['Gold', [282, 235, 321, 390, 125, 325, 330, 91, 385, 335, 326, 130, 430, 310, 116, 268, 271, 417]]
+    ],
+    notes: [
+      'Nearly flat, bending a little left at the end, with a bunker short left of the green.',
+      'A short par 4 out through a gap in the trees, then gently downhill, with a bunker right of the green.',
+      'Trees and out of bounds line the left. The ground climbs to a green with bunkers short on both sides.',
+      'A par 5 that climbs all the way and bends right, to a green with a bunker short right.',
+      'Uphill all the way to a green tucked into a corner of the forest, with a bunker on its left.',
+      'From a high tee the hole tumbles downhill, then bends left at the end, with a bunker short on each side of the green.',
+      'A long par 4, straight and downhill, with out of bounds close down the right and a bunker short on each side of the green.',
+      'Only a wedge, but trees crowd in on it, and there’s a bunker behind the green.',
+      'A short par 5: out through a gap in the trees, then a gentle bend left to a green with a bunker short right.',
+      'The hardest hole on the card: it bends left round a line of trees, to a green with a bunker short left.',
+      'Bends right near the end, with trees on both sides and a bunker short right of the green.',
+      'A long par 3 with the marsh close on the left and a bunker short right. The green looks out to cliffs along the Pacific.',
+      'The longest hole, bending left along the edge of the marsh, with bunkers short right and long left of the green.',
+      'Bends left round the marsh. One bunker sits in the middle of the fairway, and an old MacKenzie bunker guards the green’s left.',
+      'A short par 3 over the edge of the marsh, with a big bunker in front of the green.',
+      'Runs along the sea wall, which hides the Pacific on the right, and bends a little left. No bunkers by the green.',
+      'The drive carries the edge of the marsh, which stays with you down the right. Bunkers wait short of the green on both sides.',
+      'A par 5 home that bends right, with out of bounds down the left and no bunkers by the green.'
+    ],
+    sources: [
+      ['Scorecard (GolfPass)', 'https://www.golfpass.com/travel-advisor/courses/3891-sharp-park-golf-course'],
+      ['Scorecard, the handicap row and the Blue and White tees (Offcourse)', 'https://offcourse.co/courses/scorecard/sharp-park-golf-course'],
+      ['All 18 holes in pictures (GolfPass)', 'https://www.golfpass.com/travel-advisor/galleries/sharp-park-golf-course-a-historic-walk-near-san-francisco-california']
+    ].concat(mapped('way/309007558'))
+  });
+  // Greenskeeper.org has the same card, every number.
+  var LINCOLN = scorecard({
+    id: 'lincoln-park', name: 'Lincoln Park', place: 'San Francisco, California', by: 'GolfPass', surveyed: 2023,
+    blurb: 'A short, hilly public course by the Legion of Honor, with small steep greens and the Golden Gate Bridge in view from the 17th.',
+    par: [4, 4, 3, 4, 4, 4, 4, 3, 4, 4, 4, 3, 5, 4, 4, 3, 3, 4],
+    hcp: [3, 11, 15, 7, 1, 17, 9, 13, 5, 18, 14, 6, 8, 12, 16, 4, 10, 2],
+    tees: [
+      ['Blue', [316, 257, 156, 321, 359, 285, 334, 170, 309, 268, 265, 203, 500, 259, 282, 239, 240, 383]],
+      ['White', [299, 245, 140, 313, 344, 267, 325, 163, 294, 256, 260, 193, 486, 251, 277, 229, 230, 376]],
+      ['Red', [281, 231, 133, 304, 336, 251, 314, 150, 279, 246, 247, 177, 464, 242, 272, 219, 218, 368]]
+    ],
+    notes: [
+      'Climbs at the end to a steep green, with out of bounds down the left.',
+      'A short par 4: keep left of the trees, then up to a steep green with a bunker on its left.',
+      'A short par 3 with out of bounds down the right and trees tight to the front left of the green. No bunkers.',
+      'Downhill, with trees down the left and a bunker short right of the green.',
+      'The hardest hole on the card: level until the end, then up to a green with a bunker short left.',
+      'Off a tee by the Legion of Honor, over a blind crest and bending right, with out of bounds all down the right.',
+      'Up over a rise, then down to a green you can’t see from the tee. Out of bounds runs down the right.',
+      'Downhill to a green with a bunker short on each side and one behind.',
+      'Climbs nearly 80 ft from tee to green, so take more club than the yards say.',
+      'A short par 4 through a gap in the trees, down into a dip and back up. No bunkers.',
+      'A short par 4 that turns left and drops more than 40 ft to the green. No bunkers.',
+      'A long par 3, uphill all the way to a steep green, so take an extra club.',
+      'The only par 5, and downhill all the way: more than 110 ft, to a green with a bunker short right.',
+      'Turns left round the trees and climbs about 50 ft, so it plays longer than its yards.',
+      'Uphill to a green with a bunker short right, and out of bounds on both sides as you get near it.',
+      'A long par 3, well downhill, with out of bounds down the left and a bunker short left of the green.',
+      'The signature hole: a long par 3 downhill with the Golden Gate Bridge in view, and out of bounds on both sides.',
+      'Straight home, with out of bounds down the left and a bunker left of the green.'
+    ],
+    sources: [
+      ['Scorecard (GolfPass)', 'https://www.golfpass.com/travel-advisor/courses/4012-lincoln-park-golf-course'],
+      ['Scorecard (Greenskeeper.org)', 'https://www.greenskeeper.org/northern_california/san_francisco_and_north_bay_area/lincoln_park_golf_course/scorecard.cfm']
+    ].concat(mapped('relation/2142043'))
+  });
+  // BlueGolf has the same handicap row, and 18Birdies the Black tees at the same 6,069 yds.
+  var POPLAR = scorecard({
+    id: 'poplar-creek', name: 'Poplar Creek', place: 'San Mateo, California', by: 'GolfPass', surveyed: 2023,
+    blurb: 'A flat public course by the Bay, with big greens, and creeks and ponds on about half its holes.',
+    water: 'the creeks and ponds',
+    par: [5, 4, 3, 4, 3, 4, 3, 4, 5, 4, 4, 3, 4, 5, 3, 5, 3, 4],
+    hcp: [11, 1, 3, 5, 9, 17, 7, 13, 15, 2, 12, 8, 6, 10, 14, 16, 18, 4],
+    tees: [
+      ['Black', [519, 421, 205, 403, 173, 286, 202, 308, 471, 455, 321, 209, 407, 537, 158, 475, 137, 382]],
+      ['Gold', [493, 397, 175, 374, 159, 259, 171, 266, 455, 421, 287, 175, 374, 503, 126, 460, 127, 352]],
+      ['Silver', [465, 370, 142, 365, 135, 237, 160, 255, 448, 391, 259, 153, 326, 494, 111, 425, 104, 316]],
+      ['Yellow', [446, 341, 115, 340, 96, 229, 142, 234, 405, 368, 227, 130, 316, 469, 84, 386, 79, 286]]
+    ],
+    notes: [
+      'A flat, nearly straight par 5 to a big green with a bunker short on each side and one long right.',
+      'The hardest hole on the card: it turns right, with water down the left all the way to the green.',
+      'A long par 3 with water close by the left of the green. No bunkers.',
+      'Dead straight and flat, to a big green with a bunker short right and one behind.',
+      'A flat par 3 to a big green with a bunker short left.',
+      'A short, straight par 4 with a bunker in front of the green.',
+      'A long par 3 in the open, with a bunker short on each side of the green.',
+      'A short par 4 that turns hard left at the end, round the trees, with a big bunker in front of the green.',
+      'A par 5 that bends a little left, with a bunker short left of the green and one long right.',
+      'A long par 4 that keeps bending right, with bunkers short right and long right of the green.',
+      'Water crosses twice: a creek about 100 yds out, then a pond before the hole turns right to a green with a bunker short on each side.',
+      'A long par 3 over a creek, often into the wind, with a bunker short right.',
+      'Bends left round big trees, to a green with bunkers short right.',
+      'The longest hole: it bends right twice, and a creek crosses about 80 yds short of the green.',
+      'A par 3 over a creek, with bunkers in front of the green and one to its left.',
+      'A par 5 over a creek off the tee, bending left past bunkers in the middle about 165 yds short of the green.',
+      'The shortest par 3 here, with a bunker in front of the green and one behind.',
+      'Turns right round the trees, then back left to the biggest green here, with a pond on its right.'
+    ],
+    sources: [
+      ['Scorecard (GolfPass)', 'https://www.golfpass.com/travel-advisor/courses/240-poplar-creek-golf-course'],
+      ['Scorecard, the handicap row (BlueGolf)', 'https://course.bluegolf.com/bluegolf/course/course/poplarcreekgc1/detailedscorecard.htm'],
+      ['The Black tees’ length (18Birdies)', 'https://18birdies.com/golf-courses/club/8a16e290-86ac-11e4-8c28-020000005b00/poplar-creek-golf-course']
+    ].concat(mapped('way/23653270'))
+  });
+  // BlueGolf has the same Blue tees, hole by hole.
+  var CRYSTAL = scorecard({
+    id: 'crystal-springs', name: 'Crystal Springs', place: 'Burlingame, California', by: 'GolfPass', surveyed: 2023,
+    blurb: 'A public course on the hillside above Crystal Springs Reservoir, laid out by Herbert Fowler in 1924, with fairways that slope sideways and a big drop on the 6th.',
+    water: 'the pond on the 15th',
+    par: [4, 4, 3, 5, 4, 4, 5, 3, 4, 4, 3, 4, 3, 4, 4, 5, 4, 5],
+    hcp: [7, 1, 13, 15, 5, 11, 17, 9, 3, 16, 12, 4, 10, 2, 14, 18, 6, 8],
+    tees: [
+      ['Blue', [382, 408, 202, 494, 386, 420, 480, 203, 421, 358, 148, 392, 150, 417, 319, 461, 382, 527]],
+      ['White', [373, 391, 153, 477, 374, 405, 466, 175, 389, 332, 136, 357, 145, 397, 304, 444, 353, 512]],
+      ['Gold', [328, 357, 139, 423, 337, 391, 441, 171, 361, 283, 125, 323, 140, 335, 273, 426, 337, 476]],
+      ['Red', [312, 352, 132, 423, 330, 379, 363, 158, 353, 248, 101, 302, 136, 330, 243, 411, 316, 407]]
+    ],
+    notes: [
+      'Downhill over a dip, bending left at the end, with out of bounds down the left and a bunker short right of the green.',
+      'The hardest hole on the card: it bends right, down and then up, with out of bounds left and a bunker short right.',
+      'A long par 3 to a big green with no bunkers.',
+      'A par 5 that runs gently downhill, to a big green with a bunker short on each side.',
+      'Bends right, then climbs nearly 60 ft to a green with a bunker short left.',
+      'Falls about 130 ft from tee to green, bending left as it goes, with a bunker short left.',
+      'A par 5 that climbs gently and bends a little left, to a wide green with a bunker short left.',
+      'A long par 3 across a shallow dip, with a bunker left of the green and one short right.',
+      'Downhill, bending right, with out of bounds down the left and a bunker on each side of the green.',
+      'Drops more than 60 ft and turns left near the end, with a bunker short left of the green.',
+      'A short par 3 that climbs nearly 40 ft, so take more club. A bunker waits short left.',
+      'Downhill, then a turn left and a climb to the green, with bunkers short right and long left.',
+      'A par 3 that drops 30 ft, to a green with a bunker short on each side.',
+      'A long par 4, downhill and turning left twice, with out of bounds left and a bunker short on each side of the green.',
+      'A short par 4: drive over the pond, then on between the trees to a green with a bunker short on each side.',
+      'A short par 5 that bends right, with out of bounds all down the left and a bunker short on each side of the green.',
+      'Gently uphill and bending right, to a green with a bunker short on each side.',
+      'The longest hole: it bends right and climbs at the end, with two bunkers short right of the green.'
+    ],
+    sources: [
+      ['Scorecard (GolfPass)', 'https://www.golfpass.com/travel-advisor/courses/15523-crystal-springs-golf-course'],
+      ['Scorecard, the Blue tees (BlueGolf)', 'https://course.bluegolf.com/bluegolf/course/course/crystalspringsgc/detailedscorecard.htm']
+    ].concat(mapped('way/24267244'))
+  });
+
+  var LIST = [HARDING, EDGEWOOD, SHARP, LINCOLN, POPLAR, CRYSTAL];
+  // Courses with a scorecard and no map yet (scorecard({ … }) without notes): none now. A new course can
+  // start here, for the stat book, while its map is made.
+  var CARDS = [];
   function card(id) { return get(id) || CARDS.filter(function (c) { return c.id === id; })[0] || null; }
 
   // Each course's two files, stamped with a hash of their contents by scripts/stamp.js (so a
   // phone fetches them fresh when they change).
   var FILES = {
     'harding-park': ['js/courses/harding-park.js?v=f512d589', 'js/courses/harding-park-elev.js?v=1194ffe8'],
-    'edgewood-tahoe': ['js/courses/edgewood-tahoe.js?v=896754d0', 'js/courses/edgewood-tahoe-elev.js?v=c9a68b54']
+    'edgewood-tahoe': ['js/courses/edgewood-tahoe.js?v=896754d0', 'js/courses/edgewood-tahoe-elev.js?v=c9a68b54'],
+    'sharp-park': ['js/courses/sharp-park.js?v=29b853e7', 'js/courses/sharp-park-elev.js?v=93bd747b'],
+    'lincoln-park': ['js/courses/lincoln-park.js?v=e2b6b92d', 'js/courses/lincoln-park-elev.js?v=7f8f59d9'],
+    'poplar-creek': ['js/courses/poplar-creek.js?v=e097927a', 'js/courses/poplar-creek-elev.js?v=55851735'],
+    'crystal-springs': ['js/courses/crystal-springs.js?v=65c9ea88', 'js/courses/crystal-springs-elev.js?v=7a421c07']
   };
   // And the hills and land round each, as seen from it (scripts/build-skyline.py): only the 3D
   // drawing (js/scene.js) uses it, and a round plays without it.
-  var SKIES = { 'harding-park': 'js/courses/harding-park-sky.js?v=dfe44d39', 'edgewood-tahoe': 'js/courses/edgewood-tahoe-sky.js?v=1069a4e2' };
+  var SKIES = {
+    'harding-park': 'js/courses/harding-park-sky.js?v=dfe44d39', 'edgewood-tahoe': 'js/courses/edgewood-tahoe-sky.js?v=1069a4e2',
+    'sharp-park': 'js/courses/sharp-park-sky.js?v=969c16d2', 'lincoln-park': 'js/courses/lincoln-park-sky.js?v=fb3b0e72',
+    'poplar-creek': 'js/courses/poplar-creek-sky.js?v=ac6767c3', 'crystal-springs': 'js/courses/crystal-springs-sky.js?v=cb762dd3'
+  };
   function get(id) { for (var i = 0; i < LIST.length; i++) if (LIST[i].id === id) return LIST[i]; return null; }
   function par(course, holes) {
     return course.holes.filter(function (h) { return !holes || holes.indexOf(h.n) >= 0; }).reduce(function (t, h) { return t + h.par; }, 0);
+  }
+  // The tees on a course like the ones he plays on another: the same place in the list, which runs from the
+  // longest. (Gold is the second longest at Poplar Creek, and the shortest at Harding Park.) Null when the
+  // first course hasn't those tees.
+  function teeLike(from, to, tee) {
+    var i = from.tees.map(function (t) { return t.id; }).indexOf(tee);
+    return i < 0 ? null : to.tees[Math.min(i, to.tees.length - 1)].id;
   }
   function attach(course, d) { if (d && d.map) { course.map = d.map; course.elev = d.elev || null; } return course; }
   if (req) LIST.forEach(function (c) { attach(c, { map: req('./courses/' + c.id + '.js'), elev: req('./courses/' + c.id + '-elev.js') }); });
@@ -282,5 +400,5 @@
     });
     return skies[id];
   }
-  return { list: LIST, get: get, cards: CARDS, card: card, par: par, load: load, loaded: loaded, prefetch: prefetch, sky: sky, FILES: FILES, SKIES: SKIES, HARDING: HARDING, EDGEWOOD: EDGEWOOD };
+  return { list: LIST, get: get, cards: CARDS, card: card, par: par, teeLike: teeLike, load: load, loaded: loaded, prefetch: prefetch, sky: sky, FILES: FILES, SKIES: SKIES, HARDING: HARDING, EDGEWOOD: EDGEWOOD };
 });

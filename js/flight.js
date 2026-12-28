@@ -820,7 +820,7 @@
   }
 
   var HCOL = {
-    water: '#4b97cf', waterEdge: '#d9ecf5', redStake: '#d6332a', ob: '#7f9a6c', whiteStake: '#ffffff', range: '#6c9f58',
+    water: '#4b97cf', waterEdge: '#d9ecf5', redStake: '#d6332a', ob: '#7f9a6c', whiteStake: '#ffffff', range: '#6c9f58', marsh: '#8c9150', road: '#8b9094',
     path: 'rgba(226,223,208,0.9)', cup: '#111a15', markers: { 100: '#d6332a', 150: '#ffffff', 200: '#2f6fd6' }
   };
   // A stake 1.1 yds tall, about as thick as a real one near by (at least 0.8 px). From high
@@ -895,14 +895,14 @@
     if (dh > Math.PI) dh -= 2 * Math.PI; else if (dh < -Math.PI) dh += 2 * Math.PI;
     return { x: a.x + (b.x - a.x) * u, z: a.z + (b.z - a.z) * u, h: a.h + dh * u };
   }
-  // Cart paths: strips of pale ground 8 ft wide (H.ground.pathStrips, from GolfGame), filled
+  // Cart paths, strips of pale ground 8 ft wide (H.ground.pathStrips, from GolfGame), or roads: filled
   // together so where two meet isn't paler.
-  function cartPaths(ctx, cam, G) {
+  function cartPaths(ctx, cam, strips, color) {
     var any = false;
     ctx.beginPath();
-    (G.pathStrips || []).forEach(function (o) { if (addGround(ctx, cam, o.poly)) any = true; });
+    (strips || []).forEach(function (o) { if (addGround(ctx, cam, o.poly)) any = true; });
     if (!any) return;
-    ctx.fillStyle = HCOL.path;
+    ctx.fillStyle = color;
     ctx.fill();
   }
   // The lie of the land on the map from above (H.ground.elev, from GolfGame): each slope
@@ -953,11 +953,11 @@
     ctx.restore();
   }
   // Everything on a hole that doesn't move, on the course's ground (H.ground, from
-  // GolfGame.buildHole): out of bounds and the lake beyond the boundary; the rough,
-  // practice ground, fairways (mowed in stripes), ponds, tee boxes, greens, bunkers and cart
-  // paths; the yardage markers and the stakes along the boundary (white for out of
-  // bounds, red by the lake); then the trees (cypress, or pines) and the flag, farthest
-  // first. pin is { x, z }.
+  // GolfGame.buildHole): out of bounds, the lake or the sea (and its beach) beyond the boundary, and
+  // the roads; the rough, practice ground, fairways (mowed in stripes), ponds and marsh, tee boxes,
+  // greens, bunkers and cart paths; the yardage markers and the stakes along the boundary (white for
+  // out of bounds, red by the lake and round a marsh); then the trees (pines, or broader ones) and the
+  // flag, farthest first. pin is { x, z }.
   // opts.near: leave out trees closer to the camera than this (yds), so a view from behind
   // the ball isn't blocked by the tree it's under.
   function drawHole(ctx, cam, H, pin, opts) {
@@ -965,7 +965,7 @@
     var G = H.ground, w = cam.w, h = cam.h, hy = horizonY(cam), g0 = Math.max(0, hy);
     if (g0 < h) { ctx.fillStyle = HCOL.ob; ctx.fillRect(0, g0, w, h - g0); }
     if (hy > 0) drawSky(ctx, cam, H, hy);
-    if (groundPath(ctx, cam, G.lake)) {
+    if (G.lake && groundPath(ctx, cam, G.lake)) {
       ctx.fillStyle = waterFill(ctx, cam, hy);
       ctx.fill();
       ctx.strokeStyle = HCOL.waterEdge;
@@ -979,6 +979,8 @@
       ctx.fillStyle = gr;
       ctx.fill();
     }
+    if (G.beach) fillGround(ctx, cam, G.beach, COL.sand);
+    if (G.roadStrips && G.roadStrips.length) cartPaths(ctx, cam, G.roadStrips, HCOL.road);
     G.ranges.forEach(function (o) { fillGround(ctx, cam, o.poly, HCOL.range); });
     G.fairways.forEach(function (o) {
       if (!groundPath(ctx, cam, o.poly)) return;
@@ -988,8 +990,9 @@
     });
     (G.ponds || []).forEach(function (o) {
       if (!groundPath(ctx, cam, o.poly)) return;
-      ctx.fillStyle = waterFill(ctx, cam, hy);
+      ctx.fillStyle = o.marsh ? HCOL.marsh : waterFill(ctx, cam, hy);
       ctx.fill();
+      if (o.marsh) return;
       ctx.strokeStyle = HCOL.waterEdge;
       ctx.lineWidth = 1.5;
       ctx.stroke();
@@ -1027,7 +1030,7 @@
       ctx.lineWidth = 1.5;
       ctx.stroke();
     });
-    cartPaths(ctx, cam, G);
+    cartPaths(ctx, cam, G.pathStrips, HCOL.path);
     // The yardage markers: discs a yard across (no bigger than 9 px, near by; one too far off
     // to be a pixel across isn't drawn), and on the map at least 3.5 px.
     var top = cam.pitch < -60 * DEG;
@@ -1055,8 +1058,7 @@
     });
     if (pin) { var fq = project(cam, pin.x, 0, pin.z); if (fq) things.push({ flag: true, q: fq }); }
     things.sort(function (a, b) { return b.q.z - a.q.z; });
-    var tree = G.treeKind === 'pine' ? drawPine : drawTree;
-    things.forEach(function (o) { if (o.flag) flagAt(ctx, cam, pin.x, pin.z); else tree(ctx, cam, o.t, o.q); });
+    things.forEach(function (o) { if (o.flag) flagAt(ctx, cam, pin.x, pin.z); else ((o.t.kind || G.treeKind) === 'pine' ? drawPine : drawTree)(ctx, cam, o.t, o.q); });
     atmosphere(ctx, cam, hy);
   }
 

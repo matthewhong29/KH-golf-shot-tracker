@@ -27,8 +27,10 @@ about 4 m a pixel, from the USGS's 3D Elevation Program in the US), saved as 15-
 for every tile over the course. With it, the script also writes COURSE-elev.js: the height
 of the ground every 6 yds over the course, in feet above sea level. Needs Pillow.
 """
-import argparse, json, math, random, os
+import argparse, json, math, os, random
 import numpy as np
+from course_shapes import (HEIGHTS_NOTE, bbox, centroid, crossings, despike, dist, fairway_spines, inpoly, line_at, lined, on_line,
+                           pack_heights, plen, polyd, r1, segd, simplify, smooth_line, wrap)
 
 # Each course's settings: its key in the OSM cache, which OSM hole line is which hole, the
 # scorecard's yardages (to put each set of tees on its tee box), the lake beyond the
@@ -99,30 +101,6 @@ lon0 = round(sum(p[0] for p in ring_ll) / len(ring_ll), 6)
 KX = 111320 * math.cos(math.radians(lat0)) / 0.9144
 KY = 110540 / 0.9144
 def yd(p): return (round((p[0] - lon0) * KX, 1), round((p[1] - lat0) * KY, 1))
-def dist(a, b): return math.hypot(a[0] - b[0], a[1] - b[1])
-def plen(pts): return sum(dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
-def centroid(poly):
-    a = cx = cy = 0
-    for i in range(len(poly)):
-        x0, y0 = poly[i]; x1, y1 = poly[(i + 1) % len(poly)]
-        c = x0 * y1 - x1 * y0; a += c; cx += (x0 + x1) * c; cy += (y0 + y1) * c
-    a /= 2
-    return (cx / (6 * a), cy / (6 * a))
-def inpoly(p, poly):
-    x, y = p; inside = False; j = len(poly) - 1
-    for i in range(len(poly)):
-        xi, yi = poly[i]; xj, yj = poly[j]
-        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi: inside = not inside
-        j = i
-    return inside
-def segd(p, a, b):
-    dx, dy = b[0] - a[0], b[1] - a[1]; L2 = dx * dx + dy * dy
-    u = max(0, min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2)) if L2 else 0
-    return dist(p, (a[0] + dx * u, a[1] + dy * u))
-def polyd(p, poly):  # 0 inside, else distance to the edge
-    if inpoly(p, poly): return 0
-    return min(segd(p, poly[i], poly[(i + 1) % len(poly)]) for i in range(len(poly)))
-def lined(p, pts): return min(segd(p, pts[i], pts[i + 1]) for i in range(len(pts) - 1))
 
 feats = geo['features']
 def polys(kind):
@@ -137,37 +115,7 @@ greens, tees, fairways, bunkers, ranges, woods, ponds = (polys(k) for k in ['gre
 paths = [[yd(p) for p in f['geometry']['coordinates']] for f in feats if f['properties']['k'] == 'path']
 boundary = [yd(p) for p in ring_ll]
 report = []
-# Spikes in OSM's outlines: a point where the outline doubles back on itself, sharper than
-# 35°, with a side under 8 yds long beside it (a slip of the mapper's mouse, or a node
-# shared with the next feature). Drawn, each is a sliver of fairway poking out into the
-# rough. On a green any point that sharp goes, however long its sides, and first any point
-# where the edge turns in on itself by more than 240° (the rest of the course's greens bend
-# in by 220° at most): the 6th green's outline ran in to a node of its fairway and back
-# out, cutting a deep notch into it.
-def angle_at(a, b, c):
-    v1, v2 = (a[0] - b[0], a[1] - b[1]), (c[0] - b[0], c[1] - b[1])
-    n1, n2 = math.hypot(*v1), math.hypot(*v2)
-    if not n1 or not n2: return 0, n1, n2
-    return math.degrees(math.acos(max(-1, min(1, (v1[0] * v2[0] + v1[1] * v2[1]) / (n1 * n2))))), n1, n2
-def notched(p, i, deep):
-    a, b, c = p[i - 1], p[i], p[(i + 1) % len(p)]
-    area = sum(p[k][0] * p[(k + 1) % len(p)][1] - p[(k + 1) % len(p)][0] * p[k][1] for k in range(len(p)))
-    turn = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
-    return turn * area < 0 and 360 - angle_at(a, b, c)[0] > deep
-def despike(poly, any_len=False, sharp=35, short=8, deep=None):
-    p, gone = list(poly), 0
-    while deep and len(p) > 4:
-        worst = max(range(len(p)), key=lambda i: (notched(p, i, deep), -angle_at(p[i - 1], p[i], p[(i + 1) % len(p)])[0]))
-        if not notched(p, worst, deep): break
-        del p[worst]; gone += 1
-    while len(p) > 4:
-        worst = None
-        for i in range(len(p)):
-            ang, n1, n2 = angle_at(p[i - 1], p[i], p[(i + 1) % len(p)])
-            if ang < sharp and (any_len or min(n1, n2) < short) and (worst is None or ang < worst[0]): worst = (ang, i)
-        if worst is None: break
-        del p[worst[1]]; gone += 1
-    return p, gone
+# Spikes in OSM's outlines (slips of the mapper's mouse) come out: see despike.
 for kind, lst, any_len in [('fairway', fairways, False), ('tee', tees, False), ('green', greens, True)]:
     for i, poly in enumerate(lst):
         lst[i], gone = despike(poly, any_len, deep=240 if kind == 'green' else None)
@@ -213,53 +161,6 @@ def hook(step):
     if f: f()
 hook('lines')
 
-def line_at(pts, s):
-    """The point s yds along the line, and the heading there (taken over 16 yds)."""
-    def pt(s):
-        s = max(0, min(plen(pts), s)); acc = 0
-        for i in range(len(pts) - 1):
-            a, b = pts[i], pts[i + 1]; L = dist(a, b)
-            if acc + L >= s or i == len(pts) - 2:
-                u = (s - acc) / L if L else 0
-                return (a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u)
-            acc += L
-    p0, p1 = pt(s - 8), pt(s + 8)
-    return pt(s), math.atan2(p1[0] - p0[0], p1[1] - p0[1])
-def on_line(p, pts):
-    """(s, lat): how far along the line p is, and how far right (+) or left of it."""
-    best = None; acc = 0
-    for i in range(len(pts) - 1):
-        a, b = pts[i], pts[i + 1]; L = dist(a, b)
-        dx, dz = (b[0] - a[0]) / L, (b[1] - a[1]) / L
-        t = max(0, min(L, (p[0] - a[0]) * dx + (p[1] - a[1]) * dz))
-        q = (a[0] + dx * t, a[1] + dz * t); dd = dist(p, q)
-        lat = (p[0] - a[0]) * dz - (p[1] - a[1]) * dx
-        if best is None or dd < best[0]: best = (dd, acc + t, lat)
-        acc += L
-    return best[1], best[2]
-def smooth_line(pts, sigma=20, step=2):
-    """The line with its corners rounded: a point every `step` yds, each the Gaussian-weighted
-    mean of the points round it (sigma yds), over a window that shrinks towards the ends so
-    they stay put. A dogleg's turn becomes a curve about 2.5 sigma long."""
-    L = plen(pts); n = max(2, int(round(L / step)))
-    P = np.array([line_at(pts, L * k / n)[0] for k in range(n + 1)])
-    k = int(3 * sigma / (L / n)); w = np.exp(-0.5 * (np.arange(-k, k + 1) * (L / n) / sigma) ** 2)
-    out = []
-    for i in range(len(P)):
-        m = min(i, len(P) - 1 - i, k)
-        ww = w[k - m:k + m + 1]
-        out.append(tuple((P[i - m:i + m + 1] * ww[:, None]).sum(0) / ww.sum()))
-    return out
-def simplify(pts, tol, closed=False):
-    """Douglas-Peucker: drops the points that lie within tol yds of the line through their neighbours."""
-    if closed:
-        k = max(range(len(pts)), key=lambda i: dist(pts[i], pts[0]))
-        a, b = simplify(pts[:k + 1], tol), simplify(pts[k:] + [pts[0]], tol)
-        return a[:-1] + b[:-1]
-    if len(pts) < 3: return list(pts)
-    d, i = max((segd(pts[i], pts[0], pts[-1]), i) for i in range(1, len(pts) - 1))
-    if d <= tol: return [pts[0], pts[-1]]
-    return simplify(pts[:i + 1], tol)[:-1] + simplify(pts[i:], tol)
 def across(poly, cl, s, reach=45):
     """How far a shape reaches left and right of the line at s, square to it (0 if not at all)."""
     (x, z), hd = line_at(cl, s); rx, rz = math.cos(hd), -math.sin(hd)
@@ -440,7 +341,6 @@ rnd = random.Random(TR['seed'])
 hlines = [holes[n]['line'] for n in range(1, 19)]
 flines = [[yd(p) for p in lines[i]['geometry']['coordinates']] for i in OTHER]
 xs = [p[0] for p in boundary]; zs = [p[1] for p in boundary]
-def bbox(poly): return (min(p[0] for p in poly), min(p[1] for p in poly), max(p[0] for p in poly), max(p[1] for p in poly))
 def near(p, polys_, pad):
     for poly in polys_:
         b = poly[1]
@@ -528,16 +428,6 @@ def outline_pts(poly, step=1.0):
         a, b = poly[i], poly[(i + 1) % len(poly)]; k = max(1, int(dist(a, b) / step))
         out += [(a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k) for j in range(k)]
     return out
-def crossings(poly):
-    def o(p, q, r): return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
-    n, c = len(poly), 0
-    for i in range(n):
-        a, b = poly[i], poly[(i + 1) % n]
-        for j in range(i + 2, n):
-            if i == 0 and j == n - 1: continue
-            p, q = poly[j], poly[(j + 1) % n]
-            if o(a, b, p) * o(a, b, q) < 0 and o(p, q, a) * o(p, q, b) < 0: c += 1
-    return c
 built_fw = []; spine_of = {}
 for n, W in BUILD_FW.items():
     g = greens[holes[n]['green']]
@@ -582,45 +472,14 @@ for n, W in BUILD_FW.items():
     built_fw.append(len(fairways)); fairways.append(fw); spine_of[len(fairways) - 1] = (cl, s0 - 10, s_end + 10)
     report.append(f"{n}: fairway built from {s0} to {round(s_end)} yds along the line (the green's front at {round(s_front)}), {W} yds wide")
 # Each fairway's spine: the line its mowing stripes run square to. A fairway built above
-# follows its own middle; one that a line of play (Harding's or the Fleming nine's) runs
-# down follows that line, its corners rounded, so a dogleg's stripes turn with it; any
-# other runs along the long axis of its shape.
-def spine_pts(cl, a, b, step=6):
-    L = plen(cl); k = max(2, int(math.ceil((b - a) / step))); out = []
-    for j in range(k + 1):
-        s = a + (b - a) * j / k
-        if 0 <= s <= L: out.append(line_at(cl, s)[0]); continue
-        (x, z), hd = line_at(cl, 0 if s < 0 else L); d = s if s < 0 else s - L
-        out.append((x + math.sin(hd) * d, z + math.cos(hd) * d))
-    return out
+# follows its own middle; the others the line of play (Harding's or the Fleming nine's) that
+# runs down them.
 cand = [(str(n), holes[n]['line']) for n in range(1, 19)] + [('F' + str(i), l) for i, l in enumerate(flines)]
-smoothed, spines, spine_by = {}, [], []
-for i, f in enumerate(fairways):
-    if i in spine_of:
-        cl, a, b = spine_of[i]; spines.append(spine_pts(cl, a, b)); spine_by.append('own'); continue
-    fb = bbox(f); best = None
-    for key, ln in cand:
-        lb = bbox(ln)
-        if lb[0] > fb[2] or lb[2] < fb[0] or lb[1] > fb[3] or lb[3] < fb[1]: continue
-        inside = 2 * sum(1 for k in range(0, int(plen(ln)), 2) if inpoly(line_at(ln, k)[0], f))
-        if inside >= 15 and (best is None or inside > best[0]): best = (inside, key, ln)
-    if best:
-        cl = smoothed.setdefault(best[1], smooth_line(best[2])); L = plen(cl)
-        (x0, z0), h0 = line_at(cl, 0); (x1, z1), h1 = line_at(cl, L); lo, hi = 1e9, -1e9
-        for v in f:
-            s, _ = on_line(v, cl)
-            if s <= 0: s = (v[0] - x0) * math.sin(h0) + (v[1] - z0) * math.cos(h0)
-            elif s >= L: s = L + (v[0] - x1) * math.sin(h1) + (v[1] - z1) * math.cos(h1)
-            lo, hi = min(lo, s), max(hi, s)
-        spines.append(spine_pts(cl, lo - 10, hi + 10)); spine_by.append(best[1])
-    else:
-        P = np.array(f); m = P.mean(axis=0); v = np.linalg.svd(P - m)[2][0]; pr = (P - m) @ v
-        spines.append([tuple(m + v * (pr.min() - 10)), tuple(m + v * (pr.max() + 10))]); spine_by.append('axis')
+spines, spine_by = fairway_spines(fairways, cand, spine_of)
 report.append('stripes: ' + ', '.join(f'f{i}>{k}' for i, k in enumerate(spine_by)))
 for kind, lst in [('fairway', fairways), ('green', greens), ('tee', tees), ('bunker', bunkers)]:
     for i, poly in enumerate(lst):
         assert crossings(poly) == 0, f'{kind} {i} crosses itself'
-def r1(poly): return [[round(x, 1), round(z, 1)] for x, z in poly]
 data = {
     'source': f"OpenStreetMap (© OpenStreetMap contributors, ODbL): course boundary way {CFG['way']} and its golf=* features",
     'origin': {'lat': lat0, 'lon': lon0},
@@ -690,16 +549,8 @@ NOTES = {
 //   line of play, corners rounded, so a dogleg's stripes turn with it.
 """,
 }
-def wrap(part, body, notes):
-    return (f"// GolfCourseData['{CID}'].{part}: {CFG['name']} for the Game tab, loaded when a round on it\n"
-            "// starts (js/courses.js). No dependencies; the node tests load it too. Built by\n"
-            "// scripts/build-course-map.py: don't edit it by hand.\n//\n" + notes +
-            "(function (root, id, part, data) {\n"
-            "  if (typeof module === 'object' && module.exports) module.exports = data;\n"
-            "  else { var all = root.GolfCourseData = root.GolfCourseData || {}; (all[id] = all[id] || {})[part] = data; }\n"
-            f"}})(typeof self !== 'undefined' ? self : this, '{CID}', '{part}', " + body + ");\n")
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
-js = wrap('map', json.dumps(data, separators=(',', ':')), NOTES[CID])
+js = wrap(CID, CFG['name'], 'map', json.dumps(data, separators=(',', ':')), NOTES[CID], 'build-course-map.py')
 open(OUT, 'w').write(js)
 if args.tiles:
     from PIL import Image
@@ -732,38 +583,20 @@ if args.tiles:
     else:
         inlake = [(ex0 + i * STEPE, ez0 + j * STEPE) for j in range(nz) for i in range(nx)]
         lake_level = round(min(metres(x, z) for x, z in inlake if inpoly((x, z), lake) and not inpoly((x, z), boundary)) * 3.28084, 1)
-    B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-    def two(v): return B64[v >> 6] + B64[v & 63]
-    rows = []; ft_min, ft_max = 1e9, -1e9
+    ground = []
     for j in range(nz):
-        out = []; prev = None
+        out = []
         for i in range(nx):
             x, z = ex0 + i * STEPE, ez0 + j * STEPE
             ft = metres(x, z) * 3.28084
             if inpoly((x, z), lake) and not inpoly((x, z), boundary): ft = lake_level
-            ft = max(ft, lake_level)
-            ft_min, ft_max = min(ft_min, ft), max(ft_max, ft)
-            q = int(round((ft - BASE) / UNIT))
-            assert 0 <= q <= 4095, f'{round(ft)} ft is outside what the file can hold ({BASE} to {BASE + 409.5} ft): change elev_base'
-            if prev is None: out.append(two(q))
-            else:
-                dq = q - prev
-                out.append(B64[dq + 31] if -31 <= dq <= 31 else B64[63] + two(q))
-            prev = q
-        rows.append(''.join(out))
+            out.append(max(ft, lake_level))
+        ground.append(out)
+    rows = pack_heights(ground, BASE, UNIT); ft_min, ft_max = min(map(min, ground)), max(map(max, ground))
     elev = {'source': "USGS 3D Elevation Program (3DEP), via AWS Terrain Tiles (zoom 15)", 'unit': 'ft above sea level (NAVD88)',
             'x0': ex0, 'z0': ez0, 'step': STEPE, 'nx': nx, 'nz': nz, 'q': UNIT, 'base': BASE, 'lake': lake_level, 'rows': rows}
-    enotes = f"""// The ground's height every 6 yds over the course, in feet above sea level, from the USGS
-// 3D Elevation Program (3DEP, public domain) by way of the AWS Terrain Tiles (zoom 15, about
-// 4 m a pixel). In the course map's yards (x east, z north of its middle): heights start at
-// (x0, z0) and run east along each row, rows going north. The lake is held at its surface.
-//
-// Each row is a string: its first height in two characters, then each next one as the
-// change from the one before (one character, -3.1 to +3.1 ft in 0.1 ft steps), or, for a
-// bigger change, '/' and the height in two characters. A height in two characters is
-// (feet - base) / q in base 64 (A-Z a-z 0-9 + /).
-"""
-    ejs = wrap('elev', json.dumps(elev, separators=(',', ':')), enotes)
+    enotes = HEIGHTS_NOTE % ('from the USGS\n// 3D Elevation Program (3DEP, public domain) by way of the AWS Terrain Tiles (zoom 15, about\n// 4 m a pixel)', 'The lake is held at its surface.', '3.1', '3.1', '0.1')
+    ejs = wrap(CID, CFG['name'], 'elev', json.dumps(elev, separators=(',', ':')), enotes, 'build-course-map.py')
     open(ELEV_OUT, 'w').write(ejs)
     print('elevation', nx, 'x', nz, 'every', STEPE, 'yds;', round(ft_min, 1), 'to', round(ft_max, 1), 'ft; lake', lake_level, 'ft;', len(ejs), 'bytes')
 print('\n'.join(report))

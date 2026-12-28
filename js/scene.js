@@ -139,12 +139,16 @@
   //   h       the height of the ground (yds above W.base), shaped: greens and tees level, bunkers
   //           sunk below their lips, ponds at their surface
   //   m1, m2  four bytes a spot each, distances inside (+) or outside each kind of ground (toByte):
-  //           fairway, green, bunker, water; then tee box, cart path, how the grass is mown (not
-  //           a distance), and inside the course's boundary
+  //           fairway, green, bunker, water; then tee box, cart path or road, how the grass is mown (not
+  //           a distance; away from any fairway, how far into a marsh's reeds), and inside the
+  //           course's boundary
   //   nrm     which way the ground faces there (east and north, two bytes)
   //   yAt(x, z): the height at any spot, the same as it's drawn
   // W: { box: [x0, z0, x1, z1], elev (feet, from GolfGame) or height(x, z) (yds), base, greens, fairways
-  //   [{ poly, spine }], tees, bunkers, ponds, ranges, paths, lake, boundary, lakeY, beach }
+  //   [{ poly, spine }], tees, bunkers, ponds [{ poly, y (its surface, yds, when it's known), marsh }],
+  //   ranges, paths, roads, lake (or the sea: a shape, or null for any land past the boundary down at
+  //   lakeY), boundary, lakeY, beach, trees (only those standing in a fairway, `inFair`, are used: it's
+  //   rough under them) }
   function groundMaps(W, step) {
     var s = step || 1, x0 = W.box[0], z0 = W.box[1], nx = Math.ceil((W.box[2] - x0) / s) + 1, nz = Math.ceil((W.box[3] - z0) / s) + 1, n = nx * nz, i, j, k;
     var g = { x0: x0, z0: z0, step: s, nx: nx, nz: nz, h: new Float32Array(n), base: W.base || 0, lakeY: W.lakeY };
@@ -179,7 +183,12 @@
       });
     });
     (W.ranges || []).forEach(function (o) { eachNear(g, o.poly || o, REACH, max(fair)); });
-    (W.paths || []).forEach(function (o) { eachNear(g, o.poly || o, REACH, max(path)); });
+    (W.trees || []).forEach(function (t) {
+      if (!t.inFair) return;
+      var r = t.r * 0.85 + 0.5, a0 = Math.max(0, Math.ceil((t.x - r - REACH - x0) / s)), a1 = Math.min(nx - 1, Math.floor((t.x + r + REACH - x0) / s)), b0 = Math.max(0, Math.ceil((t.z - r - REACH - z0) / s)), b1 = Math.min(nz - 1, Math.floor((t.z + r + REACH - z0) / s));
+      for (j = b0; j <= b1; j++) for (i = a0; i <= a1; i++) { k = j * nx + i; fair[k] = Math.max(-REACH, Math.min(fair[k], Math.hypot(x0 + i * s - t.x, z0 + j * s - t.z) - r)); }
+    });
+    (W.paths || []).concat(W.roads || []).forEach(function (o) { eachNear(g, o.poly || o, REACH, max(path)); });
     if (W.boundary) eachNear(g, W.boundary, REACH, max(edge));
 
     // the greens: each level, a touch above the ground round it, the ground easing up to it
@@ -201,10 +210,22 @@
       level(p, 14, 0.2, function (d) { return smooth(-12, -1.6, d); });
       eachNear(g, p, REACH, max(green));
     });
-    // ponds and creeks: the heights already have their surface (level on a pond, falling with a
-    // creek), so the water sits just under the bank all the way along
+    // a marsh: no open water, but reeds, standing about waist high (kept with the mowing, which nothing
+    // else out there uses)
     (W.ponds || []).forEach(function (o) {
-      eachNear(g, o.poly || o, REACH, function (q, d) { if (d > wet[q]) wet[q] = d; if (d > -1.2) h[q] -= 0.3 * smooth(-1.2, 0.4, d); });
+      if (o.marsh) eachNear(g, o.poly, REACH, function (q, d) { if (fair[q] <= -3) { mow[q] = Math.max(mow[q], 0.5 + 0.5 * clamp(d / 3 + 0.5, 0, 1)); h[q] += 0.75 * smooth(-0.3, 1.6, d); } });
+    });
+    // ponds and creeks: the heights already have their surface (level on a pond, falling with a
+    // creek), so the water sits just under the bank all the way along. One whose level is known is
+    // flat at it, and its bank comes down to it (but not a path across it, or a green or tee beside it)
+    (W.ponds || []).forEach(function (o) {
+      if (o.marsh) return;
+      var y = o.y == null ? null : o.y - g.base;
+      eachNear(g, o.poly || o, REACH, function (q, d) {
+        if (d > wet[q]) wet[q] = d;
+        if (y != null) { if (d > -3.5) h[q] = lerp(h[q], y, smooth(-3.5, 0, d) * (1 - smooth(-1.2, 0.3, Math.max(path[q], green[q], tee[q])))); }
+        else if (d > -1.2) h[q] -= 0.3 * smooth(-1.2, 0.4, d);
+      });
     });
     // bunkers: a lip a little proud of the grass, then down to a floor as deep as the bunker is big
     (W.bunkers || []).forEach(function (o) {
@@ -214,20 +235,20 @@
         if (d > -2.4) h[q] += d > 0 ? 0.16 * (1 - smooth(0, 0.7, d)) - deep * smooth(0.1, 2.9, d) : 0.16 * smooth(-2.4, 0, d);
       });
     });
-    // the lake beyond the boundary: water where the ground is down at its surface, and between
-    // the two a bank (or, by a lake with a beach, sand)
-    if (W.lake && W.lakeY != null) {
-      var ly = W.lakeY - g.base, inLake = field(-REACH);
-      eachNear(g, W.lake, REACH, max(inLake));
+    // the lake or the sea beyond the boundary: water where the ground is down at its surface, and
+    // between the two a bank (or, by one with a beach, sand)
+    if (W.lakeY != null) {
+      var ly = W.lakeY - g.base, inLake = W.lake ? field(-REACH) : null;
+      if (inLake) eachNear(g, W.lake, REACH, max(inLake));
       for (j = 0; j < nz; j++) for (i = 0; i < nx; i++) {
         k = j * nx + i;
-        if (inLake[k] <= -REACH || (inLake[k] <= 0 && edge[k] > 0)) continue;
+        if (inLake ? inLake[k] <= -REACH || (inLake[k] <= 0 && edge[k] > 0) : edge[k] > -0.5) continue;
         // how far to the water's edge: how high above it, over how steeply the ground falls to it
         var hx = h[k + (i < nx - 1 ? 1 : 0)] - h[k - (i ? 1 : 0)], hz = h[k + (j < nz - 1 ? nx : 0)] - h[k - (j ? nx : 0)];
         var up = h[k] - ly, d = clamp((0.14 - up) / Math.max(0.045, Math.sqrt(hx * hx + hz * hz) / (2 * s)), -REACH, REACH);
         if (d > wet[k]) wet[k] = d;
         if (d > 0) h[k] = Math.min(h[k], ly);
-        if (W.beach && inLake[k] > -2) { var sd = Math.min(inLake[k] + 2, 3 - d); if (sd > bunk[k]) bunk[k] = sd; }
+        if (W.beach && inLake && inLake[k] > -2) { var sd = Math.min(inLake[k] + 2, 3 - d, REACH); if (sd > bunk[k]) bunk[k] = sd; }
       }
       g.lakeY = ly;
     }
@@ -590,7 +611,11 @@
   // Tahoe's pines, beach and clear water.
   var COUNTRY = {
     'harding-park': { haze: 0.00019, see: 26000, cloud: 0.50, belt: 1, land: { town: 0.85, dry: 0.35 } },
-    'edgewood-tahoe': { haze: 0.00008, see: 72000, cloud: 0.44, belt: 1.3, pines: true, beach: true, land: { woods: 2760, snow: 2820, town: 0, dry: 0.15 } }
+    'edgewood-tahoe': { haze: 0.00008, see: 72000, cloud: 0.44, belt: 1.3, pines: true, beach: true, land: { woods: 2760, snow: 2820, town: 0, dry: 0.15 } },
+    'sharp-park': { haze: 0.00022, see: 24000, cloud: 0.50, belt: 0.6, land: { town: 0.6, dry: 0.35 } },
+    'lincoln-park': { haze: 0.00019, see: 28000, cloud: 0.47, belt: 0.7, land: { town: 0.85, dry: 0.3 } },
+    'poplar-creek': { haze: 0.00017, see: 30000, cloud: 0.36, belt: 0.5, land: { town: 0.9, dry: 0.4 } },
+    'crystal-springs': { haze: 0.00015, see: 34000, cloud: 0.38, belt: 0.9, land: { town: 0.3, dry: 0.45 } }
   };
   var B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
   function two(str, i) { return B64.indexOf(str[i * 2]) * 64 + B64.indexOf(str[i * 2 + 1]); }
@@ -624,9 +649,20 @@
     }
     return best;
   }
+  // The real trees just past the fence, on a surveyed course (`belt` in js/courses/COURSE.js: six
+  // characters each).
+  var BELT = 100;   // yds past the fence that they go
+  function beltOf(G) {
+    var b = G.belt, out = [], i, w;
+    function v(k) { return B64.indexOf(b.t.charAt(i + k)); }
+    for (i = 0; b && i < b.t.length; i += 6) { w = v(5); out.push({ x: b.x + v(0) * 64 + v(1), z: b.z + v(2) * 64 + v(3), h: v(4), r: 1.5 + 0.65 * (w >> 2), tone: i % 3, kind: G.treeKinds[w & 3] }); }
+    return out;
+  }
   // Trees beyond the boundary, only for looks: the course's own trees are the ones the ball can
   // hit. Thick along the fence, in clumps farther off, along the far side of a lake, none in water.
-  function treesBeyond(G, maps, look) {
+  // Where a survey has the real ones by the fence (real), these start past them, and carry their woods
+  // on: as thick as the real ones are nearby, and like them.
+  function treesBeyond(G, maps, look, real) {
     var r = rng(9241), out = [], b = G.bb, wide = maps.wide, reach = wide ? 620 : 190, s = 10.5, noise = noiseTile(64, 8, 91), wet = maps.lakeY == null ? -Infinity : maps.lakeY + 0.35;
     var hs = G.trees.map(function (t) { return t.h; }).sort(function (a, c) { return a - c; }), rs = G.trees.map(function (t) { return t.r; }).sort(function (a, c) { return a - c; });
     var x1 = maps.x0 + (maps.nx - 1) * maps.step, z1 = maps.z0 + (maps.nz - 1) * maps.step;
@@ -635,18 +671,25 @@
     var o = { x0: b[0] - reach - 40, z0: b[1] - reach - 40, step: 40 };
     o.nx = Math.ceil((b[2] - b[0] + 2 * reach + 80) / 40) + 2; o.nz = Math.ceil((b[3] - b[1] + 2 * reach + 80) / 40) + 2; o.h = new Float32Array(o.nx * o.nz);
     for (var q = 0; q < o.h.length; q++) { var ox = o.x0 + (q % o.nx) * 40, oz = o.z0 + Math.floor(q / o.nx) * 40; o.h[q] = edgeOff(G.boundary, ox, oz) * (inPoly(G.boundary, ox, oz) ? -1 : 1); }
+    var woods = real && real.length ? { x0: o.x0, z0: o.z0, step: 40, nx: o.nx, nz: o.nz, h: new Float32Array(o.h.length) } : null;
+    if (woods) real.forEach(function (t) {
+      var ci = Math.round((t.x - o.x0) / 40), cj = Math.round((t.z - o.z0) / 40);
+      for (var j = Math.max(0, cj - 5); j <= Math.min(o.nz - 1, cj + 5); j++) for (var i = Math.max(0, ci - 5); i <= Math.min(o.nx - 1, ci + 5); i++) { var ex = o.x0 + i * 40 - t.x, ez = o.z0 + j * 40 - t.z; woods.h[j * o.nx + i] += Math.exp(-(ex * ex + ez * ez) / 9800); }
+    });
     for (var z = b[1] - reach; z < b[3] + reach; z += s) for (var x = b[0] - reach; x < b[2] + reach; x += s) {
       var px = x + r() * s, pz = z + r() * s, roll = r(), d = gridAt(o, px, pz);
-      if (d < -30 || d > reach) continue;
+      if (d < (woods ? BELT : -30) || d > reach) continue;
       if (d < 40) { if (inPoly(G.boundary, px, pz)) continue; d = edgeOff(G.boundary, px, pz); if (d < 5) continue; }
-      var clump = noise[(Math.floor(pz / 26 + 6400) % 64) * 64 + Math.floor(px / 26 + 6400) % 64], thick = look.belt * 0.62 * (1 - smooth(30, 190, d)) + 0.05;
+      var clump = noise[(Math.floor(pz / 26 + 6400) % 64) * 64 + Math.floor(px / 26 + 6400) % 64], thick = woods ? 0.62 * smooth(12, 90, gridAt(woods, px, pz)) + 0.03 : look.belt * 0.62 * (1 - smooth(30, 190, d)) + 0.05;
       if (wide) thick = Math.max(thick, look.belt * (look.land.town ? 0.13 : 0.2) * smooth(0.5, 0.72, clump) * (1 - 0.6 * smooth(200, reach, d)));
       if (roll > thick) continue;
       if (px > maps.x0 && px < x1 && pz > maps.z0 && pz < z1) {
         var i = Math.round((px - maps.x0) / maps.step), j = Math.round((pz - maps.z0) / maps.step);
         if (maps.m1[(j * maps.nx + i) * 4 + 3] > 108) continue;   // in the water, or right at its edge
+        if (woods && (maps.m2[(j * maps.nx + i) * 4 + 1] > 112 || maps.m1[(j * maps.nx + i) * 4 + 2] > 112)) continue;   // on a road or a beach
       } else if (maps.yAt(px, pz) < wet) continue;
       put(px, pz);
+      if (woods) { var like = real[Math.floor(r() * real.length)], last = out[out.length - 1]; last.h = like.h * lerp(0.9, 1.1, r()); last.r = like.r; last.kind = like.kind; }
     }
     return out;
   }
@@ -654,10 +697,16 @@
   function worldOf(course, G) {
     var look = COUNTRY[course.id] || { haze: 0.00016, see: 30000, cloud: 0.42, belt: 1, land: {} }, e = G.elev, sky = course.sky || null, lo = Infinity, i;
     for (i = 0; i < e.h.length; i++) if (e.h[i] < lo) lo = e.h[i];
-    var maps = groundMaps({ box: [G.bb[0] - 60, G.bb[1] - 60, G.bb[2] + 60, G.bb[3] + 60], elev: e, base: lo / 3, greens: G.greens, fairways: G.fairways, tees: G.tees, bunkers: G.bunkers, ponds: G.ponds,
-      ranges: G.ranges, paths: G.pathStrips, lake: G.lake, boundary: G.boundary, lakeY: e.lake == null ? null : e.lake / 3, beach: look.beach }, 1);
+    // the box is the course's and its beach's; a course bigger than a phone would want at a yard a spot is drawn at 1.5
+    var box = [G.bb[0] - 60, G.bb[1] - 60, G.bb[2] + 60, G.bb[3] + 60], real = beltOf(G);
+    (G.beach || []).forEach(function (p) { box[0] = Math.min(box[0], p[0] - 60); box[2] = Math.max(box[2], p[0] + 60); });
+    var maps = groundMaps({ box: box, elev: e, base: lo / 3, greens: G.greens, fairways: G.fairways, tees: G.tees, bunkers: G.bunkers, ponds: G.ponds,
+      ranges: G.ranges, paths: G.pathStrips, roads: G.roadStrips, lake: G.lake, boundary: G.boundary, trees: G.trees, lakeY: e.lake == null ? null : e.lake / 3, beach: look.beach || !!G.beach }, (box[2] - box[0]) * (box[3] - box[1]) > 3e6 ? 1.5 : 1);
     if (sky && sky.wide) maps.wide = wideOf(sky, maps.base, maps.lakeY);
-    return { key: course.id, maps: maps, kind: G.treeKind || 'cypress', trees: G.trees, more: treesBeyond(G, maps, look), sky: sky, land: look.land, pines: !!look.pines, haze: look.haze, see: look.see, cloud: look.cloud };
+    // (they're kept to the nearest yard, which can put one on a bank in the water)
+    real = real.filter(function (t) { var a = Math.round((t.x - maps.x0) / maps.step), b = Math.round((t.z - maps.z0) / maps.step); return a < 0 || b < 0 || a >= maps.nx || b >= maps.nz || maps.m1[(b * maps.nx + a) * 4 + 3] <= 116; });
+    return { key: course.id, maps: maps, kind: G.treeKind || 'cypress', trees: G.trees, more: real.concat(treesBeyond(G, maps, look, real)), sky: sky, land: look.land, pines: !!look.pines, roads: !!(G.roadStrips && G.roadStrips.length),
+      haze: look.haze, see: look.see, cloud: look.cloud };
   }
   // make(course, G, boxes) → a promise of worldOf(course, G) with `boxes` among its tee boxes (the ones
   // the map lacks: GolfGame.madeBoxes), and with the pictures it's drawn with painted:
@@ -665,9 +714,9 @@
   // no worker to be had, they're done here.)
   function make(course, G, boxes) {
     var sky = course.sky || null, ground = {};
-    ['bb', 'elev', 'greens', 'fairways', 'tees', 'bunkers', 'ponds', 'ranges', 'pathStrips', 'lake', 'boundary', 'trees', 'treeKind'].forEach(function (k) { ground[k] = G[k]; });
+    ['bb', 'elev', 'greens', 'fairways', 'tees', 'bunkers', 'ponds', 'ranges', 'pathStrips', 'roadStrips', 'lake', 'beach', 'boundary', 'trees', 'treeKind', 'treeKinds', 'belt'].forEach(function (k) { ground[k] = G[k]; });
     ground.tees = G.tees.concat(boxes || []);
-    return aside({ course: { id: course.id, sky: sky && sky.wide ? { wide: sky.wide } : null }, ground: ground }, [G.treeKind || 'cypress'], function () { return worldOf(course, ground); })
+    return aside({ course: { id: course.id, sky: sky && sky.wide ? { wide: sky.wide } : null }, ground: ground }, G.treeKinds || [G.treeKind || 'cypress'], function () { return worldOf(course, ground); })
       .then(function (W) { W.sky = sky; return W; });
   }
   // The same for a made-up hole (madeHole, below).
@@ -711,7 +760,7 @@
   }
   // What a hole needs drawn round it: its sun, the ground its shadows are drawn close up on, the
   // way it plays at the green, its stakes, plates and tee markers.
-  var TEE_C = { black: [0.02, 0.02, 0.022], blue: [0.02, 0.07, 0.42], white: [0.86, 0.86, 0.84], red: [0.56, 0.03, 0.025], gold: [0.68, 0.42, 0.04], green: [0.02, 0.22, 0.06] };
+  var TEE_C = { black: [0.02, 0.02, 0.022], blue: [0.02, 0.07, 0.42], white: [0.86, 0.86, 0.84], red: [0.56, 0.03, 0.025], gold: [0.68, 0.42, 0.04], green: [0.02, 0.22, 0.06], silver: [0.36, 0.38, 0.41], yellow: [0.80, 0.62, 0.03] };
   function holeOf(H, course, maps) {
     var G = H.ground, a = H.start, g = H.green, hd = Math.atan2(g.x - a.x, g.z - a.z), first = H.at(Math.min(H.L * 0.5, 200)), hd1 = Math.atan2(first.x - a.x, first.z - a.z), wide = 0, u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity, c = Math.cos(hd), s = Math.sin(hd);
     H.path.forEach(function (q) { var x = q.x - a.x, z = q.z - a.z, u = x * c - z * s, v = x * s + z * c; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); });
@@ -1224,16 +1273,19 @@ float metres(float b) { return uPerch.z * exp(b * uPerch.w); }
   var VS_HILLS = `
 out vec3 vW, vN;
 out float vHigh;
+out vec2 vFar;             // how far off it is (ln of it over the nearest land's), and 1 down at the sea
 void main() {
   int i = (int(uRing.w) + gl_InstanceID + (gl_VertexID & 1)) % 1440, j = gl_VertexID >> 1;
   float top = texelFetch(uTop, ivec2(i, 0), 0).r, el = min(uRing.x + float(j) * uRing.y, top), az = float(i) / 1440.0;
   vec3 L = texelFetch(uLand, ivec2(i, min(j, int(ceil((top - uRing.x) / uRing.y)))), 0).rgb;
   float m = metres(L.b), up = m * tan(radians(el)), a = az * 6.2831853;
-  // the tops of its trees and houses, which are real ground's to the heights
-  float tops = (textureLod(uNoise, vec2(az * 190.0, el * 1.7), 0.0).b - 0.5) * 9.0 + (textureLod(uNoise, vec2(az * 610.0, el * 2.3 + 0.4), 0.0).a - 0.5) * 9.0;
+  // the tops of its trees and houses, which are real ground's to the heights: less of them nearer,
+  // where the directions drawn are only a few yards apart
+  float tops = ((textureLod(uNoise, vec2(az * 190.0, el * 1.7), 0.0).b - 0.5) * 9.0 + (textureLod(uNoise, vec2(az * 610.0, el * 2.3 + 0.4), 0.0).a - 0.5) * 9.0) * clamp(m / 3500.0, 0.3, 1.0);
   vec2 nm = (L.rg * 255.0 - 128.0) / 127.0;
   vN = vec3(nm.x, sqrt(max(0.04, 1.0 - dot(nm, nm))), nm.y);
   vHigh = uPerch.y + up + m * m / 14866000.0;
+  vFar = vec2(L.b * uPerch.w, 1.0 - smoothstep(1.0, 3.0, vHigh));
   vW = vec3(sin(a) * m, up + tops * smoothstep(uLandC.x + 100.0, uLandC.x - 200.0, vHigh) * smoothstep(3.0, 12.0, up + uPerch.x * 0.9144) , cos(a) * m) / 0.9144;
   vW.y += uPerch.x - 1.0 - (j == 0 ? 60.0 : 0.0);
   gl_Position = project(vW);
@@ -1242,9 +1294,14 @@ void main() {
   var FS_HILLS = `
 in vec3 vW, vN;
 in float vHigh;
-uniform float uLake;       // a lake's surface (yds over the base): the land down at it is water
+in vec2 vFar;
+uniform vec4 uPerch;
+uniform float uLake;       // a lake's surface (yds over the base)
 out vec4 oCol;
 void main() {
+  // the sea by the course is drawn with the ground: a slope strung from a near hill's top to the sea far
+  // behind it isn't there
+  if (uLake - uPerch.x + uPerch.y / 0.9144 < 2.5 && uLake > -90.0 && vFar.y > 0.002 && log(length(vW.xz) * 0.9144 / uPerch.z) - vFar.x > 0.03) discard;
   vec3 N = normalize(vN);
   float px = max(length(dFdx(vW.xz)), length(dFdy(vW.xz)));
   vec3 col = country(vW.xz, vHigh, px, N), c = col * (uSunC * max(dot(N, uSun), 0.0) * shaded(vW.xz) + uSkyC * (0.55 + 0.45 * N.y));
@@ -1337,6 +1394,7 @@ uniform sampler2D uM1, uM2, uN, uTurf, uRough, uSand, uUnder, uRefl, uWideN;
 uniform vec4 uPin;     // the pin (x, z), whether to draw its hole, and the time
 uniform vec4 uLine;    // the way the hole plays there (x, z), pine country (0-1), and whether there's a mirror picture
 uniform vec2 uSize;
+uniform float uRoads;  // whether the paths past the fence are roads (0-1)
 out vec4 oCol;
 float band(float v) { float f = abs(fract(v) - 0.5) * 2.0; return smoothstep(0.42, 0.58, f) * 2.0 - 1.0; }
 // what a ray off the water meets: the sky, or the hills on the skyline
@@ -1423,6 +1481,12 @@ void main() {
   float onGreen = smoothstep(-gw, gw, ge);
   col = mix(col, green, onGreen);
   float mownArea = max(max(smoothstep(-fw, fw, fd), smoothstep(-tw, tw, te)), smoothstep(-2.3 - gw, -2.3 + gw, ge));
+  // a marsh's reeds: tawny over green, in thick clumps
+  float reed = smoothstep(0.70, 0.79, b.z + wob * 0.12) * (1.0 - smoothstep(-4.6, -4.0, a.r));
+  if (reed > 0.0) {
+    vec3 reeds = mix(vec3(0.066, 0.084, 0.026), vec3(0.176, 0.146, 0.066), smoothstep(0.28, 0.72, n1.g * 0.45 + n2.r * 0.55)) * (0.46 + 1.0 * clump) * mix(vec3(1.0), tr, 0.95);
+    col = mix(col, reeds, reed); mownArea = max(mownArea, reed);
+  }
 
   // under the trees and out past the boundary: needles, bark and bare earth
   float under = texture(uUnder, uv).r;
@@ -1445,6 +1509,7 @@ void main() {
   // cart paths
   float pe = b.y - 0.15 + (n3.b - 0.5) * 0.10, pw = max(fwidth(pe) * 0.7, 0.03), onPath = smoothstep(-pw, pw, pe) * (1.0 - onGreen);
   vec3 path = vec3(0.245, 0.235, 0.215) * (0.78 + 0.36 * n2.r) * (0.93 + 0.14 * texture(uSand, p / 0.9).r);
+  path = mix(path, vec3(0.098, 0.100, 0.106) * (0.82 + 0.34 * n2.r), uRoads * (1.0 - smoothstep(-0.4, 0.4, b.w)));
   col = mix(col, path, onPath);
 
   // sand: the face under the lip, the lip's own shadow, and the rake's lines
@@ -1509,6 +1574,7 @@ void main() {
   w += vec3(0.86, 0.0, 0.5) * sway * aT.w * q.y + vec3(0.0, aT.w * q.y, 0.0);
   vec4 n0 = textureLod(uNoise, p * 0.0071, 0.0), n1 = textureLod(uNoise, p * 0.031 + 0.31, 0.0), n2 = textureLod(uNoise, p * 0.137, 0.0), n3 = textureLod(uNoise, vec2(p.x * 0.83 - p.y * 0.56, p.x * 0.56 + p.y * 0.83) * 0.089 + 0.17, 0.0);
   vC = roughOf(n0, n1, n2, n3) * (0.86 + 0.34 * r2);
+  if (aT.w > 0.2) vC = mix(vec3(0.080, 0.092, 0.030), vec3(0.200, 0.166, 0.076), r2 * 0.6 + n2.r * 0.4) * (0.7 + 0.6 * n2.b);   // reeds
   vec2 nm = (texture(uN, (p - uMap.xy) * uMap.zw).rg * 255.0 - 128.0) / 127.0;
   vec3 N = vec3(nm.x, sqrt(max(0.05, 1.0 - dot(nm, nm))), nm.y);
   vL = vec3(max(dot(N, uSun), 0.0) * sunlit(aT.xyz) * passing(p), 0.55 + 0.45 * N.y, q.y);
@@ -1902,7 +1968,8 @@ void main() {
   // Puts a course (or the replay's hole) on the graphics card, in place of the last one.
   //   W: { key, maps (groundMaps), kind (its trees), trees [{ x, z, h, r, tone }], more (trees beyond
   //   the boundary, only for looks), sky (its pictures read by skyLand first), land { woods, snow,
-  //   town, dry }, pines (pine country: needles on the ground, clear blue water), haze, see, cloud }
+  //   town, dry }, pines (pine country: needles on the ground, clear blue water), roads (the paths
+  //   past the fence are roads), haze, see, cloud }
   Scene.prototype.world = function (W) {
     if (this.W && this.W.key === W.key) return;
     var gl = this.gl, g = W.maps, me = this;
@@ -1934,7 +2001,8 @@ void main() {
     this.shadeKey = this.tuftKey = null;
   };
   // Long grass standing in the rough close to the camera, on a grid of its own, so each tuft stands where
-  // it stood last time: shorter in the first cut and under the trees, thinning out to nothing at 15 yds.
+  // it stood last time: shorter in the first cut and under the trees, reeds in a marsh, thinning out to
+  // nothing at 15 yds.
   // Sends them and returns how many.
   Scene.prototype.tufts = function (cam, fine) {
     var g = this.W.maps, S = 0.15, far = 15, key = [cam.x.toFixed(2), cam.z.toFixed(2), cam.yaw.toFixed(3), cam.w, cam.h, fine].join(), gl = this.gl;
@@ -1950,13 +2018,13 @@ void main() {
       if (f < 0.8 || f > far || Math.abs(dx * cam.cy - dz * cam.sy) > f * tx + 0.35 || (h >>> 16 & 255) / 255 > (far - f) / (far * 0.6) * fine) continue;
       var a = Math.round((x - g.x0) / g.step), b = Math.round((z - g.z0) / g.step);
       if (a < 0 || b < 0 || a >= g.nx || b >= g.nz) continue;
-      var q = (b * g.nx + a) * 4, first = 112 < g.m1[q] ? 1 : g.m1[q] > 80 ? 0.55 : 0;   // (125 is about 0.2 yds outside an edge)
+      var q = (b * g.nx + a) * 4, first = 112 < g.m1[q] ? 1 : g.m1[q] > 80 ? 0.55 : 0, reed = g.m2[q + 2] > 200 && g.m1[q] < 60;   // (125 is about 0.2 yds outside an edge)
       if (g.m1[q] > 124 || g.m1[q + 1] > 92 || g.m1[q + 2] > 122 || g.m1[q + 3] > 120 || g.m2[q] > 123 || g.m2[q + 1] > 124) continue;
       var dark = u.px[clamp(Math.round((z - g.z0) / 2), 0, u.nz - 1) * u.nx + clamp(Math.round((x - g.x0) / 2), 0, u.nx - 1)] / 255;
       if (dark > 0.35 && (h >>> 24 & 255) / 255 < dark) continue;
       if (n >= 9000) break;
       d[n * 4] = x; d[n * 4 + 1] = g.yAt(x, z) - 0.012; d[n * 4 + 2] = z;
-      d[n * 4 + 3] = lerp(0.075, 0.135, (h >>> 20 & 255) / 255) * (1 - 0.45 * first) * (1 - 0.45 * dark) * clamp((far - f) / (far * 0.4), 0.35, 1);
+      d[n * 4 + 3] = reed ? lerp(0.42, 0.95, (h >>> 20 & 255) / 255) * clamp((far - f) / (far * 0.4), 0.55, 1) : lerp(0.075, 0.135, (h >>> 20 & 255) / 255) * (1 - 0.45 * first) * (1 - 0.45 * dark) * clamp((far - f) / (far * 0.4), 0.35, 1);
       n++;
     }
     if (n) { gl.bindBuffer(gl.ARRAY_BUFFER, this.tuftBuf); gl.bufferData(gl.ARRAY_BUFFER, d.subarray(0, n * 4), gl.DYNAMIC_DRAW); }
@@ -1973,8 +2041,8 @@ void main() {
     if (U[1] < 0) U = [-U[0], -U[1], -U[2]];
     var w = (g.nx - 1) * g.step, h = (g.nz - 1) * g.step, mid = (g.lo + g.hi) / 2, sx = sun[0] / sun[1], sz = sun[2] / sun[1];
     // each picture's middle, on the level the shadows are slid along the sun's rays to
-    var near = { x: area.x - sx * area.y, z: area.z - sz * area.y, h: area.heading, W: area.wide, L: area.long, n: 2048 };
-    var far = { x: g.x0 + w / 2 - sx * mid, z: g.z0 + h / 2 - sz * mid, h: 0, W: w + 80, L: h + 80, n: 1024 };
+    var near = { x: area.x - sx * area.y, z: area.z - sz * area.y, h: area.heading, W: area.wide, L: area.long, n: 1024, m: 4096 };   // (a hole's a few times longer than it's wide)
+    var far = { x: g.x0 + w / 2 - sx * mid, z: g.z0 + h / 2 - sz * mid, h: 0, W: w + 80, L: h + 80, n: 1024, m: 1024 };
     var list = without ? this.list.filter(function (t) { return !without.of(t); }) : this.list;
     this.shA = this.shadeOne(this.shA, near, sun, R, U, 0.7, list);
     this.shB = this.shadeOne(this.shB, far, sun, R, U, 0.22, list);
@@ -1984,7 +2052,7 @@ void main() {
     if (!S.t) {
       S.t = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, S.t);
-      gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(o.n)) + 1, gl.R8, o.n, o.n);
+      gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(o.n, o.m))) + 1, gl.R8, o.n, o.m);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -1996,7 +2064,7 @@ void main() {
     }
     S.m = [c, s, 0, 0]; S.o = [o.x, o.z, 1 / o.W, 1 / o.L];
     gl.bindFramebuffer(gl.FRAMEBUFFER, S.f);
-    gl.viewport(0, 0, o.n, o.n);
+    gl.viewport(0, 0, o.n, o.m);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     P.use();
@@ -2218,7 +2286,7 @@ void main() {
     gl.uniform4fv(P.u('uShAm'), this.shA.m); gl.uniform4fv(P.u('uShAo'), this.shA.o); gl.uniform4fv(P.u('uShBm'), this.shB.m); gl.uniform4fv(P.u('uShBo'), this.shB.o);
     gl.uniform4f(P.u('uPin'), o.pin ? o.pin.x : 0, o.pin ? o.pin.z : 0, o.pin && o.hole ? 1 : 0, t);
     gl.uniform4f(P.u('uLine'), o.line ? o.line[0] : 0, o.line ? o.line[1] : 1, W.pines ? 1 : 0, mirror ? 1 : 0);
-    gl.uniform2f(P.u('uSize'), w, h);
+    gl.uniform2f(P.u('uSize'), w, h); gl.uniform1f(P.u('uRoads'), W.roads ? 1 : 0);
     gl.bindVertexArray(this.tile);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.tiles);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(tiles), gl.DYNAMIC_DRAW);

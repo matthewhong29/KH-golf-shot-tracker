@@ -78,7 +78,7 @@ CO.list.forEach((c) => {
   W.sun = SC.sunFor(0, 1);
   const holes = [];
   course.holes.forEach((h) => course.tees.forEach((t) => holes.push(GM.buildHole(course, h.n, t.id))));
-  eq(boxes.length, { 'harding-park': 4, 'edgewood-tahoe': 19 }[c.id], `${c.name}: tee boxes made where the map has none`);
+  eq(boxes.length, { 'harding-park': 4, 'edgewood-tahoe': 19, 'sharp-park': 19, 'lincoln-park': 2, 'poplar-creek': 0, 'crystal-springs': 0 }[c.id], `${c.name}: tee boxes made where the map has none`);
   all(holes, (H) => mowBox(G.tees, H.start.x, H.start.z), `${c.name}: every tee shot is hit from a tee box`);
   all(holes.filter((H) => H.tee === course.tees[0].id), (H) => {
     const p = H.green.poly, ys = [];
@@ -86,8 +86,10 @@ CO.list.forEach((c) => {
     return ys.length > 20 && Math.max(...ys) - Math.min(...ys) < 0.12;
   }, `${c.name}: every green is level`);
   ok(Array.from(W.maps.h).every(Number.isFinite), `${c.name}: ${W.maps.nx * W.maps.nz} heights, every one a number`);
-  const mat = (x, z) => { const i = (Math.round(z - W.maps.z0) * W.maps.nx + Math.round(x - W.maps.x0)) * 4; return [0, 1, 2, 3].map((k) => W.maps.m1[i + k]); };
-  all(W.more, (t) => { const m = t.x > W.maps.x0 && t.x < W.maps.x0 + W.maps.nx - 1 && t.z > W.maps.z0 && t.z < W.maps.z0 + W.maps.nz - 1 ? mat(t.x, t.z)[3] : 0; return !GM.inPoly(G.boundary, t.x, t.z) && m <= 118 && t.h > 3 && t.r > 0.5; },
+  const M = W.maps, wet = (x, z) => { const i = Math.round((x - M.x0) / M.step), j = Math.round((z - M.z0) / M.step); return i < 0 || j < 0 || i >= M.nx || j >= M.nz ? 0 : M.m1[(j * M.nx + i) * 4 + 3]; };
+  // (a real one by the fence is kept to the nearest yard, so it can come out just inside)
+  const onFence = (t) => G.boundary.some((a, i) => { const b = G.boundary[(i + 1) % G.boundary.length], ex = b[0] - a[0], ez = b[1] - a[1], u = Math.max(0, Math.min(1, ((t.x - a[0]) * ex + (t.z - a[1]) * ez) / (ex * ex + ez * ez))); return Math.hypot(t.x - a[0] - ex * u, t.z - a[1] - ez * u) < 1; });
+  all(W.more, (t) => (!GM.inPoly(G.boundary, t.x, t.z) || (c.surveyed && onFence(t))) && wet(t.x, t.z) <= 118 && t.h > (c.surveyed ? 2.5 : 3) && t.r > 0.5,
     `${c.name}: ${W.more.length} more trees for looks, none of them on the course or in the water`);
 
   // the view he aims from, off every tee and from out on every hole
@@ -285,18 +287,34 @@ section('3D: the land round each course');
       // the ground beyond the course joins the course's own at its edge
       for (let z = m.z0 + 40; z < m.z0 + m.nz - 40; z += 60) edge.push(Math.abs(m.yAt(m.x0 - 0.5, z) - m.yAt(m.x0 + 0.5, z)));
       ok(m.wide && Math.max(...edge) < 0.6 && Number.isFinite(m.yAt(m.x0 - 900, m.z0)), `${c.name}: and joins the course’s own (at most ${Math.max(...edge).toFixed(2)} yds of a step)`);
+      if (!G.beach) return;
+      // a beach is sand from its back to the water, however wide it is
+      let dry = 0, sand = 0;
+      for (let j = 0; j < m.nz; j += 4) for (let i = 0; i < m.nx; i += 4) {
+        const k = (j * m.nx + i) * 4;
+        if (m.m1[k + 3] < 128 && GM.inPoly(G.lake, m.x0 + i * m.step, m.z0 + j * m.step)) { dry++; if (m.m1[k + 2] >= 128) sand++; }
+      }
+      ok(dry > 4000 && sand === dry, `${c.name}: its beach is sand all the way down to the water`);
+      // the headland south of it stands in the ground round the course: beyond that it's open sea
+      const out = Array.from(SC.skyTop(s).slice(222 * 4, 300 * 4 + 1));
+      ok(Math.max(...out) < -0.2 && Math.min(...out) > -0.25, `${c.name}: and out to sea the skyline is the horizon, with no hill drawn twice`);
     });
     // the worker that gets a course ready sends back the same world
     const was = global.self;
     let sent = null;
     global.self = { postMessage: (out, list2) => { sent = { out, list2 }; } };
     try {
-      const c = CO.get('harding-park'), G = GM.buildHole(c, 1, 'white').ground, ground = {};
-      ['bb', 'elev', 'greens', 'fairways', 'tees', 'bunkers', 'ponds', 'ranges', 'pathStrips', 'lake', 'boundary', 'trees', 'treeKind'].forEach((k) => { ground[k] = G[k]; });
-      ok(!/function/.test(JSON.stringify(Object.values(ground).map((v) => typeof v))), 'what the worker is sent is plain data');
-      SC.work({ data: { course: { id: c.id, sky: { wide: c.sky.wide } }, ground, paints: ['noise'] } });
-      const W = SC.worldOf(c, G), a = sent.out.W.maps, b = W.maps;
-      ok(!a.yAt && sent.out.W.sky === null && Buffer.from(a.h.buffer).equals(Buffer.from(b.h.buffer)) && Buffer.from(a.m1.buffer).equals(Buffer.from(b.m1.buffer)) && sent.out.W.more.length === W.more.length && sent.out.paints.noise && sent.list2.every((x) => x instanceof ArrayBuffer), 'the worker’s world is the one made here, its big parts handed over, not copied');
+      // (what SC.make sends: Sharp Park has every kind of ground there is)
+      const keys = (/\[('bb', [^\]]*)\]\.forEach\(function \(k\) \{ ground\[k\] = G\[k\]; \}\)/.exec(fs.readFileSync(path.join(__dirname, '..', 'js', 'scene.js'), 'utf8')) || ['', ''])[1].split(', ').map((k) => k.slice(1, -1));
+      ok(['bb', 'elev', 'greens', 'fairways', 'tees', 'bunkers', 'ponds', 'ranges', 'pathStrips', 'roadStrips', 'lake', 'beach', 'boundary', 'trees', 'treeKind', 'treeKinds', 'belt'].every((k) => keys.includes(k)), 'the worker is sent all of a course’s ground');
+      ['harding-park', 'sharp-park'].forEach((id) => {
+        const c = CO.get(id), G = GM.buildHole(c, 1, 'white').ground, ground = {};
+        keys.forEach((k) => { ground[k] = G[k]; });
+        ok(!/function/.test(JSON.stringify(Object.values(ground).map((v) => typeof v))), `${c.name}: what the worker is sent is plain data`);
+        SC.work({ data: { course: { id: c.id, sky: { wide: c.sky.wide } }, ground, paints: ['noise'] } });
+        const W = SC.worldOf(c, G), a = sent.out.W.maps, b = W.maps, same = (k) => Buffer.from(a[k].buffer).equals(Buffer.from(b[k].buffer));
+        ok(!a.yAt && sent.out.W.sky === null && ['h', 'm1', 'm2'].every(same) && sent.out.W.more.length === W.more.length && sent.out.paints.noise && sent.list2.every((x) => x instanceof ArrayBuffer), `${c.name}: the worker’s world is the one made here, its big parts handed over, not copied`);
+      });
     } finally { if (was === undefined) delete global.self; else global.self = was; }
   }));
 }

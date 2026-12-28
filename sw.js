@@ -19,27 +19,27 @@
    (reads use caches.match with its name, which never creates it): an old worker still answering
    during an update writes only to the shared caches, so it can't bring back one that's dropped. */
 'use strict';
-const VERSION = '993636e1';
+const VERSION = '3999a98e';
 const SHELL = [
   'index.html',
   'js/core.js?v=f4136e73',
   'js/tips.js?v=cebc9e18',
   'js/plan.js?v=98d37335',
-  'js/home.js?v=a1a9f03b',
+  'js/home.js?v=35b57ec3',
   'js/short.js?v=da233d9f',
   'js/week.js?v=b397fc22',
   'js/drillart.js?v=3969f498',
   'js/review.js?v=c7bf5c85',
-  'js/flight.js?v=ed522155',
-  'js/courses.js?v=e021f882',
-  'js/game.js?v=c8066151',
+  'js/flight.js?v=66555169',
+  'js/courses.js?v=cb137a06',
+  'js/game.js?v=ba09ec11',
   'js/book.js?v=3ab53c03',
   'js/goals.js?v=86753b2c',
   'js/year.js?v=d0a469e9',
   'js/wind.js?v=417ae426',
   'js/shape.js?v=ef3898dd',
-  'js/app.js?v=2f8f688e',
-  'js/scene.js?v=8a89c9b9',
+  'js/app.js?v=c07977d2',
+  'js/scene.js?v=61f87bdd',
   'js/club.js?v=8e4a6c81',
   'js/photo-net.js?v=9256c559',
   'js/photo.js?v=6b930b33',

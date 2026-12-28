@@ -132,7 +132,7 @@ async function hole(name, o) {
 const CHECKS = {
   phone: () => hole('phone', { player: 'dad', course: 'harding-park', hole: 1, width: 390, height: 844, wants: (i) => i.w === 390 && i.h > 540 && i.pad && i.pad[1] > i.stage[1] && i.pad[1] + i.pad[3] <= i.stage[1] + i.h + 2 }),
   sideways: () => hole('sideways', { player: 'brother', course: 'edgewood-tahoe', hole: 4, width: 844, height: 390, wants: (i) => /\bside\b/.test(i.cls) && i.pad && i.pad[0] >= i.stage[0] + i.w - 2 && i.h < 390 }),
-  computer: () => hole('computer', { player: 'matthew', course: 'harding-park', hole: 9, width: 1280, height: 900, wants: (i) => i.w > 600 && i.h > 400 }),
+  computer: () => hole('computer', { player: 'matthew', course: 'sharp-park', hole: 17, width: 1280, height: 900, wants: (i) => i.w > 600 && i.h > 400 }),
   // Real balls on the big screen, off a pretend launch monitor on a shared window. (scripts/live-check.js
   // checks the rest of it, with the simple drawing.)
   real: async () => {
