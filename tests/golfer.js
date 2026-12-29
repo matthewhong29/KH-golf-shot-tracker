@@ -40,7 +40,10 @@
     sway: -1.6, hipTop: -0.6, hipHit: 4.2, hipEnd: 6.2, headTop: -1, headHit: -0.8, headEnd: 6,
     // the head's height, the hips toward the ball, and how much his back straightens, degrees
     dipTop: 0, liftHit: 0, thrustHit: 0, rise: 0, riseTop: 0,
-    tilt: 34, stance: 0.105, pelvisTop: 45, pelvisHit: 38, chestTop: 90, chestHit: 22, top: 142, fidget: 0
+    tilt: 34, stance: 0.105, pelvisTop: 45, pelvisHit: 38, chestTop: 90, chestHit: 22, top: 142, fidget: 0,
+    // the club: how far outside its usual way the head goes back, and how far over (+) or under (−) that it comes down,
+    // inches; and how long it is, as a part of his height
+    out: 0, over: 0, long: 0.5
   };
   // The golfer. o: any of the numbers above. → { pose(t), start, top, hit, end, dur, h }
   function make(o) {
@@ -87,7 +90,9 @@
       // hands, arms and club
       var a = hands(t), G = add(M, mul(AT(a), H)), arm = 0.33 * H;
       [shL, shR].forEach(function (s) { var v = sub(G, s), l = len(v); if (l > arm * 0.998) G = add(s, mul(v, arm * 0.998 / l)); });
-      var cd = unit(CLUB(a)), wrL = add(G, mul(cd, -0.012 * H)), wrR = add(G, mul(cd, 0.032 * H));
+      var cd = unit(CLUB(a)), k = Math.max(0, Math.min(1, a / g.top)), wide = t > t0 && t < tH ? (g.out + (t > tT ? g.over : 0)) * IN * Math.pow(Math.sin(Math.PI * k), 0.7) : 0;
+      if (wide) cd = unit(add(mul(cd, g.long * H), [0, 0.5 * wide, 0.866 * wide])); // (square to the line up his shaft: up and out, or down and in)
+      var wrL = add(G, mul(cd, -0.012 * H)), wrR = add(G, mul(cd, 0.032 * H));
       var elL = bend(shL, wrL, 0.186 * H, 0.146 * H, [0.6, -0.5, 0.3]), elR = bend(shR, wrR, 0.186 * H, 0.146 * H, [-0.5, -0.8, -0.15]);
       // legs: feet stay put but for the back heel at the end
       var up = heel(t), st = g.stance * H, anL = [st, 0.043 * H, 0], anR = [-st + 0.05 * H * up, (0.043 + 0.075 * up) * H, 0.035 * H * up];
@@ -99,7 +104,7 @@
       var p = { head: Hd, neck: M, pelvis: P, face: fd, crown: top, side: side,
         nose: at(0.062, 0, -0.008), eyeL: at(0.047, 0.018, 0.012), eyeR: at(0.047, -0.018, 0.012), earL: at(-0.004, 0.043, 0), earR: at(-0.004, -0.043, 0), mouthL: at(0.047, 0.013, -0.031), mouthR: at(0.047, -0.013, -0.031),
         shL: shL, shR: shR, elL: elL, elR: elR, wrL: wrL, wrR: wrR, haL: add(wrL, mul(cd, 0.045 * H)), haR: add(wrR, mul(cd, 0.045 * H)),
-        hipL: hipL, hipR: hipR, knL: knL, knR: knR, anL: anL, anR: anR, heL: heL, heR: heR, toL: toL, toR: toR, grip: add(G, mul(cd, -0.06 * H)), clubEnd: add(G, mul(cd, 0.5 * H)) };
+        hipL: hipL, hipR: hipR, knL: knL, knR: knR, anL: anL, anR: anR, heL: heL, heR: heR, toL: toL, toR: toR, grip: add(G, mul(cd, -0.06 * H)), clubEnd: add(G, mul(cd, g.long * H)) };
       if (g.left) { // a left-hander is his mirror picture, his own left and right swapped
         var q = {}; Object.keys(p).forEach(function (k) { var j = /[LR]$/.test(k) && k.length < 7 ? k.slice(0, -1) + (k.slice(-1) === 'L' ? 'R' : 'L') : k; q[j] = [-p[k][0], p[k][1], p[k][2]]; });
         p = q;
@@ -161,7 +166,8 @@
       cap(p[k[0]], p[k[1]], 0.052, pants, 0.036); cap(p[k[1]], p[k[2]], 0.036, pants, 0.026); cap(add(p[k[3]], [0, 0.006 * H, 0]), add(p[k[4]], [0, 0.004 * H, 0]), 0.024, shoe, 0.02);
     });
     // the club
-    cap(p.grip, mix(p.grip, p.clubEnd, 0.24), 0.0075, [30, 30, 32]); cap(mix(p.grip, p.clubEnd, 0.22), p.clubEnd, 0.0045, [178, 182, 188]); cap(p.clubEnd, add(p.clubEnd, [0, 0, 0.03 * H]), 0.014, [120, 124, 130]);
+    var steel = (o && o.shaft) || [178, 182, 188], wood = o && o.wood, thin = (o && o.thin) || 1;
+    cap(p.grip, mix(p.grip, p.clubEnd, 0.24), 0.0075, [30, 30, 32]); cap(mix(p.grip, p.clubEnd, 0.22), p.clubEnd, 0.0045 * thin, steel); cap(p.clubEnd, add(p.clubEnd, [0, 0, (wood ? 0.035 : 0.03) * H]), wood ? 0.026 : 0.014, (o && o.club) || [120, 124, 130]);
     return L;
   }
   function noise(x, y) { var n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return n - Math.floor(n); }

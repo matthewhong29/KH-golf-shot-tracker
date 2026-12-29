@@ -19,7 +19,7 @@
    (reads use caches.match with its name, which never creates it): an old worker still answering
    during an update writes only to the shared caches, so it can't bring back one that's dropped. */
 'use strict';
-const VERSION = 'c7ab0077';
+const VERSION = '846bebe6';
 const SHELL = [
   'index.html',
   'js/core.js?v=262a5f23',
@@ -27,7 +27,7 @@ const SHELL = [
   'js/setup.js?v=0939ffbd',
   'js/tips.js?v=8c992dc2',
   'js/plan.js?v=98d37335',
-  'js/home.js?v=cafdb301',
+  'js/home.js?v=f2574fc6',
   'js/short.js?v=da233d9f',
   'js/week.js?v=aa4b84a9',
   'js/drillart.js?v=3969f498',
@@ -41,7 +41,7 @@ const SHELL = [
   'js/year.js?v=d0a469e9',
   'js/wind.js?v=417ae426',
   'js/shape.js?v=4a685ab7',
-  'js/app.js?v=75903c6d',
+  'js/app.js?v=b935ca33',
   'js/scene.js?v=61f87bdd',
   'js/club.js?v=8e4a6c81',
   'js/photo-net.js?v=9256c559',
@@ -52,7 +52,8 @@ const SHELL = [
   'js/list.js?v=bf84f1f6',
   'js/day.js?v=c6915286',
   'js/swing.js?v=1eafd34d',
-  'js/track.js?v=3c443213',
+  'js/track.js?v=cbfe1cef',
+  'js/shaft.js?v=74b0de4b',
   'js/tracker.js?v=90de2881'
 ];
 

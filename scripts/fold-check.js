@@ -56,6 +56,8 @@ PLAYERS.forEach((id) => {
       for (const [hash, v, most] of VIEWS) {
         await p.evaluate((h) => { location.hash = h; }, hash);
         await p.waitForTimeout(120); await view(p, hash, v);
+        // (Who's playing says so, a line or two longer, until the others' shots are in)
+        if (hash === 'game') await until(async () => !/once their shots are in/.test(await text(p, '#tgBox')));
         const L = await rows(p), tall = await p.evaluate(() => document.documentElement.scrollHeight), what = `${hash}${v ? ' ' + v : ''} @${width}`;
         ok(tall < most, `${what}: it’s ${tall} px, under ${most}`);
         ok(L.length > 0 || (id === 'matthew' && v === 'drills'), `${what}: it has parts that fold`);

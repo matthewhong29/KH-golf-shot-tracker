@@ -234,6 +234,10 @@ ok(/if \(typeof j\.content !== 'string' \|\| !j\.content \|\| j\.encoding === 'n
   ok(/var VERSION = '0\.10\.35'/.test(js) && +(/wasm: (\d+)/.exec(js) || [])[1] === read('vision_wasm_internal.wasm.gz').length && +(/model: (\d+)/.exec(js) || [])[1] === read('pose_landmarker_full.task').length, 'js/tracker.js asks for that version, and knows how big it is');
   ok(/lm = x; shut\(\); self\.postMessage\(\{ ready: true/.test(js) && ['fetch', 'XMLHttpRequest', 'WebSocket', 'WebTransport', 'EventSource', 'importScripts'].every((k) => js.slice(js.indexOf('var shut'), js.indexOf('self.onmessage')).includes(`'${k}'`)), 'its worker shuts every way out before it says it’s ready');
   eq((js.match(/fetch\(/g) || []).length, 1, 'and only ever fetches its own files');
+  // the club's worker has none of its own to fetch, so it shuts them all before it does anything (tests/shaft.test.js runs it)
+  const club = fs.readFileSync(path.join(root, 'js', 'shaft.js'), 'utf8'), outs = (s, a, b) => (s.slice(s.indexOf(a), s.indexOf(b, s.indexOf(a))).match(/'[A-Za-z]+'(?=, |\])/g) || []).sort();
+  ok(!/fetch\(|XMLHttpRequest\(|sendBeacon|https?:/.test(club) && club.indexOf("['fetch'") < club.indexOf('new OffscreenCanvas') && club.indexOf("['fetch'") > club.indexOf('function work(g)'), 'js/shaft.js, which finds his club in the pictures, fetches and sends nothing');
+  eq(outs(club, "['fetch'", '].forEach'), outs(js, "['fetch'", '].forEach'), 'and its worker shuts the same ways out');
   ok(mine.length > 20000 && !/fetch\(|XMLHttpRequest|sendBeacon|WebSocket|indexedDB|gh[A-Z]\w*\(|saveLocal|\blocal\./.test(mine), 'the page’s part of it sends nothing, and puts nothing with his shots, goals and rounds');
   ok(/getUserMedia\(\{ audio: false,/.test(mine) && (mine.match(/getUserMedia\(\{/g) || []).length === 1, 'it never asks for the microphone');
   ok(!/vendor\/mediapipe/.test(html) && /var BASE = 'vendor\/mediapipe\/'/.test(js) && !/BODY\.start/.test(app.replace(mine, '')), 'its 13 MB come only when he starts the camera');
@@ -261,7 +265,7 @@ ok(/localStorage\.setItem\(GH_TOKEN, token\); \} catch \(e\) \{ throw new Error\
   // js/app.js loads the big ones (part) from the tags index.html keeps for them
   const parts = Object.values(eval('({' + (/const PARTS = \{([\s\S]*?)\n {2}\};/.exec(app) || [])[1] + '})')).map((x) => x[0]), later = Array.from(html.matchAll(/<script type="later" data-src="js\/([\w-]+)\.js/g), (m) => m[1]);
   eq(Array.from(new Set([].concat(...parts))).sort(), later.slice().sort(), 'every part the page loads when it’s used has its tag, and every tag its part');
-  ok(later.length === 12 && later.every((f) => !tags.slice(0, tags.length - later.length).some((t) => t.startsWith('js/' + f + '.js'))) && parts.every((l) => l.every((f) => ({ photo: ['photo-net'], live: ['photo', 'live-net'], list: ['photo', 'live', 'files'] }[f] || []).every((n) => l.indexOf(n) >= 0 && l.indexOf(n) < l.indexOf(f)))), 'none of them is fetched as the page opens, and each comes after what it needs');
+  ok(later.length === 13 && later.every((f) => !tags.slice(0, tags.length - later.length).some((t) => t.startsWith('js/' + f + '.js'))) && parts.every((l) => l.every((f) => ({ photo: ['photo-net'], live: ['photo', 'live-net'], list: ['photo', 'live', 'files'] }[f] || []).every((n) => l.indexOf(n) >= 0 && l.indexOf(n) < l.indexOf(f)))), 'none of them is fetched as the page opens, and each comes after what it needs');
   ok(Array.from(html.matchAll(/data-sri="([^"]*)"/g)).length === later.length && /s\.integrity = tag\.dataset\.sri/.test(app), 'and each is checked against the page’s own copy before it runs');
   // a button's name written twice in one list: only the last would work
   ['actions', 'changes', 'inputs'].forEach((l) => {

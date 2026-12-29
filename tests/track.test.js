@@ -109,6 +109,8 @@ FAULTS.forEach(([what, o, view, want]) => { const { r } = swing(o, view); eq(r &
     ok(!/undefined|NaN|″|°/.test(K.speak(r)) && K.speak(r).length < 60, `out loud: ${K.speak(r)}`);
     ok(/[.]$/.test(K.tempoSay(r.m)), 'and its tempo, in a line');
   });
+  // the swing plane's comes from js/shaft.js, once it's found his club (tests/shaft.test.js has the rest of it)
+  { const r = swing({}, 'line').r; K.toFix(K.checks(Object.assign({}, r.m, { plane: { back: 1, down: 10, over: 9, n: 10 } }))).forEach((f) => seen.add(f.k)); eq(r.checks.some((c) => c.id === 'plane'), false, 'until then there’s nothing about the swing plane'); }
   eq(Object.keys(K.WHY).filter((k) => !seen.has(k)), [], 'every fault there’s advice for can come up');
   Object.keys(K.WHY).forEach((k) => {
     const w = K.WHY[k];
@@ -197,4 +199,14 @@ section('live swing tracker: pictures in between, and the camera’s clock');
   eq(K.clock(jit.map((n) => ({ now: n, cam: 5 }))), jit, 'standing still: the phone’s');
   eq(K.clock(jit.map((n, i) => ({ now: n, cam: i ? c[i] : undefined }))), jit, 'left out: the phone’s');
   eq(K.clock([0, 1, 2].map((n) => ({ now: n, cam: n * 2 }))), [0, 1, 2], 'running at another speed: the phone’s');
+}
+
+section('live swing tracker: which side the phone’s on');
+{
+  // which side the phone's on, by how far round from it he's standing
+  const seenAt = (view, turn, o) => { const g = man(o || {}), cam = (view === 'face' ? G.faceOn : G.downLine)({ turn, left: g.g.left }); return K.viewOf(film(g, cam, { to: 1 })); };
+  eq([-20, -10, 0, 10, 20].map((t) => seenAt('face', t)), Array(5).fill('face'), 'the phone up to 20 degrees off square to his chest: still face-on');
+  eq([-20, -10, 0, 10, 20].map((t) => seenAt('line', t)), Array(5).fill('line'), 'and up to 20 off his target line: still down the line');
+  eq([[-45, 'face'], [45, 'face'], [45, 'line']].map(([t, v]) => seenAt(v, t)), ['', '', ''], 'halfway round: neither, so his body isn’t measured');
+  eq([seenAt('face', 0, { left: true }), seenAt('line', 0, { left: true })], ['face', 'line'], 'a left-hander the same');
 }

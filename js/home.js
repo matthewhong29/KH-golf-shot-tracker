@@ -80,7 +80,7 @@
   // fresh: what it says to someone with no range sessions yet.
   var TRIES = [
     { id: 'putt', icon: 'flag', title: 'Take the putting test', text: '35 putts from 3 to 9 ft, on a mat or a green, and it says which golfers putt like you.' },
-    { id: 'tracker', icon: 'body', title: 'Track your swing live', text: 'Stand the phone up. It times your swing and watches your head, hips and back.' },
+    { id: 'tracker', icon: 'body', title: 'Track your swing live', text: 'Stand the phone up. It times your swing, and watches your head, hips, back and club.' },
     { id: 'wind', icon: 'wind', title: 'See what the wind does', text: 'How far each of your clubs goes into a wind, or with one behind you.' },
     { id: 'game', icon: 'flag', title: 'Play a real course', text: 'Harding Park, Sharp Park or four more, with your own shots from the range.', fresh: 'Harding Park, Sharp Park or four more, with clubs that go as far as yours.' },
     { id: 'clubs', icon: 'club', title: 'Fill in your clubs', text: 'What’s in your bag, and its lofts: they set the launch to aim for.' },

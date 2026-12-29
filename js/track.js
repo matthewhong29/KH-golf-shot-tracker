@@ -2,8 +2,9 @@
    js/tracker.js says where his joints are in each picture; this file makes a swing of them: whether all
    of him is in the picture, whether he's set up and still, where each swing starts, tops out, strikes and
    finishes, how far his head and hips moved (in inches, from his height), whether his back kept its
-   angle, and what to say about it. Only what one camera can really show is measured: not the club, and
-   not how far he turns, because a picture is flat.
+   angle, and what to say about it. The tracker can't see a club: js/shaft.js finds that in the pictures
+   afterwards, and what it says about the swing plane is put into words here (m.plane, checks). Only what one
+   camera can really show is measured, so not how far he turns: a picture is flat.
    No DOM here, so the node tests use this file too, with a golfer made by numbers (tests/golfer.js).
    The page's part is in js/app.js ("Practice: the live swing tracker"). */
 (function (root, factory) {
@@ -251,12 +252,15 @@
   }
 
   // ----- Where he stood, and how far he's gone from it -----
-  // Which way the phone's looking, from how far apart his shoulders look at address (as a part of his
-  // height): 'face' (at his chest), 'line' (down the target line) or '' (neither: too far round to measure).
-  function viewOf(frames, ppi, height) {
-    var w = med(frames.map(function (f) { return Math.abs(f.p[11][0] - f.p[12][0]); })) / ppi / (height > 0 ? height : 69);
-    return w > 0.17 ? 'face' : w < 0.105 ? 'line' : '';
+  // How far round from the phone he's standing at address, in degrees: 0 facing it, 90 side on. It's what his
+  // shoulders, hips, knees and feet come to together, in the tracker's own metres. (How wide his shoulders look
+  // doesn't tell: on real swings a few that were bent over or turned a little looked as narrow as side on.)
+  function turned(frames) {
+    return med(frames.filter(function (f) { return f.w; }).map(function (f) { return mean([SHOULDERS, HIPS, KNEES, ANKLES].map(function (k) { var a = f.w[k[0]], b = f.w[k[1]]; return Math.atan2(Math.abs(a[2] - b[2]), Math.abs(a[0] - b[0])) * 180 / Math.PI; })); }));
   }
+  // Which way the phone's looking: 'face' (at his chest), 'line' (down the target line) or '' (neither: too far
+  // round to measure).
+  function viewOf(frames) { var a = turned(frames); return a < 33 ? 'face' : a > 60 ? 'line' : ''; }
   // Him at address, from the pictures while he was still: the places the lines are drawn from and
   // everything's measured from. to: which way is toward the target (face-on) or the ball (down the line) in
   // the picture, +1 right or -1 left.
@@ -279,10 +283,10 @@
   // What a swing measures: find()'s answer and the height. → { view, address, tempo: { back, down, ratio },
   // slow (a rehearsal: its tempo doesn't count), short (less than a full swing), head: { top, hit, up },
   // hips: { back, hit, end, feet }, lean: { top, hit }, seat }, all from where he was at address, or null
-  // when the phone was looking from neither side.
+  // when the phone was looking from neither side. (plane, from down the line, comes later, from js/shaft.js.)
   function measure(s, o) {
     var H = o && o.height > 0 ? o.height : 69, fr = s.frames, ts = fr.map(function (f) { return f.t; });
-    var still = fr.filter(function (f) { return f.t >= s.still[0] - 1e-6 && f.t <= s.still[1] + 1e-6; }), view = viewOf(still, s.ppi, H);
+    var still = fr.filter(function (f) { return f.t >= s.still[0] - 1e-6 && f.t <= s.still[1] + 1e-6; }), view = viewOf(still);
     // (from down the line his hands go back straight at the phone, so the first of it can't be seen: about this much)
     var unseen = view === 'line' ? 0.12 : 0, back = s.top - s.start + unseen, down = s.hit - s.top, tempo = { back: back, down: down, ratio: back / down };
     var m = { view: view, tempo: tempo, slow: down > 0.5, short: s.high < 0.3 * H, address: null };
@@ -322,10 +326,12 @@
     fall: ['Finish fell short', 'Most of your weight should be on your front foot by the end.', 'Finish standing on your front foot, and hold it there.', ['Hold your finish for 3 seconds', 'Whoosh drill']],
     stood: ['Stood up', 'Losing the angle of your back lifts the club, so you thin it or save it with your hands.', 'Keep your chest over the ball through impact. Try slow swings here with your back on the line.', ['Towel drill', 'Line drill', 'Punch shots']],
     stoodTop: ['Stood up going back', 'You have to find your way back down before impact.', 'Turn your shoulders round the angle you set up with. Try slow swings here with your back on the line.', ['Cross-arm shoulder turn', 'Towel drill']],
-    thrust: ['Hips moved in', 'That’s early extension. It crowds your arms, and brings blocks, hooks and thin shots.', 'Keep your backside on the line until the ball’s gone. At home, set up with it just touching a chair, and keep touching it.', ['Feet-together half swings', 'Punch shots', 'Towel drill']]
+    thrust: ['Hips moved in', 'That’s early extension. It crowds your arms, and brings blocks, hooks and thin shots.', 'Keep your backside on the line until the ball’s gone. At home, set up with it just touching a chair, and keep touching it.', ['Feet-together half swings', 'Punch shots', 'Towel drill']],
+    top: ['Came over the top', 'The club cuts across the ball from outside. That’s where most pulls and slices come from.', 'Start down with your hips and let your arms drop before your shoulders turn. Do it slowly here, and watch the yellow line.', ['Feet-together half swings', 'Towel under both arms', 'Punch shots']]
   };
   // The checks for one swing, in the order they're shown. → [{ id, name, tone: 'good', 'ok' or 'fix', short (a
-  // few words for the button), text, k (in WHY), bad: how far past the line, 0 on it }]
+  // few words for the button), text, k (in WHY), bad: how far past the line, 0 on it }], and skip on one that
+  // says nothing about his swing.
   function checks(m) {
     if (!m || !m.address) return [];
     var z = clamp(m.address.height / 71, 0.7, 1.1), out = [];
@@ -357,6 +363,23 @@
         ['stoodTop', m.lean.top, 7, 10, 'up ' + whole(m.lean.top) + '° going back', 'You stood up about ' + whole(m.lean.top) + '° going back.']], ['kept', 'Your back kept its angle until impact, near enough.']);
       put('seat', 'Hips to the ball', [['thrust', m.seat, 2.2, 3.4, n(m.seat) + ' closer', 'Your hips moved ' + inch(m.seat) + ' toward the ball by impact.']], ['stayed back', 'Your backside stayed on its line until impact.']);
       put('head', 'Head height', level, ['level', 'Your head stayed at the same height, near enough.']);
+      if (m.plane) {
+        // How far over or under the line his club looks hangs on where the phone stands: 6 inches to one side of his hands
+        // moves it 4 or 5 (tests/shaft.test.js works it out on the drawn golfer). His way down against his way back moves by
+        // about half an inch, so that's what gets the inches. Over the top is both at once: over the way it went back, and
+        // over the line.
+        // (Plenty of good players go back a little under or over it, and come down their own way.) Under is never a fault.
+        var b = m.plane.back, d = m.plane.down, over = m.plane.over, bad = Math.min(d, over), came = 'Your club came down ', back = ' the way it went back';
+        if (b > 30 * z || b < -18 * z) {
+          // farther off than a swing goes: it's the phone
+          out.push({ id: 'plane', name: 'Swing plane', tone: 'ok', short: 'check the phone', text: 'Your club went back a long way ' + (b > 0 ? 'over' : 'under') + ' the line up your shaft, so the phone was probably too far to ' + (b > 0 ? 'your heels’' : 'the ball’s') + ' side. Move it toward ' + (b > 0 ? 'the ball' : 'your heels') + ' until it’s straight behind your hands.', k: null, bad: -1, skip: true });
+        } else {
+          put('plane', 'Swing plane', [['top', bad, 2.5, 4.5, bad > 4.5 * z ? 'over the top' : 'a little over', came + inch(over) + ' over' + back + ', and over the line up your shaft.']],
+            over < -2.5 * z ? ['dropped under', came + inch(over) + ' under' + back + (over > -9 * z ? ', the way good players’ do.' : '.')]
+              : over <= 2.5 * z ? ['same way down', came + 'much' + back + ', ' + (d > 2.5 * z ? 'over' : d < -2.5 * z ? 'under' : 'close to') + ' the line up your shaft.']
+                : [d < -2.5 * z ? 'under the line' : 'on the line', came + inch(over) + ' over' + back + ', but no higher than the line up your shaft, so that’s fine.']);
+        }
+      }
     }
     return out;
   }
@@ -410,14 +433,13 @@
     var s = setUp(fs);
     if (!s || !s.over) return say('stand', 'Set up', 'Stand over the ball, and hold still for a second.');
     if (!s.still) return say('still', 'Hold still', 'Just for a second, so it can see where you start.');
-    var ppi = scale(s.frames, o.height);
-    if (!viewOf(s.frames, ppi, o.height)) return say('turn', 'Turn the phone', 'It should look straight at your chest, or straight down your target line.');
+    if (!viewOf(s.frames)) return say('turn', 'Turn the phone', 'It should look straight at your chest, or straight down your target line.');
     return say('ready', 'Swing', 'Whenever you’re ready.', { still: s.frames });
   }
   // Him at address, live: the same lines, from the pictures of him standing there. Face-on, nobody knows which
   // way the target is until his hands go back, so to is what the last swing said, or 0.
   function stance(still, height, to) {
-    var ppi = scale(still, height), view = viewOf(still, ppi, height), hx = med(still.map(function (f) { return hand(f, 1)[0] - mid(f.p, HIPS)[0]; }));
+    var ppi = scale(still, height), view = viewOf(still), hx = med(still.map(function (f) { return hand(f, 1)[0] - mid(f.p, HIPS)[0]; }));
     return view ? address(still, view, view === 'line' ? (hx >= 0 ? 1 : -1) : to || 0, ppi, height) : null;
   }
   // One live picture against the lines: which he's gone outside, for turning them orange in a slow swing.
@@ -470,7 +492,7 @@
   function session(list) {
     var t = list.filter(function (r) { return !r.m.slow; }).map(function (r) { return r.m.tempo.ratio; }), rows = [], tally = {};
     list.forEach(function (r) {
-      r.checks.forEach(function (c) { var w = rows.filter(function (x) { return x.id === c.id && x.view === r.m.view; })[0]; if (!w) rows.push(w = { id: c.id, view: r.m.view, name: c.name, good: 0, of: 0 }); w.of++; if (c.tone !== 'fix') w.good++; });
+      r.checks.forEach(function (c) { if (c.skip) return; var w = rows.filter(function (x) { return x.id === c.id && x.view === r.m.view; })[0]; if (!w) rows.push(w = { id: c.id, view: r.m.view, name: c.name, good: 0, of: 0 }); w.of++; if (c.tone !== 'fix') w.good++; });
       r.fixes.forEach(function (f) { tally[f.k] = tally[f.k] || { k: f.k, title: f.title, n: 0, of: 0 }; tally[f.k].n++; });
     });
     var most = Object.keys(tally).map(function (k) { return tally[k]; }).sort(function (a, b) { return b.n - a.n; })[0] || null;
