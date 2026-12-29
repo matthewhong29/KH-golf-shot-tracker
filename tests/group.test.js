@@ -192,6 +192,12 @@ section('playing together: when things cross');
   const out = G.outbox(a, 1); strike(me, 2, { left: 3 }); G.touch(a);
   out.forEach((x) => { rec['c' + x.i] = x.text; G.wentUp(a, x); });
   eq([me.due, send(a, rec), me.due], [true, 1, false], 'isn’t lost: it goes up next');
+  // or one hit as an older copy of the game, asked for before his last card went up, comes in
+  const rec2 = server(), a2 = phone(rec2, 'uA'), m2 = a2.players[0];
+  strike(m2, 0, { left: 90 }); send(a2, rec2);
+  const old = Object.assign({}, rec2);
+  strike(m2, 0, { left: 3 }); send(a2, rec2); hole(m2, 0, 4);
+  eq([look(a2, old), m2.round.cards[0].score, m2.due, send(a2, rec2), G.readCard(rec2.c0).h, look(a2, rec2).news], [{ news: false, mine: false }, 4, true, 1, [{ n: 1, s: 4, d: 1 }], false], 'and nor is one hit as an older copy of the game comes in');
 
   // he puts his phone down and carries on at his computer, and then picks the phone up again
   const pc = phone(rec, 'uA'), him = pc.players[0];

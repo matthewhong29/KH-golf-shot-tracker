@@ -33,14 +33,14 @@
 <script defer src="js/review.js?v=c7bf5c85"></script>
 <script defer src="js/flight.js?v=66555169"></script>
 <script defer src="js/courses.js?v=686cbd38"></script>
-<script defer src="js/game.js?v=8b5f431f"></script>
-<script defer src="js/group.js?v=222430f8"></script>
+<script defer src="js/game.js?v=65fffe5c"></script>
+<script defer src="js/group.js?v=e4e4885e"></script>
 <script defer src="js/book.js?v=3ab53c03"></script>
 <script defer src="js/goals.js?v=86753b2c"></script>
 <script defer src="js/year.js?v=d0a469e9"></script>
 <script defer src="js/wind.js?v=417ae426"></script>
 <script defer src="js/shape.js?v=ef3898dd"></script>
-<script defer src="js/app.js?v=664b12b6"></script>
+<script defer src="js/app.js?v=08a282e7"></script>
 <!-- The big ones, which most visits don't use: a browser leaves these alone, and app.js loads each the first time
      it's wanted ("The big parts"). The second hash is of the whole file, so that a page opened before an update
      never runs a newer one. -->
@@ -787,7 +787,17 @@ body.lv-open{overflow:hidden}
 .gm-setup .seg{display:flex;width:100%}
 .gm-setup .seg button{flex:1 1 0;min-width:0;padding:8px 6px}
 .gm-holes{margin-top:10px}
-.gp>.note,.tg-setup>.note{margin-bottom:14px}
+.gp>.note{margin-bottom:14px}
+.tg-setup>.note{margin:14px 0 0}
+.tg-setup>.fr-link{margin-top:14px;padding:16px;border-radius:var(--r-sm);background:var(--soft)}
+.tg-setup .field{margin:18px 0 0}
+.tg-setup>.more{margin-top:4px}
+/* the button that starts it stays on the screen while he picks who's playing, and the course */
+.gm-go{position:sticky;bottom:calc(93px + env(safe-area-inset-bottom));z-index:5;margin:0 0 20px;padding:10px;border-radius:20px;background:rgba(255,255,255,.96);box-shadow:0 0 0 1px var(--line),0 14px 30px -14px rgba(16,24,40,.4)}
+.gm-go .hint{margin:2px 6px 8px}
+.gm-new :is(a,button,input,summary){scroll-margin-bottom:92px}
+@media (min-width:1024px){.gm-go{bottom:20px}}
+@media (max-height:500px){.gm-go{position:static}}
 .gp-stage{margin-top:14px}
 .gp-canvas{cursor:crosshair}
 .gp-aim{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px}
@@ -821,9 +831,9 @@ ul.gp-counts li{display:grid;grid-template-columns:1fr auto 3.6em;gap:10px;align
 .gm-who{display:inline-block;font-family:var(--font);font-size:16px;font-weight:750;letter-spacing:0;color:#fff;background:var(--g600);border-radius:999px;padding:3px 12px;margin-right:10px;vertical-align:4px}
 .tg-turn{font-family:var(--display);font-size:2.3rem;font-weight:800;letter-spacing:-.035em;line-height:1.1;margin:2px 0 8px;color:var(--ink)}
 .tg-turn span{color:var(--ink-2);font-weight:700}
-.tg-list{display:grid;gap:8px;margin:6px 0 0}
-ul.tg-list li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 8px 8px 14px;border:0;border-radius:var(--r-sm);background:var(--soft)}
-.tg-nm{font-weight:700;min-width:0}
+.tg-list{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:6px 0 0}
+ul.tg-list li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px;padding:8px 8px 8px 14px;border:0;border-radius:var(--r-sm);background:var(--soft)}
+.tg-nm{flex:1 1 90px;min-width:min-content;max-width:100%;overflow-wrap:break-word;font-weight:700}
 .tg-nm .sub{display:block;font-weight:450;font-size:16px;color:var(--muted)}
 .tg-tab .tp{color:var(--muted);font-weight:450;white-space:nowrap}
 .tg-h{margin:18px 0 6px;font-size:1rem}
@@ -844,7 +854,6 @@ ul.tg-won li{padding:8px 14px;border:0;border-radius:var(--r-sm);background:var(
 /* each on his own phone: the invitation, the link, a game waiting or being played, and how everyone's doing */
 .card.jn,.card.og{border-color:var(--accent-line);box-shadow:0 0 0 1px var(--accent-line),var(--shadow)}
 .fr-link{margin-top:4px}
-.field .fr-link{margin-top:14px;padding:16px;border-radius:var(--r-sm);background:var(--soft)}
 .fr-url{margin:12px 0 0;padding:12px 14px;border-radius:var(--r-sm);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}
 .fr-list{margin:0 0 14px}
 ul.fr-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;font-weight:700;overflow-wrap:anywhere}
@@ -1783,6 +1792,15 @@ body.sm-on{overflow:hidden}
 .sm-back .ico{width:20px;height:20px}
 .sm-done .big{margin:0;font-family:var(--display);font-size:2.2rem;font-weight:800;letter-spacing:-.03em;line-height:1.05}
 .sm-done .s{margin:4px 0 0;font-size:1.05rem;font-weight:600;color:#e4f1ea}
+.sm-who{flex:1 1 100%;display:flex;gap:8px}
+.sm-who button{flex:1 1 0;min-width:0;max-width:240px;min-height:52px;padding:6px 8px;border:0;border-radius:13px;background:rgba(255,255,255,.13);color:#fff;font-family:inherit;font-size:16px;line-height:1.25;text-align:center;cursor:pointer}
+.sm-who button[aria-pressed=true]{background:var(--g600)}
+.sm-who .n,.sm-who .v{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sm-who .n{font-weight:750}
+.sm-who button:disabled{background:rgba(255,255,255,.07);color:#c9d8cf;cursor:default}
+@media (max-width:359px){.sm-who button{padding:6px 4px}}
+/* (a small phone hasn't the height for the last shot's numbers as well: how far it went is in the message; nor for the message, while he putts) */
+@media (max-width:559px) and (max-height:700px){.sm-nums,.sim>.gm-hit:not(:empty)~.gm-msg{display:none}}
 .sm-wait{display:block;height:5px;border-radius:999px;background:#9be3b9;transform-origin:left;animation:sm-wait linear forwards}
 @keyframes sm-wait{from{transform:scaleX(1)}to{transform:scaleX(0)}}
 .sm-panel{position:absolute;right:calc(var(--pr) + 10px);top:calc(var(--pt) + 10px);z-index:3;width:min(460px,calc(100% - 20px - var(--pl) - var(--pr)));max-height:calc(100% - 20px - var(--pt) - var(--pb));overflow:auto;padding:14px;border-radius:18px;background:var(--surface);color:var(--ink);box-shadow:0 24px 60px rgba(0,0,0,.45)}
@@ -1806,6 +1824,8 @@ body.sm-on{overflow:hidden}
   .sm-nums dd span{font-size:1.2rem}
   .sm-hint{font-size:1.45rem}
   .sm-done .big{font-size:3.2rem}
+  .sm-who{gap:12px}
+  .sm-who button{max-width:280px;min-height:66px;font-size:1.25rem}
   .sm-done .s{font-size:1.3rem}
   .card.game.sim>.gm-status,.card.game.d3.sim>.gm-status{margin:22px 0 0 24px;padding:12px 20px 13px 18px;font-size:1.25rem}
   .sim .gm-status .hd b{font-size:3.1rem}

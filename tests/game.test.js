@@ -208,11 +208,58 @@ section('Game: playing together (pass the phone, each player with their own club
   // from the handicap indexes: the difference in course handicaps on the tees picked, from their
   // rating and slope where the course list has the USGA's (BK.playedHcp; the sums are in the rounds tests)
   ok(/function tgHcp\(idx, set, course\) \{\n    return idx === null \? null : BK\.playedHcp\(idx, bkTeeRate\(course\.id, set\.tee\), course\.holes, gmHolesOf\(set, course\)\);/.test(app) &&
-    /ch = idx\.map\(\(v\) => tgHcp\(v, set, course\) \|\| 0\)/.test(app) && (app.match(/= tgStrokes\(t, ids, set, course\)/g) || []).length === 4 && !/tgStrokes\(t, ids, holes/.test(app),
+    /ch = idx\.map\(\(v\) => tgHcp\(v, set, course\) \|\| 0\)/.test(app) && (app.match(/[=?] tgStrokes\(t, ids, set, course\)/g) || []).length === 4 && !/tgStrokes\(t, ids, holes/.test(app),
     'strokes from the indexes are the difference in course handicaps on the tees and holes picked, wherever they’re worked out');
   ok(/rated \? ` in course handicaps from the \$\{esc\(rated\.name\)\} tees \(the USGA’s rating \$\{rated\.rating\} and slope \$\{rated\.slope\}\)` : ''/.test(app),
     'and the setup says so where the tees have the USGA’s numbers');
   ok(/data-action="tg-str-reset"/.test(app) && /delete t\.last\.strokes18;/.test(act('tg-str-reset')), 'and there’s a way back to the handicap indexes');
+}
+
+section('Game: taking turns on every shot');
+{
+  // whose turn it is, from the cards on this screen, in the order they go
+  const card = (n, more) => Object.assign({ shots: Array.from({ length: n }, () => ({ kind: 'swing' })), done: false }, more || {});
+  const list = (...cards) => cards.map((c, i) => ({ id: 'abcd'[i], card: c })), turn = GG.turnOf;
+  eq([turn(list(card(0), card(0), card(0))), turn(list(card(1), card(0), card(0))), turn(list(card(1), card(1), card(0))), turn(list(card(1), card(1), card(1)))], [0, 1, 2, 0], 'a shot each, round and round, in the order they were picked');
+  eq([turn(list(card(2), card(1), card(3))), turn(list(card(2), card(3), card(2)))], [1, 0], 'whoever’s hit the fewest is up, the first of them when it’s level');
+  const putting = (n) => card(n, { shots: card(n - 1).shots.concat({ kind: 'putt' }) });
+  eq([turn(list(card(1), putting(3), card(1))), turn(list(card(2), card(2), putting(2)))], [1, 2], 'on the green he putts out: it stays his turn however many he’s had');
+  eq([turn(list(card(2, { done: true }), card(4), card(3))), turn(list(card(2, { done: true }), putting(4), card(3)))], [2, 1], 'somebody who’s holed out is done, and the rest carry on');
+  eq([turn(list(card(1), card(0), card(0)), 'c'), turn(list(card(1), putting(2), card(1)), 'a')], [2, 0], 'somebody told to go goes, whoever’s turn it was');
+  eq([turn(list(card(1), card(0, { done: true })), 'b'), turn(list(card(1), card(0)), 'z'), turn(list(card(1), card(0)), null)], [0, 1, 1], 'unless he’s finished, or isn’t playing');
+  eq([turn(list(card(3, { done: true }), card(4, { done: true }))), turn([]), turn(list(card(2)))], [-1, -1, 0], 'nobody once the hole’s over; one player alone just plays on');
+  // a whole hole of it: everybody gets there, nobody hits twice in a row while the others are still coming, and it ends
+  let state = 12345;
+  const rnd = () => { state = (state * 1103515245 + 12345) % 2147483648; return state / 2147483648; };
+  let fair = true, over = true;
+  for (let game = 0; game < 200; game++) {
+    const l = list(...Array.from({ length: 2 + game % 3 }, () => card(0))), need = l.map(() => 1 + Math.floor(rnd() * 5)), putts = l.map(() => 1 + Math.floor(rnd() * 3));
+    let last = -1, n = 0;
+    for (let i; (i = turn(l)) >= 0 && n < 100; n++) {
+      const c = l[i].card, full = c.shots.length < need[i];
+      if (full && i === last && l.some((p, k) => k !== i && !p.card.done && p.card.shots.length < c.shots.length)) fair = false;
+      c.shots.push({ kind: full ? 'swing' : 'putt' });
+      c.done = c.shots.length === need[i] + putts[i];
+      last = i;
+    }
+    if (!l.every((p, i) => p.card.done && p.card.shots.length === need[i] + putts[i])) over = false;
+  }
+  ok(fair && over, 'over 200 made-up holes everyone finishes, and nobody goes again while somebody’s had fewer');
+  // the page
+  const app = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
+  const fn = (name) => { const a = app.indexOf(`  function ${name}(`), line = app.slice(a, app.indexOf('\n', a)); return /\}$/.test(line) && (line.match(/\{/g) || []).length === (line.match(/\}/g) || []).length ? line : app.slice(a, app.indexOf('\n  }\n', a)); };
+  const act = (name) => { const a = app.indexOf(`    '${name}'(`), line = app.slice(a, app.indexOf('\n', a)); return /\},?$/.test(line) ? line : app.slice(a, app.indexOf('\n    },', a)); };
+  ok(/return m\.turns !== 'hole';/.test(fn('tgShots')) && /turns: t\.last && t\.last\.turns === 'hole' \? 'hole' : 'shot'/.test(fn('tgStart')), 'a shot each unless he picks a hole each');
+  ok(/if \(m\) m\.up = null;/.test(fn('gmCommit')) && /m\.up = p\.id;/.test(act('tg-up')) && /m\.ready = m\.up = null/.test(act('tg-next')), 'somebody told to go has one shot, then it goes on as it was');
+  ok(/if \(tgShots\(m\)\) return m\.order;/.test(fn('tgOrder')), 'the order’s the same all game, so everyone knows who they follow');
+  ok(/if \(gm\.next\) gm\.phase = 'pass';/.test(fn('gmNewSpot')) && /gm\.phase === 'pass'\) return;/.test(act('gm-pickup')), 'between turns the hole shows with everybody’s ball, and there’s nothing to swing or pick up');
+  ok(/if \(gmOnward\(\)\) \{ smGo\(\); return smTheirs\(rd\); \}/.test(fn('smAhead')) && /return !!gmOnward\(\) \|\|/.test(fn('smAheadOn')), 'a ball hit between turns is the next player’s, on the big screen or off it');
+  ok(/if \(m\) m\.up = u\.who;/.test(fn('smBack')) && /q\.id === u\.who/.test(fn('smBackTo')), 'and one taken back is whoever hit it’s to hit again, even after the turn’s moved on');
+  // the setup: just him until he taps somebody, for the day, and by whoever's signed in
+  ok(/l\.day === todayISO\(\) && l\.by === tgBy\(\)/.test(fn('tgToday')) && /players: now \? l\.players : \[playerId\], how: now && l\.how === 'own' \? 'own' : 'one'/.test(fn('tgToday')), 'it’s just him, on this screen, until he taps somebody, and his picks are for the day');
+  ok(/if \(m\.players\.length < 2\) return;/.test(fn('tgSave')) && fn('tgSave').indexOf('tgKeep(m, p,') < fn('tgSave').indexOf('if (m.players.length < 2) return;'), 'one of the others alone is a round of theirs, not a game together');
+  ok(!/\b(draw|fade|slice|hook|curv)/i.test([fn('smPassHtml'), fn('smWhoHtml'), fn('gmTurnHtml'), fn('tgUpSay')].join().replace(/gm(Draw|FT)\w*/g, '')), 'and nothing between turns says a word about anybody’s shape');
+  ok(/smCanBack\(\)/.test(fn('smPassHtml')) && !/sm-stay/.test(fn('smPassHtml')), 'between turns there’s no waiting to ask for: the next ball is the next player’s whenever it’s hit');
 }
 
 section('Game: hitting real balls');

@@ -243,8 +243,8 @@
       return p;
     });
     m.order = m.players.map(function (p, i) { return i; }).sort(function (a, b) { return (m.players[b].here ? 1 : 0) - (m.players[a].here ? 1 : 0) || a - b; });
-    merge(m, g);
     m.players.forEach(function (p) { if (p.here) p.was = here(p); });
+    merge(m, g);
     m.hole = holeNow(m);
     return m;
   }
@@ -266,7 +266,9 @@
       if (s.card === p.sent) return;
       var c = readCard(s.card), done = c.h.filter(function (h) { return h.d; }).length;
       if (p.here) {
-        // (something he's done here hasn't gone up yet: his card here stands, unless the other phone's is further on)
+        // (something he's done here hasn't gone up yet: his card here stands, unless the other phone's is further on.
+        // It may be since the last look, when what's come in was asked for before his last card went up)
+        note(p);
         if (p.due && done <= finished(p.round)) return;
         if (fill(p.round, s.card, true)) out.news = out.mine = true;
         if (!p.due) p.at = c.on || p.at;
@@ -286,8 +288,9 @@
   // different: two phones of his with the game open would go on writing over each other.
   function here(p) { return JSON.stringify([p.at || 0, holesOf(p.round)]); }
   // Notes what's changed on them since the last look. True when there's something to send.
+  function note(p) { var now = here(p); if (now !== p.was) { p.was = now; p.due = true; } }
   function touch(m) {
-    m.players.forEach(function (p) { var now = p.here ? here(p) : ''; if (now !== p.was) { p.was = now; p.due = true; } });
+    m.players.forEach(function (p) { if (p.here) note(p); });
     return m.players.some(function (p) { return p.here && p.due; });
   }
   // What to send: [{ i: his place, text: his card, was }], each on its own (firestore.rules), and one that's gone.

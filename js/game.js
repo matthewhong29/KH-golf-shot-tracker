@@ -2267,9 +2267,9 @@
     return { played: played.length, holes: round.cards.length, strokes: strokes, par: par, toPar: strokes - par, allPar: round.cards.reduce(function (t, c) { return t + c.par; }, 0) };
   }
 
-  // ----- Playing together: two to four players on one phone, a hole at a time -----
+  // ----- Playing together: two to four players, taking turns -----
   // Each player plays his own round (his clubs, his card) on the same holes, tees and pins, and
-  // these sum the game up. players: [{ strokes, round }]; course: its scorecard (for the
+  // these say whose turn it is and sum the game up. players: [{ strokes, round }]; course: its scorecard (for the
   // handicap row). Nothing here needs the map.
   // The strokes a player gets on each hole: his strokes for the round given out by the card's
   // handicap row, the hardest hole first, one a hole and then round again. { hole n: strokes }
@@ -2336,6 +2336,20 @@
     var val = function (t) { return game === 'skins' ? -t.skins : t.net; }, all = sum.totals.map(val), best = Math.min.apply(null, all);
     return all.map(function (v, i) { return v === best ? i : -1; }).filter(function (i) { return i >= 0; });
   }
+  // Taking turns, a shot each: whose shot it is on a hole. list: [{ id, card }], everyone playing it on
+  // this screen, in the order they go; up: the id of somebody told to go now, if anybody has been. A
+  // player who's putting finishes out. Otherwise it's whoever has hit the fewest here, the first of them
+  // in the order, so a shot out of turn, or one taken back, puts itself right. → the index, or -1 once
+  // everyone's finished the hole.
+  function turnOf(list, up) {
+    var left = list.map(function (p, i) { return i; }).filter(function (i) { return !list[i].card.done; });
+    var first = function (test) { var f = left.filter(test); return f.length ? f[0] : -1; };
+    var shots = function (i) { return list[i].card.shots; };
+    var i = up ? first(function (k) { return list[k].id === up; }) : -1;
+    if (i < 0) i = first(function (k) { var s = shots(k); return s.length > 0 && s[s.length - 1].kind === 'putt'; });
+    if (i < 0 && left.length) i = left.reduce(function (a, k) { return shots(k).length < shots(a).length ? k : a; });
+    return i;
+  }
   // Who plays first on the next hole (the honour): the lowest score on the last one; a tie keeps
   // the order they played it in. order: player indexes as they played; gross: scores by index.
   function honourOf(order, gross) {
@@ -2359,6 +2373,6 @@
     PUTT: PUTT, puttTarget: puttTarget, puttSweep: puttSweep, putt: putt, TAP_IN: TAP_IN,
     suggestClub: suggestClub, SURE: SURE, aimFor: aimFor, treesInWay: treesInWay, powerFor: powerFor, headingTo: headingTo, dist: dist,
     scoreName: scoreName, toParText: toParText, MAX_OVER: MAX_OVER, newRound: newRound, totals: totals, seedOf: seedOf,
-    strokesOn: strokesOn, pinOf: pinOf, driveOf: driveOf, matchOf: matchOf, matchLeaders: matchLeaders, honourOf: honourOf
+    strokesOn: strokesOn, pinOf: pinOf, driveOf: driveOf, matchOf: matchOf, matchLeaders: matchLeaders, turnOf: turnOf, honourOf: honourOf
   };
 });

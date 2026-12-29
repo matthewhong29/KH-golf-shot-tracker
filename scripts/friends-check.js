@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks playing with other people (README, "Playing with other people") end to end, with several phones at once in one browser, a
 // pretend Firebase (tests/cloud.js) and a pretend GitHub (hub.js): the link, from somebody with no account to his name in the game;
-// anybody picked on one phone, with his own clubs and shots; a game with everybody on their own phone, from the start to who won;
+// anybody picked on one phone, taking turns with their own clubs and shots; a game with everybody on their own phone, from the start to who won;
 // two sharing a phone while somebody else plays from home; no signal; somebody stopping, the game ended, somebody taken out; shots
 // hit on somebody else's phone sent home; the database without its new rules; and every page of it at three sizes, against
 // ui-check.js's rules. Needs Playwright (preinstalled in Claude's cloud sessions).
@@ -60,19 +60,23 @@ const kept = (p, id, kind) => p.evaluate((k) => JSON.parse(localStorage.getItem(
 const look = (p) => p.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
 const fresh = async (p, hash = '') => { await p.goto('about:blank'); await p.goto(BASE + hash); await p.waitForFunction(() => document.querySelector('main') && document.body.innerText.length > 40); };
 const sees = (p, re, ms) => until(async () => { if (re.test(await page(p))) return true; await look(p); await p.waitForTimeout(150); return false; }, ms || 9000);
-// The game's setup, with Play together open.
+// The game's setup: a new round, with who's playing at the top.
 async function setup(p, holes) {
   await tab(p, 'game');
-  if (await shown(p, A('gm-new')) && !(await shown(p, '#fold-together'))) await p.click(A('gm-new'));
-  await p.waitForSelector('#fold-together');
+  if (await shown(p, A('gm-new')) && !(await shown(p, '#tgBox .tg-setup'))) await p.click(A('gm-new'));
+  await p.waitForSelector('#tgBox .tg-setup');
   if (holes) { await p.click(A('gm-set', { k: 'holes', v: holes === 1 ? 'one' : holes })); if (holes === 1) await p.click(A('gm-set', { k: 'one', v: 3 })); }
-  if (!(await shown(p, '#tgBox .tg-setup'))) await p.click('#fold-together > summary');
 }
-// Just these players picked, with these sharing the phone.
-async function pick(p, want, here = []) {
-  for (const b of await p.locator('#tgBox ' + A('tg-who')).all()) { const n = flat(await b.textContent()), on = await b.getAttribute('aria-pressed') === 'true'; if (on !== want.includes(n)) await p.click(`#tgBox ${A('tg-who')}:text-is("${n}")`); }
-  for (const n of here) await p.click(`#tgBox ${A('tg-here')}:text-is("${n}")`);
+// Just these players, in this order. how: 'own', each on their own phone.
+async function pick(p, want, how) {
+  const tap = (n) => p.click(`#tgBox ${A('tg-who')}:text-is("${n}")`);
+  for (const n of await pressed(p, '#tgBox ' + A('tg-who'))) await tap(n);
+  for (const n of want) await tap(n);
+  if (how) await p.click('#tgBox ' + A('tg-how', { v: how }));
 }
+// The rest of it, behind its tap: the turns, the game, and the strokes each one gets.
+async function rules(p) { if (!(await shown(p, '#tgBox .tg-list'))) await p.click('#tgBox [data-more="tg-rules"] > summary'); }
+const up = (p) => text(p, '.gm-who');
 // The hole that's up on this phone: picked up (double par), then on.
 async function pickUp(p, more = {}) {
   if (await shown(p, A('tg-go'))) await p.click(A('tg-go'));
@@ -131,7 +135,7 @@ const CHECKS = {
     await d.evaluate((x) => { window.location.hash = 'join=' + x; }, gid);
     ok(await until(() => shown(d, '#view-game ' + A('jn-go'))) && !/join=/.test(d.url()), 'one of the family opens it in a page that’s open already: the same question', [await page(d), d.url()]);
     await d.click('#view-game ' + A('jn-go'));
-    ok(await until(async () => (await all(d, '#tgBox ' + A('tg-who'))).join() === 'Dad,M2,M3,Uncle Ray'), 'in, with Play together open: the family by their own names, and Uncle Ray', await all(d, '#tgBox ' + A('tg-who')));
+    ok(await until(async () => (await all(d, '#tgBox ' + A('tg-who'))).join() === 'Dad,M2,M3,Uncle Ray'), 'in, with everybody there to pick: the family by their own names, and Uncle Ray', await all(d, '#tgBox ' + A('tg-who')));
     await picture(d, 'joined');
     // back on Matt's
     await fresh(m, '#game');
@@ -158,46 +162,79 @@ const CHECKS = {
 
   async 'anybody, on one phone'(b) {
     const g = cloud(), h = hub(), file = rayFile(h), { people: [matt, ray] } = await together(g, h, [[MATT], [RAY, file]]), m = await phone(b, g, h, matt);
+    const rid = 'u-' + ray.uid;
     await setup(m, 1);
     ok(await until(async () => (await all(m, '#tgBox ' + A('tg-who'))).join() === 'Dad,M2,M3,Uncle Ray'), 'he can pick the family and anybody who’s joined', await all(m, '#tgBox ' + A('tg-who')));
+    ok((await pressed(m, '#tgBox ' + A('tg-who'))).join() === 'M2' && /^Just you\. Tap anyone who’s playing with you\.$/.test(await text(m, '#tgBox .note')) && await text(m, '#tgGo') === 'Tee off' && !(await shown(m, A('tg-how'))), 'it’s just him until he taps somebody', [await text(m, '#tgBox'), await text(m, '#tgGo')]);
+    await picture(m, 'one-phone-alone');
     ok(await until(async () => !(await m.locator('#tgBox ' + A('tg-who') + '[disabled]').count())), 'everyone’s clubs are here', await text(m, '#tgBox'));
-    await pick(m, ['M2', 'Uncle Ray']);
-    const his = GM.playPools(file.sessions, null, null, (l) => C.recentSessions(l)), n = Object.keys(his).length;
-    ok(new RegExp(`Uncle Ray ?${n} clubs`).test(await text(m, '#tgBox .tg-list')), 'Uncle Ray’s are his own', [n, await text(m, '#tgBox .tg-list')]);
-    ok((await pressed(m, A('tg-how'))).join() === 'One phone' && !(await shown(m, A('tg-here'))), 'it starts on one phone');
-    await m.click(A('tg-str', { v: 'u-' + ray.uid, d: 1 }));
+    await m.click(`#tgBox ${A('tg-who')}:text-is("Uncle Ray")`);
+    ok(/You take turns on this screen, a shot each: M2, then Uncle Ray\./.test(await text(m, '#tgBox .note')) && await text(m, '#tgGo') === 'Tee off together' && (await pressed(m, A('tg-how'))).join() === 'All on this screen' && !(await shown(m, A('tg-here'))), 'one tap, and it says how it goes, on this screen', [await text(m, '#tgBox'), await text(m, '#tgGo')]);
     await picture(m, 'one-phone');
+    const his = GM.playPools(file.sessions, null, null, (l) => C.recentSessions(l)), n = Object.keys(his).length;
+    await rules(m);
+    ok(new RegExp(`Uncle Ray ?${n} clubs`).test(await text(m, '#tgBox .tg-list')) && (await pressed(m, A('tg-turns'))).join() === 'A shot each', 'the rest’s behind a tap: Uncle Ray’s clubs are his own', [n, await text(m, '#tgBox .tg-list')]);
+    await m.click(A('tg-str', { v: rid, d: 1 }));
+    ok(/Uncle Ray gets 1 stroke/.test(await text(m, '#tgBox .note')), 'a stroke for him, and it says so', await text(m, '#tgBox .note'));
+    await picture(m, 'one-phone-rules');
     await m.click(A('tg-start'));
-    ok(await until(() => shown(m, A('tg-go')), 30000) && /M2’s turn/.test(await page(m)), 'they tee off, M2 first', await page(m));
-    await pickUp(m);
-    ok(await until(async () => /Uncle Ray’s turn/.test(await page(m))) && /Every shot flies like Uncle Ray’s own range shots, and Uncle Ray gets 1 stroke on this hole/.test(await page(m)), 'then it’s Uncle Ray’s turn', await page(m));
-    await m.click(A('tg-go'));
-    await m.waitForSelector('#game');
+    ok(await until(async () => await up(m) === 'M2', 30000) && await shown(m, '#game') && (await pressed(m, A('tg-up'))).join() === 'M2', 'they tee off, M2 first', await page(m));
+    await swing(m);
+    ok(await until(() => shown(m, A('tg-turn')), 15000) && await text(m, A('tg-turn')) === 'Uncle Ray’s turn' && !(await shown(m, '.gm-pad-c')), 'one shot, and it’s Uncle Ray’s turn', await page(m));
+    await picture(m, 'one-phone-turn');
+    await m.click(A('tg-turn'));
+    ok(await until(async () => await up(m) === 'Uncle Ray') && /Uncle Ray, you’re up/.test(await text(m, '.gm-msg')) && /You get 1 stroke on this hole\./.test(await text(m, '.gm-msg')), 'his go, with where M2’s got to and the stroke he gets', await text(m, '.gm-msg'));
     const clubs = await all(m, '[data-change="gm-club"] option, #game .gm-clubs .chip'), want = Object.keys(his).map((c) => [c, String(Math.round(GM.planYds(his[c])))]);
     ok(want.length === n && want.every(([c, y]) => clubs.some((t) => (t.indexOf(c) === 0 || t.indexOf(C.clubName(c)) === 0) && t.slice(c.length).indexOf(y) >= 0)), 'with his own clubs, and how far he hits each', [want, clubs]);
     await picture(m, 'one-phone-ray');
+    await swing(m);
+    ok(await until(() => shown(m, A('tg-turn')), 15000) && await text(m, A('tg-turn')) === 'M2’s turn', 'then it’s back to M2', await page(m));
+    // Dad's not in it, and somebody goes out of turn: a tap on his name puts it right
+    ok((await all(m, A('tg-up'))).join() === 'M21,Uncle Ray1', 'whose turn: only who’s playing, with their strokes', await all(m, A('tg-up')));
+    await m.click(A('tg-up', { v: rid }));
+    ok(await until(async () => await up(m) === 'Uncle Ray'), 'Uncle Ray goes first', await page(m));
+    await m.click(A('gm-pickup'));
+    ok(await until(async () => /M2/.test(await text(m, A('gm-next')))), 'he picks up, and it’s M2’s', await text(m, '.gm-controls'));
+    await m.click(A('gm-next'));
+    ok(await until(async () => await up(m) === 'M2') && await m.locator(A('tg-up', { v: rid })).isDisabled(), 'who plays on by himself', await page(m));
     await pickUp(m);
+    ok(await until(() => shown(m, A('tg-next'))) && /M2/.test(await page(m)) && /Uncle Ray/.test(await page(m)), 'the hole’s scores', await page(m));
     await m.click(A('tg-next'));
-    ok(await until(() => shown(m, A('tg-again'))) && /Uncle Ray wins/.test(await page(m)), 'the hole’s scores, then the results: Uncle Ray by his stroke', await page(m));
+    ok(await until(() => shown(m, A('tg-again'))) && /Uncle Ray wins/.test(await page(m)), 'then the results: Uncle Ray by his stroke', await page(m));
     await picture(m, 'one-phone-over');
     const hist = (await kept(m, 'matthew', 'game')).history;
     ok(hist.length === 1 && hist[0].with.join() === 'Uncle Ray', 'and it’s in M2’s rounds', hist);
     ok(!(await recs(g, /games/)).length, 'none of it went anywhere');
+    // again: the same two, still picked; then one of the others on their own
+    await m.click(A('tg-again'));
+    ok((await pressed(m, '#tgBox ' + A('tg-who'))).join() === 'M2,Uncle Ray' && /Uncle Ray won/.test(await text(m, '#fold-tg-past > summary')), 'Play again keeps who’s playing, and the game’s among the games together', [await text(m, '#tgBox'), await text(m, '#fold-tg-past > summary')]);
+    await pick(m, ['M3']);
+    ok(/^Just M3, with M3’s own clubs and shots\.$/.test(await text(m, '#tgBox .note')) && await text(m, '#tgGo') === 'Tee off as M3', 'or it’s just M3', [await text(m, '#tgBox'), await text(m, '#tgGo')]);
+    await m.click(A('tg-start'));
+    ok(await until(async () => await up(m) === 'M3', 30000) && !(await shown(m, A('tg-up'))), 'with nobody to take turns with', await page(m));
+    await pickUp(m);
+    ok(await until(() => shown(m, A('tg-again'))) && /Round over/.test(await page(m)) && /M3, \+3/.test(await page(m)), 'and his score at the end', await page(m));
+    ok((await kept(m, 'brother', 'game')).history.length === 1 && !((await kept(m, 'brother', 'game')).history[0].with || []).length && (await kept(m, 'matthew', 'game')).history.length === 1, 'in M3’s own rounds', await kept(m, 'brother', 'game'));
+    await m.click(A('tg-again'));
+    await m.evaluate((k) => { const t = JSON.parse(localStorage.getItem(k)); t.last.day = '2026-01-01'; localStorage.setItem(k, JSON.stringify(t)); }, LS + '.together');
+    await fresh(m, '#game');
+    ok((await pressed(m, '#tgBox ' + A('tg-who'))).join() === 'M2' && await text(m, '#tgGo') === 'Tee off', 'the next day it’s just him again', await text(m, '#tgBox'));
     await m.close();
     // what Ray's own phone puts up for the others, and what it doesn't
     const r = await phone(b, g, h, ray), mine = [...g.docs.keys()].find((k) => k.endsWith('/people/' + ray.uid) && /\/groups\//.test(k)), was = JSON.stringify(g.docs.get(mine));
     ok(await until(() => r.sent.some(([, u, body]) => /commit/.test(u) && body.indexOf('/groups/') > 0)), 'his own phone puts his newest up', r.sent.map((x) => x[1]));
-    const up = JSON.stringify(g.docs.get(mine)), sent = r.sent.map((x) => x[2]).join();
-    ok(!/secret|ray@example/i.test(up + was) && /Uncle Ray/.test(up) && !/A secret/.test(sent), 'with none of his goals, notes or email in it', up.slice(0, 300));
+    const now = JSON.stringify(g.docs.get(mine)), sent = r.sent.map((x) => x[2]).join();
+    ok(!/secret|ray@example/i.test(now + was) && /Uncle Ray/.test(now) && !/A secret/.test(sent), 'with none of his goals, notes or email in it', now.slice(0, 300));
     await r.close();
   },
 
   async 'everybody on their own phone'(b) {
     const g = cloud(), h = hub(), { gid, people: [matt, dad, ray] } = await together(g, h, [[MATT], [DAD], [RAY, rayFile(h)]]), m = await phone(b, g, h, matt), rid = 'u-' + ray.uid;
     await setup(m, 1);
-    await m.click(A('tg-how', { v: 'own' }));
-    await pick(m, ['Dad', 'M2', 'Uncle Ray']);
-    ok(/Dad ?On their own phone/.test(await text(m, '#tgBox .tg-list')) && /M2 ?On this phone/.test(await text(m, '#tgBox .tg-list')) && /M3 hasn’t joined yet/.test(await text(m, '#tgBox')), 'it says who plays where', await text(m, '#tgBox'));
+    await pick(m, ['Dad', 'M2', 'Uncle Ray'], 'own');
+    ok(/You each play on your own phone or computer, at the range or at home/.test(await text(m, '#tgBox .note')) && await text(m, '#tgGo') === 'Start the game', 'each on their own phone, it says how that goes', [await text(m, '#tgBox'), await text(m, '#tgGo')]);
+    await rules(m);
+    ok(/Dad ?On their own phone/.test(await text(m, '#tgBox .tg-list')) && /M2 ?On this phone/.test(await text(m, '#tgBox .tg-list')) && !(await shown(m, A('tg-turns'))), 'and who plays where, with no turns to take', await text(m, '#tgBox'));
     await m.click('#tgBox ' + A('tg-str', { v: rid, d: 1 }));
     await picture(m, 'own-setup');
     await m.click(A('tg-start'));
@@ -255,9 +292,9 @@ const CHECKS = {
     const hist = await Promise.all([[m, 'matthew'], [r, rid], [d, 'dad']].map(async ([p, id]) => ((await kept(p, id, 'game')) || {}).history || []));
     ok(hist.every((x) => x.length === 1 && x[0].holes === 1 && x[0].with.length === 2), 'and one round each in Your rounds, saying who with', hist);
     await d.click(A('tg-again'));
-    ok(await shown(d, '#fold-together') && !(await shown(d, '.og')), 'then it’s put away');
-    if (!(await shown(d, '#tgBox .tg-setup'))) await d.click('#fold-together > summary');
-    ok(/Uncle Ray won/.test(await text(d, '#tgBox')), 'and it’s among the games together', await text(d, '#tgBox .gm-rounds'));
+    ok(await shown(d, '#tgBox .tg-setup') && !(await shown(d, '.og')), 'then it’s put away');
+    await d.click('#fold-tg-past > summary');
+    ok(/Uncle Ray won/.test(await text(d, '#fold-tg-past .gm-rounds')), 'and it’s among the games together', await text(d, '#fold-tg-past'));
     await fresh(d);
     await d.waitForTimeout(400);
     ok(!(await shown(d, '.og')), 'and it doesn’t come back');
@@ -267,17 +304,23 @@ const CHECKS = {
   async 'two sharing a phone, one at home with no signal'(b) {
     const g = cloud(), h = hub(), { people: [matt, ray] } = await together(g, h, [[MATT], [RAY, rayFile(h)]]), m = await phone(b, g, h, matt), rid = 'u-' + ray.uid;
     await setup(m, 'front');
-    await m.click(A('tg-how', { v: 'own' }));
-    await pick(m, ['M2', 'M3', 'Uncle Ray']);
-    ok(/M3 ?On this phone/.test(await text(m, '#tgBox .tg-list')) && (await all(m, '#tgBox ' + A('tg-here'))).join() === 'Uncle Ray', 'M3 hasn’t joined, so he plays on this one', await text(m, '#tgBox .tg-list'));
+    await pick(m, ['M2', 'M3', 'Uncle Ray'], 'own');
+    await rules(m);
+    ok(/M3 ?On this phone/.test(await text(m, '#tgBox .tg-list')) && (await all(m, '#tgBox ' + A('tg-here'))).join() === 'Uncle Ray' && /M3 hasn’t joined with your link, so plays on this one/.test(await text(m, '#tgBox')), 'M3 hasn’t joined, so he plays on this one', await text(m, '#tgBox'));
     await m.click('#tgBox ' + A('tg-here'));
-    ok(await m.locator(A('tg-start')).isDisabled() && /Everyone’s sharing this phone/.test(await text(m, '#tgBox')), 'with everybody on this phone, that’s One phone');
+    ok(await m.locator(A('tg-start')).isDisabled() && /Everyone’s sharing this phone, so pick All on this screen/.test(await text(m, '#tgGo')), 'with everybody on this phone, that’s a game on this screen', await text(m, '#tgGo'));
     await m.click('#tgBox ' + A('tg-here')); await m.click(A('tg-start'));
     ok(await until(() => shown(m, '.og-ready')) && /How you’ll all hit/.test(await page(m)), 'on', await page(m));
     await m.click(A('og-play'));
-    await pickUp(m, { look: async () => ok(await text(m, '.gm-who') === 'M2', 'sharing, it says whose shot it is', await text(m, '.gm-who')) });
-    ok(await until(async () => /M3’s turn/.test(await page(m))) && /How everyone’s doing/.test(await page(m)), 'and passes the phone, with how everyone’s doing', await page(m));
-    await picture(m, 'share-pass');
+    await m.waitForSelector('#game', { timeout: 30000 });
+    ok(await up(m) === 'M2' && (await all(m, A('tg-up'))).join() === 'M2,M3', 'the two of them take turns on this one', [await up(m), await all(m, A('tg-up'))]);
+    await swing(m);
+    ok(await until(async () => await text(m, A('tg-turn')) === 'M3’s turn', 15000) && /Uncle Ray hasn’t started yet/.test(await text(m, '#tgOthers')), 'a shot each, with a line about Uncle Ray', await page(m));
+    await picture(m, 'share-turn');
+    await m.click(A('tg-turn'));
+    await until(async () => await up(m) === 'M3');
+    await pickUp(m);
+    ok(await until(async () => await up(m) === 'M2'), 'M3 picks up, and M2 plays on', await page(m));
     await pickUp(m);
     ok(await until(() => shown(m, A('tg-next'))) && /Uncle Ray Not there yet/.test(await page(m)), 'the hole’s scores: Uncle Ray isn’t there yet, and nobody waits for him', await page(m));
     await picture(m, 'share-hole');
@@ -302,7 +345,7 @@ const CHECKS = {
     ok(await until(() => shown(r, '#game'), 20000) && /Hole 3/.test(await text(r, '.gm-title')) && /after 1 hole/.test(await text(r, '#tgOthers')), 'and the Game tab goes straight back into it', [await text(r, '.gm-title'), await text(r, '#tgOthers')]);
     // he leaves; the two of them play on, and Matt ends it
     await r.click(A('tg-quit'));
-    ok(/Leave the game\? The others play on without you\. Your 2 holes go in Your rounds/.test(r.said.pop()) && await shown(r, '#fold-together') && !(await shown(r, '.og')), 'he leaves it', [r.said, await page(r)]);
+    ok(/Leave the game\? The others play on without you\. Your 2 holes go in Your rounds/.test(r.said.pop()) && await shown(r, '#tgBox .tg-setup') && !(await shown(r, '.og')), 'he leaves it', [r.said, await page(r)]);
     const left = (await kept(r, rid, 'game')).history;
     ok(left.length === 1 && left[0].holes === 2 && left[0].label === '2 of Front 9' && await until(() => rec(g, at)['x' + seat] === true), 'his two holes are in his rounds, and the others are told', [left, rec(g, at)]);
     ok(await sees(m, /Uncle Ray stopped after 2 holes/), 'Matt’s says he stopped', await page(m));
@@ -317,9 +360,30 @@ const CHECKS = {
     await m.close(); await r.close();
   },
 
+  async 'a phone put away as he finishes'(b) {
+    const g = cloud(), h = hub(), { people: [matt, ray] } = await together(g, h, [[MATT], [RAY, rayFile(h)]]), m = await phone(b, g, h, matt);
+    await setup(m, 1); await pick(m, ['M2', 'Uncle Ray'], 'own'); await m.click(A('tg-start'));
+    ok(await until(() => shown(m, '.og-ready')), 'a game’s on');
+    const at = '/games/' + (await recs(g, /groups\/.+\/games\//))[0].split('/games/')[1], seat = rec(g, at).p0 === ray.uid ? 0 : 1, done = () => GROUP.readCard(rec(g, at)['c' + seat]).h.filter((x) => x.d).length;
+    const r = await phone(b, g, h, ray);
+    await until(() => shown(r, '#view-home .og')); await r.click('#view-home ' + A('og-go')); await r.click(A('og-play')); await r.waitForSelector('#game', { timeout: 30000 });
+    // no signal at the last hole, and he shuts the page; Matt finishes after him, so it's all over but for his card
+    await r.context().setOffline(true); r.offline = true;
+    await pickUp(r);
+    ok(await until(async () => /You’ve finished/.test(await page(r))) && done() === 0, 'he finishes with no signal', await page(r));
+    await tab(r, 'home'); await r.goto('about:blank');
+    await m.click(A('og-play')); await pickUp(m);
+    ok(await until(async () => /Still playing: Uncle Ray/.test(await page(m))), 'Matt’s done too, as far as his phone knows', await page(m));
+    r.offline = false; await r.context().setOffline(false);
+    await fresh(r);
+    ok(await until(() => done() === 1) && await shown(r, '#view-home'), 'opened again on Home, his last hole goes up, though the game’s over on his phone', [rec(g, at), await page(r)]);
+    ok(await sees(m, /M2 and Uncle Ray tie|wins/) && await shown(m, '.tg-over'), 'and Matt sees who won', await page(m));
+    await m.close(); await r.close();
+  },
+
   async 'taken out, and leaving'(b) {
     const g = cloud(), h = hub(), { gid, people: [matt, dad, ray] } = await together(g, h, [[MATT], [DAD], [RAY, rayFile(h)]]), m = await phone(b, g, h, matt), rid = 'u-' + ray.uid;
-    await setup(m, 'front'); await m.click(A('tg-how', { v: 'own' })); await pick(m, ['Dad', 'M2', 'Uncle Ray']); await m.click(A('tg-start'));
+    await setup(m, 'front'); await pick(m, ['Dad', 'M2', 'Uncle Ray'], 'own'); await m.click(A('tg-start'));
     ok(await until(() => shown(m, '.og-ready')), 'a game’s on');
     const r = await phone(b, g, h, ray);
     ok(await until(() => shown(r, '#view-home .og')) && await until(async () => (await r.evaluate(() => Object.keys(localStorage).filter((k) => k.indexOf('golfTracker.v3.pal.') === 0).length)) === 2), 'Uncle Ray has it, and copies of the other two');
@@ -336,8 +400,8 @@ const CHECKS = {
     await fresh(r, '#join=' + gid);
     ok(await until(async () => /You’ve been taken out of Matt’s group/.test(await text(r, '.jn'))) && !(await shown(r, A('jn-go'))), 'and the link won’t let him back in', await text(r, '.jn'));
     await r.click('#view-game ' + A('jn-no'));
-    await setup(r);
-    ok(/Make my link/.test(await text(r, '#tgBox')) && !(await shown(r, A('tg-start'))), 'he can make a group of his own', await text(r, '#tgBox'));
+    await setup(r); await r.click(A('fr-add'));
+    ok(/Make my link/.test(await text(r, '#tgBox')) && (await all(r, '#tgBox ' + A('tg-who'))).join() === 'Uncle Ray' && await text(r, '#tgGo') === 'Tee off', 'he can make a group of his own, or play alone', await text(r, '#tgBox'));
     // Dad goes by himself
     const d = await phone(b, g, h, dad);
     ok(await until(() => shown(d, '#view-home .og')), 'Dad’s still in the game');
@@ -423,11 +487,12 @@ const LONG = { name: 'Bartholomew Fitzwilliam-Smythe', email: 'bart@example.com'
     await tab(own, 'home'); await look2(own, 'invited, Home', true);
     await own.click('#acBtn'); await own.click('#fold-ac-with > summary'); await look2(own, 'Account, nobody yet', true);
     await own.click(A('fr-make')); await until(() => shown(own, '.fr-url')); await look2(own, 'Account, his link', true);
-    await setup(own); await look2(own, 'the setup, nobody’s joined', true);
+    await setup(own); await look2(own, 'the setup, nobody’s joined', true); await own.click(A('fr-add')); await look2(own, 'the setup, his link', true);
     await own.close();
     // a game: Matt and M3 on one phone, Dad and Bartholomew on their own (their cards written the way their phones do)
     const m = await phone(b, g, h, matt, { ...size, store: { [`${LS}.matthew.guest.${bart.uid}`]: JSON.stringify({ v: 1, shots: [{ id: 's1', date: '2026-12-27', played: true, r: { time: '13:00', club: '7i', carry_yds: 141, offline_ft: 6 } }] }) } });
-    await setup(m, 1); await m.click(A('tg-how', { v: 'own' })); await pick(m, ['Dad', 'M2', 'M3', 'Bartholomew']);
+    await setup(m, 1); await pick(m, ['Dad', 'M2', 'M3', 'Bartholomew']); await look2(m, 'the setup, four on this screen');
+    await m.click('#tgBox ' + A('tg-how', { v: 'own' })); await rules(m);
     await m.click(A('tg-game', { v: 'skins' })); await m.click('#tgBox ' + A('tg-str', { v: 'dad', d: 1 })); await m.click(A('fr-add'));
     await look2(m, 'the setup, each on their own');
     await m.click(A('tg-start')); await until(() => shown(m, '.og-ready')); await look2(m, 'ready');
@@ -435,8 +500,9 @@ const LONG = { name: 'Bartholomew Fitzwilliam-Smythe', email: 'bart@example.com'
     await until(() => shown(p, '#view-home .og')); await look2(p, 'a game waiting, Home', true);
     await p.click('#view-home ' + A('og-go')); await look2(p, 'a game waiting, ready', true);
     await m.click(A('og-play')); await m.waitForSelector('#game', { timeout: 30000 }); await m.evaluate(() => { const s = document.querySelector('.gm-skip:not([hidden])'); if (s) s.click(); }); await look2(m, 'a hole');
-    await pickUp(m); await until(() => shown(m, A('tg-go'))); await look2(m, 'passing the phone');
-    await pickUp(m); await until(async () => /Everyone here’s finished/.test(await page(m))); await m.click(A('tg-card')); await look2(m, 'finished, waiting for the rest');
+    await swing(m); await until(() => shown(m, A('tg-turn')), 15000); await look2(m, 'between turns');
+    await m.click(A('tg-turn')); await until(async () => await up(m) === 'M3'); await look2(m, 'the next one’s turn');
+    await pickUp(m); await pickUp(m); await until(async () => /Everyone here’s finished/.test(await page(m))); await m.click(A('tg-card')); await look2(m, 'finished, waiting for the rest');
     await tab(m, 'home'); await look2(m, 'Home, a game going');
     const at = (await recs(g, /groups\/.+\/games\//))[0].split('/games/')[1], seats = rec(g, '/games/' + at), k = (uid) => [0, 1, 2, 3].find((i) => seats['p' + i] === uid), card = (s) => JSON.stringify({ t: Date.now(), on: 3, h: [{ n: 3, s, d: 1, pin: 12 }] });
     await dad.acc.play(at, { ['c' + k(dad.uid)]: card(5) }); await bart.acc.play(at, { ['c' + k(bart.uid)]: card(3) });

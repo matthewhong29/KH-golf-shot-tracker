@@ -155,8 +155,9 @@ const CHECKS = {
     await tab(p, 'game');
     ok(/^Crystal Springs/.test(await text(p, '.gm-setup')) && (await all(p, '#crsChips-game .chip')).join() === 'Crystal Springs,Sharp Park' && await pressed(p, A('gm-set', { k: 'mode', v: 'swing' })) !== null, 'the Game opens on his own course, with a swing to play it with', [await all(p, '#crsChips-game .chip'), (await text(p, '.gm-setup')).slice(0, 80)]);
     ok(!(await p.locator('#view-game input[data-change="gm-hand"], #view-game [data-k="hand"]').count()), 'without asking which way round he plays');
-    if (!(await shown(p, '#tgBox .tg-setup'))) await p.click('#fold-together > summary');
-    ok(await shown(p, '#tgBox [data-action="fr-make"]') && await p.locator('#tgBox .chip').count() === 0 && !/Dad|M2|M3/.test(await text(p, '#tgBox')), 'and with a link to make under Play together, as there’s nobody to pick yet', await text(p, '#tgBox'));
+    ok((await all(p, '#tgBox .chip')).join() === 'Uncle Ray,+ Someone else' && await text(p, '#tgGo') === 'Tee off' && !/Dad|M2|M3/.test(await text(p, '#tgBox')), 'it’s just him to start with, one tap from teeing off', [await text(p, '#tgBox'), await text(p, '#tgGo')]);
+    await p.click(A('fr-add'));
+    ok(await shown(p, '#tgBox [data-action="fr-make"]'), 'and with a link to make behind Someone else, as there’s nobody to pick yet', await text(p, '#tgBox'));
     await tab(p, 'rounds'); await p.click(A('bk-new'));
     ok((await all(p, '#crsChips-book .chip')).join() === 'Crystal Springs,Sharp Park,Another course', 'and so does a real round', await all(p, '#crsChips-book .chip'));
 

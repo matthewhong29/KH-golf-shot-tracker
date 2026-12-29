@@ -4,9 +4,10 @@
 // camera sees (turned a little, soft, grainy, knocked, moved back, closed). It checks that the numbers are
 // found by their names and each new shot plays once with the numbers on the screen; the big screen, hands
 // free, over whole holes: putts counted, on to the next hole or the next player, a ball hit early, one taken
-// back; a camera that's refused; a carry that can't be right; marking the numbers by hand; a game online, with two of them on this
-// screen and somebody at home; the shots on Sessions, saved with a pretend GitHub (scripts/hub.js); every screen at four sizes, for errors, text under 16px, small tap targets,
-// contrast and anything off the edge; and that nothing it sees is sent anywhere.
+// back; a camera that's refused; a carry that can't be right; marking the numbers by hand; a game online, with
+// two of them on this screen and somebody at home; the shots on Sessions, saved with a pretend GitHub
+// (scripts/hub.js); every screen at four sizes, for errors, text under 16px, small tap targets, contrast and
+// anything off the edge or cut off; and that nothing it sees is sent anywhere.
 // How well it reads is in tests/live.test.js; here it reads in real time, on this computer. Needs Playwright
 // (preinstalled in Claude's cloud sessions). Usage: node scripts/live-check.js [dir for screenshots]
 // (PORT=8815 to choose the port, ONLY=camera for the checks with that in their name)
@@ -161,16 +162,33 @@ async function open(browser, { w = 1280, h = 800, player = 'dad', last, first = 
 }
 // Two who play together online: M2, and somebody who isn't in the family.
 const MATT = { name: 'Matt', email: 'matt@example.com', password: 'long-iron-one', family: 'matthew' }, RAY = { name: 'Uncle Ray', email: 'ray@example.com', password: 'fairway-nine', family: null };
-// Picks these players (sharing this screen) and him (at home), and makes the game, with real balls.
+// Picks these players to share this screen with whoever's signed in.
+async function pickHere(g, ids) {
+  await g.p.waitForFunction((l) => l.every((v) => { const b = document.querySelector(`#tgBox [data-action="tg-who"][data-v="${v}"]`); return b && !b.disabled; }), ids);
+  for (const v of ids) await g.act('tg-who', `[data-v="${v}"]`);
+}
+// The same, with him at home too, and the game made, for real balls.
 async function pickOnline(g, him, ids) {
-  await g.click('#fold-together:not([open])>summary');
+  await pickHere(g, ids.concat('u-' + him.uid));
   await g.act('tg-how', '[data-v="own"]');
-  await g.p.waitForFunction((v) => { const b = document.querySelector(`[data-action="tg-who"][data-v="${v}"]`); return b && !b.disabled; }, ids[ids.length - 1]);
-  const want = ids.concat('u-' + him.uid);
-  for (const v of await g.p.evaluate(() => Array.from(document.querySelectorAll('[data-action="tg-who"]'), (b) => b.dataset.v))) if ((await g.p.evaluate((x) => document.querySelector(`[data-action="tg-who"][data-v="${x}"]`).getAttribute('aria-pressed') === 'true', v)) !== want.includes(v)) await g.act('tg-who', `[data-v="${v}"]`);
   await g.act('tg-start');
   await g.p.waitForSelector('.og-ready');
   await g.act('og-mode', '[data-v="live"]');
+}
+// Whose turn it is, by the name on the picture.
+const NAMES = { dad: 'Dad', matthew: 'M2', brother: 'M3' };
+const whose = async (g) => { const n = (await g.text('.gm-status')).split(' ·')[0]; return Object.keys(NAMES).find((k) => NAMES[k] === n) || n; };
+// Plays on, a shot each, until it says `end`: whoever's up hits what's left, a little short. Who hit, in order.
+async function playOn(g, end) {
+  const order = [];
+  for (let k = 0; k < 24; k++) {
+    await g.until(async () => { const s = await g.foot(); if (/up next|Next: /.test(s)) { await g.act('sm-go'); await g.run(2); await g.skip(); } return /Hit your/.test(s) || end.test(s); }, 24000);
+    if (end.test(await g.foot())) return order;
+    order.push(await whose(g));
+    if (!(await g.hit(Math.max(6, Math.min(230, (await g.left()) - 6)), order[k]))) return order;
+    await g.down();
+  }
+  return order;
 }
 const free = (x) => !/sm-on/.test(x.body) && !x.inert.length && !x.sim;
 // What's on the screen, at each of four sizes: a small phone, one on its side, a computer and a phone.
@@ -187,9 +205,9 @@ async function sizes(g, name) {
       l.forEach((x, i) => l.slice(i + 1).forEach((y) => { if (Math.min(x.r, y.r) - Math.max(x.l, y.l) > 1 && Math.min(x.b, y.b) - Math.max(x.t, y.t) > 1) hits.push(x.s + ' over ' + y.s); }));
       // (a number may reach into the gap before the next one, not over it)
       const wide = Array.from(b.querySelectorAll('.sm-nums dd'), (e) => e.scrollWidth - e.clientWidth).filter((x) => x > 11);
-      return { full: f.left <= 0 && f.top <= 0 && f.right >= innerWidth && f.bottom >= innerHeight, hits, wide };
+      return { full: f.left <= 0 && f.top <= 0 && f.right >= innerWidth && f.bottom >= innerHeight, hits, wide, cut: l.filter((x) => x.b > innerHeight + 1 || x.t < 0).map((x) => x.s) };
     });
-    ok(a.scroll <= 1 && !here(a.small).length && !here(a.taps).length && !here(a.contrast).length && parts.full && !parts.hits.length && !parts.wide.length, `${name} at ${w}×${h}: everything fits, is big enough to read and tap, and stands out`, { scroll: a.scroll, small: here(a.small), taps: here(a.taps), contrast: here(a.contrast), parts });
+    ok(a.scroll <= 1 && !here(a.small).length && !here(a.taps).length && !here(a.contrast).length && parts.full && !parts.hits.length && !parts.wide.length && !parts.cut.length, `${name} at ${w}×${h}: everything fits, is big enough to read and tap, and stands out`, { scroll: a.scroll, small: here(a.small), taps: here(a.taps), contrast: here(a.contrast), parts });
     await g.snap(`${name.replace(/\W+/g, '-')}-${w}`);
   }
   await g.p.setViewportSize(was);
@@ -350,35 +368,71 @@ const CHECKS = {
     await g.done();
   },
 
-  'a game together': async (browser) => {
-    const git = hub(), g = await open(browser, { step: true, last: { one: 3 }, git });
-    const pressed = (who) => g.p.evaluate((v) => document.querySelector(`[data-action="tg-who"][data-v="${v}"]`).getAttribute('aria-pressed') === 'true', who);
-    await g.click('#fold-together:not([open])>summary');
-    await g.p.waitForFunction(() => { const b = document.querySelector('[data-action="tg-who"][data-v="matthew"]'); return b && !b.disabled; });
-    for (const who of ['dad', 'matthew', 'brother']) if ((await pressed(who)) === (who === 'brother')) await g.act('tg-who', `[data-v="${who}"]`);
+  // Dad, M2 and M3 in front of one screen, a shot each: every ball is the next one's
+  'a game together, a shot each': async (browser) => {
+    const g = await open(browser, { step: true, last: { one: 3 }, full: false }), on = () => g.text('.sm-who [aria-pressed="true"] .n'), up = async (id) => (await whose(g)) === id && /Hit your/.test(await g.foot());
+    const card = async (id) => (await g.match()).players.find((p) => p.id === id).round.cards[0];
+    await pickHere(g, ['matthew', 'brother']);
+    ok(/a shot each: Dad, then M2, then M3\./.test(await g.text('#tgBox')) && (await g.text('#tgGo')) === 'Tee off together', 'picked, it says who goes in what order', [await g.text('#tgBox'), await g.text('#tgGo')]);
     await g.act('tg-start');
-    await g.p.waitForSelector('[data-action="tg-go"]', { timeout: 30000 }); await g.act('tg-go');
-    await g.p.waitForSelector('#game'); await g.skip(); await g.run(2);
-    if ((await g.match()).players[0].round.mode !== 'live') { await g.act('gm-mode', '[data-v="live"]'); await g.run(1); }
+    await g.p.waitForSelector('#game', { timeout: 30000 }); await g.skip(); await g.run(2);
     await g.watch('screen');
     ok(await g.until(g.big, 15000), 'the big screen opens for the first player');
-    const who = async () => (/^Dad/.test(await g.text('.gm-status')) ? 'dad' : 'matthew'), one = await who();
+    ok((await whose(g)) === 'dad' && (await on()) === 'Dad' && (await g.text('.sm-who')) === 'DadOn teeM2On teeM3On tee', 'Dad’s up, with everybody’s name on it', [await g.text('.gm-status'), await g.text('.sm-who')]);
+    await sizes(g, 'whose turn it is');
+    await g.hit(90, 'dad'); await g.down();
+    ok(await g.until(async () => /M2’s up nextOn the tee\. The next ball is M2’s\./.test(await g.foot())) && (await on()) === 'M2' && /Dad1 stroke/.test(await g.text('.sm-who')) && !(await g.has('.sm-foot [data-action="sm-stay"]')), 'his ball down, it says who’s next', await g.foot());
+    await sizes(g, 'between turns');
     // one taken back is hit again by the same player
-    await g.hit(90, one); await g.down(); await g.act('sm-back'); await g.run(2);
-    ok((await who()) === one && /Shot 1/.test(await g.text('.gm-status')) && (await g.log(one))[0].back, 'a ball taken back is hit again by the same player', await g.text('.gm-status'));
-    await g.toGreen(one);
-    ok(await g.until(async () => /Next: /.test(await g.foot()), 15000), 'his putts are counted, and it says who’s next', await g.foot());
-    ok(await g.until(async () => (await g.big()) && (await who()) !== one, 14000), 'then it’s the other player’s turn by itself', await g.text('.gm-status'));
-    await g.skip(); await g.run(2);
-    await g.toGreen(await who());
-    ok(await g.until(async () => /See the results/.test(await g.foot()), 15000), 'and the hole’s result, for both', await g.foot());
+    await g.act('sm-back'); await g.run(2);
+    ok((await whose(g)) === 'dad' && /Shot 1/.test(await g.text('.gm-status')) && (await g.log('dad'))[0].back && !(await card('dad')).strokes, 'a ball taken back is hit again by the same player', await g.text('.gm-status'));
+    await g.hit(90, 'dad'); await g.down();
+    const t = await g.until(() => up('matthew'), 12000);
+    ok(t > 2500 && t < 9000 && (await g.big()), 'then it’s M2’s turn by itself, after 5 seconds', t);
+    ok(!(await g.has('.sm-nums')) && (await g.has('.sm-back')), 'without Dad’s numbers on it, and Dad’s can still be taken back');
+    // a ball hit before it's gone on is the next player's
+    await g.hit(120, 'matthew'); await g.down();
+    ok(await g.until(async () => /M3’s up next/.test(await g.foot())), 'M2’s down: M3’s next', await g.foot());
+    await g.screen('show', g.ball(131));
+    ok(await g.until(async () => (await card('brother')).strokes === 1, 12000) && (await g.log('brother')).length === 1 && (await g.log('matthew')).length === 1, 'a ball hit before the 5 seconds are up is M3’s', [await g.log('brother'), await g.log('matthew')]);
+    await g.down();
+    ok(await g.until(async () => /Dad’s up next(In|On) .*to the (pin|hole)\. The next ball is Dad’s\./.test(await g.foot())), 'and round again to Dad, from wherever his ball is', await g.foot());
+    // taken back once it's the next one's turn
+    await g.act('sm-go'); await g.run(2);
+    ok(await g.until(() => up('dad')), 'Dad’s turn', await g.text('.gm-status'));
+    await g.act('sm-back'); await g.run(2);
+    ok((await whose(g)) === 'brother' && !(await card('brother')).strokes && (await g.log('brother'))[0].back, 'M3’s, taken back after that, is M3’s to hit again', await g.text('.gm-status'));
+    await g.hit(128, 'brother'); await g.down();
+    // somebody goes out of turn: a tap on his name, and then it's the one who's had fewer
+    await g.until(async () => /Dad’s up next/.test(await g.foot()));
+    await g.click('.sm-who [data-v="matthew"]'); await g.run(2);
+    ok(await g.until(() => up('matthew')) && (await on()) === 'M2', 'a tap on M2’s name and it’s M2’s turn', await g.text('.gm-status'));
+    await g.hit(8, 'matthew'); await g.down();   // (short of the green)
+    ok(await g.until(async () => /Dad’s up next/.test(await g.foot())), 'and then Dad’s, who’s had fewer', await g.foot());
+    // out of the big screen, a ball's still the next player's
+    await g.act('sm-close'); await g.run(2);
+    ok((await g.text('[data-action="tg-turn"]')) === 'Dad’s turn' && /Whose turn/.test(await g.text('.gm-controls')) && /Ready/.test(await g.card()), 'closed, the page has a button for whose turn it is, and it’s still reading', await g.text('.gm-hit'));
+    await g.screen('show', g.ball(21));
+    ok(await g.until(async () => (await card('dad')).strokes === 2, 12000) && (await g.log('dad')).length === 3, 'and the next ball is Dad’s there too', [(await card('dad')).strokes, await g.text('.gm-who')]);
+    await g.done();
+  },
+
+  'a game together, to the end': async (browser) => {
+    const git = hub(), g = await open(browser, { step: true, last: { one: 3 }, git });
+    await pickHere(g, ['matthew', 'brother']);
+    await g.act('tg-start');
+    await g.p.waitForSelector('#game', { timeout: 30000 }); await g.skip(); await g.run(2);
+    await g.watch('screen');
+    await g.until(g.big, 15000);
+    const order = await playOn(g, /See the results/), m = await g.match(), cards = m.players.map((p) => p.round.cards[0]);
+    ok(/See the results/.test(await g.foot()) && order.slice(0, 3).join() === 'dad,matthew,brother' && cards.every((c) => c.done && c.shots.some((x) => x.kind === 'putt')), 'round and round until everyone’s in, their putts counted on their own turn', [order, await g.foot(), cards.map((c) => c.shots.map((x) => x.kind || x.club))]);
     ok(await g.until(async () => !(await g.big()) && /Play again/.test(await g.text('#view-game')), 14000) && free(await g.itself()), 'then the results, out of the big screen', await g.itself());
-    const a = await g.log('dad'), b = await g.log('matthew');
-    ok(a.length && b.length && a.concat(b).every((x) => x.played || x.back) && new RegExp(`not in anyone’s sessions yet: Dad ${a.length} and M2 ${b.length}\\.`).test(await g.text('#view-game')), 'each player’s shots are his own, and the results say whose are waiting', [a.length, b.length, await g.text('.gm-lv-over')]);
+    const [a, b, c] = [await g.log('dad'), await g.log('matthew'), await g.log('brother')];
+    ok(a.length && b.length && c.length && a.concat(b, c).every((x) => x.played) && new RegExp(`not in anyone’s sessions yet: Dad ${a.length}, M2 ${b.length} and M3 ${c.length}\\.`).test(await g.text('#view-game')), 'each player’s shots are his own, and the results say whose are waiting', [a.length, b.length, c.length, await g.text('.gm-lv-over')]);
     // onto each player's own page, from this phone
     await g.act('lv-save-go');
     await g.p.waitForSelector('#lvSave-matthew');
-    ok(await g.p.evaluate(() => !document.querySelector('#view-sessions').hidden && document.querySelectorAll('.lv-save').length === 2) && /M2’s shots, read off the screen/.test(await g.text('#lvSave-matthew')), 'they’re on Sessions, a card each', await g.text('#lvSave-matthew'));
+    ok(await g.p.evaluate(() => !document.querySelector('#view-sessions').hidden && document.querySelectorAll('.lv-save').length === 3) && /M2’s shots, read off the screen/.test(await g.text('#lvSave-matthew')), 'they’re on Sessions, a card each', await g.text('#lvSave-matthew'));
     await g.click('#lvSave-matthew [data-action="lv-save"]');
     ok(await g.until(() => git.puts.length === 1, 15000) && git.puts[0].file === 'data/matthew_golf_data.json' && new RegExp(`^Add ${b.length} shots? for M2 from [\\d-]+ \\(.+\\) from the tracker$`).test(git.puts[0].message), 'M2’s go into his file', git.puts);
     const s = git.file('matthew').sessions.find((x) => x.device === 'Rapsodo MLM2PRO' && x.date === b[0].date), why = s ? require('../js/core.js').fileTrouble(s) : 'no session';
@@ -399,26 +453,26 @@ const CHECKS = {
     const game = [...net.docs.entries()].find(([n]) => /\/games\//.test(n)), id = game[0].split('/games/')[1], f = (k) => { const x = net.docs.get(game[0]).fields[k]; return x ? Object.values(x)[0] : undefined; };
     const seats = [0, 1, 2].map((k) => f('n' + k)), card = (n) => (GROUP.readCard(f('c' + seats.indexOf(n))).h[0] || {});
     await g.watch('screen');
-    ok(await g.until(g.big, 15000), 'the big screen opens for the first player');
-    const who = async () => (/^M2/.test(await g.text('.gm-status')) ? 'matthew' : 'brother'), one = await who(), two = one === 'matthew' ? 'brother' : 'matthew', named = { matthew: 'M2', brother: 'M3' };
-    await g.toGreen(one);
-    ok(await g.until(async () => new RegExp(`Next: ${named[two]} on hole 3`).test(await g.foot()), 15000) && /Uncle Ray to play/.test(await g.text('.sm-all')), 'his putts are counted, and it’s the other one’s turn: Uncle Ray, at home, isn’t waited for', await g.foot());
-    ok(await g.until(() => card(named[one]).d === 1, 9000), 'his card goes up', [seats, f('c0'), f('c1'), f('c2')]);
-    ok(await g.until(async () => (await g.big()) && (await who()) === two, 14000), 'by itself');
-    await g.skip(); await g.run(2);
+    ok(await g.until(g.big, 15000) && (await whose(g)) === 'matthew' && (await g.text('.sm-who')) === 'M2On teeM3On tee', 'the big screen opens for M2, with who’s here to take turns with', await g.text('.sm-who'));
+    await g.hit(120, 'matthew'); await g.down();
+    ok(await g.until(async () => /M3’s up next/.test(await g.foot())), 'M3’s next: Uncle Ray, at home, isn’t waited for', await g.foot());
+    ok(await g.until(() => card('M2').s === 1 && !card('M2').d, 9000), 'his stroke goes up', [seats, f('c0'), f('c1'), f('c2')]);
+    await g.act('sm-go'); await g.run(2);
     // Uncle Ray, at home, meanwhile
     await ray.acc.play(id, { ['c' + seats.indexOf('Uncle Ray')]: JSON.stringify({ t: Date.now(), on: 3, h: [{ n: 3, s: 2 }] }) });
-    await g.p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await g.click('.sm-pill');
-    ok(await g.until(async () => { if (!/2…/.test(await g.text('#smPanel .tg-card'))) { await g.act('sm-panel'); await g.click('.sm-pill'); return false; } return true; }, 9000) && (await g.big()), 'his strokes so far are on the card here, and the hole that’s up is left alone', await g.text('#smPanel'));
+    ok(await g.until(async () => { if (!/2…/.test(await g.text('#smPanel .tg-card'))) { await g.p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await g.act('sm-panel'); await g.click('.sm-pill'); return false; } return true; }, 9000) && (await g.big()), 'his strokes so far are on the card here, and the hole that’s up is left alone', await g.text('#smPanel'));
     await g.snap('online-card');
     await g.act('sm-panel');
-    await g.toGreen(two);
-    ok(await g.until(async () => /See how everyone’s doing/.test(await g.foot()), 15000), 'both done, with Uncle Ray still playing', await g.foot());
+    const order = await playOn(g, /See how everyone’s doing/);
+    ok(/See how everyone’s doing/.test(await g.foot()) && order[0] === 'brother' && order[1] === 'matthew' && /Uncle Ray 2 strokes|Uncle Ray to play/.test(await g.text('.sm-all')), 'both done, a shot each, with Uncle Ray still playing', [order, await g.foot()]);
     await g.snap('online-both-done');
     ok(await g.until(async () => !(await g.big()) && /Everyone here’s finished/.test(await g.text('#view-game')) && /Still playing: Uncle Ray/.test(await g.text('#view-game')), 14000) && free(await g.itself()), 'then who’s still playing, out of the big screen', [await g.text('#view-game'), await g.itself()]);
     const all = (await g.log('matthew')).concat(await g.log('brother'));
-    ok(await g.until(() => card(named[two]).d === 1, 9000) && g.up.length > 0 && !g.up.some(([, , body]) => /data:image|speed|launch|smash/i.test(body) || all.some((x) => body.indexOf(String(x.r.ball_speed_mph)) >= 0)), 'only the strokes went up: no picture, and none of the launch monitor’s other numbers', g.up.map((x) => x[2].slice(0, 200)).slice(-2));
+    ok(await g.until(() => card('M2').d === 1 && card('M3').d === 1, 9000), 'both of their cards go up', [seats, f('c0'), f('c1'), f('c2')]);
+    // (a shot's numbers together, each on its own: one of them alone can turn up in a time or a game's letters)
+    const has = (body, v) => new RegExp(`(^|[^\\d.])${String(v).replace('.', '\\.')}(?![\\d.])`).test(body), told = g.up.filter(([, , body]) => /data:image|speed|launch|smash/i.test(body) || all.some((x) => has(body, x.r.ball_speed_mph) && has(body, x.r.launch_deg)));
+    ok(g.up.length > 0 && all.length > 1 && all.every((x) => x.r.ball_speed_mph > 0 && x.r.launch_deg > 0) && !told.length, 'with only the strokes: no picture, and none of the launch monitor’s other numbers', [all.length, told.map((x) => x[2].slice(0, 300))]);
     await ray.acc.play(id, { ['c' + seats.indexOf('Uncle Ray')]: JSON.stringify({ t: Date.now(), on: 3, h: [{ n: 3, s: 2, d: 1, p: 1, pin: 6 }] }) });
     ok(await g.until(async () => { await g.p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); return /Uncle Ray wins/.test(await g.text('#view-game')); }, 9000), 'and who won, once he’s done', await g.text('#view-game'));
     ok(/not in anyone’s sessions yet: /.test(await g.text('#view-game')) && all.every((x) => x.played), 'with both players’ shots waiting for their sessions', await g.text('.gm-lv-over'));

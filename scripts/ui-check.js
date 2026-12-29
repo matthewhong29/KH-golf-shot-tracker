@@ -412,33 +412,63 @@ if (require.main !== module) return;
             await click('[data-action="practice-view"][data-view="range"]');
             await page.waitForTimeout(150);
           }
-          // a game together on one hole (a par 3): whose turn it is, the hole, its scores and the game over
+          // a game together on one hole (a par 3). A shot each, with typed-in balls: who's playing, the hole, whose turn it is
+          // after a ball, the next one's, the hole's scores and the game over. Then a hole each: the phone handed on
           if (tab === 'game') {
-            await page.waitForFunction(() => [...document.querySelectorAll('[data-action="tg-who"]')].filter((b) => !b.disabled).length >= 2, null, { timeout: 4000 }).catch(() => {});
-            for (const q of ['[data-action="gm-set"][data-k="holes"][data-v="one"]', '[data-action="gm-set"][data-k="one"][data-v="3"]']) { await click(q); await page.waitForTimeout(200); }
-            if (await click('[data-action="tg-start"]')) {
-              await page.waitForTimeout(600);
-              await page.evaluate(() => window.scrollTo(0, 0));
-              await check(page, w, `${pid} game (together: whose turn) @${w}`);
+            const at = (what) => `${pid} game (together: ${what}) @${w}`, see = async (what) => { await page.evaluate(() => window.scrollTo(0, 0)); await check(page, w, at(what)); }, skip = async (ms) => { await page.waitForTimeout(ms); await click('.gm-skip:not([hidden])'); await page.waitForTimeout(200); };
+            const off = async (turns) => {
+              for (let k = 0; k < 4 && await click('#tgBox [data-action="tg-who"][aria-pressed="false"]:not([disabled])'); k++);
+              await page.evaluate(() => { const d = document.querySelector('#tgBox details.more'); if (d) d.open = true; });
+              await click(`#tgBox [data-action="tg-turns"][data-v="${turns}"]`);
+              await page.waitForTimeout(150);
+              if (turns === 'shot') await see('who’s playing');
+              if (await click('[data-action="tg-start"]')) return true;
+              add('console errors', 'a game together didn’t start', at(turns));
+              return false;
+            };
+            await page.waitForFunction(() => [...document.querySelectorAll('[data-action="tg-who"]')].filter((b) => !b.disabled).length >= 3, null, { timeout: 4000 }).catch(() => {});
+            for (const q of ['[data-k="holes"][data-v="one"]', '[data-k="one"][data-v="3"]', '[data-k="mode"][data-v="live"]']) { await click(`[data-action="gm-set"]${q}`); await page.waitForTimeout(200); }
+            if (await off('shot')) {
+              await skip(600);
+              await see('a hole');
+              for (let k = 0; k < 2; k++) {
+                await page.evaluate((v) => { document.querySelector('#gmCarry').value = v; }, 120 + 12 * k);
+                await click('[data-action="gm-live"]');
+                await skip(200);
+                if (!(await page.waitForSelector('[data-action="tg-turn"]', { timeout: 12000 }).then(() => true, () => false))) { add('console errors', 'it isn’t the next player’s turn after a shot', at('between turns')); break; }
+                if (k) await see('between turns');
+                await click('[data-action="tg-turn"]');
+                await skip(400);
+                if (!k) await see('the next one’s turn');
+              }
               for (let k = 0; k < 4 && !(await page.$('.tg-hole')); k++) {
-                await click('[data-action="tg-go"]');
-                await page.waitForTimeout(600);
-                if (!k) { await page.evaluate(() => window.scrollTo(0, 0)); await check(page, w, `${pid} game (together: a hole) @${w}`); }
-                await click('.gm-skip:not([hidden])');
+                await click('[data-action="gm-pickup"]');
                 await page.waitForTimeout(200);
+                await click('[data-action="gm-next"]');
+                await skip(200);
+              }
+              await click('[data-action="tg-card"]');
+              await page.waitForTimeout(150);
+              await see('the hole’s scores');
+              await click('[data-action="tg-next"]');
+              await page.waitForTimeout(300);
+              await see('game over');
+              if (!(await page.$('.tg-over'))) add('console errors', 'a game together didn’t end', at('game over'));
+              await click('[data-action="tg-again"]');
+              await page.waitForTimeout(300);
+              if (await off('hole')) {
+                await page.waitForTimeout(300);
+                await see('a hole each: who’s first');
+                await click('[data-action="tg-go"]');
+                await skip(400);
                 await click('[data-action="gm-pickup"]');
                 await page.waitForTimeout(200);
                 await click('[data-action="gm-next"]');
                 await page.waitForTimeout(300);
+                await see('a hole each: the phone handed on');
+                if (!(await page.$('[data-action="tg-go"]'))) add('console errors', 'a hole each, the phone isn’t handed on', at('a hole each'));
               }
-              await click('[data-action="tg-card"]');
-              await page.waitForTimeout(150);
-              await page.evaluate(() => window.scrollTo(0, 0));
-              await check(page, w, `${pid} game (together: the hole’s scores) @${w}`);
-              await click('[data-action="tg-next"]');
-              await page.waitForTimeout(300);
-              await check(page, w, `${pid} game (together: game over) @${w}`);
-            } else add('console errors', 'a game together didn’t start', `${pid} game @${w}`);
+            }
           }
           // shots from photos (the made-up ones): what's asked, then a shot opened and the photos
           if (tab === 'sessions' && pid === PLAYERS[0] && await page.$('#picFile')) {
