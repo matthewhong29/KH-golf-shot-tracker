@@ -47,6 +47,9 @@ section('playing together: the copy of someone’s clubs and shots');
   eq(twice.sessions.map((s) => s.shots[0].carry_yds), [80, 90], 'two sessions on one day stay in order');
   const parts = G.readCopy(G.copyOf({ clubs: { SW: 'Sand wedge' }, sessions: [{ id: 'a', date: '2026-12-01', shots: [{ club: 'SW', carry_yds: 40, partial: true, swing: '9:00' }, { club: 'SW', carry_yds: 30, partial: true }, { club: 'SW', carry_yds: 70 }, { club: 'Putter', carry_yds: 3 }] }] }));
   eq(parts.sessions[0].shots.map((x) => [x.swing || null, !!x.partial]), [['9:00', true], [null, true], [null, false]], 'half swings stay half swings; what isn’t a club he hits stays out');
+  // how his weeks went, for the challenge on their Home pages (js/week.js)
+  const weeks = [['2027-01-04', 'number', 20, 40, 60, 18], ['2026-12-28', 'putt', 9]], W = require('../js/week.js');
+  eq([G.readCopy(say({ weeks })).weeks, G.readCopy(say({ weeks: [['2027-01-04', 'number', 90, 40, 60, 18]] })).weeks, G.readCopy(say({})).weeks, G.readCopy('{"v":1}').weeks, G.readCopy('{"v":1,"weeks":{"2027-01-04":5}}').weeks], [W.readWeeks(weeks), {}, {}, null, null], 'his weeks go with it, each checked; an older page’s copy hasn’t any');
   const none = G.readCopy(G.copyOf({}));
   eq([none.clubs, none.equipment, none.sessions, none.yardage_chart, none.index], [{}, { hand: 'R', bag: {} }, [], null, null], 'somebody with nothing yet');
 
@@ -258,9 +261,9 @@ section('playing together: the page’s part');
   const fn = (name) => { const a = app.search(new RegExp(`^  function ${name}\\(`, 'm')), line = app.slice(a, app.indexOf('\n', a)); return a < 0 ? '' : /\}$/.test(line) ? line : app.slice(a, app.indexOf('\n  }\n', a)); };
   const act = (name) => { const a = app.indexOf(`\n    '${name}'(`), line = app.slice(a + 1, app.indexOf('\n', a + 1)); return a < 0 ? '' : /\},?$/.test(line) ? line : app.slice(a, app.indexOf('\n    },', a)); };
   // what the others can see
-  ok((app.match(/GROUP\.copyOf\(/g) || []).length === 1 && /GROUP\.copyOf\(\{ clubs: data\.clubs, hand: gmHandOf\(gmState\(\), data\), equipment: data\.equipment, chart: file\.yardage_chart, index: tgIndex\(playerId\), sessions: data\.sessions \}\)/.test(fn('frMine'))
-    && !/email|goal|note|round/i.test(fn('frMine')), 'the others see his clubs, hand, shots and index: no goals, notes, rounds or email go up');
-  ok(/can see each other’s name, clubs, range shots and handicap index/.test(app), 'and it says so before he makes or takes a link');
+  ok((app.match(/GROUP\.copyOf\(/g) || []).length === 1 && /GROUP\.copyOf\(\{ clubs: data\.clubs, hand: gmHandOf\(gmState\(\), data\), equipment: data\.equipment, chart: file\.yardage_chart, index: tgIndex\(playerId\), sessions: data\.sessions, weeks: wkMine\(\) \}\)/.test(fn('frMine'))
+    && !/email|goal|note|round/i.test(fn('frMine')) && /list: WEEK\.weeksOf\(\{ sessions: data\.sessions, tests: data\.tests, from \}, m\)/.test(fn('wkMine')), 'the others see his clubs, hand, shots, index and how his weeks went: no goals, notes, rounds or email go up');
+  ok(/can see each other’s name, clubs, range shots and handicap index, so the game can play them, and everyone’s score in the week’s challenge\. Nobody sees your goals, notes, rounds or email\./.test(app) && /can see your name, clubs, range shots, handicap index, your score in the week’s challenge and the games/.test(app), 'and it says so before he makes or takes a link');
   ok((app.match(/acct\.share\(/g) || []).length === 1 && /bundleStatus !== 'fresh'\) return/.test(fn('frShare')) && /if \(!frBegun \|\| !frGid\(\)\) return;/.test(fn('frTick')), 'they go up from his newest data, never from a page that hasn’t read them yet');
   // the link
   ok(app.indexOf('\n  takeJoin();') > 0 && app.indexOf('\n  takeJoin();') < app.indexOf('const ui = freshUI();') && /history\.replaceState\(/.test(fn('takeJoin')) && !/\$\{[^}]*\bgid\b[^}]*\}/.test(fn('jnHtml')), 'an invitation comes out of the address before anything else reads it, and never goes in the page’s markup');

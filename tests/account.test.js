@@ -240,6 +240,10 @@ async function friends() {
   const gid = await ray.acc.makeGroup(Object.assign(copy('Ray', 'ray’s clubs'), { family: 'dad' }));
   eq([/^[A-Za-z0-9]{24}$/.test(gid), ray.acc.me().group === gid, (await g.person(ray.uid)).group === gid, await list(ray)], [true, true, true, [[ray.uid, 'Ray', 'dad', 's1']]], 'one is made with him in it, and his own record says which');
   eq([await cam.acc.seeGroup(gid), await cam.acc.seeGroup('x'.repeat(24))].map((x) => x && [x.by, x.from, x.out]), [[ray.uid, 'Ray', ''], null], 'someone with the link sees who it’s from, and a wrong one finds nothing');
+  const joined = async () => (await ray.acc.friends()).map((x) => x.since), first = await joined();
+  await ray.acc.share(Object.assign(copy('Ray', 'ray’s new clubs'), { family: 'dad' }));
+  eq([/^\d{4}-\d\d-\d\dT/.test(first[0]), await joined()], [true, first], 'when he joined comes with it, and a new copy of his clubs doesn’t change it');
+  await ray.acc.share(Object.assign(copy('Ray', 'ray’s clubs'), { family: 'dad' }));
   // (not in it yet, but his phone says he is)
   const early = phone(); early.kept = Object.assign({}, cam.kept, { group: gid });
   const GAME = { setup: '{"course":"x"}', p0: ray.uid, n0: 'Ray', c0: '', p1: cam.uid, n1: 'Cam', c1: '' };

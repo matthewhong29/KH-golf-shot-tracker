@@ -4,7 +4,7 @@
 // anybody picked on one phone, taking turns with their own clubs and shots; a game with everybody on their own phone, from the start to who won;
 // two sharing a phone while somebody else plays from home; no signal; somebody stopping, the game ended, somebody taken out; shots
 // hit on somebody else's phone sent home; a real round with one phone keeping everybody's cards, each sent to its player's own page;
-// the database without its new rules; and every page of it at three sizes, against ui-check.js's rules. Needs Playwright (preinstalled
+// the week's challenge with everybody in it, the same on each one's page; the database without its new rules; and every page of it at three sizes, against ui-check.js's rules. Needs Playwright (preinstalled
 // in Claude's cloud sessions).
 // Usage: node scripts/friends-check.js [dir for screenshots]
 //        (PORT=8874 to choose the port, ONLY=part of a check's name for just those)
@@ -14,8 +14,8 @@ const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
-const ACC = require('../js/account.js'), GROUP = require('../js/group.js'), GM = require('../js/game.js'), C = require('../js/core.js'), BK = require('../js/book.js'), COURSES = require('../js/courses.js');
-const { cloud } = require('../tests/cloud.js'), { audit } = require('./ui-check.js'), { hub, until, firebase, person, stranger, together, CONFIG } = require('./hub.js');
+const ACC = require('../js/account.js'), GROUP = require('../js/group.js'), GM = require('../js/game.js'), C = require('../js/core.js'), BK = require('../js/book.js'), COURSES = require('../js/courses.js'), WEEK = require('../js/week.js');
+const { cloud } = require('../tests/cloud.js'), { audit } = require('./ui-check.js'), { hub, until, again, firebase, person, stranger, together, CONFIG } = require('./hub.js');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`, OUT = process.argv[2] || '', LS = 'golfTracker.v3';
 const FONTS = /fonts\.(googleapis|gstatic)\.com|ytimg/;
@@ -27,8 +27,8 @@ const MATT = { name: 'Matt', email: 'matt@example.com', password: 'long-iron-one
 const RAY = { name: 'Uncle Ray', email: 'ray@example.com', password: 'fairway-nine', family: null }, SUE = { name: 'Sue', email: 'sue@example.com', password: 'birdie-putts', family: null };
 const rayFile = (h, name = 'Uncle Ray') => stranger(h, name);
 
-// A phone (or a computer) with its own storage: x, who's signed in on it (a person above, or nobody).
-async function phone(browser, g, h, x, { width = 390, height = 844, go = '', key = false, store = {} } = {}) {
+// A phone (or a computer) with its own storage: x, who's signed in on it (a person above, or nobody). at: what time it is there.
+async function phone(browser, g, h, x, { width = 390, height = 844, go = '', key = false, store = {}, at = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: OUT ? 2 : 1, serviceWorkers: 'block', isMobile: width < 1024, hasTouch: width < 1024, reducedMotion: 'reduce' });
   const p = await ctx.newPage(), errors = [], said = [], hosts = new Set(), sent = [];
   p.setDefaultTimeout(6000);
@@ -43,6 +43,7 @@ async function phone(browser, g, h, x, { width = 390, height = 844, go = '', key
   await ctx.addInitScript((c) => { window.GOLF_ACCOUNTS = c; }, CONFIG);
   const first = Object.assign(x ? { [LS + '.account']: JSON.stringify(x.box) } : {}, x && x.who.family ? { [LS + '.family']: '1' } : {}, key ? { [LS + '.githubToken']: 'test-key-not-real' } : {}, store); // (not a key: the pretend GitHub takes anything)
   await ctx.addInitScript((s) => { if (window.location.protocol === 'http:' && !localStorage.getItem('check.filled')) { localStorage.setItem('check.filled', '1'); Object.keys(s).forEach((k) => localStorage.setItem(k, s[k])); } }, first);
+  if (at) await p.clock.install({ time: new Date(at) });
   await p.goto(BASE + go);
   await p.waitForFunction(() => document.querySelector('main') && document.body.innerText.length > 40);
   return Object.assign(p, { errors, said, hosts, sent, x, close: async () => { ok(!errors.length, 'no errors on the page', errors); await ctx.close(); } });
@@ -633,6 +634,51 @@ const CHECKS = {
     await p.close();
   },
 
+  async 'the week’s challenge, with everybody he plays with'(b) {
+    // Wednesday, three weeks in. Matt and Dad have been in it from the start; Uncle Ray joined last week, and has been every week himself.
+    const at = '2027-01-20T18:00:00Z', g = cloud({ now: () => Date.parse(at) }), h = hub(), went = (f, days) => days.forEach(([d, n]) => { const s = again(h.file('dad'), d, n); f.sessions.push(s); s.shots.forEach((x) => { f.clubs[x.club] = C.clubName(x.club); }); });
+    h.change('dad', (j) => went(j, [['2027-01-06', 50], ['2027-01-13', 45]]));
+    const file = rayFile(h); went(file, [['2027-01-05', 60], ['2027-01-14', 40], ['2027-01-19', 48]]);
+    const { gid, people: [matt, dad, ray] } = await together(g, h, [[MATT], [DAD], [RAY, file]]), made = (x, day) => { g.docs.get([...g.docs.keys()].find((n) => n.endsWith(`groups/${gid}/people/${x.uid}`))).made = day + 'T19:00:00.123456Z'; };
+    made(matt, '2026-12-28'); made(dad, '2026-12-28'); made(ray, '2027-01-12');
+    const card = (p) => p.evaluate(() => { const w = document.querySelector('.wk'); return w ? w.innerText.replace(/\s+/g, ' ') : ''; }), rows = (p) => all(p, '.wk-all .wk-rows li'), weeks = (p) => all(p, '.wk-weeks li'), a = { at };
+    const comes = (p, get, want) => until(async () => { await p.clock.runFor(500); return await get(p) === want; }, 9000), list = async (p) => (await rows(p)).join('|'), past = async (p) => (await weeks(p)).join('|');
+    // each one's page puts up how his own weeks went, since he joined
+    const copy = (x) => rec(g, `groups/${gid}/people/${x.uid}`).text, sent = (x = ray) => JSON.parse(copy(x)).weeks || [], r = await phone(b, g, h, ray, a), me = (tests = []) => ({ id: 'r', name: 'Uncle Ray', sessions: file.sessions, tests });
+    ok(await until(async () => { await r.clock.runFor(500); return sent().length === 2; }) && JSON.stringify(sent()) === JSON.stringify(WEEK.weeksOf({ ...me(), from: '2027-01-11' }, '2027-01-18')), 'his page sends how his weeks have gone since he joined, and none from before', sent());
+    const d = await phone(b, g, h, dad, a); await d.clock.runFor(3000); await until(() => sent(dad).length === 2);
+    // Matt's page: the family from their data files, and Uncle Ray from the week he joined
+    const m = await phone(b, g, h, matt, a), now = WEEK.best(me(), '2027-01-18'), fam = { id: 'd', name: 'Dad', sessions: h.file('dad').sessions, tests: [] }, last = WEEK.table([fam, me()], '2027-01-11'), before = WEEK.best(fam, '2027-01-04').score;
+    ok(await comes(m, list, `Uncle RayLeadsScore: ${now.score}${WEEK.says(now)}|DadNot yet|M2Not yet|M3Not yet`), 'Uncle Ray’s in it with the family, with what his own page says he did', [await rows(m), now]);
+    ok(await comes(m, past, `Solid contactJan 11 to Jan 17${WEEK.scores(last)}|Hit your numberJan 4 to Jan 10Dad ${before}`), 'and in last week’s, but not the one before he joined, which Dad still won', await weeks(m));
+    ok(await shown(m, A('wk-text')) && await text(m, A('wk-text')) === 'Text it to everyone' && /they see your score as you see theirs/.test(await text(m, '.wk')), 'a text about it is for everyone now, and it says they see his score', await text(m, '.wk'));
+    await picture(m, 'the-week-Matt');
+    // Uncle Ray's: the same this week and last, and the week he had to himself as it was
+    const same = async (p) => (await rows(p)).filter((x) => /Score/.test(x)).join('|').replace('Leads', '');
+    await r.reload();
+    ok(await comes(r, list, `Uncle RayLeadsScore: ${now.score}${WEEK.says(now)}|MattNot yet|PopsNot yet`) && await same(r) === await same(m), 'his own page has the same, by the names they go by there, and nobody who hasn’t joined', [await rows(r), await rows(m)]);
+    ok(await comes(r, past, `Solid contactJan 11 to Jan 17${WEEK.scores(last).replace('Dad', 'Pops')}|Hit your numberJan 4 to Jan 10You scored ${WEEK.best(me(), '2027-01-04').score}`), 'last week’s the same too, and the one before he joined is still his alone', await weeks(r));
+    ok((await text(r, '.wk-last')).startsWith(`${WEEK.names(WEEK.leaders(last)).replace('Dad', 'Pops')} won last week with ${last[0].go.score}. Weeks won since Jan 11: `), 'who won last week, and since when they’ve been counting', await text(r, '.wk-last'));
+    ok(!/Matthew|\bDad\b|\bM[23]\b|GitHub|[Ff]amily|[Dd]ata file/.test(await card(r)), 'with nothing on it that only the family say', await card(r));
+    await picture(r, 'the-week-Ray');
+    // a putting test at home that beats it: his score goes up, not the putts, and it turns up on Matt's page, left open
+    const test = { id: 'putt-2027-01-20-1', test: 'putt', date: '2027-01-20', where: 'mat', got: { 3: 5, 4: 5, 5: 5, 6: 5, 7: 5, 8: 4, 9: 5 } }, was = { id: 'putt-2027-01-02-1', test: 'putt', date: '2027-01-02', where: 'mat', got: { 3: 3, 4: 3, 5: 2, 6: 2, 7: 1, 8: 1, 9: 1 } };
+    await ray.acc.fresh(); const f = await ray.acc.getFile(); await ray.acc.putFile(JSON.stringify(Object.assign(JSON.parse(f.text), { short_game_tests: [was, test] })), f.sha);
+    await r.reload(); await until(async () => { await r.clock.runFor(500); return sent()[0] && sent()[0][1] === 'putt'; });
+    const best = WEEK.best(me([was, test]), '2027-01-18');
+    ok(best.kind === 'putt' && JSON.stringify(sent()[0]) === JSON.stringify(['2027-01-18', 'putt', best.made, best.of, best.score, best.usual]) && !/"got"|"mat"|putt-2027|short_game/.test(copy(ray)), 'a putting test that beats his range day is his score, and only the score goes', [sent()[0], best]);
+    await m.clock.runFor(125000);
+    ok(await until(async () => { await m.clock.runFor(500); return (await rows(m))[0] === `Uncle RayLeadsScore: ${best.score}${WEEK.says(best)}`; }), 'and it turns up on Matt’s page, left open', [await rows(m), WEEK.says(best)]);
+    // to everyone: the standings, by the page's names
+    await m.evaluate(() => { navigator.share = (x) => { window.sent = x; return Promise.resolve(); }; });
+    await m.click(A('wk-text'));
+    ok(await m.evaluate(() => window.sent.text) === WEEK.text(WEEK.table([{ ...fam, sessions: [] }, { id: 'm', name: 'M2', sessions: [], tests: [] }, { id: 'b', name: 'M3', sessions: [], tests: [] }, me([was, test])], '2027-01-18'), '2027-01-18', 'Until Sunday, Jan 24'), 'the text has everybody', await m.evaluate(() => window.sent));
+    // he leaves: he's out of the table, and last week's is the family's again
+    await ray.acc.leaveGroup(); await m.clock.runFor(125000);
+    ok(await until(async () => { await m.clock.runFor(500); return !/Uncle Ray/.test(await card(m)); }) && await text(m, A('wk-text')) === 'Text it to the family', 'when he leaves, nothing of his is left in it', await card(m));
+    await m.close(); await r.close(); await d.close();
+  },
+
   async 'before the new rules are in'(b) {
     const g = cloud(), h = hub();
     g.old = true;
@@ -712,7 +758,10 @@ const looker = (w, found) => async (p, where, his) => {
   };
   // a real round: four cards on Matt's phone, and Bartholomew's on its way to him
   CHECKS[`every page of a round, ${w} px`] = async (b) => {
-    const g = cloud(), h = hub(), { people: [matt, ray, bart] } = await together(g, h, [[MATT], [RAY, rayFile(h)], [LONG, rayFile(h, LONG.name)]]), size = { width: w, height: w < 1024 ? 844 : 860 }, found = [], rid = 'u-' + ray.uid, bid = 'u-' + bart.uid, look2 = looker(w, found);
+    // (Uncle Ray's been to the range today, so there's a table in the week's challenge)
+    const g = cloud(), h = hub(), d = new Date(), today = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((x) => String(x).padStart(2, '0')).join('-'), been = rayFile(h);
+    been.sessions.push(again(h.file('dad'), today, 40));
+    const { people: [matt, ray, bart] } = await together(g, h, [[MATT], [RAY, been], [LONG, rayFile(h, LONG.name)]]), size = { width: w, height: w < 1024 ? 844 : 860 }, found = [], rid = 'u-' + ray.uid, bid = 'u-' + bart.uid, look2 = looker(w, found);
     const cards = () => recs(g, new RegExp(`people/${bart.uid}/shots/`)), m = await phone(b, g, h, matt, { ...size, key: true });
     await tab(m, 'rounds'); await m.click(A('bk-new'));
     for (const v of ['dad', rid, bid]) await m.click('.bk-setup ' + A('bk-pick', { v }));
@@ -728,7 +777,7 @@ const looker = (w, found) => async (p, where, his) => {
     m.offline = false; await m.click('#bkSync ' + A('bk-sync')); ok(await until(async () => (await cards()).length === 1 && /have been sent to their own pages/.test(await text(m, '#bkSync'))), 'tried again, they go', await text(m, '#bkSync')); await look2(m, 'a round, sent');
     // on Bartholomew's: new, and then with the same round there already
     const p = await phone(b, g, h, bart, size);
-    await until(() => shown(p, '#view-home .dc')); await look2(p, 'a card for him, Home', true);
+    await until(() => shown(p, '#view-home .dc')); await until(() => shown(p, '.wk-rows')); await look2(p, 'a card for him, Home', true);
     await p.click('#view-home .dc .more > summary'); await look2(p, 'a card for him, open', true);
     await tab(p, 'rounds'); await look2(p, 'a card for him, Rounds', true);
     await p.click('#view-rounds ' + A('dc-add')); await look2(p, 'a card for him, added', true);

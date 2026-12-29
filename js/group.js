@@ -15,9 +15,9 @@
  * the tests load it (tests/group.test.js).
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./core.js'), require('./game.js'));
-  else root.GolfGroup = factory(root.GolfCore, root.GolfGame);
-})(typeof self !== 'undefined' ? self : this, function (C, GM) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./core.js'), require('./game.js'), require('./week.js'));
+  else root.GolfGroup = factory(root.GolfCore, root.GolfGame, root.GolfWeek);
+})(typeof self !== 'undefined' ? self : this, function (C, GM, W) {
   'use strict';
   var CLUB = /^(Driver|[2-9]w|[1-7]hy|[1-9]i|PW|GW|AW|SW|LW|\d{2}°)$/;
   var DAY = /^\d{4}-\d{2}-\d{2}$/, TIME = /^\d{1,2}:\d{2}$/;
@@ -52,9 +52,10 @@
 
   // ----- The copy of someone's clubs and shots -----
   // d: { clubs (their names), hand ('L' or 'R'), equipment, chart (the yardage chart, as his file has it), index
-  // (his handicap index), sessions }. Only what the game plays with: not his goals, his notes, his rounds or
-  // what makes of clubs they are. The newest sessions first, back to about 1,200 balls: the game goes by his
-  // latest 250, and further back only for a club he hasn't hit lately.
+  // (his handicap index), sessions, weeks (his scores in the week's challenge: js/week.js, weeksOf) }. Only what the
+  // game plays with, and how his weeks went: not his goals, his notes, his rounds or what makes of clubs they are.
+  // The newest sessions first, back to about 1,200 balls: the game goes by his latest 250, and further back only
+  // for a club he hasn't hit lately.
   function copyOf(d) {
     var clubs = {}, loft = {}, bag = (d.equipment && d.equipment.bag) || {}, out = [], n = 0;
     Object.keys(d.clubs || {}).forEach(function (c) { if (CLUB.test(c)) clubs[c] = words(d.clubs[c], NAME); });
@@ -66,7 +67,7 @@
       n += rows.length;
       out.push([all[i].date, words(C.shortDevice(all[i].device), 30), rows]);
     }
-    var body = { v: 1, hand: d.hand === 'L' ? 'L' : 'R', index: isNum(d.index) ? d.index : null, clubs: clubs, loft: loft, chart: chartFor(d.chart), sessions: out }, text = JSON.stringify(body);
+    var body = { v: 1, hand: d.hand === 'L' ? 'L' : 'R', index: isNum(d.index) ? d.index : null, clubs: clubs, loft: loft, chart: chartFor(d.chart), weeks: list(d.weeks), sessions: out }, text = JSON.stringify(body);
     while (text.length > TEXT && out.length > 1) { out.pop(); text = JSON.stringify(body); }
     return text;
   }
@@ -88,7 +89,8 @@
     if (c) delete c.source;   // (written to him: "your clubs")
     return c;
   }
-  // Read back: { clubs, equipment, yardage_chart, index, sessions }, shaped like a data file, or null when it isn't one.
+  // Read back: { clubs, equipment, yardage_chart, index, sessions }, shaped like a data file, with weeks (js/week.js,
+  // readWeeks; null from a page that didn't send them), or null when it isn't one.
   function readCopy(text) {
     var d = typeof text === 'string' ? parse(text) : null, clubs = {}, bag = {}, n = 0;
     if (!obj(d) || d.v !== 1) return null;
@@ -99,7 +101,7 @@
       var shots = list(s[2]).map(function (r, k) { return shotOf(r, id + '-' + k); }).filter(function (x) { return x && n++ < SHOTS; });
       return { id: id, date: s[0], device: words(s[1], 30), shot_level_data: true, shots: shots };
     }).filter(function (s) { return s.shots.length; }).sort(C.compareSessions);
-    return { clubs: clubs, equipment: { hand: d.hand === 'L' ? 'L' : 'R', bag: bag }, yardage_chart: chartFor(d.chart), index: isNum(d.index) && d.index > -20 && d.index < 60 ? d.index : null, sessions: sessions };
+    return { clubs: clubs, equipment: { hand: d.hand === 'L' ? 'L' : 'R', bag: bag }, yardage_chart: chartFor(d.chart), index: isNum(d.index) && d.index > -20 && d.index < 60 ? d.index : null, sessions: sessions, weeks: Array.isArray(d.weeks) ? W.readWeeks(d.weeks) : null };
   }
   // A short name for a text, so a copy is only sent, or fetched, when it's changed.
   function stampOf(text) {

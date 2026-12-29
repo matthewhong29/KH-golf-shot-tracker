@@ -1,6 +1,6 @@
-// Tests for the family's challenge each week (js/week.js): the weeks and what each one is about, a score
-// against his own usual, a day at the range or at home, everyone's table, the weeks won, what it takes to
-// lead, the words, and that a good golfer wins it no more often than a poor one.
+// Tests for the challenge each week (js/week.js): the weeks and what each one is about, a score against his own
+// usual, a day at the range or at home, everyone's table, the weeks won, what it takes to lead, somebody who joins
+// the family later, the words, and that a good golfer wins it no more often than a poor one.
 // Loaded by tests/core.test.js, which runs them all: node tests/core.test.js
 'use strict';
 const fs = require('fs');
@@ -112,6 +112,33 @@ eq([W.lastSays(solo, wk2), W.wonSays([fam[2]], solo), solo.weeks.map((x) => W.sc
 const line = 'This week’s golf challenge: Keep it on line (how many of your solid shots finish within 10 yds of the line, compared with your usual). ';
 eq([W.text(W.table(fam, M), M, 'Until Sunday, Jan 3'), W.text(W.table([fam[1]], M), M, 'Until Sunday, Jan 3'), W.text(W.table([fam[0], fam[1], { ...fam[1], id: 'c', name: 'M3' }], M), M, 'Until Sunday, Jan 3')],
   [`${line}M3 ${W.best(fam[2], M).score}, Dad 50. M2 hasn’t been yet. Until Sunday, Jan 3.`, `${line}Nobody’s been yet. Until Sunday, Jan 3.`, `${line}Dad 50. M2 and M3 haven’t been yet. Until Sunday, Jan 3.`], 'for a text to the family');
+
+section('the weekly challenge: with everybody he plays with');
+{
+  // Ray went in the same weeks as the family, and better: joined in the second one, he's in it from then on
+  const late = (n, date, more = {}) => ({ id: 'u-ray', name: 'Ray', sessions: [...half, day('2026-12-30', { PW: [n, 40] }), day(date, { PW: [38, 40] }, 'solid')], tests: [], ...more });
+  const ray = late(40, '2027-01-12'), on = { ...ray, from: '2027-01-04' }, now = '2027-01-18', was = W.past(later, now), P1 = W.past([...later, on], now), who2 = (P0, i) => W.names(W.leaders(P0.weeks[i].rows));
+  eq([W.table([...fam, ray], M)[0].who.name, W.table([...fam, on], M).map((r) => r.who.name), W.table([...fam, on], '2027-01-04').length], ['Ray', ['M3', 'Dad', 'M2'], 4], 'somebody who joins is in it from the week he joined');
+  eq([who2(P1, 1), W.scores(P1.weeks[1].rows), P1.won.c, P1.weeks[0].rows.length, P1.since], [who2(was, 1), W.scores(was.weeks[1].rows), was.won.c - (W.best(ray, wk3).score > was.weeks[0].rows[0].go.score ? 1 : 0), 4, null], 'so the weeks before it are won by who won them');
+  // his own page works his weeks out, putts and all, and the others' read them
+  const his = { id: 'u-ray', name: 'Ray', sessions: [...half, day('2026-12-30', { PW: [21, 40] }), day('2027-01-05', { PW: [9, 12] }, 'number')], tests: [...had, putts('2027-01-13', all(4))] };
+  const sent = W.weeksOf(his, now), back = W.readWeeks(JSON.parse(JSON.stringify(sent)));
+  eq([sent.map((x) => [x.length, ...x.slice(0, 2)]), sent[1]], [[[6, '2027-01-11', 'putt'], [3, '2027-01-04', 'number'], [6, '2026-12-28', 'line']], ['2027-01-04', 'number', W.best(his, wk2).of]], 'a week goes as what it was at and how it went, with nothing about the shots or the putts');
+  const seen = (list) => W.back(now).concat(now).map((m) => W.table(list, m).map((r) => [r.who.name, r.place, r.go && [r.go.kind, r.go.made, r.go.of, r.go.score, r.go.usual, !!r.go.few], W.says(r.go)]));
+  eq(seen([...later, { id: 'u-ray', name: 'Ray', sessions: [], tests: [], weeks: back }]), seen([...later, his]), 'the others’ pages show just what his own does');
+  eq([W.past([...later, { ...his, sessions: [], tests: [], weeks: back }], now).won, W.lastSays(W.past([...later, { ...his, weeks: back }], now), now)], [W.past([...later, his], now).won, W.lastSays(W.past([...later, his], now), now)], 'and the same weeks won');
+  eq([W.weeksOf({ ...his, from: '2027-01-11' }, now).map((x) => x[0]), W.weeksOf(him([]), now), W.weeksOf(his, M).map((x) => x[0])], [['2027-01-11'], [], [M]], 'only the weeks since he joined; none with nothing in them');
+  // written by somebody else's page
+  const fine = ['2027-01-04', 'number', 20, 40, 60, 18], bad = [null, 5, 'x', [], ['2027-01-05', 'number', 20, 40, 60, 18], ['2026-12-21', 'solid', 20, 40, 60, 18], ['2027-01-04', 'line', 20, 40, 60, 18], ['2027-01-04', 'constructor', 20, 40, 60, 18], ['2027-01-04', 'number', 41, 40, 60, 18], ['2027-01-04', 'number', 20, 40, 100, 18], ['2027-01-04', 'number', 20, 40, 0, 18],
+    ['2027-01-04', 'number', 20, 40, '60', 18], ['2027-01-04', 'number', 20.5, 40, 60, 18], ['2027-01-04', 'number', 9, 12, 60, 4], ['2027-01-04', 'number', 20, 40, 60], ['2027-01-04', 'number', 20], ['2027-01-04', 'number', 0], ['2027-01-04', 'number', 20, 40, 60, 99], ['2027-01-04', 'number', -1, 40, 60, 18], ['<b>2027-01-04</b>', 'number', 20, 40, 60, 18]];
+  eq([bad.map((x) => Object.keys(W.readWeeks([x])).length).join(''), W.readWeeks([fine, [...fine.slice(0, 4), 99, 18]]), [null, 'x', {}, undefined].map(W.readWeeks)], [bad.map(() => 0).join(''), { '2027-01-04': { kind: 'number', made: 20, of: 40, score: 60, usual: 18 } }, [{}, {}, {}, {}]], 'nothing that can’t be is read, and a week only once');
+  // on Ray's own page: by himself till he joined, and in it with the others from then on
+  const page = [his, { ...fam[2], from: '2027-01-11' }, { ...later[0], from: '2027-01-11' }], P2 = W.past(page, now);
+  eq([P2.weeks.map((x) => W.scores(x.rows)), P2.won['u-ray'] + P2.won.a + P2.won.c, P2.since], [[W.scores(W.table([his, later[0]], wk3)), `You scored ${W.best(his, M).score}`], 1, '2027-01-11'], 'a week he had to himself stays as it was, and is nobody’s to win');
+  ok(/^Weeks won since Jan 11: (Ray|Dad) 1, /.test(W.wonSays(page, P2)) && W.wonSays(page, W.past(page, '2027-01-11')) === '', 'so the weeks won are since they’ve played together', [W.wonSays(page, P2), W.wonSays(page, W.past(page, '2027-01-11'))]);
+  const crowd = [...later, on, ...['Sue', 'Bo', 'Al'].map((n) => ({ id: n, name: n, sessions: [], tests: [] }))];
+  ok(W.MOST === 4 && /^Weeks won in 2027: M3 \d, (Dad|Ray) \d(, (Dad|Ray) \d)?\.$/.test(W.wonSays(crowd, W.past(crowd, now))), 'with a crowd of them, only who’s won any', W.wonSays(crowd, W.past(crowd, now)));
+}
 
 section('the weekly challenge: the family’s own days, and a fair contest');
 // Their real days up to Dec 6, 2026: what counted is what each session's own page says, and every score's in reason.

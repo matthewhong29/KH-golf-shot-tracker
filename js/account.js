@@ -247,8 +247,8 @@
     function write(writes) { return withPass(function (id) { return post(STORE + docs + ':commit', { writes: writes() }, id); }); }
     // One of them: these fields of a record, and the rest of it as it was. (one that isn't there is made)
     function set(name, d) { return { update: { name: name, fields: fields(d) }, updateMask: { fieldPaths: Object.keys(d) } }; }
-    // Every record of a kind under another, each with its name (id) and when it last changed (at). o: { only (just
-    // these of their fields), newest (the last few by this one) , most }.
+    // Every record of a kind under another, each with its name (id), when it was made (since) and when it last
+    // changed (at). o: { only (just these of their fields), newest (the last few by this one), most }.
     function list(under, kind, o) {
       var q = { from: [{ collectionId: kind }], limit: (o && o.most) || 50 };
       if (o && o.only) q.select = { fields: o.only.map(function (k) { return { fieldPath: k }; }) };
@@ -257,7 +257,7 @@
         return (Array.isArray(r) ? r : []).filter(function (x) { return x.document; }).map(function (x) { return named(x.document); });
       });
     }
-    function named(doc) { return Object.assign(plain(doc), { id: doc.name.split('/').pop(), at: doc.updateTime }); }
+    function named(doc) { return Object.assign(plain(doc), { id: doc.name.split('/').pop(), since: doc.createTime, at: doc.updateTime }); }
 
     // ----- The person -----
     function savePerson() {
@@ -416,7 +416,7 @@
       leaveGroup: function () {
         return withGroup(function (gid, uid) { return write(function () { return [{ delete: friendAt(gid, uid) }, inGroup(null)]; }).then(function () { put({ group: null }); }); });
       },
-      // Everyone in it, themselves too, without the copies: [{ id (their uid), name, family, stamp }].
+      // Everyone in it, themselves too, without the copies: [{ id (their uid), name, family, stamp, since (when they joined) }].
       friends: function () { return withGroup(function (gid) { return list(groupAt(gid), 'people', { only: ['v', 'name', 'family', 'stamp'] }); }); },
       // The copies of these people's clubs and shots: { uid: { stamp, text } }.
       copies: function (uids) {

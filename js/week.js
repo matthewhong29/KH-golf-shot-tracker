@@ -1,8 +1,9 @@
-// GolfWeek: the family's challenge each week (Home): the same one for all of them, Monday to Sunday, each
-// scored against his own usual, so it's won by whoever has the best week for him, not by the best golfer.
-// It's worked out from the data files alone, so every phone shows the same, photos added late still count,
-// and nothing about it is saved. No DOM: the tests load it. The page's part is "Home: this week's
-// challenge" in js/app.js.
+// GolfWeek: the challenge each week (Home), for the family and everybody they play with: the same one for all
+// of them, Monday to Sunday, each scored against his own usual, so it's won by whoever has the best week for
+// him, not by the best golfer. It's worked out from the data files alone, so every phone shows the same,
+// photos added late still count, and nothing about it is saved. Somebody outside the family has his worked out
+// on his own page, and it goes with the copy of his shots the others have (weeksOf). No DOM: the tests load it.
+// The page's part is "Home: this week's challenge" in js/app.js.
 //
 // A score is where a go comes among his usual ones, 1 to 99: 50 is a usual day, 75 beats 3 of them in 4.
 // It's his count (balls on line, putts holed…) against what he'd usually have with the same clubs and as
@@ -19,6 +20,7 @@
   var EVEN = 6;               // a club's own share is evened out with this many balls at his overall one: about
                               // what tells the family's next session best from the ones before it
   var LAST = 5;               // his usual on a short-game test: his last few before the week
+  var MOST = 4;               // with more people than this, only the ones who've been are listed
 
   // What counts at the range, a different one each week: of these shots, how many are good. (At home it's
   // either short-game test, any week.) what: the rule; did: how a count of them reads. His best day of the
@@ -153,15 +155,17 @@
     });
     return out;
   }
-  // His best of them: null with none.
-  function best(who, m, read) { return goes(who, m, read).reduce(function (a, g) { return !a || (a.few ? !g.few || g.of > a.of : !g.few && g.score > a.score) ? g : a; }, null); }
+  // His best of them: null with none. (Somebody whose own page worked it out: what that says.)
+  function best(who, m, read) { return who.weeks ? who.weeks[m] || null : goes(who, m, read).reduce(function (a, g) { return !a || (a.few ? !g.few || g.of > a.of : !g.few && g.score > a.score) ? g : a; }, null); }
 
   // ----- Everyone's -----
-  // people: [{ id, name, sessions, tests }], each in the players' order. → [{ who, go, place }], best first:
-  // place 1 leads (a tie shares it), and it's null without a score.
+  // people: [{ id, name, sessions, tests }], each in the players' order. For somebody who joined them later,
+  // from: the first week he's in it, so nobody's past weeks change when somebody joins; and weeks (readWeeks)
+  // when his scores were worked out on his own page. → [{ who, go, place }], best first: place 1 leads (a tie
+  // shares it), and it's null without a score.
   function table(people, m, read) {
     read = read || reader();
-    var rows = people.map(function (p, i) { return { who: p, go: best(p, m, read), i: i }; });
+    var rows = people.filter(function (p) { return !p.from || p.from <= m; }).map(function (p, i) { return { who: p, go: best(p, m, read), i: i }; });
     var pts = function (r) { return r.go ? r.go.few ? 0 : r.go.score : -1; };
     rows.sort(function (a, b) { return pts(b) - pts(a) || a.i - b.i; });
     return rows.map(function (r) { return { who: r.who, go: r.go, place: pts(r) < 1 ? null : 1 + rows.filter(function (x) { return pts(x) > pts(r); }).length }; });
@@ -174,18 +178,45 @@
     return out;
   }
   // How they went: { weeks: [{ monday, kind, rows }] (the ones somebody had a score in), won: { id: how many
-  // this year }, year }. A tie counts for both. tables: each one's table, in back's order, for a page that
-  // works them out a few at a time; or they're worked out here.
+  // this year }, year, since }. A tie counts for both, and a week he was the only one in is nobody's to win:
+  // since is the first one this year that wasn't, when he had some to himself before it. tables: each one's
+  // table, in back's order, for a page that works them out a few at a time; or they're worked out here.
   function past(people, m, tables) {
-    var weeks = [], won = {}, year = yearOf(m), read = reader();
+    var weeks = [], won = {}, year = yearOf(m), read = reader(), first = null, alone = false;
     people.forEach(function (p) { won[p.id] = 0; });
     back(m).forEach(function (at, i) {
-      var rows = tables ? tables[i] : table(people, at, read), top = leaders(rows);
+      var rows = tables ? tables[i] : table(people, at, read), top = leaders(rows), now = yearOf(at) === year, two = rows.length > 1;
+      if (now && two) first = at; else if (now) alone = true;
       if (!top.length) return;
-      if (yearOf(at) === year) top.forEach(function (r) { won[r.who.id]++; });
+      if (now && two) top.forEach(function (r) { won[r.who.id]++; });
       weeks.push({ monday: at, kind: kindOf(at), rows: rows });
     });
-    return { weeks: weeks, won: won, year: year };
+    return { weeks: weeks, won: won, year: year, since: alone ? first : null };
+  }
+
+  // ----- His weeks, for the people he plays with -----
+  // His score this week and in each one before it (back), from the week he joined them (who.from), as his own page
+  // works them out, with everything he has: [Monday, what it was at, how many good ones, of how many, his score,
+  // what he'd usually have (null with nothing to go by)], or [Monday, what, of how many] with too few to go by.
+  function weeksOf(who, m, read) {
+    read = read || reader();
+    return [m].concat(back(m)).filter(function (at) { return !who.from || who.from <= at; }).map(function (at) {
+      var g = best(who, at, read);
+      return !g ? null : g.few ? [at, g.kind, g.of] : [at, g.kind, g.made, g.of, g.score, g.usual];
+    }).filter(Boolean);
+  }
+  // Read back: { Monday: his best that week }. Somebody else's page wrote them, so one with anything on it that
+  // can't be is left out: another week's challenge, or more good ones than balls.
+  function whole(v, a, b) { return isNum(v) && Math.floor(v) === v && v >= a && v <= b; }
+  function readWeeks(list) {
+    var out = {};
+    (Array.isArray(list) ? list : []).slice(0, 60).forEach(function (x) {
+      var at = Array.isArray(x) && typeof x[0] === 'string' && mondayOf(x[0]) === x[0] && on(x[0]) ? x[0] : null;
+      if (!at || out[at] || [kindOf(at).id].concat(Object.keys(HOME)).indexOf(x[1]) < 0) return;
+      if (x.length === 3 && whole(x[2], 1, BALLS - 1)) out[at] = { kind: x[1], of: x[2], few: true };
+      else if (whole(x[3], BALLS, 5000) && whole(x[2], 0, x[3]) && whole(x[4], 1, 99) && (x[5] === null || whole(x[5], 0, x[3]))) out[at] = { kind: x[1], made: x[2], of: x[3], score: x[4], usual: x[5] };
+    });
+    return out;
   }
   // What to aim for: { of (as many balls as he usually has), kind, usual (what he'd usually have), need
   // (about how many it takes to beat this score; null when no count would, or with none to beat) }, or null
@@ -235,11 +266,13 @@
     if (w.rows.length < 2) return 'You scored ' + top[0].go.score + ' last week.';
     return names(top) + (top.length > 1 ? ' shared last week with ' : ' won last week with ') + top[0].go.score + '.';
   }
-  // "Weeks won in 2027: Dad 2, M3 1, M2 0", most first; '' before anybody has.
+  // "Weeks won in 2027: Dad 2, M3 1, M2 0", most first; '' before anybody has. With more than four of them, only
+  // the ones who've won. "since Jan 18" for somebody who was on his own till then.
   function wonSays(people, P) {
     if (people.length < 2) return '';   // on his own there's nobody to beat
     var list = people.filter(function (p) { return isNum(P.won[p.id]); }).map(function (p, i) { return { p: p, n: P.won[p.id], i: i }; }).sort(function (a, b) { return b.n - a.n || a.i - b.i; });
-    return list.length && list[0].n ? 'Weeks won in ' + P.year + ': ' + list.map(function (x) { return x.p.name + ' ' + x.n; }).join(', ') + '.' : '';
+    if (list.length > MOST) list = list.filter(function (x) { return x.n; });
+    return list.length && list[0].n ? 'Weeks won ' + (P.since ? 'since ' + C.fmtDate(P.since, { short: true }) : 'in ' + P.year) + ': ' + list.map(function (x) { return x.p.name + ' ' + x.n; }).join(', ') + '.' : '';
   }
   // A past week's scores: "M3 71, Dad 58"; just the number for someone on his own.
   function scores(rows) { return rows.length === 1 && rows[0].place ? 'You scored ' + rows[0].go.score : rows.filter(function (r) { return r.place; }).map(function (r) { return r.who.name + ' ' + r.go.score; }).join(', '); }
@@ -250,7 +283,7 @@
   }
 
   return {
-    FIRST: FIRST, BALLS: BALLS, KINDS: KINDS, mondayOf: mondayOf, sundayOf: sundayOf, yearOf: yearOf, on: on, kindOf: kindOf, normal: normal, reader: reader,
-    goes: goes, best: best, table: table, leaders: leaders, back: back, past: past, aim: aim, says: says, names: names, aimSays: aimSays, lastSays: lastSays, wonSays: wonSays, scores: scores, text: text
+    FIRST: FIRST, BALLS: BALLS, MOST: MOST, KINDS: KINDS, mondayOf: mondayOf, sundayOf: sundayOf, yearOf: yearOf, on: on, kindOf: kindOf, normal: normal, reader: reader,
+    goes: goes, best: best, table: table, leaders: leaders, back: back, past: past, weeksOf: weeksOf, readWeeks: readWeeks, aim: aim, says: says, names: names, aimSays: aimSays, lastSays: lastSays, wonSays: wonSays, scores: scores, text: text
   };
 });

@@ -2334,39 +2334,67 @@
   }
 
   // ----- Home: this week's challenge (js/week.js) -----
-  // The same one for every player, worked out from their data files as this phone has them (tgData), so
-  // nothing about it is saved. The others' files are looked at again while Home's up, so somebody else's
-  // range day turns up here by itself.
-  const WK_EVERY = 600000;  // how often they're looked at
-  let wkGot = null, wkTimer = 0;  // the week as worked out from the same data: { m, ds, people, rows, read, tables and past (the weeks before: wkLater) }
+  // The same one for the family and everybody they play with, worked out from their data files as this phone has
+  // them (tgData), so nothing about it is saved. The others' files are looked at again while Home's up, so
+  // somebody else's range day turns up here by itself (frLook has the ones who've joined him).
+  const WK_EVERY = 600000, WK_ROWS = 5;  // how often they're looked at; how many of a crowd are listed, and him
+  let wkGot = null, wkHis = null, wkTimer = 0;  // the week as worked out from the same data: { m, mark, people, rows, read, tables and past (the weeks before: wkLater) }
   function wkNow() {
     const m = WEEK ? WEEK.mondayOf(todayISO()) : null;
     if (!m || !WEEK.on(m)) return null;
-    const ds = players.map((p) => (p.id === playerId ? data : tgData(p.id)));
-    if (wkGot && wkGot.m === m && wkGot.ds.length === ds.length && ds.every((d, i) => d === wkGot.ds[i])) return wkGot;
-    const people = players.map((p, i) => ({ id: p.id, name: p.name, sessions: ds[i] ? ds[i].sessions : [], tests: ds[i] ? ds[i].tests : [] })), read = WEEK.reader();
-    return (wkGot = { m, ds, people, rows: WEEK.table(people, m, read), read, tables: [], past: null });
+    const people = wkPeople(m), mark = people.map((p) => [p.id, p.name, p.from || ''].join(' ')).join('|');
+    if (wkGot && wkGot.m === m && wkGot.mark === mark && people.every((p, i) => p.d === wkGot.people[i].d)) return wkGot;
+    const read = WEEK.reader();
+    return (wkGot = { m, mark, people, rows: WEEK.table(people, m, read), read, tables: [], past: null });
+  }
+  // Who's in it: him, the family on their own pages, and whoever's joined him, each from the week they joined, so
+  // nobody's past weeks change when somebody does. (On a page of his own he was by himself till he joined.) How their
+  // weeks went comes from their own pages, with the copy of their shots. d: their data here, or null.
+  function wkPeople(m) {
+    const mine = isAcct() ? wkJoined(signedIn && signedIn.uid, m) : '';
+    return tgPeople().map((p) => {
+      const d = tgData(p.id), who = { id: p.id, name: p.name, d, sessions: d ? d.sessions : [], tests: d ? d.tests : [] };
+      if (p.id === playerId || !frUid(p.id)) return who;
+      const at = wkJoined(p.uid, m);
+      return Object.assign(who, { from: at > mine ? at : mine, weeks: d ? d.weeks : null });
+    });
+  }
+  // The week somebody joined, or this one when that isn't known here yet.
+  function wkJoined(uid, m) {
+    const g = frGroup(), x = g && g.list.find((y) => y && y.uid === uid), day = x && x.since ? bkDay(x.since.slice(0, 19) + 'Z') : '';   // (Google's has more decimals than every browser reads)
+    return day && WEEK.mondayOf(day) < m ? WEEK.mondayOf(day) : m;
+  }
+  // How his own weeks have gone since he joined them, for the others' pages (frMine). Worked out again only when his
+  // data have changed.
+  function wkMine() {
+    const m = WEEK ? WEEK.mondayOf(todayISO()) : null;
+    if (!m || !WEEK.on(m)) return [];
+    const from = wkJoined(signedIn && signedIn.uid, m);
+    if (!wkHis || wkHis.data !== data || wkHis.m !== m || wkHis.from !== from) wkHis = { data, m, from, list: WEEK.weeksOf({ sessions: data.sessions, tests: data.tests, from }, m) };
+    return wkHis.list;
   }
   // How long is left, from today: "until Sunday".
   function wkUntil(m) { const left = C.dayOf(WEEK.sundayOf(m)) - C.dayOf(todayISO()); return left > 1 ? 'until Sunday' : left === 1 ? 'until tomorrow' : 'last day today'; }
   function wkHtml() {
-    const w = wkNow(), solo = players.length < 2;
+    const w = wkNow(), solo = !w || w.people.length < 2;
     // (someone on his own sees it once he has something to go by)
     if (!w || (solo && !data.sessions.length && !data.tests.length)) return '';
-    const k = WEEK.kindOf(w.m), top = WEEK.leaders(w.rows), aim = WEEK.aimSays(w.people, w.rows, w.m, playerId), away = players.filter((p, i) => !w.ds[i]).map((p) => p.name);
+    const k = WEEK.kindOf(w.m), top = WEEK.leaders(w.rows), aim = WEEK.aimSays(w.people, w.rows, w.m, playerId), away = w.people.filter((p) => !p.d).map((p) => p.name), wide = isAcct() || w.people.length > players.length;
     const row = (r) => {
       const go = r.go, s = go && !go.few ? go.score : null, lead = r.place === 1 && !solo ? `<span class="wk-lead">${top.length > 1 ? 'Level' : 'Leads'}</span>` : '';
       return `<li${r.who.id === playerId ? ' class="me"' : ''}><span class="wk-n">${solo ? 'Your score' : esc(r.who.name)}${lead}</span>${s == null ? `<span class="wk-none">${go ? 'No score yet' : away.indexOf(r.who.name) < 0 ? 'Not yet' : 'Not loaded yet'}</span>` : `<span class="wk-s"><span class="sr">Score: </span>${s}</span><span class="wk-bar" aria-hidden="true"><i style="width:${s}%"></i></span>`}${go ? `<span class="wk-d">${esc(WEEK.says(go))}</span>` : ''}</li>`;
     };
-    const any = w.rows.some((r) => r.go);
+    const any = w.rows.some((r) => r.go), many = w.rows.length > WEEK.MOST, me = (r) => r.who.id === playerId, list = (l) => `<ol class="wk-rows">${l.map(row).join('')}</ol>`;
+    // with a crowd of them: the ones who've been and him, the first few in sight, and the rest in a line
+    const went = many ? w.rows.filter((r) => r.go || me(r)) : w.rows, near = went.filter((r, i) => i < WK_ROWS || me(r)), more = went.filter((r) => near.indexOf(r) < 0), yet = w.rows.filter((r) => went.indexOf(r) < 0 && r.who.d).map((r) => r.who.name);
     return `<div class="card wk"><div class="card-head"><span class="head-ico">${icon('cup')}</span><div><h3 class="card-title">This week’s challenge</h3><p class="hm-when"><strong>${esc(k.name)}</strong> · <span class="nb">${wkUntil(w.m)}</span></p></div></div>
       <div class="wk-in${any ? ' two' : ''}">
       <p class="note">${esc(cap(k.what))}, compared with your usual. At home, a putting or chipping test counts too.</p>
-      ${any ? `<div class="wk-all"><ol class="wk-rows">${w.rows.map(row).join('')}</ol><p class="hint">The line at 50 is a usual day.</p></div>` : ''}
+      ${any ? `<div class="wk-all">${list(near)}${more.length ? moreHtml('wk-more', `${more.length} more`, list(more)) : ''}<p class="hint">The line at 50 is a usual day.</p>${yet.length ? `<p class="hint">Not yet: ${esc(andList(yet))}.</p>` : ''}</div>` : ''}
       <div>${away.length ? `<p class="wk-aim">${esc(andList(away))} ${away.length > 1 ? 'haven’t' : 'hasn’t'} loaded on this phone yet.</p>` : any || solo ? '' : '<p class="wk-aim">Nobody’s been yet.</p>'}${aim ? `<p class="wk-aim">${esc(aim)}</p>` : ''}
-      ${away.length || solo ? '' : '<div class="row-actions"><button type="button" class="btn small ghost" data-action="wk-text">Text it to the family</button></div>'}</div></div>
+      ${away.length || solo ? '' : '<div class="row-actions"><button type="button" class="btn small ghost" data-action="wk-text">' + (wide ? 'Text it to everyone' : 'Text it to the family') + '</button></div>'}</div></div>
       <div id="wkPast">${w.past ? wkPastHtml(w) : ''}</div>
-      ${howHtml('wk-how', `${solo ? 'You’re scored from 1 to 99 against your own usual days, with the same clubs and as many balls: 50 is a usual one, and 75 beats 3 of them in 4.' : 'Everyone’s scored from 1 to 99 against their own usual days, with the same clubs and as many balls: 50 is a usual one, and 75 beats 3 of them in 4. So the best week wins, not the best golfer.'} Your best day from Monday to Sunday counts: at the range with at least ${WEEK.BALLS} shots to go by, or at home with a putting or chipping test of at least ${WEEK.BALLS} balls. There’s nothing to type in: it’s worked out from the shots and tests you add, and ones added late still count for the day they were hit. The challenge changes every Monday: on line, then your number (a club’s number is its usual carry), then solid contact.`, 'How it’s scored')}
+      ${howHtml('wk-how', `${solo ? 'You’re scored from 1 to 99 against your own usual days, with the same clubs and as many balls: 50 is a usual one, and 75 beats 3 of them in 4.' : 'Everyone’s scored from 1 to 99 against their own usual days, with the same clubs and as many balls: 50 is a usual one, and 75 beats 3 of them in 4. So the best week wins, not the best golfer.' + (wide ? ' Whoever you play with is in it from the week they join, and they see your score as you see theirs.' : '')} Your best day from Monday to Sunday counts: at the range with at least ${WEEK.BALLS} shots to go by, or at home with a putting or chipping test of at least ${WEEK.BALLS} balls. There’s nothing to type in: it’s worked out from the shots and tests you add, and ones added late still count for the day they were hit. The challenge changes every Monday: on line, then your number (a club’s number is its usual carry), then solid contact.`, 'How it’s scored')}
     </div>`;
   }
   // Who won last week, the weeks won this year, and each week before this one.
@@ -2380,14 +2408,15 @@
     const m = WEEK ? WEEK.mondayOf(todayISO()) : null;
     if (!m || !WEEK.on(m) || !(date >= m && date <= WEEK.sundayOf(m))) return '';
     const go = WEEK.goes({ sessions: data.sessions, tests: data.tests }, m).find((g) => g.date === date && g.kind === (test || WEEK.kindOf(m).id));
-    return go && !go.few ? `<p class="wk-go">${icon('cup')}<span>This week’s challenge: <strong>${go.score}</strong>, where 50 is a usual day. ${esc(WEEK.says(go))}. <button type="button" class="link-btn" data-action="wk-go">${players.length > 1 ? 'See everyone’s' : 'See the challenge'}</button></span></p>` : '';
+    return go && !go.few ? `<p class="wk-go">${icon('cup')}<span>This week’s challenge: <strong>${go.score}</strong>, where 50 is a usual day. ${esc(WEEK.says(go))}. <button type="button" class="link-btn" data-action="wk-go">${tgPeople().length > 1 ? 'See everyone’s' : 'See the challenge'}</button></span></p>` : '';
   }
   // The card again, when somebody's file has come in.
   function wkDraw() {
     const box = $('#hmWeek');
     if (ui.tab !== 'home' || !box) return;
-    const spot = focusSpot(document.activeElement);
+    const spot = focusSpot(document.activeElement), was = $('#wkPast') ? $('#wkPast').innerHTML : '';
     box.innerHTML = wkHtml();
+    if (was && $('#wkPast') && !wkGot.past) $('#wkPast').innerHTML = was;   // (till they're worked out again, so the page doesn't jump)
     keepFocus(spot);
     wkLater();
   }
@@ -13037,7 +13066,7 @@
     return `${mode === 'mine' ? `<p class="note">Your shots, rounds, goals, clubs and tests are kept in your account, so they’re on every phone and computer you sign in on. You can see them, and so can the person who runs this site. Nobody else can, except for what you share to play with people (below).</p>
         <p class="note">Swing videos, what the live swing tracker sees and rounds in the Game stay on the phone they were made on. Where you’re standing on a course is never saved.</p>`
       : `<p class="note">Your name, your email and whether you want the weekly email. ${esc(tgName(m.family))}’s shots and rounds are where they’ve always been, in the tracker’s own files.</p>`}
-      <p class="note">The people you play with can see your name, clubs, range shots, handicap index and the games you play with them, and nothing else. Until you’ve joined somebody, nobody can.</p>
+      <p class="note">The people you play with can see your name, clubs, range shots, handicap index, your score in the week’s challenge and the games you play with them, and nothing else. Until you’ve joined somebody, nobody can.</p>
       <p class="note">Your email and password are looked after by Google (Firebase). This site never keeps your password.</p>
       ${mode === 'mine' ? '<div class="row-actions"><button type="button" class="btn small ghost" data-action="open-data">Save a copy, or bring one in</button></div>' : ''}
       ${moreHtml('ac-gone', 'Delete my account', `<form class="ac-form" data-form="gone" novalidate><p class="note">${mode === 'mine' ? 'This deletes your account and everything in it, for good. Save a copy first if you want to keep it.' : `This deletes your sign-in. ${esc(tgName(m.family))}’s shots and rounds stay.`}</p>
@@ -13109,8 +13138,9 @@
   // ---------------------------------------------------------------------------
   // Somebody makes a link and sends it. Whoever joins with it can be picked in the game, with their own clubs
   // and shots, on one phone or each on their own. This phone keeps who they are (PALS: { gid, by, from, out, at,
-  // list: [{ uid, name, family, stamp }] }) and a copy of each one's clubs and shots (LS.pal.{uid}: { stamp,
-  // text }), fetched again only when it's changed. His own copy goes up when his has.
+  // list: [{ uid, name, family, stamp, since (when they joined) }] }) and a copy of each one's clubs and shots, and
+  // how their weeks went (LS.pal.{uid}: { stamp, text }), fetched again only when it's changed. His own copy goes up
+  // when his has.
   const PALS = LS + '.pals', PAL = LS + '.pal.', FR_EVERY = 120000, FR_OLD = 30 * 864e5;
   const fr = { add: false, busy: false, say: '', at: 0, gave: 0, look: null, share: null, full: new Set() }, frMemo = new Map();
   const frWords = (v, most) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, most || 40) : '');
@@ -13142,14 +13172,15 @@
     let p = null;
     try { p = JSON.parse(raw); } catch (e) { p = null; }
     const file = p && GROUP.readCopy(p.text);
-    const d = file ? { clubs: file.clubs, equipment: file.equipment, yardageChart: chartOf(file, file.sessions), sessions: file.sessions, file: null, tests: [], index: file.index } : null;
+    const d = file ? { clubs: file.clubs, equipment: file.equipment, yardageChart: chartOf(file, file.sessions), sessions: file.sessions, file: null, tests: [], index: file.index, weeks: file.weeks } : null;
     frMemo.set(uid, { raw, d });
     return d;
   }
-  // Him, as the others see him: his name, and the copy of his clubs, shots and handicap index.
+  // Him, as the others see him: his name, and the copy of his clubs, shots and handicap index, with his score in each
+  // week's challenge (FR_SEES says so before he joins).
   function frMine() {
     const m = acct.me(), file = Object.assign({}, bundle, local.sets);
-    const text = GROUP.copyOf({ clubs: data.clubs, hand: gmHandOf(gmState(), data), equipment: data.equipment, chart: file.yardage_chart, index: tgIndex(playerId), sessions: data.sessions });
+    const text = GROUP.copyOf({ clubs: data.clubs, hand: gmHandOf(gmState(), data), equipment: data.equipment, chart: file.yardage_chart, index: tgIndex(playerId), sessions: data.sessions, weeks: wkMine() });
     return { name: frWords(mode === 'mine' ? acName(m) : m.name) || 'Somebody', family: familyId(m.family) ? m.family : null, stamp: GROUP.stampOf(text), text };
   }
   function frMark(gid, d) { return [gid, d.stamp, d.name, d.family || ''].join('|'); }
@@ -13171,11 +13202,11 @@
     if (fr.look) return fr.look;
     if (!now && Date.now() - fr.at < FR_EVERY) return Promise.resolve(false);
     fr.at = Date.now();
-    frShare();
     fr.look = Promise.all([acct.friends(), acct.seeGroup(gid), acct.games(OG_ONES)]).then(([list, g, games]) => {
       if (frGid() !== gid) return false;
-      const was = JSON.stringify(frGroup().list), who = list.map((x) => ({ uid: String(x.id), name: frWords(x.name), family: typeof x.family === 'string' ? x.family : null, stamp: frWords(x.stamp) })).filter((x) => x.name);
+      const was = JSON.stringify(frGroup().list), who = list.map((x) => ({ uid: String(x.id), name: frWords(x.name), family: typeof x.family === 'string' ? x.family : null, stamp: frWords(x.stamp), since: frWords(x.since) })).filter((x) => x.name);
       saveJSON(PALS, { gid, by: frWords(g && g.by, 128), from: frWords(g && g.from), out: frWords(g && g.out, 4000), at: Date.now(), list: who });
+      frShare();   // (now it knows which week he joined: wkMine)
       const came = ogCame(games, fr.at);
       return frCopies().then((more) => more || came || JSON.stringify(who) !== was);
     }).catch((e) => (e && e.code === 'PERMISSION_DENIED' ? frLost(gid) : false)).then((news) => { fr.look = null; if (news) frDraw(); bkGive(); return news; });   // (a card can go once it knows who's there)
@@ -13240,7 +13271,7 @@
   function frBegin() {
     if (frBegun || !GROUP || !signedIn) return;
     frBegun = true;
-    (mode === 'mine' ? Promise.resolve() : acct.fresh()).catch(() => { /* no signal */ }).then(() => { if (jnMine()) jnDraw(); frShare(); frLook(true); if (FR_GIVES.indexOf(ui.tab) >= 0) frTake(); bkGive(); });
+    (mode === 'mine' ? Promise.resolve() : acct.fresh()).catch(() => { /* no signal */ }).then(() => { if (jnMine()) jnDraw(); frLook(true); if (FR_GIVES.indexOf(ui.tab) >= 0) frTake(); bkGive(); });
   }
   // What went wrong, in words. (Not his fault, and nothing he can do about it: the first of them.)
   function frSays(e) {
@@ -13250,7 +13281,7 @@
   }
   function frDraw() {
     if (ui.tab === 'game') { if ($('#tgBox')) { tgRefresh(); ogCardsDraw(); } else if ($('#tgMissing') && !gm) renderGame(); }
-    if (ui.tab === 'home') ogCardsDraw();
+    if (ui.tab === 'home') { ogCardsDraw(); wkDraw(); }
     if (ui.tab === 'account') acWithDraw();
     if (ui.tab === 'sessions') players.map((p) => p.id).filter((id) => id !== playerId).concat(lvGuests()).forEach(lvSaveDraw);
     if (bkAsking() && !userBusy()) { const spot = focusSpot(document.activeElement); renderRounds(); keepFocus(spot); }
@@ -13264,7 +13295,7 @@
     if (navigator.share) { navigator.share({ text, url }).catch(() => { /* he changed his mind */ }); return; }
     copyWords(`${text} ${url}`);
   }
-  const FR_SEES = 'Everyone who joins can see each other’s name, clubs, range shots and handicap index, so the game can play them. Nobody sees your goals, notes, rounds or email.';
+  const FR_SEES = 'Everyone who joins can see each other’s name, clubs, range shots and handicap index, so the game can play them, and everyone’s score in the week’s challenge. Nobody sees your goals, notes, rounds or email.';
   // Asking somebody in: what it does, then the link to send.
   function frAddHtml() {
     const say = `<p class="gh-msg fr-say" role="alert"${fr.say ? '' : ' hidden'}>${esc(fr.say)}</p>`;
