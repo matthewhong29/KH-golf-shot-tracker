@@ -20,9 +20,9 @@
 //   score   n or less for holes 18 or 9; hcp: an index of n or less; putts: n or fewer a round;
 //   three   no three-putts; hits: n (or pct) fairways or greens (what) in a round; made: n of what
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./core.js'), require('./book.js'), require('./short.js'));
-  else root.GolfGoals = factory(root.GolfCore, root.GolfBook, root.GolfShort);
-})(typeof self !== 'undefined' ? self : this, function (C, BK, SG) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./core.js'), require('./book.js'), require('./short.js'), require('./flight.js'));
+  else root.GolfGoals = factory(root.GolfCore, root.GolfBook, root.GolfShort, root.GolfFlight);
+})(typeof self !== 'undefined' ? self : this, function (C, BK, SG, FL) {
   'use strict';
   function isNum(v) { return typeof v === 'number' && isFinite(v); }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -222,10 +222,10 @@
   function rateOf(s, m) {
     var mis = C.sessionMishits([s]), full = C.fullSwings(shotsOf(s)).filter(function (x) { return hasClub(m.clubs, x.club); });
     if (m.kind === 'solid') full = full.filter(function (x) { return C.judgeable(x); });
-    var list = m.kind === 'solid' ? full : full.filter(function (x) { return !mis.has(x) && isNum(m.kind === 'line' ? x.offline_ft : x.curve_ft) && (m.kind === 'line' || x.carry_yds > 0); });
+    var list = m.kind === 'solid' ? full : full.filter(function (x) { return !mis.has(x) && isNum(m.kind === 'line' ? x.offline_ft : FL.curveOf(x)) && (m.kind === 'line' || x.carry_yds > 0); });
     if (list.length < (m.clubs ? ENOUGH_CLUB : ENOUGH)) return null;
     return { of: list.length, n: list.filter(function (x) {
-      return m.kind === 'solid' ? !mis.has(x) : m.kind === 'line' ? Math.abs(x.offline_ft) <= m.ft : m.side * x.curve_ft / 3 > 0.05 * x.carry_yds;
+      return m.kind === 'solid' ? !mis.has(x) : m.kind === 'line' ? Math.abs(x.offline_ft) <= m.ft : m.side * FL.curveOf(x) / 3 > 0.05 * x.carry_yds;
     }).length };
   }
   // A club's solid shots over the last 3 of these sessions (oldest first) that have any: the ones

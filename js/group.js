@@ -22,7 +22,7 @@
   var CLUB = /^(Driver|[2-9]w|[1-7]hy|[1-9]i|PW|GW|AW|SW|LW|\d{2}°)$/;
   var DAY = /^\d{4}-\d{2}-\d{2}$/, TIME = /^\d{1,2}:\d{2}$/;
   // A shot's numbers, in the order the copy keeps them, so each one is only its value.
-  var NUMS = ['carry_yds', 'total_yds', 'ball_speed_mph', 'launch_deg', 'apex_ft', 'landing_deg', 'hang_time_s', 'curve_ft', 'offline_ft', 'club_speed_mph', 'smash_factor', 'spin_rpm'];
+  var NUMS = ['carry_yds', 'total_yds', 'ball_speed_mph', 'launch_deg', 'apex_ft', 'landing_deg', 'hang_time_s', 'curve_ft', 'offline_ft', 'club_speed_mph', 'smash_factor', 'spin_rpm', 'launch_dir_deg'];
   var SHOTS = 1200, TEXT = 240000, NAME = 40;   // the most a copy holds (firestore.rules: 250,000 characters)
   var SEATS = 4, CARD = 20000;
 

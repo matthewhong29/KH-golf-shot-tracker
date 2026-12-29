@@ -67,6 +67,8 @@ section('Reading the launch monitor’s screen (js/live.js)');
   const sh = L.toShot({ carry: 150, total: 162, side: -15, start: 2.5, speed: 110, launch: 19, apex: 80, descent: 44 }, '7i'), tr = FL.trajectory(sh, { kind: 'iron' });
   eq([sh.club, sh.carry_yds, sh.total_yds, sh.offline_ft, sh.ball_speed_mph, sh.launch_deg, sh.apex_ft, sh.landing_deg], ['7i', 150, 162, -15, 110, 19, 80, 44], 'the shot in the data files’ keys');
   ok(Math.abs(tr.start - Math.tan(2.5 * Math.PI / 180)) < 2e-4 && Math.abs(tr.rest.x + 5) < 1e-6 && sh.curve_ft < 0, `a ball started 2.5° right that finishes 15 ft left curved ${sh.curve_ft} ft (a draw), and the flight starts and finishes there`);
+  eq(sh.curve_ft, Math.round(FL.curveOf(Object.assign(L.toRecord({ carry: 150, total: 162, side: -15, start: 2.5 }, '7i', '10:42'))) * 10) / 10, 'the same curve his Stats work out from the shot as it’s kept');
+  ok(Math.abs(L.toShot({ carry: 20, total: 20, side: 600, start: -30 }, '7i').curve_ft) === 150, 'one no ball could have is held in');
   eq(L.toShot({ carry: 98.6 }, '9i').offline_ft, 0, 'no side read: it plays straight');
   // as it's kept: only what the screen showed
   eq(L.toRecord({ carry: 98.6, total: 101.9, side: -35.1, start: -5.3, speed: 81, club: 70.8, smash: 1.14 }, 'PW', '10:42'),

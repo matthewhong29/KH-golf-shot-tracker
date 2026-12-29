@@ -47,6 +47,13 @@ section('playing together: the copy of someone’s clubs and shots');
   eq(twice.sessions.map((s) => s.shots[0].carry_yds), [80, 90], 'two sessions on one day stay in order');
   const parts = G.readCopy(G.copyOf({ clubs: { SW: 'Sand wedge' }, sessions: [{ id: 'a', date: '2026-12-01', shots: [{ club: 'SW', carry_yds: 40, partial: true, swing: '9:00' }, { club: 'SW', carry_yds: 30, partial: true }, { club: 'SW', carry_yds: 70 }, { club: 'Putter', carry_yds: 3 }] }] }));
   eq(parts.sessions[0].shots.map((x) => [x.swing || null, !!x.partial]), [['9:00', true], [null, true], [null, false]], 'half swings stay half swings; what isn’t a club he hits stays out');
+  // the direction a ball started in, from a launch monitor that gives it instead of a curve: it goes with the shot, last,
+  // so that a page from before it reads the rest as it always has, and a copy from before is a shot without one
+  {
+    const said = G.copyOf({ clubs: { '7i': '7 iron' }, sessions: [{ id: 'a', date: '2026-12-01', shots: [{ club: '7i', carry_yds: 120, total_yds: 128, offline_ft: 9, launch_dir_deg: -2.5 }, { club: '7i', carry_yds: 121, offline_ft: 6, curve_ft: 3 }] }] }), rows = JSON.parse(said).sessions[0][2];
+    eq(rows, [[0, '7i', 0, 120, 128, null, null, null, null, null, null, 9, null, null, null, -2.5], [0, '7i', 0, 121, null, null, null, null, null, null, 3, 6]], 'at the end of its numbers, and only when there is one');
+    eq(G.readCopy(said).sessions[0].shots.map((x) => [x.offline_ft, x.curve_ft, x.launch_dir_deg]), [[9, null, -2.5], [6, 3, null]], 'and it’s there to play with');
+  }
   // how his weeks went, for the challenge on their Home pages (js/week.js)
   const weeks = [['2027-01-04', 'number', 20, 40, 60, 18], ['2026-12-28', 'putt', 9]], W = require('../js/week.js');
   eq([G.readCopy(say({ weeks })).weeks, G.readCopy(say({ weeks: [['2027-01-04', 'number', 90, 40, 60, 18]] })).weeks, G.readCopy(say({})).weeks, G.readCopy('{"v":1}').weeks, G.readCopy('{"v":1,"weeks":{"2027-01-04":5}}').weeks], [W.readWeeks(weeks), {}, {}, null, null], 'his weeks go with it, each checked; an older page’s copy hasn’t any');
@@ -247,6 +254,7 @@ section('playing together: how often to look, and shots hit on somebody else’s
   const shots = [{ id: 1, date: '2026-12-29', r: { time: '18:04', club: '7i', carry_yds: 131, total_yds: 140, ball_speed_mph: 95.5, offline_ft: -12 }, part: false }, { id: 2, date: '2026-12-29', r: { time: '18:06', club: 'SW', carry_yds: 40 }, part: true }];
   eq(G.readShots(G.shotsText(shots)), [{ date: '2026-12-29', r: { time: '18:04', club: '7i', carry_yds: 131, total_yds: 140, ball_speed_mph: 95.5, offline_ft: -12 }, part: false }, { date: '2026-12-29', r: { time: '18:06', club: 'SW', carry_yds: 40 }, part: true }], 'they come through as they were');
   eq([null, 'x', '{}', '{"v":1}', '{"v":1,"shots":[null,5,["soon",0,"7i",0,100],["2026-12-29",0,"<b>",0,100],["2026-12-29",0,"7i",0],["2026-12-29",0,"7i",0,-3]]}'].map(G.readShots), [[], [], [], [], []], 'and nothing that isn’t a shot does');
+  eq(G.readShots(G.shotsText([{ id: 3, date: '2026-12-29', r: { time: '18:09', club: '7i', carry_yds: 130, offline_ft: 6, launch_dir_deg: 1.4 }, part: false }]))[0].r, { time: '18:09', club: '7i', carry_yds: 130, offline_ft: 6, launch_dir_deg: 1.4 }, 'the direction it started in too');
   eq(G.readShots(JSON.stringify({ v: 1, shots: Array.from({ length: 900 }, () => ['2026-12-29', 0, '7i', 0, 100]) })).length, 600, 'or more than anyone hits in a day');
   // a real round's card this phone kept for them
   const BK = require('../js/book.js'), round = BK.cardOf(BK.cleanRound(Object.assign(BK.newRound({ date: '2026-12-29', course: 'sharp-park', tee: 'white', salt: 'ab12', holes: [{ n: 1, par: 4 }, { n: 2, par: 3 }] }), { cards: [{ n: 1, par: 4, putts: 2 }, { n: 2, par: 3, putts: 1 }] })), COURSES.card), read = (d) => BK.cardOf(d, COURSES.card);

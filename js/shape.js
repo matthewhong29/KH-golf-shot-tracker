@@ -27,16 +27,20 @@
   // then says little.
   var BOTH = { part: 0.2, even: 0.45, least: 2 };
 
-  // One shot split in two, or null when it hasn't the numbers (a carry, a curve and an offline).
+  // One shot split in two, or null when it hasn't the numbers: a carry, an offline, and a curve or the
+  // direction it started in (GolfFlight.curveOf).
   // deg: the start line in degrees; bend: the curve at the carry; side: GolfGame.shapeSides'.
   function split(shot) {
-    if (!shot || !C.isNum(shot.carry_yds) || shot.carry_yds <= 1 || !C.isNum(shot.curve_ft) || !C.isNum(shot.offline_ft)) return null;
+    if (!shot || !C.isNum(shot.carry_yds) || shot.carry_yds <= 1 || !C.isNum(FL.curveOf(shot)) || !C.isNum(shot.offline_ft)) return null;
     var t = FL.trajectory(shot, { kind: C.clubKind(shot.club), club: shot.club });
     if (!t) return null;
     var deg = Math.atan(t.start) / RAD, finish = shot.offline_ft / 3;
     return { shot: shot, deg: deg, start: t.straight, curve: finish - t.straight, finish: finish,
       bend: t.curveY, carry: t.carry, total: t.total, side: GM.shapeSides(deg, t.curveY, t.carry) };
   }
+
+  // Whether any of a club's curves were worked out from the direction the ball started in, not measured.
+  function workedOut(p) { return p.rows.some(function (r) { return !C.isNum(r.shot.curve_ft); }); }
 
   // Which way a club goes, from how many of its shots went each way and what the average did:
   // 'left', 'right', 'both', or `mid` when it does neither.
@@ -194,7 +198,7 @@
   }
 
   return {
-    split: split, ofClub: ofClub, yards: yards, title: title, golfName: golfName, how: how, does: does, sentence: sentence, why: why, advice: advice, swing: swing, bag: bag,
+    split: split, ofClub: ofClub, workedOut: workedOut, yards: yards, title: title, golfName: golfName, how: how, does: does, sentence: sentence, why: why, advice: advice, swing: swing, bag: bag,
     SHOWN: SHOWN, PATTERN: PATTERN, CAUSE: CAUSE, LEAD: LEAD, KEEP: KEEP, OFF: OFF, BOTH: BOTH
   };
 });

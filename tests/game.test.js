@@ -135,6 +135,24 @@ section('Game: a club plays his recent shots only once it has 5 solid ones in th
   eq([GG.RECENT_SOLID, five.SW.ranked.length], [5, swLately.ranked.length], `with 5 solid ones lately, the sand wedge plays only its recent shots (${swLately.ranked.length})`);
 }
 
+section('Game: his clubs from a launch monitor that gives the direction, not the curve');
+{
+  const SH = require('../js/shape.js');
+  const inDir = (x) => { const r = SH.split(x); return r ? Object.assign({}, x, { curve_ft: null, launch_dir_deg: Math.round(r.deg * 10) / 10 }) : x; };
+  let n = 0, curve = 0, deg = 0, spread = 0;
+  ['dad_golf_data.json', 'matthew_golf_data.json', 'brother_golf_data.json'].forEach((f) => {
+    const d = gload(f), a = GG.clubPools(d.sessions, d.equipment), b = GG.clubPools(d.sessions.map((s) => Object.assign({}, s, s.shots ? { shots: s.shots.map(inDir) } : {})), d.equipment);
+    Object.keys(a).filter((c) => a[c].curve != null).forEach((c) => {
+      const x = GG.swingProfile(a[c]), y = GG.swingProfile(b[c]);
+      n++; curve = Math.max(curve, Math.abs(a[c].curve - b[c].curve)); deg = Math.max(deg, Math.abs(x.face - y.face), Math.abs(x.path - y.path)); spread = Math.max(spread, Math.abs(x.sdStart - y.sdStart), Math.abs(x.sdF2p - y.sdF2p));
+    });
+  });
+  ok(n >= 20 && curve < 0.1 && deg < 0.06 && spread < 0.06, `all ${n} of the family’s clubs swing the same: their curve to ${curve.toFixed(2)} yds, their face and path to ${deg.toFixed(2)}°, their scatter to ${spread.toFixed(2)}°`);
+  const x = { club: '7i', carry_yds: 120, total_yds: 128, offline_ft: 0, curve_ft: null, launch_dir_deg: 4 }, half = GG.adjustShot(x, 0.5, 'fairway'), fp = GG.facePathOf(x);
+  ok(Math.abs(fp.start - 4) < 1e-9 && fp.f2p < 0 && fp.face < fp.path, `started 4° right and came back: a draw, its face ${(fp.path - fp.face).toFixed(1)}° closed to the path`);
+  ok(Math.abs(half.curve_ft * 2 - require('../js/flight.js').curveOf(x)) < 1e-9 && Math.abs(GG.facePathOf(half).start - 4) < 1e-6, 'half a swing starts on the same line and curves half as far');
+}
+
 section('Game: playing together (pass the phone, each player with their own clubs)');
 {
   const CO = require('../js/courses.js'), HP = CO.get('harding-park');

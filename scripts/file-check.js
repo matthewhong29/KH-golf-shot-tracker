@@ -95,6 +95,12 @@ const CHECKS = {
     await p.click('nav.tabs [data-tab="home"]');
     const was = await text(p, A('hm-after')), dates = h.file('dad').sessions.map((x) => x.date).sort().pop();
     ok(/Add your photos/.test(was) && dates > DAY, 'his last session was Toptracer’s, so After the range is for photos', [was, dates]);
+    // it gives the direction a ball starts in and no curve: Stats works the shape out from that, and says so
+    await p.click('nav.tabs [data-tab="stats"]');
+    await p.selectOption('#scope', `${DAY}-garmin`);
+    await p.click('#fold-shape > summary');
+    ok(await until(async () => /7 iron/.test(await text(p, '#shapeCard'))) && /finishes? \d+ yds? (left|right)/.test(await text(p, '#shapeCard')) && /the curve is worked out from that and where it finished/.test(await text(p, '#shapeCard')), 'Stats has its shot shape, from the direction each one started in', await text(p, '#shapeCard'));
+    await picture(p, 'shape');
     await p.close();
   },
   async 'days to tick'(b) {

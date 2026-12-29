@@ -47,6 +47,33 @@ ok(seen > 700, `splits the family’s shots (${seen})`);
 ok(off < 1e-9, 'start and curve add up to the offline for every one');
 ok(angle < 1e-9, 'the start line is the one the game and the replay use');
 
+section('shot shape: from the direction it started in');
+
+// A launch monitor that gives the direction a ball starts in, not how much it curves, says the same thing the other way
+// round. inDir: one of theirs as such a one would have it, to a tenth of a degree.
+const inDir = (x) => { const r = SH.split(x); return r ? Object.assign({}, x, { curve_ft: null, launch_dir_deg: Math.round(r.deg * 10) / 10 }) : x; };
+near(FL.curveOf({ carry_yds: 100, total_yds: 120, offline_ft: 37.2, launch_dir_deg: 0 }), 30, 1e-9, 'started on line and finished 37.2 ft right after 20 of roll: 30 ft of curve in the air');
+near(FL.curveOf({ carry_yds: 100, total_yds: 100, offline_ft: 0, launch_dir_deg: 5 }), -300 * Math.tan(5 * Math.PI / 180), 1e-9, 'started 5° right and came all the way back: a draw');
+eq([FL.curveOf({ carry_yds: 100, curve_ft: -12, offline_ft: 30, launch_dir_deg: 9 }), FL.curveOf({ carry_yds: 100, curve_ft: 0, offline_ft: 30, launch_dir_deg: 9 })], [-12, 0], 'a curve that was measured is what counts');
+eq([{ carry_yds: 100, offline_ft: 30 }, { carry_yds: 100, launch_dir_deg: 3 }, { offline_ft: 30, launch_dir_deg: 3 }, { carry_yds: 0, offline_ft: 30, launch_dir_deg: 3 }, {}, null].map((x) => FL.curveOf(x)), Array(6).fill(null), 'and with only half of it there’s nothing to say');
+let yds = 0, both = 0;
+files.forEach((d) => d.sessions.forEach((s) => C.sessionShots(s).forEach((x) => {
+  const a = SH.split(x), b = a && SH.split(inDir(x));
+  if (!a) return;
+  both++;
+  yds = Math.max(yds, Math.abs(a.start - b.start), Math.abs(a.curve - b.curve));
+  if (a.finish !== b.finish) ok(false, `${x.id} finishes somewhere else`);
+})));
+ok(both > 700 && yds < 0.25, `every one of the family’s ${both} shots splits the same from its direction, to ${yds.toFixed(2)} yds`);
+let told = 0, alike = 0;
+files.forEach((d) => { const e = C.clubData(d.sessions); Object.keys(e).forEach((c) => { const p = SH.ofClub(c, e[c].solid), q = SH.ofClub(c, e[c].solid.map(inDir)); if (!p) return; told++; if (SH.title(p) === SH.title(q)) alike++; if (SH.workedOut(p) || !SH.workedOut(q)) ok(false, `${c}: says wrongly where its curve came from`); }); });
+ok(told >= 20 && alike >= told - 1, `and ${alike} of their ${told} clubs are called the same (one that’s right on a line can go either way)`);
+{
+  const t = FL.trajectory(inDir(ball(5, -9)), { kind: 'iron', club: '7i' }), u = FL.trajectory(ball(5, -9), { kind: 'iron', club: '7i' }), bare = FL.trajectory(Object.assign(ball(5, -9), { curve_ft: null }), { kind: 'iron', club: '7i' });
+  near(t.rest.x, u.rest.x, 1e-9, 'its flight finishes in the same place'); near(t.start, u.start, 1e-3, 'and starts on the same line');
+  eq([t.estimated.indexOf('curve'), bare.estimated.indexOf('curve') >= 0], [-1, true], 'its curve isn’t a guess; one with no direction is');
+}
+
 section('shot shape: which way a club goes');
 
 const sides = (p) => [p.side.start, p.side.curve];

@@ -518,6 +518,8 @@
     var k = C.clubKind(s.club);
     return s.carry_yds * (1 + (isWedge(s.club) ? 0.03 : k === 'iron' ? 0.06 : 0.09));
   }
+  // How much it curved (ft): measured, or worked out from the direction it started in. null when neither's there.
+  function curveOf(s) { return FL.curveOf(s, totalOf(s) - s.carry_yds); }
   // His solid shots with a club, best first, ranked the way the replay's Best 10 is: the
   // yards short of his pure-strike carry plus the yards off line, ties to the faster ball
   // speed. Solid shots launched well under the club's window (usually thin) come last.
@@ -559,7 +561,7 @@
       out[club] = {
         club: club, ranked: ranked, pure: ref ? ref.carry : C.median(ranked.map(function (s) { return s.carry_yds; })),
         pureSpeed: ref && ref.metrics.ball_speed_mph ? ref.metrics.ball_speed_mph.avg : null,
-        curve: (function () { var v = ranked.map(function (s) { return s.curve_ft; }).filter(isNum); return v.length ? v.reduce(function (t, x) { return t + x; }, 0) / v.length / 3 : null; })(),
+        curve: (function () { var v = ranked.map(curveOf).filter(isNum); return v.length ? v.reduce(function (t, x) { return t + x; }, 0) / v.length / 3 : null; })(),
         mis: e.mis.filter(function (s) { return isNum(s.carry_yds) && s.carry_yds > 0; }),
         misRate: e.shots.length ? e.mis.length / e.shots.length : 0,
         full: C.median(top.map(totalOf)), carry: C.median(top.map(function (s) { return s.carry_yds; })),
@@ -789,7 +791,8 @@
     out.carry_yds = C0 * k;
     out.total_yds = isNum(shot.total_yds) ? out.carry_yds + (shot.total_yds - C0) * k * (f.roll || 1) : null;
     sc('apex_ft', k * (f.low || 1));
-    sc('curve_ft', k * f.spray);
+    var bend = curveOf(shot);
+    out.curve_ft = isNum(bend) ? bend * k * f.spray : null;
     sc('offline_ft', k * f.spray);
     sc('ball_speed_mph', Math.sqrt(k));
     sc('hang_time_s', Math.sqrt(k) * (f.low ? Math.sqrt(f.low) : 1));
@@ -842,7 +845,7 @@
   // along the line it landed on, so the shot rebuilt from these finishes where it did.
   function facePathOf(s) {
     if (!s || !isNum(s.carry_yds) || s.carry_yds <= 1 || !isNum(s.offline_ft)) return null;
-    var law = clubLaw(s.club), Cy = s.carry_yds, R = totalOf(s) - Cy, cY = isNum(s.curve_ft) ? s.curve_ft / 3 : 0;
+    var law = clubLaw(s.club), Cy = s.carry_yds, R = totalOf(s) - Cy, cY = (curveOf(s) || 0) / 3;
     var st = (s.offline_ft / 3 - cY * (1 + 1.2 * R / Cy)) / Math.max(0.5 * Cy, Cy + 0.6 * R);
     var S = Math.atan(st) / RAD, D = cY / (law.curve * Cy);
     return { start: S, f2p: D, face: S + (1 - law.face) * D, path: S - law.face * D };

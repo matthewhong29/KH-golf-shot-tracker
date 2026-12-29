@@ -7,9 +7,9 @@
    numbers and units a launch monitor shows. Everything but the capture works on plain grey pixels
    with no DOM, so the tests run it in node too. */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./photo.js'), require('./live-net.js'));
-  else root.GolfLive = factory(root.GolfPhoto, root.GolfLiveNet);
-})(typeof self !== 'undefined' ? self : this, function (PHOTO, WEIGHTS) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./photo.js'), require('./live-net.js'), require('./flight.js'));
+  else root.GolfLive = factory(root.GolfPhoto, root.GolfLiveNet, root.GolfFlight);
+})(typeof self !== 'undefined' ? self : this, function (PHOTO, WEIGHTS, FL) {
   'use strict';
 
   var YDS_PER_M = 1.0936133, FT_PER_M = 3.2808399, MPH_PER_KMH = 0.6213712, MPH_PER_MS = 2.2369363;
@@ -165,14 +165,6 @@
     return same && both > 0;
   }
 
-  // The curve (ft) that, with the ball starting on its launch direction, finishes it at the
-  // side number: the flight's own sum (js/flight.js) solved the other way round. Without a
-  // total, the roll is about 6% of the carry.
-  function curveFrom(carry, total, sideFt, startDeg) {
-    var C = carry, R = isNum(total) ? Math.max(0, total - C) : C * 0.06, st = Math.tan(startDeg * Math.PI / 180);
-    return clamp(3 * (sideFt / 3 - st * (C + 0.6 * R)) / (1 + 1.2 * R / C), -150, 150);
-  }
-
   // The reading as a shot for the game, in the data files' keys (offline_ft: negative is left).
   function toShot(r, club) {
     var s = {
@@ -181,7 +173,8 @@
       apex_ft: isNum(r.apex) ? r1(r.apex) : null, landing_deg: isNum(r.descent) ? r1(r.descent) : null,
       hang_time_s: isNum(r.hang) ? r1(r.hang) : null, offline_ft: isNum(r.side) ? r1(r.side) : 0, curve_ft: null
     };
-    if (isNum(r.start) && isNum(r.side)) s.curve_ft = r1(curveFrom(r.carry, r.total, r.side, r.start));
+    // the curve that takes it from the direction it started in to its side number, for drawing the flight
+    if (isNum(r.start) && isNum(r.side)) s.curve_ft = r1(clamp(FL.curveOf({ carry_yds: r.carry, total_yds: r.total, offline_ft: r.side, launch_dir_deg: r.start }), -150, 150));
     return s;
   }
   // The same reading as a shot for the data file: only what the screen showed, null for the rest.
@@ -1490,7 +1483,7 @@
   return {
     FIELDS: FIELDS, FIELD: FIELD, NAMES: NAMES, SURE: SURE,
     valueOf: valueOf, fieldValue: fieldValue, checkReading: checkReading, sameReading: sameReading, sameShot: sameShot,
-    curveFrom: curveFrom, toShot: toShot, toRecord: toRecord, readingText: readingText, factor: factor, unitOf: unitOf,
+    toShot: toShot, toRecord: toRecord, readingText: readingText, factor: factor, unitOf: unitOf,
     evened: evened, changed: changed, detector: detector, grey: grey, inkOf: inkOf, onStroke: onStroke, drawn: drawn, blobsOf: blobsOf, linesOf: linesOf, tiltOf: tiltOf,
     look: look, stripOf: stripOf, beam: beam, alignAt: alignAt, readLine: readLine, valuesOf: valuesOf,
     nameOf: nameOf, piecesOf: piecesOf, findNames: findNames, findNumbers: findNumbers, pair: pair, unitsFor: unitsFor, finder: finder, find: find, layOut: layOut,

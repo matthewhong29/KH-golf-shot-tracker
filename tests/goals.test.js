@@ -144,6 +144,13 @@ eq(line('Finish 8 of 10 within 15 yds of the line', '2026-06-01', me), 'done: 10
 eq(line('Stop hooking my 7 iron', '2026-06-01', me), '10 of 10 bent left on Jun 14', 'every 7 iron bent left more than 5% of its carry');
 eq(line('Stop slicing my 7 iron', '2026-06-01', me), 'done: 0 of 10 bent right on Jun 14', 'and none right');
 eq(line('Stop slicing my driver', '2026-06-01', me), '6 of 6 bent right on Jun 14', 'the driver');
+{ // the same day off a launch monitor that gives the direction it started in, not the curve
+  const F = require('../js/flight.js'), d = JSON.parse(JSON.stringify(D3)), him = golfer([d, D1, D2]);
+  d.shots.forEach((s) => { s.launch_dir_deg = Math.round(Math.atan(F.trajectory(s, { kind: C.clubKind(s.club) }).start) * 1800 / Math.PI) / 10; s.curve_ft = null; });
+  eq([line('Stop hooking my 7 iron', '2026-06-01', him), line('Stop slicing my driver', '2026-06-01', him)], ['10 of 10 bent left on Jun 14', '6 of 6 bent right on Jun 14'], 'bent the same way from the direction it started in');
+  d.shots.forEach((s) => { delete s.launch_dir_deg; });
+  eq(line('Stop slicing my driver', '2026-06-01', him), 'wait: Not enough shots with your driver in one range day yet', 'and with neither, there’s nothing to count');
+}
 eq(how('Stop slicing my driver', '2026-06-01', me).go, { tab: 'stats', session: D3.id, club: 'Driver' }, 'opens that club in Stats');
 eq(line('Hit my 5 iron straighter', '2026-06-01', me), 'wait: Not enough shots with your 5 iron in one range day yet', 'a club he hasn’t hit');
 

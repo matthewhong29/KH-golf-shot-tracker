@@ -287,13 +287,14 @@ const CHECKS = {
     ok(await g.until(async () => (await g.round()).cards[0].shots.length === 1, 3000), 'unless he asks for it');
     await g.p.waitForTimeout(400);
     ok(await g.hit(148), 'the next one does');
-    // knocked: still reading; moved right back: found again
+    // knocked: still reading; moved right back: found again (it looks over the whole picture for them, which
+    // took over 9 seconds here once, with other checks running too)
     await g.screen('cam', { ox: 236, oy: 84, turn: 0.022 }); await g.p.waitForTimeout(3000);
     ok((await g.word()) === 'Ready' && await g.hit(88), 'knocked a little, it reads on', await g.word());
     await g.p.waitForTimeout(300);
     await g.screen('cam', { size: 0.9, ox: 420, oy: 180, turn: -0.03 });
     await g.until(async () => /Can’t see|Looking/.test(await g.word()));
-    ok(await g.until(async () => (await g.word()) === 'Ready') && await g.hit(60), 'moved right back, it finds the numbers again', await g.word());
+    ok(await g.until(async () => (await g.word()) === 'Ready', 25000) && await g.hit(60), 'moved right back, it finds the numbers again', await g.word());
     // the app closed, and opened again with a new shot
     await g.screen('off');
     ok(await g.until(async () => /Can’t see/.test(await g.word())) && await g.until(async () => !(await g.has('#smPanel[hidden]'))), 'the app closed: it says so, and shows its picture to point it by');
@@ -306,7 +307,7 @@ const CHECKS = {
     await hide(true); await g.p.waitForTimeout(300);
     ok((await g.seen('stopped')) >= 1 && (await g.word()) === 'Resting', 'out of sight, the camera’s let go', await g.word());
     await g.screen('show', g.ball(99)); await hide(false);
-    ok(await g.until(async () => /Ready|Reading/.test(await g.word())), 'back, it reads again', await g.word());
+    ok(await g.until(async () => /Ready|Reading/.test(await g.word()), 25000), 'back, it reads again', await g.word());
     ok(await g.until(async () => /^99.*already on the screen.*Play that one/.test(await g.foot())) && (await g.log()).length === n, 'a ball hit meanwhile isn’t played unless he asks', [(await g.log()).length - n, await g.foot()]);
     ok(await g.hit(39), 'and the next one is');
     await g.done();

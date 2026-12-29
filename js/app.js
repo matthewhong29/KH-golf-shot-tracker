@@ -3208,10 +3208,10 @@
       kpi({ label: 'To the pin', value: String(Math.round(d)), unit: Math.round(d) === 1 ? 'yd' : 'yds', sub: !sideKnown ? away : d < 1 ? 'next to the pin' : onGreen ? `on the green · ${away}` : away }),
       kpi({ label: 'Peak height', value: C.isNum(s.apex_ft) ? C.fmtRaw(s.apex_ft) : '—', unit: C.isNum(s.apex_ft) ? 'ft' : '', sub: [C.isNum(s.launch_deg) ? `launch ${C.fmtRaw(s.launch_deg)}°` : '', C.isNum(s.landing_deg) ? `lands ${C.fmtRaw(s.landing_deg)}°` : ''].filter(Boolean).join(' · ') })
     ].join('');
-    const bend = ftDir(s.curve_ft, 'curved'), side = ftDir(s.offline_ft, 'finished');
+    const curve = FL.curveOf(s, tr.roll), bend = ftDir(curve, 'curved'), side = ftDir(s.offline_ft, 'finished');
     $('.rp-line', rp.card).textContent = bend && side ? `${cap(bend)} in the air and ${side} of the target line.`
       : bend ? `${cap(bend)} in the air.` : side ? `${cap(side)} of the target line.`
-        : C.isNum(s.curve_ft) || C.isNum(s.offline_ft) ? 'Straight down the target line.' : '';
+        : C.isNum(curve) || C.isNum(s.offline_ft) ? 'Straight down the target line.' : '';
     $('.rp-avg', rp.card).textContent = best ? rpBestAverage(s.club, name, it.of) : '';
     const words = { launch: 'launch angle', apex: 'peak height', landing: 'landing angle', hang: 'time in the air', total: 'roll', curve: 'curve', offline: 'direction' };
     const est = tr.estimated.filter((k) => words[k]).map((k) => words[k]);
@@ -3221,7 +3221,8 @@
     $('.rp-hint', rp.card).textContent = (best ? `Best ${it.of}: the solid shots that came closest to an ideal one, ranked by the yards each landed short of ${aim != null ? `your usual pure strike (${aim} yds)` : `a pure strike${ref ? ` (${ref.carry} yds)` : ''}`} plus the yards it finished off line. ` : '') +
       ({ total: `The pin is at your typical finish with the ${name.toLowerCase()}${many ? ' over these sessions' : ' in this session'}: ${pin} yds, the middle of your ${pinWhat}, carry plus roll, so about half finish short of it and half past. `,
         carry: `The pin is at your typical finish with the ${name.toLowerCase()}${many ? ' over these sessions' : ' in this session'}: ${pin} yds, the middle of your ${pinWhat}’ carry plus an estimated roll (the screen didn’t give where they finished). ` })[C.pinBasis(rp.entries[s.club], s.club, data.equipment)] +
-      (est.length ? `The rest is drawn from the range screen’s numbers. Not on the screen, so estimated: ${est.join(', ')}.` : 'Everything is drawn from the range screen’s numbers.');
+      (est.length ? `The rest is drawn from the range screen’s numbers. Not on the screen, so estimated: ${est.join(', ')}.` : 'Everything is drawn from the range screen’s numbers.') +
+      (C.isNum(curve) && !C.isNum(s.curve_ft) ? ' Its curve is worked out from the direction it started in and where it finished.' : '');
     rpLabel();
   }
   // "Your best 10 with the 5 hybrid average 133 yds carry, 140 total, 65 ft high, landing at 40°."
@@ -3440,11 +3441,12 @@
     if (ui.shapeClub !== 'All' && !L.some((p) => p.club === ui.shapeClub)) ui.shapeClub = 'All';
     return L.length === 1 ? L[0] : L.find((p) => p.club === ui.shapeClub) || null;
   }
+  const SHAPE_DIR = 'Some of these came from a launch monitor that gives the direction a ball starts in, not its curve, so the curve is worked out from that and where it finished.';
   function shapeHand() { return tgHand(playerId) === 'L' ? -1 : 1; }
   function shapeCardHtml() {
     const { shList: L, sc } = statsCtx, one = shapeSingle();
     if (!L.length) {
-      return `<p class="note">${sc.session && C.sessionShots(sc.session).length ? 'This session’s shots don’t have both a curve and an offline number, so there’s no shape to show.' : 'This session has no shots to split.'} ${recentWord() === 'all' ? 'All your sessions together do' : 'Your recent sessions do'}.</p>
+      return `<p class="note">${sc.session && C.sessionShots(sc.session).length ? 'This session’s shots don’t say both how they flew and where they finished, so there’s no shape to show.' : 'This session has no shots to split.'} ${recentWord() === 'all' ? 'All your sessions together do' : 'Your recent sessions do'}.</p>
         <button type="button" class="btn ghost small sh-go" data-action="shape-recent">Show ${recentWord()} sessions</button>`;
     }
     const chips = L.length > 1 ? `<div class="chips" role="group" aria-label="Club">${['All'].concat(L.map((p) => p.club)).map((c) => `<button type="button" class="chip" data-action="shape-club" data-club="${esc(c)}" aria-pressed="${c === (one ? one.club : 'All')}">${c === 'All' ? 'All clubs' : esc(c)}</button>`).join('')}</div>` : '';
@@ -3456,11 +3458,11 @@
     const few = L.filter((p) => p.n < SHAPE.PATTERN).map((p) => `${p.club} (${p.n})`), off = clubs.filter((c) => entries[c].solid.length && !L.some((p) => p.club === c));
     const notes = [
       few.length ? `Only a few shots, so a rough idea: ${few.join(', ')}.` : '',
-      off.length ? `Not here, with under ${SHAPE.SHOWN} shots that have a curve and an offline number: ${off.join(', ')}.` : ''].filter(Boolean).join(' ');
+      off.length ? `Not here, with under ${SHAPE.SHOWN} shots that say both how they flew and where they finished: ${off.join(', ')}.` : ''].filter(Boolean).join(' ');
     return `<div class="sh-say">${say.map((t) => `<p>${esc(t)}</p>`).join('')}</div>
       <div class="chart" id="shapeChart"></div>
       <p class="hint">Tap a club above to see its flights and what to work on.${notes ? ' ' + esc(notes) : ''}</p>
-      ${howHtml('shape', 'Averages of solid shots, in yards left or right of the target line. The upright mark is where the ball would finish with no curve, the bar is the curve, and the dot is where it finishes.')}`;
+      ${howHtml('shape', 'Averages of solid shots, in yards left or right of the target line. The upright mark is where the ball would finish with no curve, the bar is the curve, and the dot is where it finishes.' + (L.some(SHAPE.workedOut) ? ' ' + SHAPE_DIR : ''))}`;
   }
   // One club: what it does on average, its flights, how the shots split, and what to work on.
   function shapeOneHtml(p) {
@@ -3478,7 +3480,7 @@
         <p>${esc(SHAPE.sentence(p, name))}</p>
       </div>
       <div class="sh-pic"><div class="chart" id="shapeChart"></div>
-        <p class="hint">Seen from above and stretched sideways, in yards. Thin lines: each solid shot, to where it stopped. Bold: the average. Dashed: the average with no curve. Shaded: a 30-yard fairway.</p></div>
+        <p class="hint">Seen from above and stretched sideways, in yards. Thin lines: each solid shot, to where it stopped. Bold: the average. Dashed: the average with no curve. Shaded: a 30-yard fairway.${SHAPE.workedOut(p) ? ' ' + SHAPE_DIR : ''}</p></div>
       <div class="sh-rest">
         <h4 class="cc-sub">Shot by shot</h4>
         <div role="img" aria-label="${esc(shapeCounts(p))}">${shapeRow('Starts', p.starts)}${shapeRow('Curves', p.curves)}</div>

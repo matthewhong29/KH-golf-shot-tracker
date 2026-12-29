@@ -22,6 +22,16 @@
   // ---------------------------------------------------------------------------
   // The flight
   // ---------------------------------------------------------------------------
+  // How much a shot curved, in feet at its carry: the screen's own number, or, from a launch monitor that gives the
+  // direction the ball started in instead, the curve that takes it from there to its offline (trajectory's sum, the other
+  // way round). null when it can't be told. roll: the yards it ran past its carry, when it's known better than here.
+  function curveOf(shot, roll) {
+    var k = num(shot && shot.curve_ft), C = num(shot && shot.carry_yds), off = num(shot && shot.offline_ft), dir = num(shot && shot.launch_dir_deg);
+    if (k != null || C == null || C <= 0.5 || off == null || dir == null) return k;
+    var R = num(roll) != null ? roll : num(shot.total_yds) != null ? shot.total_yds - C : C * 0.06;
+    return 3 * (off / 3 - Math.tan(dir * DEG) * (C + 0.6 * R)) / (1 + 1.2 * R / C);
+  }
+
   // trajectory(shot, opts) → null without a carry, else
   //   { carry, total, apex, launch, landing, hang, roll, rollT, duration, land, rest, apexPoint,
   //     estimated: [numbers worked out because the screen didn't give them],
@@ -35,7 +45,8 @@
   // makes it in a real flight.
   // Sideways: offline is where the ball finished (the data files' convention), so the
   // ball starts on the line that, with the curve in the air (growing with the square of
-  // the distance) and then the roll, finishes it at the offline number.
+  // the distance) and then the roll, finishes it at the offline number. A launch monitor that gives
+  // the line it started on and no curve says the same thing the other way round (curveOf).
   // Time: the ball leaves at its ball speed and slows the way drag slows it (speed
   // falling off exponentially), reaching the carry at the hang time. Without a hang
   // time, that's estimated from the apex height.
@@ -82,7 +93,7 @@
     // The roll carries on 60% of the way the ball was heading as it landed (the slope of
     // the line below at the carry), so solving for the start line that finishes it at
     // the offline number: start·(C + 0.6R) + curve·(1 + 1.2R/C) = offline.
-    var curve = num(shot.curve_ft), off = num(shot.offline_ft);
+    var curve = curveOf(shot, R), off = num(shot.offline_ft);
     if (curve == null) { curve = 0; est.push('curve'); }
     if (off == null) { off = curve; est.push('offline'); }
     var cY = curve / 3, oY = off / 3;
@@ -1159,7 +1170,7 @@
     return out;
   }
   return {
-    trajectory: trajectory, keyPoints: keyPoints, solveK: solveK,
+    trajectory: trajectory, curveOf: curveOf, keyPoints: keyPoints, solveK: solveK,
     camera: camera, project: project, inside: inside, horizonY: horizonY, fitTee: fitTee, fitSide: fitSide, fitGreen: fitGreen, VIEWS: VIEWS,
     course: course, rng: rng, FAIRWAY_HALF: FAIRWAY_HALF,
     drawCourse: drawCourse, drawShot: drawShot, drawFrame: drawFrame, COL: COL,
