@@ -19,12 +19,12 @@
    (reads use caches.match with its name, which never creates it): an old worker still answering
    during an update writes only to the shared caches, so it can't bring back one that's dropped. */
 'use strict';
-const VERSION = '1e88c050';
+const VERSION = 'c7ab0077';
 const SHELL = [
   'index.html',
-  'js/core.js?v=de619152',
+  'js/core.js?v=262a5f23',
   'js/account.js?v=e45da621',
-  'js/setup.js?v=25b4083b',
+  'js/setup.js?v=0939ffbd',
   'js/tips.js?v=8c992dc2',
   'js/plan.js?v=98d37335',
   'js/home.js?v=cafdb301',
@@ -41,14 +41,15 @@ const SHELL = [
   'js/year.js?v=d0a469e9',
   'js/wind.js?v=417ae426',
   'js/shape.js?v=4a685ab7',
-  'js/app.js?v=b23678e8',
+  'js/app.js?v=75903c6d',
   'js/scene.js?v=61f87bdd',
   'js/club.js?v=8e4a6c81',
   'js/photo-net.js?v=9256c559',
-  'js/photo.js?v=6b930b33',
-  'js/files.js?v=66d0b800',
+  'js/photo.js?v=41b34d7e',
+  'js/files.js?v=044ed163',
   'js/live-net.js?v=1ae5328d',
-  'js/live.js?v=d2b0be16',
+  'js/live.js?v=dc7580bc',
+  'js/list.js?v=bf84f1f6',
   'js/day.js?v=c6915286',
   'js/swing.js?v=1eafd34d',
   'js/track.js?v=3c443213',

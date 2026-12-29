@@ -58,19 +58,7 @@ async function answer(p) {
 }
 // A made-up photo as a phone would send it: a JPEG with the time it was taken in it. wide: how much
 // of it, from the left, is in the picture.
-async function jpeg(p, file, taken, wide = 1) {
-  const b64 = await p.evaluate(async ([u, part]) => {
-    const im = new Image(); im.src = u; await im.decode();
-    const c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * part); c.height = im.naturalHeight; c.getContext('2d').drawImage(im, 0, 0);
-    return c.toDataURL('image/jpeg', 0.92).split(',')[1];
-  }, ['data:image/png;base64,' + fs.readFileSync(file).toString('base64'), wide]);
-  const j = Buffer.from(b64, 'base64'), x = Buffer.alloc(72);
-  x.write('MM', 0, 'latin1'); x.writeUInt16BE(42, 2); x.writeUInt32BE(8, 4); x.writeUInt16BE(1, 8);
-  x.writeUInt16BE(0x8769, 10); x.writeUInt16BE(4, 12); x.writeUInt32BE(1, 14); x.writeUInt32BE(26, 18);
-  x.writeUInt16BE(1, 26); x.writeUInt16BE(0x9003, 28); x.writeUInt16BE(2, 30); x.writeUInt32BE(20, 32); x.writeUInt32BE(44, 36); x.write(taken + '\0', 44, 'latin1');
-  const seg = Buffer.concat([Buffer.from([0xff, 0xe1, 0, x.length + 8]), Buffer.from('Exif\0\0', 'latin1'), x]);
-  return { name: path.basename(file, '.png') + '.jpg', mimeType: 'image/jpeg', buffer: Buffer.concat([j.subarray(0, 2), seg, j.subarray(2)]) };
-}
+const jpeg = (p, file, taken, wide) => HUB.jpeg(p, fs.readFileSync(file), path.basename(file, '.png'), taken, wide);
 
 const CHECKS = {
   async 'photos to every phone'(b) {
@@ -230,15 +218,19 @@ const CHECKS = {
     await p.close();
   },
   async 'photos with no list, and fixing by hand'(b) {
-    const h = hub(), p = await phone(b, h), icon = path.join(ROOT, 'icons', fs.readdirSync(path.join(ROOT, 'icons')).find((f) => /\.png$/.test(f)));
-    await pick(p, [{ name: 'icon.png', mimeType: 'image/png', buffer: fs.readFileSync(icon) }, await jpeg(p, PHOTOS[0], '2026:12:20 12:12:40', 0.82)]);
-    ok(/No shots found/.test(await text(p, '#view-sessions')) && /No shot list found in photo 1/.test(await text(p, '#view-sessions')), 'a photo of something else: it says there’s no list in it');
-    ok(/Photo 2 cuts off the right side of the list/.test(await text(p, '#view-sessions')), 'a photo taken too close: it says what’s missing instead of reading the wrong columns', await text(p, '#view-sessions'));
+    const h = hub(), p = await phone(b, h), icon = path.join(ROOT, 'icons', fs.readdirSync(path.join(ROOT, 'icons')).find((f) => /\.png$/.test(f))), none = { name: 'icon.png', mimeType: 'image/png', buffer: fs.readFileSync(icon) };
+    // neither has Toptracer's whole list in it, so they're read as any launch monitor's screen (list-check.js has the rest of that)
+    await pick(p, [none, await jpeg(p, PHOTOS[0], '2026:12:20 12:12:40', 0.82)]);
+    const other = (await text(p, '#view-sessions')).replace(/\s+/g, ' ');
+    ok(/No shots found in photo 1\./.test(other), 'a photo of something else: it says there’s no list in it', other);
+    ok(/The list goes on past the right side of photo 2\. If you want those numbers too, take it again with the whole list in it\./.test(other) && /\d shots read/.test(other), 'a photo taken too close: it reads what’s there, and says what’s missing', other);
     if (OUT) await p.screenshot({ path: path.join(OUT, 'photo-none.png'), fullPage: true });
-    await pick(p, [await jpeg(p, PHOTOS[0], '2026:12:20 12:12:40'), await jpeg(p, PHOTOS[1], '2026:12:21 12:13:02')]);
+    await p.click('[data-action="fil-close"]');
+    await pick(p, [await jpeg(p, PHOTOS[0], '2026:12:20 12:12:40'), await jpeg(p, PHOTOS[1], '2026:12:21 12:13:02'), none]);
+    ok(/No All shots list found in photo 3\. If it’s of another launch monitor’s screen, add it by itself, once these are in\./.test(await text(p, '#view-sessions')), 'beside photos of the list, it says which one hasn’t it', await text(p, '#view-sessions'));
     ok(/from 2 days/.test(await text(p, '#view-sessions')) && await p.inputValue('#picDate') === '', 'photos of two days: one day at a time');
-    await p.click('[data-action="pic-drop"][data-n="1"]');
-    ok(await p.locator('.pic-photo').count() === 3, 'a photo can be taken out');
+    await p.click('[data-action="pic-drop"][data-n="3"]');
+    ok(await p.locator('.pic-photo').count() === 2, 'a photo can be taken out', await p.locator('.pic-photo').count());
     await answer(p);
     await p.click('[data-action="pic-all"]');
     await p.click('.pic-row:nth-of-type(4) .pic-rowbtn');

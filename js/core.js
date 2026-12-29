@@ -961,16 +961,30 @@
     var off = both.filter(function (k) { return Math.abs(a[k] - b[k]) > 1e-9; }).length;
     return (a.club || null) === (b.club || null) ? (both.length >= 4 ? off <= 1 : sameShot(a, b)) : both.length >= 6 && off === 0;
   }
-  // The rows a list of shots doesn't have yet (each shot it has stands for one row).
-  function newRows(shots, rows) {
+  // The same shot in two places that round its numbers their own way (a bay's screen and its phone app, a file and a photo of
+  // the list), one of which doesn't say when it was hit: at least five numbers in both, and none further apart than rounding
+  // puts them. (No two shots the family has hit in a session are that close.)
+  var ROUNDED = { carry_yds: 0.51, total_yds: 0.51, ball_speed_mph: 0.51, launch_deg: 0.51, landing_deg: 0.51, apex_ft: 1.51, curve_ft: 1.51, offline_ft: 1.51 };
+  function nearRow(a, b) {
+    if (!a || !b || (normTime(a.time) && normTime(b.time)) || (a.date && b.date && a.date !== b.date)) return false;
+    var both = ROW_KEYS.filter(function (k) { return isNum(a[k]) && isNum(b[k]); });
+    return both.length >= ((a.club || null) === (b.club || null) ? 5 : 7) && both.every(function (k) { return Math.abs(a[k] - b[k]) <= ROUNDED[k]; });
+  }
+  // The rows a list of shots doesn't have yet (each shot it has stands for one row). near: one that's the same but for
+  // rounding is there too (for looking shots over, where he's told; two phones' own changes go by sameRow alone).
+  function newRows(shots, rows, near) {
     var pool = (shots || []).slice();
-    return (rows || []).filter(function (r) {
-      var i = -1;
-      pool.some(function (x, j) { if (sameRow(x, r)) { i = j; return true; } return false; });
-      if (i < 0) return true;
-      pool.splice(i, 1);
-      return false;
-    });
+    function without(list, same) {
+      return list.filter(function (r) {
+        var i = -1;
+        pool.some(function (x, j) { if (same(x, r)) { i = j; return true; } return false; });
+        if (i < 0) return true;
+        pool.splice(i, 1);
+        return false;
+      });
+    }
+    var left = without(rows || [], sameRow);
+    return near ? without(left, nearRow) : left;
   }
   // Shots in time order, ones in the same minute as they were; one with no time stays after the
   // shot before it.
@@ -1983,7 +1997,7 @@
     ['carry_yds', 2, 'flat carry', 'carry flat', 'flat carry distance', 'carry flat length'],
     ['carry_yds', 1, 'carry', 'carry distance', 'carry dist', 'carry length', 'est carry', 'estimated carry', 'carry yardage'],
     ['total_yds', 2, 'total', 'total distance', 'total dist', 'total length', 'est total', 'estimated total', 'est total distance', 'est total flat', 'est total flat length', 'total flat', 'total flat length'],
-    ['total_yds', 1, 'distance'],
+    ['total_yds', 1, 'distance', 'distance trend'],
     ['ball_speed_mph', 1, 'ball speed', 'ball spd', 'ball velocity', 'initial ball speed', 'initial speed', 'launch speed'],
     ['club_speed_mph', 1, 'club speed', 'clubhead speed', 'club head speed', 'swing speed', 'club spd', 'clubhead spd', 'chs', 'head speed', 'club velocity', 'clubhead velocity'],
     ['smash_factor', 1, 'smash', 'smash factor', 'smash fac', 'efficiency'],
@@ -2001,7 +2015,7 @@
     ['offline_ft', 2, 'offline', 'offline distance', 'off line'],
     ['offline_ft', 1, 'side', 'side carry', 'carry side', 'side distance', 'carry side distance', 'lateral', 'lateral distance', 'lateral deviation', 'carry lateral', 'carry lateral distance', 'lateral carry', 'deviation', 'deviation distance',
       'carry deviation', 'carry deviation distance', 'dispersion', 'carry offline', 'offline carry', 'carry flat side', 'distance offline', 'distance off line'],
-    ['ignore', 0, 'attack angle', 'angle of attack', 'aoa', 'club path', 'path', 'club face', 'face', 'face angle', 'face to path', 'face to target', 'face path', 'face target', 'ftp', 'ftt', 'spin axis', 'axis', 'tilt angle', 'side spin', 'sidespin',
+    ['ignore', 0, 'attack angle', 'att angle', 'attack ang', 'att ang', 'angle of attack', 'aoa', 'club path', 'path', 'club face', 'face', 'face angle', 'face to path', 'face to target', 'face path', 'face target', 'ftp', 'ftt', 'spin axis', 'axis', 'tilt angle', 'side spin', 'sidespin',
       'carry deviation angle', 'total deviation angle', 'spin rate type', 'spin reading', 'spin loft', 'club brand', 'club model', 'brand', 'model', 'ball', 'ball type', 'consistency', 'dynamic loft', 'dynamic lie', 'low point',
       'roll', 'roll distance', 'run', 'notes', 'note', 'tag', 'club data est type', 'player', 'player name', 'session', 'session id', 'hand', 'shot score', 'expected dist', 'shot type', 'shot classification', 'swing direction', 'swing plane',
       'impact height', 'impact offset', 'altitude', 'air density', 'air pressure', 'temperature', 'relative humidity', 'device']
@@ -2469,6 +2483,6 @@
     launchWindow: launchWindow, launchFocus: launchFocus, clubLoft: clubLoft, clubSpec: clubSpec, clubKind: clubKind, LAUNCH_PER_LOFT: LAUNCH_PER_LOFT,
     sessionCallout: sessionCallout, resolvePlayer: resolvePlayer, fmtHeight: fmtHeight, youtubeSearchUrl: youtubeSearchUrl,
     buildHighlights: buildHighlights, progressFor: progressFor, PROGRESS_MIN: PROGRESS_MIN, compareStats: compareStats, trend: trend, TREND: TREND, trendOver: trendOver, TREND_SPAN: TREND_SPAN, dayOf: dayOf, landingArea: landingArea, landingChange: landingChange, LANDING_K: LANDING_K, LANDING_MIN: LANDING_MIN,
-    columnsOf: columnsOf, unitsRow: unitsRow, withUnits: withUnits, parsePaste: parsePaste, parsedFromRows: parsedFromRows, buildShots: buildShots, normTime: normTime, quantile: quantile, parseCell: parseCell, defaultColumns: defaultColumns, unitOf: unitOf
+    ALIASES: ALIAS_TABLE, columnsOf: columnsOf, unitsRow: unitsRow, withUnits: withUnits, parsePaste: parsePaste, parsedFromRows: parsedFromRows, buildShots: buildShots, normTime: normTime, quantile: quantile, parseCell: parseCell, defaultColumns: defaultColumns, unitOf: unitOf
   };
 });

@@ -52,7 +52,7 @@
     zip: 'It’s a zip file. Open it, and pick the CSV that’s inside.',
     numbers: 'It’s a Numbers file, which this can’t open. In Numbers, export it as a CSV and pick that one.',
     pdf: 'It’s a PDF, and those can’t be read. If the app can save a CSV, pick that one.',
-    pic: 'It’s a picture. Photos of a Toptracer screen go in with “Add shots from photos”.',
+    pic: 'It’s a picture. Photos and screenshots go in with “Add shots from photos”.',
     shut: 'It wouldn’t open. If it’s in an email or online, save it on this device first.',
     big: 'It’s too big to be a list of shots.',
     other: 'It isn’t a list of shots. Look for a CSV: most launch monitor apps can save one.',
@@ -289,7 +289,8 @@
         set('offline_ft', z > 0 ? 'ft' : 'yd', side.length >= 10 && Math.abs(z) > (start.length ? 0.35 : 0.45));
       }
     }
-    if (!out.curve_ft) set('curve_ft', out.offline_ft, unsure.indexOf('offline_ft') < 0);
+    // (with no offline to go by, a curve's is anybody's guess)
+    if (!out.curve_ft) set('curve_ft', out.offline_ft, unsure.indexOf('offline_ft') < 0 && !!(said.offline_ft || out.carry_yds === 'm' || (side && side.length)));
     if (!out.apex_ft) {
       high = mid(of(['apex_ft', 'launch_deg'], function (x) { return x.launch_deg >= 8 && x.launch_deg <= 50 ? x.apex_ft / (0.75 * x.carry_yds * yds * Math.tan(x.launch_deg * RAD)) : null; }).filter(C.isNum));
       set('apex_ft', (C.isNum(high) ? high > 0.92 : out.carry_yds !== 'm') ? 'ft' : out.carry_yds === 'm' ? 'm' : 'yd', C.isNum(high) ? high < 0.8 || high > 1.06 : false);
@@ -336,8 +337,8 @@
         title = '';
         continue;
       }
-      // a line by itself: the club for the rows under it, a title, a day
-      if (full.length === 1 || (full.length === 2 && /^club(?:s| (?:name|type|used))?\s*:?$/i.test(full[0]))) {
+      // a line by itself: the club for the rows under it, a title, a day (a row of a picture's list is always a shot)
+      if (cells.from == null && full.length === 1 || (full.length === 2 && /^club(?:s| (?:name|type|used))?\s*:?$/i.test(full[0]))) {
         var w = full[full.length - 1].replace(/^club(?:s| (?:name|type|used))?\s*:\s*/i, '');
         if (clubOf(w, bag, true) || (map && !SUMS.test(w) && !SUMMED.test(w) && !/\d{3}|^\w[\w ]*:/.test(w) && !whenIn(w).date)) block = w; else out.lines.push({ at: out.rows.length, text: w });
         title = w;
@@ -349,8 +350,8 @@
       cells.forEach(function (c, k) { if (map[k] == null) return; row[map[k]] = c; if (/\d/.test(c) && !WORDS.test(out.cols[map[k]].field || 'ignore')) num = true; });
       if (!num) { out.lines.push({ at: out.rows.length, text: cells.join(' ') }); continue; }
       title = '';
-      if (summed) sums.push({ cells: row, block: block });
-      else if (out.rows.length < ROWS) out.rows.push({ cells: row, block: block });
+      if (summed) sums.push({ cells: row, block: block, from: cells.from });
+      else if (out.rows.length < ROWS) out.rows.push({ cells: row, block: block, from: cells.from });
       else out.over++;
     }
     // (a table headed "Summary" with nothing else in the file is the shots, after all)
@@ -366,8 +367,9 @@
   // doesn't say which side) or '' (no numbers to a side), asks: [field] (whose unit's only a guess), eg: { field: { club, time,
   // carry, n } } (a shot to ask about it with), who: [{ name, n }] (whose they are, when it's more than one person's), bad:
   // [{ name, why (a CANT) }], averages (one row for each club, so they mightn't be shots at all) }.
-  // files: [{ id, name, rows }] or [{ id, name, cant }] (open). about: { bag (his, for wedges that go by their loft), today, fix:
-  // what he's put right: { cols: { name: field }, units: { field: unit }, clubs: { words: club or 'out' }, flip, who } }.
+  // files: [{ id, name, rows }] or [{ id, name, cant }] (open). A row out of a picture's list (js/list.js) says which it is
+  // (from), and so does its shot. about: { bag (his, for wedges that go by their loft), today, fix: what he's put right:
+  // { cols: { name: field }, units: { field: unit }, clubs: { words: club or 'out' }, flip, who } }.
   function read(files, about) {
     about = about || {};
     var fix = about.fix || {}, bag = about.bag, today = about.today || '', names = {}, saidOut = {}, egs = {};
@@ -390,7 +392,7 @@
         cols[k].field = f;
       });
       cols.forEach(function (c) { if (c.unit && c.field && c.field !== 'ignore') said[c.field] = c.unit; });
-      list.forEach(function (p) { p.rows.forEach(function (r) { all.push({ p: p, cells: r.cells, block: r.block }); }); });
+      list.forEach(function (p) { p.rows.forEach(function (r) { all.push({ p: p, cells: r.cells, block: r.block, from: r.from }); }); });
       // the numbers as they stand, then what they're in
       vals = all.map(function (r) {
         var v = {};
@@ -440,6 +442,7 @@
         var name = whose >= 0 ? r.cells[whose] || '' : (p.who.filter(function (w) { return w.at <= at; }).pop() || { name: '' }).name;
         dated.forEach(function (i) { var w = whenIn(r.cells[i], order); ['date', 'time', 'at'].forEach(function (x) { when[x] = when[x] || w[x]; }); });
         var odd = 0, x = { key: p.id + ':' + at, club: club, words: words, device: p.device, date: when.date || (over ? over.date : p.named), time: when.time || null, at: when.at, nth: nth < 0 ? null : parseFloat(r.cells[nth]) };
+        if (r.from != null) { x.key = 'p:' + r.from; x.from = r.from; }
         cols.forEach(function (c, i) {
           if (!c.field || WORDS.test(c.field) || !C.isNum(v[c.field])) return;
           var n = C.parseCell(r.cells[i], c.field, units[c.field]), side = SIDED.test(c.field), s = C.SANE[c.field];
@@ -472,7 +475,7 @@
       if (!p.shots) return;
       out.left.sums += p.sums; out.left.over += p.over;
       if (!p.shots.length) { out.bad.push({ name: p.name, why: 'noshots' }); return; }
-      var fresh = C.newRows(out.shots, p.shots);
+      var fresh = C.newRows(out.shots, p.shots, true);
       out.left.twice += p.shots.length - fresh.length;
       out.shots = out.shots.concat(fresh);
     });
@@ -503,11 +506,14 @@
     }) };
   }
   function unitName(u) { var n = NAMES[u] || ''; return u === 'yd' || u === 'ft' || u === 'm' ? n.toLowerCase() : n; }
-  // What a session says about shots that came from a file: units it didn't give, and sides nobody can tell.
-  function sessionNotes(got, shots) {
-    var out = [C.FROM_FILE], mute = got.cols.filter(function (c) { return c.unit && !c.said && shots.some(function (x) { return C.isNum(x[c.field]); }); }).map(function (c) { return C.METRIC[c.field].label.toLowerCase() + ' in ' + unitName(c.unit); });
-    if (mute.length) out.push('The file doesn’t give these units, so they were read as: ' + (mute.length > 1 ? mute.slice(0, -1).join(', ') + ' and ' : '') + mute[mute.length - 1] + '.');
-    if (got.sides === 'none') out.push('The file doesn’t say which side its sideways numbers are to, so they were left out.');
+  // What a session says about shots that came from a file, or from photos of a screen (photos: how many): units it didn't
+  // give, and sides nobody can tell.
+  function sessionNotes(got, shots, photos) {
+    var out = shots.some(function (x) { return !x.from; }) ? [C.FROM_FILE] : [], says = !photos ? 'The file doesn’t' : out.length ? 'They don’t' : 'The screen doesn’t', mute = got.cols.filter(function (c) { return c.unit && !c.said && shots.some(function (x) { return C.isNum(x[c.field]); }); }).map(function (c) { return C.METRIC[c.field].label.toLowerCase() + ' in ' + unitName(c.unit); });
+    mute = mute.filter(function (t, i) { return mute.indexOf(t) === i; });
+    if (photos) out.push('From ' + (photos > 1 ? photos + ' photos' : 'a photo') + ' of the launch monitor’s screen, read by the tracker.');
+    if (mute.length) out.push(says + ' give these units, so they were read as: ' + (mute.length > 1 ? mute.slice(0, -1).join(', ') + ' and ' : '') + mute[mute.length - 1] + '.');
+    if (got.sides === 'none') out.push(says + ' say which side the sideways numbers are to, so they were left out.');
     return out;
   }
   // As they were hit, a day at a time: by their times, or by a number each has to itself (which turns round a list

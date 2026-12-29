@@ -804,6 +804,6 @@
     greyAt: greyAt, valleys: valleys, rowLines: rowLines, evenRun: evenRun, findTable: findTable, at: at, invert: invert, solve: solve,
     patch: patch, cell: cell, unpack: unpack, pool: pool, look: look, chance: chance, digitsAt: digitsAt, centred: centred, words: words, readCell: readCell, reader: reader,
     lightLines: lightLines, cutOff: cutOff, readRow: readRow, rowsToTry: rowsToTry, SIX: SIX, expected: expected, misfits: misfits, together: together,
-    SURE: SURE, settle: settle, matchRows: matchRows, joinPages: joinPages, readList: readList, tenColumns: tenColumns, settleDown: settleDown, settleTimes: settleTimes, settleClubs: settleClubs, toShots: toShots, gapText: gapText, leftOut: leftOut, sessionNotes: sessionNotes, takenAt: takenAt
+    SURE: SURE, settle: settle, matchRows: matchRows, joinPages: joinPages, readList: readList, tenColumns: tenColumns, settleDown: settleDown, settleTimes: settleTimes, settleClubs: settleClubs, launchOf: launchOf, toShots: toShots, gapText: gapText, leftOut: leftOut, sessionNotes: sessionNotes, takenAt: takenAt
   };
 });

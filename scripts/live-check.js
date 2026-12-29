@@ -608,6 +608,14 @@ const CHECKS = {
     await g.act('sm-mine'); await g.p.waitForTimeout(200);
     ok(await g.has('.card.game.sim .gm-meter, .card.game.sim [data-action="gm-tapin"]'), 'he can putt it himself', await g.foot());
     await sizes(g, 'his own putt');
+    // (what the last ball did can take a line more than this one, and on a phone on its side there's little room)
+    await g.p.setViewportSize({ width: 844, height: 390 }); await g.p.waitForTimeout(300);
+    const low = await g.p.evaluate(() => {
+      document.querySelector('.sim>.gm-msg').lastElementChild.textContent = 'Here it carried 113, from the rough and 13 ft uphill, and rolled on 12 more.';
+      return ['.gm-msg', '.gm-hit', '.gm-src'].map((s) => Math.round(document.querySelector('.sim>' + s).getBoundingClientRect().bottom));
+    });
+    ok(low[0] < low[1] && low[1] < low[2] && low[2] <= 391, 'on its side, a longer message still leaves the map’s credits on the screen', low);
+    await g.p.setViewportSize({ width: 390, height: 844 }); await g.p.waitForTimeout(200);
     await g.act('sm-auto');
     ok(await g.until(() => g.has('.sm-done'), 15000), 'or have it counted after all', await g.foot());
     await g.act('sm-stay');

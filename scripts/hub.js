@@ -1,6 +1,6 @@
-// A pretend GitHub for the browser checks (photo-check.js, cards-check.js, short-check.js, home-check.js, live-check.js, fold-check.js,
-// account-check.js, friends-check.js): the players' data files as they are here, their versions, what was saved, and a switch for each
-// way a save can fail. again() makes a day at the range out of a real one, for a check of the week's challenge (ui-check.js too).
+// A pretend GitHub for the browser checks (photo-check.js, file-check.js, list-check.js, cards-check.js, short-check.js, home-check.js,
+// live-check.js, fold-check.js, account-check.js, friends-check.js): the players' data files as they are here, their versions, what was
+// saved, and a switch for each way a save can fail. again() makes a day at the range out of a real one, for a check of the week's challenge (ui-check.js too).
 // ours() signs a browser in as one of the family, for every check of their pages, and asking() knows what such a page asks Google as
 // it opens. firebase() puts the pretend Firebase (tests/cloud.js) behind a page, and person(), stranger() and together() make the
 // people who play together on it.
@@ -63,6 +63,21 @@ function asking(q) {
   return /^https:\/\/securetoken\.googleapis\.com\/v1\/token\?key=[\w-]+$/.test(u) ? /^grant_type=refresh_token&refresh_token=[\w-]+$/.test(body)
     : /^https:\/\/firestore\.googleapis\.com\/v1\/projects\/[\w-]+\/databases\/\(default\)\/documents:batchGet$/.test(u) && /^\{"documents":\["projects\/[\w-]+\/databases\/\(default\)\/documents\/people\/\w+"\]\}$/.test(body);
 }
+// A picture as a phone would send it: a JPEG with the time it was taken in it. png: its bytes; wide: how much of it, from the left,
+// is in the picture. For setInputFiles.
+async function jpeg(p, png, name, taken, wide = 1) {
+  const b64 = await p.evaluate(async ([u, part]) => {
+    const im = new Image(); im.src = u; await im.decode();
+    const c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * part); c.height = im.naturalHeight; c.getContext('2d').drawImage(im, 0, 0);
+    return c.toDataURL('image/jpeg', 0.92).split(',')[1];
+  }, ['data:image/png;base64,' + png.toString('base64'), wide]);
+  const j = Buffer.from(b64, 'base64'), x = Buffer.alloc(72);
+  x.write('MM', 0, 'latin1'); x.writeUInt16BE(42, 2); x.writeUInt32BE(8, 4); x.writeUInt16BE(1, 8);
+  x.writeUInt16BE(0x8769, 10); x.writeUInt16BE(4, 12); x.writeUInt32BE(1, 14); x.writeUInt32BE(26, 18);
+  x.writeUInt16BE(1, 26); x.writeUInt16BE(0x9003, 28); x.writeUInt16BE(2, 30); x.writeUInt32BE(20, 32); x.writeUInt32BE(44, 36); x.write(taken + '\0', 44, 'latin1');
+  const seg = Buffer.concat([Buffer.from([0xff, 0xe1, 0, x.length + 8]), Buffer.from('Exif\0\0', 'latin1'), x]);
+  return { name: name + '.jpg', mimeType: 'image/jpeg', buffer: Buffer.concat([j.subarray(0, 2), seg, j.subarray(2)]) };
+}
 async function until(fn, ms = 6000) { for (const t0 = Date.now(); Date.now() - t0 < ms; await new Promise((r) => setTimeout(r, 50))) if (await fn()) return true; return false; }
 // Google's addresses, answered by the pretend Firebase g (none: nothing answers). on: { offline (this phone has no signal), sent (what
 // it was asked, [method, address, body] each) }.
@@ -102,4 +117,4 @@ async function together(g, h, list) {
   for (let i = 1; i < people.length; i++) await people[i].acc.joinGroup(gid, say(people[i], files[i]));
   return { gid, people };
 }
-module.exports = { hub, until, again, ours, asking, firebase, person, stranger, together, FILES, GOOGLE, CONFIG };
+module.exports = { hub, until, jpeg, again, ours, asking, firebase, person, stranger, together, FILES, GOOGLE, CONFIG };

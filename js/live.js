@@ -391,8 +391,15 @@
     big.sort(function (a, b) { return a.x0 - b.x0; });
     var n = big.length, of = big.map(function (b, i) { return i; });
     function top(i) { while (of[i] !== i) i = of[i]; return i; }
-    // a decimal point between two digits, down at their feet
-    function pointed(a, b, h) { return blobs.some(function (d) { return d.x0 > a.x1 - 1 && d.x1 < b.x0 + 1 && d.y1 - d.y0 < 0.3 * h && d.x1 - d.x0 < 0.35 * h && d.y1 > a.y1 - 0.25 * h && d.y1 < a.y1 + 0.2 * h; }); }
+    // a decimal point between two digits, down at their feet, or a comma that hangs from them with a digit close on both sides
+    // (in widely spaced lettering "6,279" can look like a 6 and then another number)
+    function pointed(a, b, h) {
+      return blobs.some(function (d) {
+        var tall = d.y1 - d.y0;
+        if (d.x0 <= a.x1 - 1 || d.x1 >= b.x0 + 1 || d.x1 - d.x0 >= 0.35 * h) return false;
+        return (tall < 0.3 * h && d.y1 > a.y1 - 0.25 * h && d.y1 < a.y1 + 0.2 * h) || (tall < 0.5 * h && d.y0 > a.y1 - 0.3 * h && d.y1 < a.y1 + 0.4 * h && d.x0 - a.x1 < 0.42 * h && b.x0 - d.x1 < 0.42 * h);
+      });
+    }
     for (var i = 0; i < n; i++) for (var j = i + 1; j < n; j++) {
       var a = big[i], b = big[j], ha = hOf(a), hb = hOf(b), hm = Math.max(ha, hb), gap = b.x0 - a.x1;
       if (gap > 0.34 * H) break;
@@ -923,6 +930,7 @@
         flat = function (b) { var y = (b.y0 + b.y1) / 2, dx = s * (y - H / 2), dy = -all.tilt((mid(b) + W / 2) / 2, y) * (mid(b) - W / 2); return { x0: b.x0 + dx, x1: b.x1 + dx, y0: b.y0 + dy, y1: b.y1 + dy }; };
         lines = all.lines.filter(function (l) { return l.parts.length <= 40 && (l.parts.length > 1 || hOf(l) >= 8); });
         me.lines = lines.length;
+        me.view = { im: im, lines: lines, tilt: all.tilt, flat: flat };
         return false;
       }
       if (k < lines.length) {

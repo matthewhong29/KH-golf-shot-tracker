@@ -149,9 +149,21 @@ section('shots from a file: several at once');
 }
 
 section('shots from a file: what the session says about them');
-eq([['Club,Carry (yds),Side (yds)\n7i,140,-3\n7i,141,4', 0], ['Club,Carry (yds),Ball Speed,Side\n7i,140,104,3\n7i,141,105,4', 0], ['Club,Carry (yds),Ball Speed,Spin\n7i,140,104,5600\n7i,141,105,5610', 1]].map(([x]) => { const R = read(x); return F.sessionNotes(R, R.shots); }), [[C.FROM_FILE], [C.FROM_FILE, 'The file doesn’t give these units, so they were read as: ball speed in mph.', 'The file doesn’t say which side its sideways numbers are to, so they were left out.'], [C.FROM_FILE, 'The file doesn’t give these units, so they were read as: ball speed in mph.']], 'where they’re from, the units it had to work out, and a side nobody can tell');
+eq([['Club,Carry (yds),Side (yds)\n7i,140,-3\n7i,141,4', 0], ['Club,Carry (yds),Ball Speed,Side\n7i,140,104,3\n7i,141,105,4', 0], ['Club,Carry (yds),Ball Speed,Spin\n7i,140,104,5600\n7i,141,105,5610', 1]].map(([x]) => { const R = read(x); return F.sessionNotes(R, R.shots); }), [[C.FROM_FILE], [C.FROM_FILE, 'The file doesn’t give these units, so they were read as: ball speed in mph.', 'The file doesn’t say which side the sideways numbers are to, so they were left out.'], [C.FROM_FILE, 'The file doesn’t give these units, so they were read as: ball speed in mph.']], 'where they’re from, the units it had to work out, and a side nobody can tell');
 eq((() => { const R = read(LAY.gspro().text, LAY.gspro().name); return F.sessionNotes(R, R.shots)[1]; })(), 'The file doesn’t give these units, so they were read as: ball speed in mph, club speed in mph, carry in yards, total in yards, apex in feet and offline in yards.', 'every one of them, when it gives none');
 eq([C.notGiven([{ carry_yds: 140, ball_speed_mph: 104 }, { carry_yds: 1, spin_rpm: 5600 }]).join(), C.notGiven([]).length], ['total_yds,club_speed_mph,smash_factor,launch_deg,apex_ft,landing_deg,hang_time_s,curve_ft,offline_ft', 11], 'and the numbers none of them has');
+
+section('shots from a file: rows out of a picture’s list (js/list.js), and a curve’s unit');
+{
+  const rows = [['Club', 'Carry (yds)', 'Ball speed', 'Side (yds)'], ['7i', '140', '104', '3 L'], ['', '99', '', ''], ['7i', '141.5', '', '0'], ['Average', '140', '104', '1 L']].map((r, i) => Object.assign(r, i ? { from: `1-${i - 1}` } : null)), pic = { id: 2, name: '', rows };
+  const R = F.read([pic], { bag: BAG, today: '2026-12-29' });
+  eq([R.shots.map((x) => only(x, ['key', 'from', 'club', 'carry_yds', 'ball_speed_mph', 'offline_ft'])), R.left.sums], [[['p:1-0', '1-0', '7i', 140, 104, -9], ['p:1-1', '1-1', null, 99, null, null], ['p:1-2', '1-2', '7i', 141.5, null, 0]], 1], 'each shot says which row it is, and one with only its carry is still a shot, not a line between them');
+  eq([1, 2].map((n) => F.sessionNotes(R, R.shots, n)), ['a photo', '2 photos'].map((t) => [`From ${t} of the launch monitor’s screen, read by the tracker.`, 'The screen doesn’t give these units, so they were read as: ball speed in mph.']), 'the session says they’re from a photo, not a file');
+  const B = F.read([{ id: 1, name: 'x.csv', rows: F.rowsOf('Club,Carry (yds),Ball Speed\n7i,140,104') }, pic], { bag: BAG, today: '2026-12-29' });
+  eq([B.shots.map((x) => x.from || x.key), F.sessionNotes(B, B.shots, 1)], [['1:0', '1-0', '1-1', '1-2'], [C.FROM_FILE, 'From a photo of the launch monitor’s screen, read by the tracker.', 'They don’t give these units, so they were read as: ball speed in mph.']], 'or from both');
+}
+eq(['Curve\n7i,140,104,12 L\n7i,141,105,8 R', 'Side (yds),Curve\n7i,140,104,12 L,4 L\n7i,141,105,8 R,3 R', 'Curve (ft)\n7i,140,104,12 L\n7i,141,105,8 R'].map((t) => { const R = read(`Club,Carry (yds),Ball Speed (mph),${t}`); return [R.asks, R.shots.map((x) => x.curve_ft)]; }), [[['curve_ft'], [-36, 24]], [[], [-12, 9]], [[], [-12, 8]]],
+  'a curve with no unit goes by the offline’s, and with none of those to go by he’s asked');
 
 section('shots from a file: Excel');
 global.T.wait.push((async () => {

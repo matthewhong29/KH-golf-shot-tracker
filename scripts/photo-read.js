@@ -96,7 +96,7 @@ async function read(photos, player, date, out) {
   console.log(`\n${C.plural(shots.length, 'shot')}.\n${notes.map((n) => '  ' + n).join('\n')}`);
   list.mixed.forEach((m) => console.log(`  ✗ photos ${m.map((i) => i + 1).join(' and ')} cover the same minutes with different shots: two people’s?`));
   C.twinSessions(file.sessions.filter((s) => s !== old), shots).forEach((t) => console.log(`  ✗ the ${t.s.date} session already has ${t.same} of these`));
-  if (old) console.log(`  The ${date} session has ${C.sessionShots(old).length} shots; ${C.newRows(C.sessionShots(old), shots).length} of these are new.`);
+  if (old) console.log(`  The ${date} session has ${C.sessionShots(old).length} shots; ${C.newRows(C.sessionShots(old), shots, true).length} of these are new.`);
   console.log(ask.length ? `\nTo check (ask.png):\n${ask.map((a) => '  ' + a).join('\n')}` : '\nSure of every number.');
   const json = path.join(out, 'shots.json');
   fs.writeFileSync(json, `{\n  "player": ${JSON.stringify(player)}, "date": ${JSON.stringify(date)},\n  "ask": ${JSON.stringify(ask, null, 2).replace(/\n/g, '\n  ')},\n  "notes": ${JSON.stringify(notes, null, 2).replace(/\n/g, '\n  ')},\n  "shots": [\n${shots.map((s) => '    ' + JSON.stringify(s)).join(',\n')}\n  ]\n}\n`);
@@ -106,7 +106,7 @@ async function read(photos, player, date, out) {
 // Marks the shots from the range plan he hit that day, when his file has one (js/plan.js, as the
 // page's review does), and says how it was matched: { fits, lines }, or null when there's none.
 function marked(file, player, date, old, shots) {
-  const steps = PLAN.onDay(file.range_plans, date), had = old ? C.sessionShots(old) : [], fresh = C.newRows(had, shots), all = C.inTimeOrder(had.concat(fresh));
+  const steps = PLAN.onDay(file.range_plans, date), had = old ? C.sessionShots(old) : [], fresh = C.newRows(had, shots, true), all = C.inTimeOrder(had.concat(fresh));
   if (!steps.length || !fresh.length) return null;
   const m = PLAN.marks(steps, all), drill = (k) => { const [id, i] = String(k).split(':'), f = ((TIPS[player] || TIPS.anyone).focus || []).find((x) => x.id === id); return f && f.drills[+i] ? f.drills[+i].name : ''; };
   const lines = [`The range plan he hit that day${m.fits ? '' : ' DOESN’T FIT these shots well, so none are marked: look at its steps against the times'}${m.clock ? ` (the range’s clock looks ${m.clock > 0 ? m.clock + ' min ahead' : -m.clock + ' min behind'})` : ''}:`];

@@ -73,15 +73,17 @@
   // swing tools. They're a third of the code and most visits use none of them, so index.html only names
   // them (<script type="later">) and part() brings one in the first time it's wanted, or a little before:
   // the Game tab and Practice's Swing page ask for theirs as they open, and the photo reader comes while
-  // he's picking his photos (the file reader, his file). (sw.js keeps them all, so after a visit with signal they're here without any.)
+  // he's picking his photos (the file reader, his file; the one for other launch monitors' screens, once his photos turn out
+  // not to be Toptracer's). (sw.js keeps them all, so after a visit with signal they're here without any.)
   // Until a part's in, its names here are null.
   // ---------------------------------------------------------------------------
-  let SC = null, GC = null, PHOTO = null, FILES = null, LIVE = null, SWING = null, TRACK = null, BODY = null, DAY = null;
+  let SC = null, GC = null, PHOTO = null, FILES = null, LIVE = null, LIST = null, SWING = null, TRACK = null, BODY = null, DAY = null;
   const PARTS = {
     scene: [['scene'], () => { SC = window.GolfScene; return SC; }],
     club: [['club'], () => { GC = window.GolfClub; return GC; }],
     photo: [['photo-net', 'photo'], () => { PHOTO = window.GolfPhoto; return PHOTO; }],
     files: [['files'], () => { FILES = window.GolfFiles; return FILES; }],
+    list: [['photo-net', 'photo', 'live-net', 'live', 'files', 'list'], () => { PHOTO = window.GolfPhoto; LIVE = window.GolfLive; FILES = window.GolfFiles; LIST = window.GolfList; return PHOTO && LIVE && FILES && LIST; }],
     screen: [['photo-net', 'photo', 'live-net', 'live'], () => { LIVE = window.GolfLive; return LIVE; }],
     day: [['day'], () => { DAY = window.GolfDay; return DAY; }],
     swing: [['swing', 'track', 'tracker'], () => { SWING = window.GolfSwing; TRACK = window.GolfTrack; BODY = window.GolfTracker; return SWING && TRACK && BODY; }]
@@ -2268,7 +2270,7 @@
     return `<div class="hm-tiles" role="group" aria-labelledby="hmWhere">
       ${tile('hm-range', now ? 'run' : 'target', 'At the range', now ? `Step ${now.at + 1} of ${now.steps.length}` : balls ? `${balls}-ball plan` : 'What to aim for', !!now)}
       ${pic ? tile('hm-after', 'camera', 'After the range', pic.busy ? 'Reading photos' : 'Photos to check', true)
-        : fil ? tile('hm-after', 'camera', 'After the range', fil.busy ? 'Reading a file' : 'A file to check', true)
+        : fil ? tile('hm-after', 'camera', 'After the range', fil.busy ? 'Reading a file' : fil.pics.length ? 'Photos to check' : 'A file to check', true)
           : read ? tile('hm-after', 'camera', 'After the range', `${plural(read, 'shot')} to save`, true)
             : wait ? tile('hm-after', 'camera', 'After the range', `${how === 'photos' ? 'Photos' : 'Shots'} from ${C.fmtDate(wait.date, { short: true })}`, true)
               : tile('hm-after', 'camera', 'After the range', how ? `Add your ${how}` : 'Add your shots')}
@@ -4648,7 +4650,7 @@
     if (st.now) return row('pl-open', 'run', 'Carry on with your range plan', esc(`Step ${st.now.at + 1} of ${st.now.steps.length}: ${plName(st.now.steps[st.now.at])}`), ' on');
     const plan = plBuild(st, pc);
     const file = shotsBy() === 'file';
-    return (wait ? row(file ? 'fil-pick' : 'pl-photos', file ? 'data' : 'camera', `Add your shots from ${C.fmtDate(wait.date, { short: true })}`, `${file ? 'The file from your launch monitor’s app' : 'Photos of the All shots list'}: your plan marks which balls were which`) : '')
+    return (wait ? row(file ? 'fil-pick' : 'pl-photos', file ? 'data' : 'camera', `Add your shots from ${C.fmtDate(wait.date, { short: true })}`, `${file ? 'The file from your launch monitor’s app' : 'Photos of the list of shots'}: your plan marks which balls were which`) : '')
       + (plan.blocks.length ? row('pl-open', 'target', 'Range plan', plan.balls ? `${plural(plan.balls, 'ball')} for your next trip<span class="pl-in">: ${esc(plSummary(plan))}</span>` : 'Pick what goes in it') : '');
   }
 
@@ -4690,7 +4692,7 @@
           ${pick('plClub', 'Club to work on', `The one that needs it most${need ? ` (${plClub(need.club)})` : ''}`, C.sortClubs(me.have), st.club)}
           ${wedges.length > 1 ? pick('plWedge', 'Wedge swings with', `Pick for me${auto ? ` (${plClub(auto)})` : ''}`, wedges, st.wedge) : ''}</details></div>
       <button class="btn primary block pl-start" data-action="pl-start"${plan.balls ? '' : ' disabled'}>Start</button>
-      <p class="hint">Tap Done after the last ball of each step. At the end, take photos of the range’s All shots list and add them here: the times tell which balls were which, so the wedge swings and the combine fill in by themselves.</p>`;
+      <p class="hint">Tap Done after the last ball of each step. At the end, take photos of the screen’s list of shots and add them here: the times tell which balls were which, so the wedge swings and the combine fill in by themselves.</p>`;
   }
 
   // ----- Hitting it -----
@@ -4787,7 +4789,7 @@
       <h2 id="plTitle" tabindex="-1">Plan finished</h2>
       <div class="card"><h3>Now add your shots</h3>
         ${how === 'file' ? `<p class="note">Save the session as a file from your launch monitor’s app. Then add it here, now or later, and each ball is marked from the plan.</p>${file(true)}`
-          : `<p class="note">Before you leave, take photos of the range’s All shots list: straight on, every column showing, and a few of the same rows in each photo as in the one before. Then add them here, now or later, and each ball is marked from the plan.</p>
+          : `<p class="note">Before you leave, take photos of the screen’s list of shots: straight on, every column showing, and a few of the same rows in each photo as in the one before. Screenshots of the list in the launch monitor’s app work too. Then add them here, now or later, and each ball is marked from the plan.</p>
         <div class="row-actions"><button class="btn primary block" data-action="pl-photos">${icon('camera')}Add shots from photos</button></div>${how ? '' : file(false)}`}
         <p class="se-sync" id="plSync">${plSyncHtml(p.id)}</p></div>
       <div class="card"><h3>${plural(plBalls(p.steps), 'ball')}${mins > 1 ? ` in ${mins} minutes` : ''}</h3>${plListHtml(p.steps, null)}</div>`;
@@ -11651,11 +11653,11 @@
       if (s) { renderSessionDetail(el, s); return; }
       ui.sessionId = null;
     }
-    const all = ui.allSessions || data.sessions.length <= SES_SHOWN + 2;
+    const all = ui.allSessions || data.sessions.length <= SES_SHOWN + 2, fp = !!fil && fil.pics.length > 0, ff = !!fil && !fp;   // (a review that's still open: of photos, or of a file)
     el.innerHTML = `
       <div class="row-between"><h2>Sessions</h2>${ui.newSession ? '' : '<button class="btn small ghost" data-action="new-session">+ New session</button>'}</div>
-      <button class="setting-row pic-start" data-action="${pic ? 'pic-back' : 'pic-pick'}"><span class="head-ico">${icon('camera')}</span><span class="set-text"><span class="set-title">${pic ? 'Back to your photos' : 'Add shots from photos'}</span><span class="set-desc">${pic ? (pic.busy ? 'Still reading them' : 'Their shots aren’t saved yet') : 'Of Toptracer’s All shots list, read on this device'}</span></span>${icon('chevron', 'chev')}</button>
-      <button class="setting-row pic-start" data-action="${fil ? 'fil-back' : 'fil-pick'}"><span class="head-ico">${icon('data')}</span><span class="set-text"><span class="set-title">${fil ? 'Back to your file' : 'Add shots from a file'}</span><span class="set-desc">${fil ? (fil.busy ? 'Still reading it' : 'Its shots aren’t saved yet') : 'A CSV or Excel file from a launch monitor’s app'}</span></span>${icon('chevron', 'chev')}</button>
+      <button class="setting-row pic-start" data-action="${pic ? 'pic-back' : fp ? 'fil-back' : 'pic-pick'}"><span class="head-ico">${icon('camera')}</span><span class="set-text"><span class="set-title">${pic || fp ? 'Back to your photos' : 'Add shots from photos'}</span><span class="set-desc">${pic ? (pic.busy ? 'Still reading them' : 'Their shots aren’t saved yet') : fp ? 'Their shots aren’t saved yet' : 'Of any launch monitor’s screen, read on this device'}</span></span>${icon('chevron', 'chev')}</button>
+      <button class="setting-row pic-start" data-action="${ff ? 'fil-back' : 'fil-pick'}"><span class="head-ico">${icon('data')}</span><span class="set-text"><span class="set-title">${ff ? 'Back to your file' : 'Add shots from a file'}</span><span class="set-desc">${ff ? (fil.busy ? 'Still reading it' : 'Its shots aren’t saved yet') : 'A CSV or Excel file from a launch monitor’s app'}</span></span>${icon('chevron', 'chev')}</button>
       ${lvSaveHtml()}
       <button class="setting-row data-link" data-action="open-data"><span class="head-ico">${icon('data')}</span><span class="set-text"><span class="set-title">Data &amp; backup</span><span class="set-desc">${!isAcct() ? 'Player, baseline, GitHub key and backups' : data.sessions.length ? 'The baseline, and a copy to keep' : 'A copy to keep'}</span></span>${icon('chevron', 'chev')}</button>
       ${ui.newSession ? newSessionForm() : ''}
@@ -12081,22 +12083,23 @@
   // flattened, for the crops), k0 (the flat picture's first row), thumb, taken }]; date, bay, temp:
   // the session's; open: the shot being fixed; all: every shot listed, not just the first few; fix: the shot whose numbers looked odd, being put right; other: the question whose number he's typing; club:
   // the club being changed; plan, fit, clubOk: the range plan's part (picPlan). A row's key is "page:row".
-  // none: the reader (part('photo')) didn't load.
+  // none: the reader (part('photo') or part('list')) didn't load. only: they're more of another launch monitor's, for the
+  // review they're in already (fil), so Toptracer's reader isn't asked.
   const PIC_Z = 1.75;   // the flattened list's pixels for each of the reader's
   const PIC_MAX = 40;   // photos at once
   const PIC_FEW = 5;    // shots listed until he asks for the rest
   let pic = null, picRun = 0;
-  function picPick(date) {
+  function picPick(date, only) {
     part('photo').catch(() => { /* asked for again once he's picked them */ });
     if (pic && date) pic.hint = date;
-    picPick.date = date || '';
+    Object.assign(picPick, { date: date || '', only: !!only });
     $('#picFile').click();
   }
   function isPhoto(f) { return /^image\//.test(f.type) || /\.(jpe?g|png|heic|heif|webp)$/i.test(f.name || ''); }
   function picAdd(files) {
     const ok = files.filter(isPhoto).slice(0, PIC_MAX);
     if (!ok.length) { toast('Pick photos of the range’s screen'); return; }
-    if (!pic) pic = { pages: [], busy: false, list: null, date: '', byHand: false, hint: picPick.date || '', bay: '', temp: '', open: null, all: false, fix: null, other: null, club: null, plan: null, fit: null, clubOk: {} };
+    if (!pic) pic = { pages: [], busy: false, only: !!(picPick.only && fil), list: null, date: '', byHand: false, hint: picPick.date || '', bay: '', temp: '', open: null, all: false, fix: null, other: null, club: null, plan: null, fit: null, clubOk: {} };
     ok.forEach((f) => pic.pages.push({ n: pic.pages.length + 1, file: f, state: 'wait', rows: [] }));
     Object.assign(pic, { open: null, fix: null, other: null, club: null });
     Object.assign(ui, { tab: 'sessions', sessionsView: 'photos', sessionId: null, newSession: false });
@@ -12105,25 +12108,28 @@
     render();
     window.scrollTo(0, 0);
   }
-  // The photo's pixels, at the size the reader was taught on (turned the right way up).
-  async function picPixels(file) {
+  // The photo's pixels, at the size the reader was taught on (turned the right way up): { w, h, data, thumb, k (their size to
+  // the photo's own), x, y (where they start in it) }. near: only part of it, and bigger, for js/list.js: { k: times the size
+  // the whole of it has, x0, y0, x1, y1: its corners, as shares of the photo }.
+  async function picPixels(file, near) {
     const url = URL.createObjectURL(file), im = new Image();
     try {
       im.src = url;
       await im.decode();
-      const k = Math.min(1, 2000 / Math.max(im.naturalWidth, im.naturalHeight)), w = Math.round(im.naturalWidth * k), h = Math.round(im.naturalHeight * k);
+      const W = im.naturalWidth, H = im.naturalHeight, q = near || { k: 1, x0: 0, y0: 0, x1: 1, y1: 1 }, k = Math.min(1, q.k * Math.min(1, 2000 / Math.max(W, H)));
+      const x0 = Math.floor(q.x0 * W), y0 = Math.floor(q.y0 * H), sw = Math.ceil(q.x1 * W) - x0, sh = Math.ceil(q.y1 * H) - y0, w = Math.round(sw * k), h = Math.round(sh * k);
       const c = document.createElement('canvas');
       c.width = w; c.height = h;
       const x = c.getContext('2d', { willReadFrequently: true });
       x.imageSmoothingQuality = 'high';
-      x.drawImage(im, 0, 0, w, h);
+      x.drawImage(im, x0, y0, sw, sh, 0, 0, w, h);
       const d = x.getImageData(0, 0, w, h);
       const t = document.createElement('canvas');
       t.width = 240; t.height = Math.round(240 * h / w);
       t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
       const thumb = t.toDataURL('image/jpeg', 0.7);
       c.width = c.height = t.width = t.height = 0; // phones are short of canvas memory
-      return { w, h, data: d.data, thumb };
+      return { w, h, data: d.data, thumb, k, x: x0, y: y0 };
     } finally { URL.revokeObjectURL(url); }
   }
   // The list's rows laid flat, for the crops beside each number.
@@ -12138,20 +12144,25 @@
     return { k0, flat: c };
   }
   // Reads the waiting photos one by one, a row at a time with a breath between, so the page
-  // stays live and shows how far it's got.
+  // stays live and shows how far it's got. When none of them is Toptracer's list, they go to js/list.js (lstRead).
   async function picRead() {
     const run = ++picRun, breath = () => new Promise((r) => setTimeout(r, 0)), shown = () => ui.tab === 'sessions' && ui.sessionsView === 'photos';
+    // brings a part in: false when it doesn't come, or when he's stopped it meanwhile
+    const get = async (name) => {
+      try { await part(name); } catch (e) {
+        if (run !== picRun) return false;
+        Object.assign(pic, { busy: false, none: true });
+        if (shown()) renderSessions();
+        return false;
+      }
+      return run === picRun;
+    };
     Object.assign(pic, { busy: true, none: false, at: null });
-    try { await part('photo'); } catch (e) {
-      if (run !== picRun) return;
-      Object.assign(pic, { busy: false, none: true });
-      if (shown()) renderSessions();
-      return;
-    }
-    if (run !== picRun) return;
+    if (!(await get('photo'))) return;
     for (let i = 0; pic && i < pic.pages.length; i++) {
       const pg = pic.pages[i];
       if (pg.state !== 'wait') continue;
+      if (pic.only) { pg.state = 'none'; continue; }
       pic.at = { i, part: 0 }; picProgress();
       await breath();
       try {
@@ -12170,20 +12181,109 @@
         pg.state = table && table.off ? table.off : !pg.rows.length ? 'none' : PHOTO.tenColumns(pg.rows) ? 'ok' : 'other';
         if (pg.state === 'ok') Object.assign(pg, picFlat(img, table, pg.rows)); else pg.rows = [];
       } catch (e) { pg.state = 'bad'; pg.rows = []; }
-      pg.file = null;
       if (run !== picRun) return;
     }
     if (!pic) return;
+    const rest = pic.pages.some((p) => p.state === 'ok') ? [] : pic.pages.filter((p) => p.file && p.state !== 'bad');
+    if (rest.length) {
+      if (!(await get('list'))) return;
+      const found = await lstRead(run, rest);
+      if (run !== picRun) return;
+      if (found || pic.only) { lstTake(); return; }
+    }
+    pic.pages.forEach((p) => { if (p.state !== 'none') p.file = null; });   // (one with no names over its numbers can be read once another of the list is here)
     pic.busy = false;
     if (shown()) { renderSessions(); window.scrollTo(0, 0); }
   }
-  function picStop() { picRun++; pic = null; }
+  function picStop() { picRun++; if (pic) pic.pages.forEach(lstFree); pic = null; }
   function picProgress() {
     const bar = $('#picBar'), t = $('#picNow');
     if (!bar || !pic || !pic.at) return;
-    const n = pic.pages.length, shots = pic.pages.reduce((a, p) => a + p.rows.length, 0);
+    const n = pic.at.n || pic.pages.length, shots = pic.pages.reduce((a, p) => a + p.rows.length, 0), which = `photo ${pic.at.i + 1} of ${n}`;
     bar.style.width = `${Math.round(100 * (pic.at.i + pic.at.part) / n)}%`;
-    t.textContent = `Reading photo ${pic.at.i + 1} of ${n}${shots ? ` · ${plural(shots, 'shot')} so far` : ''}`;
+    t.textContent = pic.at.n && !pic.only ? `Not a Toptracer bay’s list, so reading it another way: ${which}` : `Reading ${which}${shots ? ` · ${plural(shots, 'shot')} so far` : ''}`;
+  }
+
+  // ----- Photos of any other launch monitor's screen: js/list.js finds the shots by the names over their columns, or beside
+  // their numbers. They're looked over with a file's (below), with a close-up of whatever it isn't sure of. -----
+  // Reads them one by one: true when there are shots in any. Each photo with some gets out (what the reader made of it) and im,
+  // a copy to cut the close-ups from: { img, x, y, k: a spot of out's is (its x - x) * k across it }.
+  async function lstRead(run, pages) {
+    const breath = () => new Promise((r) => setTimeout(r, 0));
+    const likes = (fil ? fil.pics : []).map((p) => p.out && p.out.like).filter(Boolean), had = likes.length;   // (where each screenshot's names are, for another of the same list scrolled on until they're off the top)
+    // a bit at a time, so the page goes on meanwhile; null when he's stopped it
+    const look = async (im, about, from) => {
+      const rd = LIST.reader(LIVE.grey(im.data), im.w, im.h, Object.assign(about, { like: likes }));
+      for (let t = Date.now(); !rd.step();) {
+        if (Date.now() - t < 40) continue;
+        pic.at.part = Math.max(from, rd.at);
+        picProgress();
+        await breath();
+        if (run !== picRun) return null;
+        t = Date.now();
+      }
+      return rd.out;
+    };
+    const one = async (pg, i) => {
+      pic.at = { i, n: pages.length, part: 0 };
+      picProgress();
+      await breath();
+      pg.likes = likes.length;
+      try {
+        if (pg.taken === undefined) pg.taken = PHOTO.takenAt(new Uint8Array(await pg.file.arrayBuffer()));
+        const all = await picPixels(pg.file);
+        let im = all, at = { x: 0, y: 0, k: 1 };
+        pg.thumb = all.thumb;
+        let o = await look(im, { room: 1 / all.k }, 0);
+        if (o && o.closer) { // (letters too small to be sure of: the part they're in, as big as the photo has it)
+          im = await picPixels(pg.file, o.closer);
+          at = { x: im.x * all.k, y: im.y * all.k, k: im.k / all.k };
+          o = await look(im, { part: Object.assign({ W: all.w, H: all.h }, at) }, 0.1);
+        }
+        if (!o) return;
+        pg.bare = !!o.bare;
+        if (!o.ok) return;
+        pg.im = Object.assign(at, { img: await lstCopy(im) });
+        pg.out = o;
+        if (o.like) likes.push(o.like);
+      } catch (e) { if (!pg.thumb) pg.state = 'bad'; }
+    };
+    for (let i = 0; i < pages.length; i++) { await one(pages[i], i); if (run !== picRun) return false; }
+    for (let i = 0; i < pages.length; i++) if (!pages[i].out && pages[i].likes < likes.length && pages[i].state !== 'bad') { await one(pages[i], i); if (run !== picRun) return false; }
+    // (and one from before that had none)
+    for (const p of likes.length > had && fil ? fil.pics.filter((x) => x.file) : []) {
+      const pg = { file: p.file, taken: p.taken };
+      await one(pg, pages.length - 1);
+      if (run !== picRun) return false;
+      if (pg.out) Object.assign(p, { state: 'ok', out: Object.assign(pg.out, { id: p.id }), im: pg.im, file: null, bare: false });
+    }
+    return pages.some((p) => p.out);
+  }
+  // Those pixels as a picture of their own, which takes a phone far less memory than a canvas does.
+  async function lstCopy(im) {
+    const c = document.createElement('canvas'), img = new Image();
+    c.width = im.w; c.height = im.h;
+    c.getContext('2d').putImageData(new ImageData(im.data, im.w, im.h), 0, 0);
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
+    c.width = c.height = 0;
+    img.src = URL.createObjectURL(blob);
+    await img.decode();
+    return img;
+  }
+  function lstFree(p) { if (p.im) URL.revokeObjectURL(p.im.img.src); }
+  // From there they're looked over with a file's (fil.pics).
+  function lstTake() {
+    const here = ui.sessionsView === 'photos';
+    if (!fil) fil = filNew();
+    pic.pages.forEach((p) => {
+      const id = ++filN;
+      if (p.out) p.out.id = id;
+      fil.pics.push({ id, thumb: p.thumb, state: p.out ? 'ok' : p.state === 'bad' ? 'bad' : 'none', out: p.out || null, im: p.im || null, taken: p.taken || null, off: p.state === 'left' || p.state === 'right' ? p.state : '', file: p.out || p.state === 'bad' ? null : p.file, bare: !p.out && !!p.bare });
+    });
+    Object.assign(fil, { got: null, open: null, club: null, hint: fil.hint || pic.hint });
+    pic = null;
+    if (here) ui.sessionsView = 'file';
+    if (filOn()) { renderSessions(); window.scrollTo(0, 0); }
   }
 
   // The day the photos were taken, when they all say the same one and it fits the times on the
@@ -12216,7 +12316,7 @@
     const shots = PHOTO.toShots(keep);
     keep.forEach((r, i) => { r.shot = shots[keep.length - 1 - i]; r.tag = r.from.map((x) => x.tag).find(Boolean) || ''; });
     const target = pic.date ? data.sessions.find((s) => s.date === pic.date && C.shortDevice(s.device) === 'Toptracer' && s.shots) || null : null;
-    const fresh = target ? C.newRows(C.sessionShots(target), shots) : shots;
+    const fresh = target ? C.newRows(C.sessionShots(target), shots, true) : shots;
     const v = { st: pic, date: pic.date, list, keep, asks, open: asks.filter((a) => !a.done).length, shots, target, fresh };
     v.plan = picPlan(v);
     return v;
@@ -12277,7 +12377,7 @@
       ${p.m.fits ? '' : '<ul class="plain pic-warn"><li>These shots don’t fit the plan’s steps well, so look through them below before you use it.</li></ul>'}
       <label class="gm-check pic-use"><input type="checkbox" id="picUse" data-change="pl-use"${p.on ? ' checked' : ''}>Mark the balls from the plan</label>
       ${p.on ? `<ul class="plain pic-counts">${rows.map((x) => `<li><strong>${x[0]}</strong><span>${x[1]}</span></li>`).join('')}</ul>` : ''}
-      ${asks.map((a) => `<div class="pic-ask"><p class="note">The ${v.st === fil ? 'file' : 'screen'} has ${plural(a.keys.length, 'ball')} as ${esc(plClub(a.club))} during “${esc(plName(a.s))}”. Were they hit with the ${esc(plClub(a.s.club))}?</p>
+      ${asks.map((a) => `<div class="pic-ask"><p class="note">The ${v.st === fil && !fil.pics.length ? 'file' : 'screen'} has ${plural(a.keys.length, 'ball')} as ${esc(plClub(a.club))} during “${esc(plName(a.s))}”. Were they hit with the ${esc(plClub(a.s.club))}?</p>
         <div class="row-actions"><button type="button" class="btn small" data-action="pic-plclub" data-id="${esc(a.id)}" data-yes="1">Yes, ${esc(plClub(a.s.club))}</button><button type="button" class="btn small ghost" data-action="pic-plclub" data-id="${esc(a.id)}">No, ${esc(plClub(a.club))}</button></div></div>`).join('')}
       <details class="more"${p.m.fits ? '' : ' open'}><summary>Step by step</summary>
         <ol class="pl-list">${p.steps.map((s, i) => `<li class="${got[i] ? 'done' : ''}"><span class="pl-n" aria-hidden="true">${i + 1}</span><span class="pl-lt">${esc(plName(s))}<span>${plural(got[i], 'ball')}${got[i] === s.balls ? '' : ` (the plan had ${s.balls})`} · ${plWhen(s)}</span></span></li>`).join('')}</ol>
@@ -12401,7 +12501,9 @@
     const [none, left, right, other, bad] = ['none', 'left', 'right', 'other', 'bad'].map((s) => pic.pages.filter((p) => p.state === s).map((p) => p.n)), cap = (t) => t[0].toUpperCase() + t.slice(1);
     [[left, 'left'], [right, 'right']].forEach(([ns, side]) => { if (ns.length) warn.push(`${cap(num(ns))} cut${ns.length > 1 ? '' : 's'} off the ${side} side of the list. The reader needs every column in the picture, from Time to Offline.`); });
     if (other.length) warn.push(`Most of ${num(other)} can’t be read. The columns may not be the ten the reader knows (${joinAnd(PHOTO.COLS.map((c) => c.label))}), or there’s too much glare.`);
-    if (none.length) warn.push(`No shot list found in ${num(none)}. The reader knows Toptracer’s All shots list, with all ten columns in the photo.`);
+    const bare = L.rows.length ? [] : pic.pages.filter((p) => p.bare).map((p) => p.n), rest = none.filter((n) => bare.indexOf(n) < 0);
+    if (bare.length) warn.push(lstBare(bare));
+    if (rest.length) warn.push(L.rows.length ? `No All shots list found in ${num(rest)}. If it’s of another launch monitor’s screen, add it by itself, once these are in.` : `No shots found in ${num(rest)}.`);
     if (bad.length) warn.push(`${cap(num(bad))} wouldn’t open here${/heic|heif/i.test(navigator.userAgent) ? '' : ' (this browser may not read iPhone HEIC photos; Safari does)'}.`);
     L.mixed.forEach((m) => warn.push(`Photos ${m.map((i) => pic.pages[i].n).sort((a, b) => a - b).join(' and ')} cover the same minutes with different shots, so they may be two people’s. Take out the ones that aren’t ${playerName()}’s.`));
     const days = picDays();
@@ -12435,7 +12537,7 @@
     const warn = notes.warn.length ? `<ul class="plain pic-warn">${notes.warn.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
     if (!v.list.rows.length) {
       el.innerHTML = `${back}<div class="card"><h3>No shots found</h3>${warn}${thumbs}
-        <p class="note" style="margin-top:14px">Take the photo straight on, close enough that the list fills it, with every column from Time to Offline showing. If it’s another launch monitor’s and its app can save a file, add that instead. Or ${isAcct() ? '' : `${sendTo('photos')}, or `}type the shots in with “+ New session”.</p>
+        ${pic.pages.every((p) => p.bare) ? '' : `<p class="note" style="margin-top:14px">Take the photo straight on, close enough that the shots fill it, with the names over the numbers in it too, like Carry and Ball speed. If the launch monitor’s app can save a file, add that instead. Or ${isAcct() ? '' : `${sendTo('photos')}, or `}type the shots in with “+ New session”.</p>`}
         <div class="row-actions">${more}</div></div>`;
       return;
     }
@@ -12462,7 +12564,7 @@
         ${v.target ? '' : `<div class="grid2"><div class="field"><label for="picBay">Location or bay</label><input id="picBay" type="text" placeholder="optional" value="${esc(pic.bay)}" data-change="pic-bay"></div>
         <div class="field"><label for="picTemp">Temp (°F)</label><input id="picTemp" type="number" inputmode="numeric" min="-20" max="120" step="1" placeholder="optional" value="${esc(pic.temp)}" data-change="pic-temp"></div></div>`}
       </div>
-      ${v.asks.length ? `<div class="card" id="picAsks"><h3>${todo.length ? `Check ${plural(todo.length, 'thing')}` : 'All checked'}</h3>${todo.length ? '<p class="note">The reader wasn’t sure of these. The rest it’s confident about.</p>' : ''}${todo.map(picAsk).join('')}${done.map(picAsk).join('')}</div>` : ''}
+      ${v.asks.length ? `<div class="card" id="picAsks"><h3>${todo.length ? `Check ${plural(todo.length, 'thing')}` : 'All checked'}</h3>${todo.length ? `<p class="note">The reader wasn’t sure of ${todo.length > 1 ? 'these' : 'this one'}. The rest it’s confident about.</p>` : ''}${todo.map(picAsk).join('')}${done.map(picAsk).join('')}</div>` : ''}
       ${picPlanCard(v)}
       <div class="card pic-save">${v.fresh.length ? `<button class="btn primary block" data-action="pic-save"${todo.length || !pic.date ? ' disabled' : ''}>${save}</button>
         <p class="hint">${isAcct() ? canSave() ? 'They go in your account.' : 'You’ve been signed out, so they’re kept on this phone until you sign in again.' : ghReady() ? 'They’ll show on every phone.' : 'They’ll be saved on this phone only. To save them for every phone, add the GitHub key in Data &amp; backup.'}</p>` : `<p class="note">${name}’s ${esc(C.fmtDate(pic.date))} session already has every one of these shots, so there’s nothing to add.</p>`}</div>
@@ -12539,20 +12641,28 @@
 
   // ----- Shots from a file: js/files.js reads the CSV or Excel file a launch monitor's app saves, here on the
   // phone, and they're looked over the way a photo's are. The file isn't uploaded or kept, and neither is its name or
-  // anybody's in it: only its shots, once he adds them. -----
+  // anybody's in it: only its shots, once he adds them. Shots in photos of any screen but Toptracer's (lstRead) are
+  // looked over here too, as rows of a file that say which bit of which photo they came from. -----
   // fil: what's being looked over, until it's saved. files: [{ id, name, at (when the file was last changed), rows or
-  // cant (FILES.open) }]; wait: the ones still to open; fix: what he's put right (FILES.read's), said: what he's been
-  // asked ('club:…', 'unit:…'); got: what's in them with that, worked out again after each change; date, byHand,
-  // device, bay, temp: the session's; off: the days he's unticked; clubs, tags, out: by a shot's key, the club he
+  // cant (FILES.open) }]; wait: the ones still to open; pics: the photos, [{ id, thumb, state ('ok', 'none': no shots in it,
+  // 'bad': wouldn't open), out, im (lstRead's), taken, off (the side of it that's out of the photo, when it's Toptracer's), file
+  // (one with no shots, for another go once a photo with the names is here), bare (it's a screenshot with rows of numbers and no
+  // names over them) }]; fix: what he's put right (FILES.read's), said: what he's been
+  // asked ('club:…', 'unit:…'), avg: whether rows that look like averages are ('shots' or 'averages'); got: what's in them
+  // with that, worked out again after each change (stale: once it's looked at next), as lists (the photos', LIST.settle's) and
+  // at (a shot's key: { l, r }, its list and its row there) are; date, byHand, device, bay, temp: the session's, and hint, a day it's likely to be; off: the
+  // days he's unticked; clubs, tags, out: by a shot's key, the club he
   // says it was, what sort of swing, and whether it's left out; club: the club being changed; open: the shot that is;
-  // most: how many are listed after the first few; plan, fit, clubOk: the range plan's part (picPlan).
-  const FIL_MORE = 100, FIL_DAYS = 8, FIL_FILES = 50;
+  // other: the question whose number he's typing; mend: the shot whose numbers he's putting right; cuts: the close-ups to
+  // draw; most: how many are listed after the first few; plan, fit, clubOk: the range plan's part (picPlan).
+  const FIL_MORE = 100, FIL_DAYS = 8, FIL_FILES = 50, LST_FEW = 12;
   let fil = null, filRun = 0, filN = 0;
+  function filNew() { return { files: [], wait: [], pics: [], busy: false, none: false, fix: {}, said: {}, avg: '', got: null, stale: false, lists: [], at: new Map(), pid: '', hint: '', date: '', byHand: false, device: '', bay: '', temp: '', off: {}, allDays: false, clubs: {}, tags: {}, out: {}, club: null, open: null, other: null, mend: null, cuts: [], most: 0, plan: null, fit: null, clubOk: {} }; }
   function filOn() { return !!fil && ui.tab === 'sessions' && ui.sessionsView === 'file'; }
   function filPick() { part('files').catch(() => { /* asked for again once he's picked one */ }); $('#filFile').click(); }
   function filAdd(list) {
-    if (list.every(isPhoto)) { picPick.date = ''; picAdd(list); return; }   // (photos of a screen: the photo reader's)
-    if (!fil) fil = { files: [], wait: [], busy: false, none: false, fix: {}, said: {}, got: null, pid: '', date: '', byHand: false, device: '', bay: '', temp: '', off: {}, allDays: false, clubs: {}, tags: {}, out: {}, club: null, open: null, most: 0, plan: null, fit: null, clubOk: {} };
+    if (list.every(isPhoto)) { Object.assign(picPick, { date: '', only: filOn() && fil.pics.length > 0 }); picAdd(list); return; }   // (photos of a screen: the photo reader's)
+    if (!fil) fil = filNew();
     fil.wait = fil.wait.concat(list.slice(0, FIL_FILES));
     Object.assign(fil, { open: null, club: null });
     Object.assign(ui, { tab: 'sessions', sessionsView: 'file', sessionId: null, newSession: false });
@@ -12575,34 +12685,60 @@
     Object.assign(me, { busy: false, got: null });
     draw();
   }
-  function filStop() { filRun++; fil = null; }
+  function filStop() { filRun++; if (fil) fil.pics.forEach(lstFree); fil = null; }
   // The others' newest shots have come in, which can be after the file's been read: if these are somebody else's, it says so.
   function filTold() { if (filOn() && !fil.busy && !fil.none && filLook().on.some((s) => picTwins(s).length)) renderSessions(); }
   // Something he's put right about how it's read.
   function filFix(more) { Object.assign(fil.fix, more); fil.got = null; renderSessions(); }
-  // The launch monitor he had last, for a file that doesn't say (Toptracer's screens save none).
-  function filUsual() { const s = data.sessions.slice().reverse().find((x) => x.device && C.shortDevice(x.device) !== 'Toptracer'); return (s && C.DEVICES.find((d) => C.shortDevice(d) === C.shortDevice(s.device))) || lvSettings().device; }
+  // What they're being read from, in words. xs: only what these shots came from.
+  function filSrc(xs) {
+    const p = xs && !xs.some((x) => x.from) ? 0 : fil.pics.length, n = xs && xs.every((x) => x.from) ? 0 : fil.files.length, s = (k) => (k > 1 ? 's' : ''), the = p && n ? `the photo${s(p)} and the file${s(n)}` : p ? `the photo${s(p)}` : `the file${s(n)}`, many = p + n > 1;
+    return { p, n, the, dont: `${cap(the)} ${many ? 'don’t' : 'doesn’t'} say`, say: `${cap(the)} say${many ? '' : 's'}`, title: p ? (n ? 'Shots from photos and a file' : 'Shots from photos') : 'Shots from a file' };
+  }
+  // The photos' lists, joined and settled, then everything read together. Again after each thing he says, because one answer
+  // can settle others.
+  function filGot() {
+    const bag = (data.equipment && data.equipment.bag) || {}, pics = fil.pics.filter((p) => p.out), known = {};
+    Object.keys(data.clubs || {}).concat(Object.keys(bag)).forEach((c) => { known[c] = true; });
+    const lists = pics.length ? LIST.join(pics.map((p) => p.out)).map((j) => LIST.settle(j, known)) : [];
+    const got = FILES.read(fil.files.concat(lists.map((l, i) => ({ id: `l${i}`, name: '', rows: LIST.table(l) }))), { bag, today: todayISO(), fix: fil.fix });
+    Object.assign(fil, { pid: playerId, got, lists, stale: false, at: new Map() });
+    lists.forEach((l) => { LIST.check(l, got); l.rows.forEach((r) => { if (!r.sum) fil.at.set(`p:${r.key}`, { l, r }); }); });
+  }
+  // The launch monitor, when nothing says: Toptracer's, for photos with its own name for the carry; else the one he had last
+  // (Toptracer's screens save no file).
+  function filUsual() {
+    if (fil.lists.length && fil.lists.every((l) => l.cols.some((c) => /^Flat carry/.test(c.raw)))) return C.DEVICES[0];
+    const s = data.sessions.slice().reverse().find((x) => x.device && C.shortDevice(x.device) !== 'Toptracer'); return (s && C.DEVICES.find((d) => C.shortDevice(d) === C.shortDevice(s.device))) || lvSettings().device;
+  }
   function filDay(s) { return `${s.date}|${C.shortDevice(s.device)}`; }   // which session a shot goes in, for fil.off
-  // What's in it, with everything he's said. rows: [{ key, shot, words (its club in the file), tag, out }], as they were
-  // hit; keep: the ones that aren't left out; sess: a session for each day on each launch monitor, [{ id, date, device,
+  // What's in it, with everything he's said. rows: [{ key, name ("Shot 12": as they were hit that day), shot, words (its club
+  // in the file), tag, out, pic (its place in the photos' lists) }], as they were
+  // hit; keep: the ones that aren't left out; day: the day for the ones whose list doesn't say; sess: a session for each day on each launch monitor, [{ id, date, device,
   // shots, target (the one it has already), fresh (the shots that's missing), on (ticked) }]; one: it's all from one
-  // day, so he can change it; asks: what he has to say first, done or not; fresh: what would be added; stop: why it can't be yet.
+  // day, so he can change it; when: how that day's known ('hand', 'list', 'taken' (when the photos were) or 'hint'); asks: what
+  // he has to say first, done or not; fresh: what would be added; stop: why it can't be yet.
   function filLook() {
-    if (!fil.got || fil.pid !== playerId) Object.assign(fil, { pid: playerId, got: FILES.read(fil.files, { bag: (data.equipment && data.equipment.bag) || {}, today: todayISO(), fix: fil.fix }) });
-    const got = fil.got, all = (k) => Array.from(new Set(got.shots.map((x) => x[k]))), dates = all('date'), devs = all('device'), one = dates.length < 2;
-    const day = one && dates[0] && !fil.byHand ? dates[0] : fil.date, dev = fil.device || (devs.length === 1 && devs[0]) || filUsual();
-    const rows = got.shots.map((x) => ({ key: x.key, words: x.words, tag: fil.tags[x.key] || '', out: !!fil.out[x.key],
+    if (!fil.got || fil.stale || fil.pid !== playerId) filGot();
+    const got = fil.got, all = (k) => Array.from(new Set(got.shots.map((x) => x[k]))), dates = all('date'), devs = all('device'), one = dates.length < 2, taken = lstDay(true);
+    const when = fil.byHand ? 'hand' : dates[0] ? 'list' : taken ? 'taken' : fil.hint ? 'hint' : '', day = fil.byHand ? fil.date : (one && dates[0]) || taken || fil.hint, dev = fil.device || (devs.length === 1 && devs[0]) || filUsual(), nth = {};
+    const rows = got.shots.map((x) => ({ key: x.key, name: '', words: x.words, tag: fil.tags[x.key] || '', out: !!fil.out[x.key], pic: fil.at.get(x.key) || null,
       shot: Object.assign({}, x, { club: fil.clubs[x.key] || x.club, date: one ? day : x.date || day, device: (devs.length > 1 && x.device) || dev }) }));
+    const own = got.shots.every((x) => C.isNum(x.nth));   // (the list's own numbers for them, so he can find one in it)
+    rows.forEach((r) => { const d = r.shot.date; nth[d] = (nth[d] || 0) + 1; r.name = r.shot.time ? C.clockTime(r.shot.time) : `Shot ${own ? r.shot.nth : nth[d]}`; });
     const keep = rows.filter((r) => !r.out), sess = FILES.sessions(keep.map((r) => r.shot)).map((s) => {
       const id = filDay(s), target = (s.date && s.device && lvSame(data.sessions, s.date, s.device)) || null;
-      return Object.assign(s, { id, target, fresh: target ? C.newRows(C.sessionShots(target), s.shots) : s.shots, on: one || !fil.off[id] });
+      return Object.assign(s, { id, target, fresh: target ? C.newRows(C.sessionShots(target), s.shots, true) : s.shots, on: one || !fil.off[id] });
     });
-    const asks = got.who.length ? [{ kind: 'who', done: !!fil.fix.who }] : [];
-    got.clubs.forEach((c) => { const n = c.club ? 0 : keep.filter((r) => !r.shot.club && r.words === c.words).length; if (n) asks.push({ kind: 'club', id: c.words, n }); });
+    const asks = got.who.length ? [{ kind: 'who', done: !!fil.fix.who }] : [], unread = (r) => !!r.pic && !!r.pic.r.club && !r.pic.r.club.ok;   // (a club in a photo it isn't sure of is asked by itself)
+    const avg = got.averages && (fil.files.some((f) => !f.cant) || !fil.lists.every((l) => l.one));   // (a screen with one shot on it isn't a table of averages)
+    if (avg) asks.push({ kind: 'avg', done: !!fil.avg });
+    got.clubs.forEach((c) => { const n = c.club ? 0 : keep.filter((r) => !r.shot.club && r.words === c.words && !unread(r)).length; if (n) asks.push({ kind: 'club', id: c.words, n }); });
     got.asks.forEach((f) => asks.push({ kind: 'unit', id: f }));
     Object.keys(fil.said).forEach((k) => { const i = k.indexOf(':'); asks.push({ kind: k.slice(0, i), id: k.slice(i + 1), done: true }); });
-    const on = sess.filter((s) => s.on), todo = asks.filter((a) => !a.done), v = { st: fil, got, one, dates, devs, dev, rows, keep, sess, on, asks, todo, date: on.length === 1 ? on[0].date : '', target: on.length === 1 ? on[0].target : null, fresh: [].concat(...on.map((s) => s.fresh)), plan: null };
-    v.stop = todo.length ? `Check ${plural(todo.length, 'thing')} first` : on.some((s) => !s.date) ? 'Pick the day first' : on.some((s) => !s.device) ? 'Pick the launch monitor first' : '';
+    lstAsks(rows).forEach((a) => asks.push(a));
+    const on = sess.filter((s) => s.on), todo = asks.filter((a) => !a.done), v = { st: fil, got, one, day, when, taken, dates, devs, dev, rows, keep, sess, on, asks, todo, date: on.length === 1 ? on[0].date : '', target: on.length === 1 ? on[0].target : null, fresh: [].concat(...on.map((s) => s.fresh)), plan: null };
+    v.stop = todo.length ? `Check ${plural(todo.length, 'thing')} first` : avg && fil.avg === 'averages' ? 'These are averages, not shots' : on.some((s) => !s.date) ? 'Pick the day first' : on.some((s) => !s.device) ? 'Pick the launch monitor first' : '';
     if (on.length === 1 && v.fresh.some((x) => x.time)) v.plan = picPlan(v);
     return v;
   }
@@ -12615,52 +12751,267 @@
     const own = Object.keys(data.clubs || {}).concat(Object.keys((data.equipment && data.equipment.bag) || {})).filter((c) => !C.fileTrouble({ date: '2026-01-01', shots: [{ club: c }] }));
     return `${now ? '' : '<option value="" selected>Pick the club</option>'}${C.sortClubs(Array.from(new Set(C.STANDARD_CLUBS.concat(own, now || [])))).map((c) => `<option value="${esc(c)}"${c === now ? ' selected' : ''}>${esc(C.clubName(c))} (${esc(c)})</option>`).join('')}${out ? '<option value="out">None of them: leave them out</option>' : ''}`;
   }
-  // One thing to check: whose shots they are, a club the file calls something else, or a unit it doesn't give.
+  // One thing to check: whose shots they are, whether they're shots at all, a club the file calls something else, a unit it
+  // doesn't give, or something in a photo (lstAsk).
   function filAsk(v, a, i) {
+    if (a.kind === 'spot' || a.kind === 'odd') return lstAsk(v, a);
     if (a.done) {
       const c = a.kind === 'club' ? (fil.fix.clubs || {})[a.id] : '';
-      const say = a.kind === 'who' ? `Only ${fil.fix.who}’s shots` : a.kind === 'club' ? `${a.id ? `“${a.id}”` : 'Shots with no club'}: ${c === 'out' ? 'left out' : plClub(c)}` : `${C.METRIC[a.id].label}: in ${FILES.unitName((fil.fix.units || {})[a.id])}`;
-      return `<div class="pic-ask done">${icon('check')}<span>${esc(say)}</span><button type="button" class="link-btn" data-action="${a.kind === 'who' ? 'fil-who' : 'fil-again'}" ${a.kind === 'who' ? `data-name="${esc(fil.fix.who)}"` : `data-id="${esc(a.kind + ':' + a.id)}"`}>Change</button></div>`;
+      const say = a.kind === 'who' ? `Only ${fil.fix.who}’s shots` : a.kind === 'avg' ? (fil.avg === 'shots' ? 'Single shots, not averages' : 'Each club’s average. The tracker needs the shots themselves, so look for the app’s list of shots.') : a.kind === 'club' ? `${a.id ? `“${a.id}”` : 'Shots with no club'}: ${c === 'out' ? 'left out' : plClub(c)}` : `${C.METRIC[a.id].label}: in ${FILES.unitName((fil.fix.units || {})[a.id])}`;
+      return `<div class="pic-ask done">${icon('check')}<span>${esc(say)}</span><button type="button" class="link-btn" data-action="${a.kind === 'who' ? 'fil-who' : a.kind === 'avg' ? 'fil-avg' : 'fil-again'}" ${a.kind === 'who' ? `data-name="${esc(fil.fix.who)}"` : a.kind === 'avg' ? 'data-v=""' : `data-id="${esc(a.kind + ':' + a.id)}"`}>Change</button></div>`;
+    }
+    if (a.kind === 'avg') {
+      return `<div class="pic-ask"><p class="note">There’s only one row for each club. Is each one a shot, or that club’s average?</p>
+        <div class="chips" role="group" aria-label="What each row is"><button type="button" class="chip" data-action="fil-avg" data-v="shots">Single shots</button><button type="button" class="chip" data-action="fil-avg" data-v="averages">Averages</button></div></div>`;
     }
     if (a.kind === 'who') {
       return `<div class="pic-ask"><p class="note">There are ${v.got.who.length} people’s shots in it. Which are ${isAcct() ? 'yours' : `${esc(playerName())}’s`}?</p>
         <div class="chips" role="group" aria-label="Whose shots to add">${v.got.who.map((w) => `<button type="button" class="chip" data-action="fil-who" data-name="${esc(w.name)}">${esc(w.name)} <span class="pic-ct">${w.n}</span></button>`).join('')}</div></div>`;
     }
     if (a.kind === 'club') {
-      return `<div class="pic-ask"><div class="field" style="margin:0"><label for="filIs${i}">${a.id ? `Which club is “${esc(a.id)}”?` : 'The file doesn’t say the club. Which was it?'} (${plural(a.n, 'shot')})</label><select id="filIs${i}" data-change="fil-isclub" data-words="${esc(a.id)}">${filClubs('', true)}</select></div>
-        ${a.id ? '' : '<p class="hint">If there was more than one, pick the one you hit most, then change the others in Every shot.</p>'}</div>`;
+      return `<div class="pic-ask"><div class="field" style="margin:0"><label for="filIs${i}">${a.id ? `Which club is “${esc(a.id)}”?` : `${filSrc().dont} the club. Which was it?`} (${plural(a.n, 'shot')})</label><select id="filIs${i}" data-change="fil-isclub" data-words="${esc(a.id)}">${filClubs('', true)}</select></div>
+        ${a.id || a.n < 2 ? '' : '<p class="hint">If there was more than one, pick the one you hit most, then change the others in Every shot.</p>'}</div>`;
     }
     const q = FILES.ask(a.id, v.got.eg[a.id]);
     return `<div class="pic-ask"><p class="note">${esc(q.say)}</p><div class="chips" role="group" aria-label="${esc(C.METRIC[a.id].label)} is in">${q.opts.map((o) => `<button type="button" class="chip" data-action="fil-unit" data-f="${a.id}" data-u="${o.unit}">${esc(o.name)}${o.is ? ` <span class="pic-ct">(${esc(o.is)})</span>` : ''}</button>`).join('')}</div></div>`;
   }
+  // ----- What the photos' reader wasn't sure of -----
+  // The day the photos were taken, when they're all of one: a camera's (cam), or else screenshots', which can be taken any
+  // day later.
+  function lstDays(cam) {
+    const by = new Map();
+    fil.pics.forEach((p, i) => { if (p.out && p.taken && !p.out.level === cam) by.set(p.taken.date, (by.get(p.taken.date) || []).concat(i + 1)); });
+    return by;
+  }
+  function lstDay(cam) {
+    const days = lstDays(cam), d = days.size === 1 ? days.keys().next().value : '';
+    if (!d || d > todayISO()) return '';
+    // (a photo of the screen comes after its last shot)
+    const last = fil.got.shots.reduce((t, x) => (x.from && x.time > t ? x.time : t), ''), taken = fil.pics.reduce((t, p) => (p.out && p.taken && C.normTime(p.taken.time) > t ? C.normTime(p.taken.time) : t), '');
+    return cam && last && taken >= '04:00' && last > taken ? '' : d;
+  }
+  const LST_SIDE = /^(?:offline|curve|launch_dir)/;
+  // What each column of a photo's list is, as the file reader took it: its field, or '' when it isn't used (and a side that
+  // doesn't say which one isn't).
+  function lstFields(l) {
+    return l.cols.map((c) => { const q = fil.got.cols.find((x) => x.raw === c.raw), k = q ? q.field : 'ignore'; return k === 'ignore' || (LST_SIDE.test(k) && fil.got.sides === 'none') ? '' : k; });
+  }
+  // Numbers, times and clubs it isn't sure of, in the order of the photos, then any shot whose numbers don't go together
+  // (once everything else in it has been checked). of: how many shots a club is for.
+  function lstAsks(rows) {
+    const out = [], seen = new Set(), made = new Set(rows.map((r) => r.key));
+    fil.lists.forEach((l) => {
+      const f = lstFields(l), in1 = (r) => !r.sum && !fil.out[`p:${r.key}`];
+      l.rows.filter(in1).forEach((r) => {
+        const key = `p:${r.key}`, shot = made.has(key);
+        let open = 0;
+        const add = (q, col, k, of) => {
+          if (!q || seen.has(q) || (q.ok && !(q.mine && q.asked !== 'own')) || (k === 'club' && !q.ok && fil.clubs[key])) return;
+          seen.add(q);
+          if (!q.ok) open++;
+          out.push({ kind: 'spot', key, l, r, q, col, f: k, of, done: q.ok });
+        };
+        // (a row with no carry isn't a shot, so nothing else in it matters)
+        if (shot && r.club) add(r.club, 'club', 'club', l.rows.filter((x) => in1(x) && x.club === r.club && (r.club.ok || !fil.clubs[`p:${x.key}`])).length);
+        r.cells.forEach((q, j) => { if (f[j] && !/^(?:club|date|nth)$/.test(f[j]) && (shot || f[j] === 'carry_yds')) add(q, j, f[j], 1); });
+        if (shot && (r.fine || (r.odd && !open))) out.push({ kind: 'odd', key, l, r, done: r.fine && fil.mend !== key });
+      });
+    });
+    return out;
+  }
+  // The place a tap is about: its list and row, the cell and its field.
+  function lstAt(d) {
+    const at = fil.at.get(d.key), club = d.col === 'club';   // (as they were when the page was drawn, until it's drawn again)
+    return at ? { l: at.l, r: at.r, q: club ? at.r.club : at.r.cells[+d.col], f: club ? 'club' : lstFields(at.l)[+d.col] } : null;
+  }
+  function lstLabel(k) { return k === 'club' ? 'Club' : k === 'time' ? 'Time' : C.METRIC[k].label; }
+  function lstUnit(l, j) { const q = fil.got.cols.find((c) => c.raw === l.cols[j].raw), u = q && q.unit; return u ? FILES.unitName(u) : (C.METRIC[q && q.field] || {}).unit || ''; }
+  function lstId(pre, key, col) { return `${pre}_${key.replace(':', '_')}_${col}`; }
+  // What the screen calls a column ("Side"), to find it by in the photo.
+  function lstCalled(l, j, k) { const n = k === 'club' || /^Column \d/.test(l.cols[j].raw) ? '' : l.cols[j].raw.replace(/ \([^)]*\)/, ''); return n || lstLabel(k); }
+  function lstSay(t) { return t ? t.replace(/^-/, '−').replace(/ L$/, ' left').replace(/ R$/, ' right') : 'blank'; }
+  // How its columns say a side: with 'letters' (12.3 L), or 'signs' (-12.3).
+  function lstSides(l) { const f = lstFields(l); return l.rows.some((r) => r.cells.some((q, j) => LST_SIDE.test(f[j]) && / [LR]$/.test(q.t))) ? 'letters' : 'signs'; }
+  // What to offer for one it isn't sure of, its best guess first. A side that's said with a letter or an arrow needs one.
+  function lstGuesses(at) {
+    const { l, q, f } = at, sided = LST_SIDE.test(f) && lstSides(l) === 'letters', out = [], say = (t) => (f === 'club' ? cap(plClub(FILES.clubOf(t) || t)) : lstSay(t));
+    (q.why === 'range' ? [] : [q]).concat((q.alts || []).filter((o) => o.p > 0.01)).forEach((o) => {
+      (!o.t ? [] : sided && +o.t ? [`${o.t.replace('-', '')} L`, `${o.t.replace('-', '')} R`] : [o.t]).forEach((t) => { if (out.length < 4 && !out.some((x) => x.say === say(t))) out.push({ t, say: say(t) }); });
+    });
+    return out;
+  }
+  // The bit of a photo something was read from (drawn by lstCuts). wide: with some of what's either side; by: where to
+  // look when it saw nothing there.
+  function lstCrop(q, what, wide, by) {
+    const on = q.ln ? q : by;
+    if (!on || !on.ln) return '';
+    fil.cuts.push({ pg: on.pg, ln: on.ln, wide, mark: on === q });
+    return `<canvas class="pic-crop${wide ? ' wide' : ''}" data-cut="${fil.cuts.length - 1}" role="img" aria-label="${esc(what)} in the photo"></canvas>`;
+  }
+  function lstCuts(root) {
+    $$('canvas[data-cut]', root).forEach((c) => {
+      const q = fil.cuts[+c.dataset.cut], p = q && fil.pics.find((x) => x.id === q.pg), im = p && p.im;
+      if (!im) return;
+      const k = im.k, h = Math.max(4, (q.ln.y1 - q.ln.y0) * k), w = (q.ln.x1 - q.ln.x0) * k, cx = ((q.ln.x0 + q.ln.x1) / 2 - im.x) * k, cy = ((q.ln.y0 + q.ln.y1) / 2 - im.y) * k;
+      const W = q.wide ? Math.max(15 * h, w + 5 * h) : Math.max(5 * h, w + 1.6 * h), H = W / (q.wide ? 6 : 2.4), z = (q.wide ? 840 : 320) / W, far = W / 2 + H;
+      c.width = Math.round(W * z); c.height = Math.round(H * z);
+      const x0 = Math.max(0, Math.floor(cx - far)), x1 = Math.min(im.img.naturalWidth, Math.ceil(cx + far)), y0 = Math.max(0, Math.floor(cy - far)), y1 = Math.min(im.img.naturalHeight, Math.ceil(cy + far)), g = c.getContext('2d');
+      if (x1 <= x0 || y1 <= y0) return;
+      // (turned until its line of numbers is level)
+      g.translate(c.width / 2, c.height / 2); g.scale(z, z); g.rotate(-Math.atan(q.ln.slope || 0));
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(im.img, x0, y0, x1 - x0, y1 - y0, x0 - cx, y0 - cy, x1 - x0, y1 - y0);
+      if (!q.wide || !q.mark) return;
+      // the one asked about, what's beside it dimmed
+      const half = Math.min(c.width / 2 - 3, (w / 2 + 0.55 * h) * z), a = c.width / 2 - half, b = c.width / 2 + half;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.fillStyle = 'rgba(255,255,255,.68)';
+      g.fillRect(0, 0, a, c.height); g.fillRect(b, 0, c.width, c.height);
+      g.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--g600').trim() || '#0b7a4b';
+      g.lineWidth = 5;
+      g.strokeRect(a, 3, b - a, c.height - 6);
+    });
+  }
+  // A box to put one right in, with left and right, or minus and plus, for a side, the way its column says it (a phone's
+  // number keys have no minus). empty: start with nothing in it.
+  function lstField(at, pre, d, empty) {
+    const { l, q, f } = at, on = `id="${lstId(pre, d.key, d.col)}" data-change="lst-cell" data-key="${d.key}" data-col="${d.col}"`;
+    if (f === 'club') return `<select ${on}>${filClubs(empty ? '' : FILES.clubOf(q.t, (data.equipment && data.equipment.bag) || {}) || '', true)}</select>`;
+    if (f === 'time') return `<input type="time" value="${esc((!empty && C.normTime(q.t)) || '')}" ${on}>`;
+    const n = empty ? '' : (/[\d.]+/.exec(q.t) || [''])[0], num = `<input type="text" inputmode="decimal" autocomplete="off" maxlength="8" value="${n}" ${on}>`;
+    if (!LST_SIDE.test(f)) return num;
+    const signs = lstSides(l) === 'signs', now = !n || !+n ? '' : signs ? (/^-/.test(q.t) ? '-' : '+') : (/[LR]$/.exec(q.t) || [''])[0];
+    const side = (s, say) => `<button type="button" class="chip" data-action="lst-side" data-key="${d.key}" data-col="${d.col}" data-side="${s}" aria-pressed="${now === s}" aria-label="${esc(lstLabel(f))} ${say}">${s === '-' ? '−' : s}</button>`;
+    return `<div class="lr">${signs ? side('-', 'with a minus') : side('L', 'left')}${num}${signs ? side('+', 'with no minus') : side('R', 'right')}</div>`;
+  }
+  // What's in the box, as its column would have it: '' for nothing there, undefined for something it can't be.
+  function lstTyped(el, at) {
+    const raw = String(el.value).trim(), box = el.closest('.lr'), on = box && $('[aria-pressed="true"]', box), side = on ? on.dataset.side : '';
+    if (at.f === 'club') return raw || undefined;
+    if (at.f === 'time') return raw ? C.clockTime(raw) || undefined : '';
+    if (raw === '') return at.f === 'carry_yds' ? undefined : '';
+    const n = raw.replace(/[−–]/g, '-').replace(/,(?=\d{3}$)/, '').replace(',', '.'), c = fil.got.cols.find((x) => x.field === at.f), s = C.SANE[at.f];
+    if (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(n)) return undefined;
+    if (box && +n && !side) return undefined;
+    const t = !box || !+n ? n : side === '-' ? `-${n.replace('-', '')}` : side === '+' ? n.replace('-', '') : `${n.replace('-', '')} ${side}`, v = C.parseCell(t, at.f, c && c.unit);
+    return C.isNum(v) && v >= s[0] && v <= s[1] ? t : undefined;
+  }
+  // A shot's numbers, each under its bit of the photo, to look at or (edit) to put right.
+  function lstTiles(l, r, edit, pre) {
+    const f = lstFields(l), key = `p:${r.key}`;
+    return `<div class="pic-tiles${edit ? ' edit' : ''}">${r.cells.map((q, j) => {
+      const k = f[j];
+      if (!k || /^(?:club|date|nth)$/.test(k) || (!edit && (!q.t || k === 'time'))) return '';
+      const unit = k === 'time' ? '' : lstUnit(l, j), label = lstLabel(k) + (unit ? ` (${unit})` : ''), id = lstId(pre, key, j);
+      return `<div class="pic-tile${LST_SIDE.test(k) ? ' side' : ''}${!edit && r.odd && r.odd.indexOf(j) >= 0 ? ' odd' : ''}">${edit ? `<label for="${id}">${esc(label)}</label>` : `<span class="label">${esc(label)}</span>`}${lstCrop(q, lstLabel(k))}${edit ? lstField({ l, q, f: k }, pre, { key, col: j }) : `<span class="pic-v">${esc(lstSay(q.t))}</span>`}</div>`;
+    }).join('')}</div>`;
+  }
+  // One of them: a number it wasn't sure of, with its best guesses to tap, or a shot whose numbers don't usually go together.
+  function lstAsk(v, a) {
+    const { key, l, r, q, f } = a, row = v.rows.find((x) => x.key === key), club = f === 'club', d = `data-key="${key}" data-col="${a.kind === 'odd' ? 'odd' : a.col}"`, by = r.cells.find((x) => x.ln), pg = ((q && q.ln ? q : by) || {}).pg;
+    const from = pg && fil.pics.length > 1 ? ` · photo ${fil.pics.findIndex((p) => p.id === pg) + 1}` : '', name = club && a.of > 1 ? `The club for ${a.of} shots` : row ? `${row.name}${club || !row.shot.club ? '' : ` · ${row.shot.club}`}` : 'One of the shots';
+    if (a.done) return `<div class="pic-ask done">${icon('check')}<span>${esc(name)}: ${a.kind === 'odd' ? 'the numbers match the photo' : `${club && a.of > 1 ? '' : `${esc(lstLabel(f).toLowerCase())} `}${esc(club ? plClub((row && row.shot.club) || q.t) : lstSay(q.t))}`}</span><button type="button" class="link-btn" data-action="lst-again" ${d}>Change</button></div>`;
+    if (a.kind === 'odd') {
+      const fix = fil.mend === key;
+      return `<div class="pic-ask"><h4>${esc(name + from)}</h4><p class="note">${fix ? 'Put right any number that doesn’t match the photo.' : 'These numbers don’t usually go together (a topped or skied ball can do it). Do they match the photo?'}</p>${lstTiles(l, r, fix, 'pa')}
+        <div class="row-actions"><button type="button" class="btn small" data-action="lst-match" ${d}>${fix ? 'Done' : 'They match'}</button>${fix ? '' : `<button type="button" class="btn small ghost" data-action="lst-fix" ${d}>Fix a number</button>`}<button type="button" class="btn small ghost" data-action="lst-out" ${d}>Leave this shot out</button></div></div>`;
+    }
+    // its best guesses to tap, unless it could hardly see it: then the box to type in is open from the start
+    const seen = lstGuesses(a), id = `${key}:${a.col}`, called = lstCalled(l, a.col, f);
+    const blind = !seen.length || (q.p < 0.05 && !club), other = blind || fil.other === id;
+    return `<div class="pic-ask"><h4>${esc(name + from)}</h4><p class="note">${q.why === 'short' ? 'Glare may be hiding part of this one. ' : ''}${club ? (q.ln ? 'Which club does it say?' : 'The club can’t be seen here. Which was it?') : `What does <strong>${esc(called)}</strong> say?`}</p>${lstCrop(q, called, true, by)}
+      ${blind ? '' : `<div class="chips" role="group" aria-label="${esc(called)}">${seen.map((x) => `<button type="button" class="chip" data-action="lst-say" ${d} data-v="${esc(x.t)}">${esc(x.say)}</button>`).join('')}
+        <button type="button" class="chip" data-action="lst-other" ${d} aria-expanded="${other}">Something else</button></div>`}
+      ${other ? `<div class="pic-other"><label for="${lstId('pq', key, a.col)}">${esc(club ? 'Club' : called + (f === 'time' ? '' : ` (${lstUnit(l, a.col)})`).replace(' ()', ''))}</label>${lstField({ l, q, f }, 'pq', { key, col: a.col }, blind || club)}
+        ${club ? '' : `<div class="row-actions"><button type="button" class="btn small" data-action="lst-typed" ${d}>That’s it</button>${f === 'carry_yds' ? '' : `<button type="button" class="btn small ghost" data-action="lst-blank" ${d}>Can’t tell, leave it blank</button>`}
+          <button type="button" class="btn small ghost" data-action="lst-out" ${d}>Leave this shot out</button></div>`}</div>` : ''}</div>`;
+  }
+  // Why what's in a box can't be taken.
+  function lstNo(el, at) {
+    const box = el.closest('.lr'), v = String(el.value).trim();
+    return !v ? (at.f === 'carry_yds' && !el.closest('.pic-other') ? 'A shot needs its carry, so leave it out instead' : at.f === 'club' ? 'Pick the club' : 'Type what the photo says') : box && !$('[aria-pressed="true"]', box) ? `Tap ${lstSides(at.l) === 'signs' ? '− or +' : 'L or R'} too` : 'That number can’t be right';
+  }
+  // Something in a photo is what he says it is (null: he takes it back, and it's asked again).
+  function lstPut(at, t) {
+    LIST.tell(at.q, t);
+    fil.stale = true;
+    if (at.f === 'club') lstSame(at).forEach((k) => { delete fil.clubs[k]; });
+  }
+  // The shots a club in a photo is for.
+  function lstSame(at) { return at.l.rows.filter((r) => !r.sum && r.club === at.q).map((r) => `p:${r.key}`); }
+  // How many shots came from a photo.
+  function lstMade(v, p) {
+    const made = new Set(v.got.shots.map((x) => x.key));
+    return fil.lists.reduce((n, l) => { const k = l.pages.indexOf(p.id); return k < 0 ? n : n + l.rows.filter((r) => r.pg.indexOf(k) >= 0 && made.has(`p:${r.key}`)).length; }, 0);
+  }
+  // What to know about the photos: ones with no shots in them, shots two of them share, rows cut off, and places where one
+  // could be missing between two.
+  function lstNotes(v, warn, info) {
+    const num = (ns) => `photo${ns.length > 1 ? 's' : ''} ${joinAnd(ns.map(String))}`, at = (id) => fil.pics.findIndex((p) => p.id === id) + 1, state = (s) => fil.pics.map((p, i) => (p.state === s ? i + 1 : 0)).filter(Boolean), bare = fil.pics.map((p, i) => (p.bare ? i + 1 : 0)).filter(Boolean), none = state('none').filter((n) => bare.indexOf(n) < 0), bad = state('bad'), days = lstDays(true), were = (n) => (n === 1 ? 'was' : 'were');
+    let more = false;   // (it's asked for another one)
+    if (bare.length) { warn.push(lstBare(bare)); more = true; }
+    if (none.length) warn.push(`No shots found in ${num(none)}. The names over the numbers, like Carry and Ball speed, have to be in the photo too.`);
+    if (bad.length) warn.push(`${cap(num(bad))} wouldn’t open here${/heic|heif/i.test(navigator.userAgent) ? '' : ' (this browser may not read iPhone HEIC photos; Safari does)'}.`);
+    fil.lists.forEach((l) => {
+      const ns = l.pages.map(at), f = lstFields(l), shot = l.pages.some((id) => fil.pics.find((p) => p.id === id).out.level), has = l.rows.some((r) => v.got.shots.some((x) => x.from === r.key));
+      if (!has) warn.push(`${cap(num(ns))} ${ns.length > 1 ? 'don’t' : 'doesn’t'} say how far the shots carried, so there’s nothing to add from ${ns.length > 1 ? 'them' : 'it'}. If it’s farther along the list, ${shot ? 'scroll across to it and add a screenshot of that too' : 'take a photo with the carry in it too'}.`);
+      if (!has) { more = true; return; }
+      [-1, 1].forEach((side) => {
+        const lost = l.lost.filter((q) => q.side === side), on = Array.from(new Set(lost.map((q) => at(q.pg)))).sort((x, y) => x - y), names = Array.from(new Set(lost.map((q) => q.name && cap(q.name)).filter(Boolean)));
+        const bay = l.cols.some((c) => /^Flat carry/.test(c.raw)) ? fil.pics.map((p, i) => (l.pages.indexOf(p.id) >= 0 && p.off === (side < 0 ? 'left' : 'right') ? i + 1 : 0)).filter(Boolean) : [], all = Array.from(new Set(on.concat(bay))).sort((x, y) => x - y);
+        if (all.length) more = true;
+        if (all.length) info.push(`The list goes on past the ${side < 0 ? 'left' : 'right'} side of ${num(all)}${names.length ? `, through ${joinAnd(names)}` : ''}. ${shot ? 'If you want those numbers too, scroll across and add a screenshot of the rest.' : 'If you want those numbers too, take it again with the whole list in it.'}`);
+      });
+      const none = l.cols.filter((c, j) => c.what && !f[j]).map((c) => (/^Column \d/.test(c.raw) ? c.raw.toLowerCase() : `“${c.raw}”`)), many = none.length > 1, S = filSrc();
+      if (none.length) info.push(`There’s no telling what ${joinAnd(none)} ${many ? 'are' : 'is'}, so ${many ? 'their' : 'its'} numbers are left out. To keep them, say what ${many ? 'they are' : 'it is'} under “${cap(S.the)}, and how ${S.p + S.n > 1 ? 'they were' : 'it was'} read”.`);
+    });
+    if (days.size > 1 && v.one && !v.dates[0]) warn.push(`These photos are from ${days.size} days: ${joinAnd(Array.from(days, ([d, ns]) => `${num(ns)} from ${C.fmtDate(d, { short: true })}`))}. Add one day at a time.`);
+    const twice = fil.lists.reduce((n, l) => n + l.twice, 0), cut = fil.lists.reduce((n, l) => n + l.cut, 0);
+    if (twice) info.push(`${plural(twice, 'shot')} in ${fil.pics.length > 2 ? 'more than one photo' : 'two photos'} ${were(twice)} counted once.`);
+    if (cut) info.push(`${plural(cut, 'row')} cut off at the edge of a photo ${were(cut)} left out.`);
+    // (two photos of a list with no shot in both, unless the shots' own numbers run on, or it's another club)
+    const gaps = fil.lists.reduce((n, l) => {
+      const k = l.cols.findIndex((c) => c.kind === 'nth'), rows = l.one ? [] : l.rows.filter((r) => !r.sum);
+      return n + rows.filter((r, i) => { const b = rows[i - 1]; return b && b.run !== r.run && (b.club ? b.club.t : '') === (r.club ? r.club.t : '') && !(k >= 0 && r.cells[k].t && Math.abs(r.cells[k].t - b.cells[k].t) === 1); }).length;
+    }, 0);
+    if (gaps) info.push(`${gaps === 1 ? 'One join between photos has' : `${gaps} joins between photos have`} no shot in common, so one could be missing there.`);
+    return more;
+  }
+  // Screenshots with nothing but numbers on them (ns: which).
+  function lstBare(ns) {
+    const s = ns.length > 1;
+    return `Photo${s ? 's' : ''} ${joinAnd(ns.map(String))} ${s ? 'have' : 'has'} no names over ${s ? 'their' : 'its'} numbers, like Carry, so there’s no telling which is which. If ${s ? 'they’re' : 'it’s'} from farther down a list, add a screenshot of the top of it too.`;
+  }
   function filMany(n, word) { return `${n.toLocaleString('en-US')} ${n === 1 ? word : word + 's'}`; }
-  // What to know about it: files that couldn't be read, rows that look like averages, and what was left out.
+  // What to know about it: files and photos that couldn't be read, and what was left out. more: one of them asks for another photo.
   function filNotes(v) {
-    const g = v.got, L = g.left, warn = g.bad.map((b) => `${b.name}: ${FILES.CANT[b.why].replace(/^./, (c) => c.toLowerCase())}`), info = [], were = (n) => (n === 1 ? 'was' : 'were');
-    if (g.averages) warn.push('There’s one row for each club, so these look like averages. The tracker needs the shots themselves: look for the app’s list of shots.');
-    if (g.sides === 'none') warn.push('It doesn’t say which side its sideways numbers are to, left or right, so they’re left blank.');
+    const g = v.got, L = g.left, warn = g.bad.filter((b) => b.name).map((b) => `${b.name}: ${FILES.CANT[b.why].replace(/^./, (c) => c.toLowerCase())}`), info = [], were = (n) => (n === 1 ? 'was' : 'were');
+    const odd = L.odd - v.asks.filter((x) => x.kind === 'spot' && !x.done && x.q.why === 'range').length;   // (one in a photo is asked about)
+    const more = lstNotes(v, warn, info);
+    if (g.sides === 'none') warn.push(`${filSrc().dont} which side the sideways numbers are to, left or right, so they’re left blank.`);
     if (L.sums) info.push(`${plural(L.sums, 'row')} of averages and totals ${were(L.sums)} left out.`);
     if (L.putts) info.push(`${plural(L.putts, 'putt')} ${were(L.putts)} left out.`);
     if (L.carry) info.push(`${plural(L.carry, 'shot')} with no carry ${were(L.carry)} left out.`);
     if (L.others) info.push(`${plural(L.others, 'shot')} by somebody else ${were(L.others)} left out.`);
-    if (L.odd) info.push(`${plural(L.odd, 'number')} couldn’t be right, so ${L.odd === 1 ? 'it’s' : 'they’re'} left blank.`);
-    if (L.twice) info.push(`${plural(L.twice, 'shot')} in two of the files ${were(L.twice)} counted once.`);
+    if (odd > 0) info.push(`${plural(odd, 'number')} couldn’t be right, so ${odd === 1 ? 'it’s' : 'they’re'} left blank.`);
+    if (L.twice) info.push(`${plural(L.twice, 'shot')} that ${were(L.twice)} there twice ${were(L.twice)} counted once.`);
     if (L.over) info.push(`These are the newest ${FILES.MOST.toLocaleString('en-US')}: ${filMany(L.over, 'older shot')} ${were(L.over)} left out.`);
-    return { warn, info };
+    return { warn, info, more };
   }
-  // The files, and which of their columns each number came from, for when it's read one wrong.
+  // The photos and files, and which of their columns each number came from, for when it's read one wrong.
   function filHow(v, open, miss) {
-    const cols = v.got.cols.filter((c) => c.raw), from = (k) => cols.find((c) => c.field === k), n = (f) => v.got.shots.filter((x) => x.key.split(':')[0] === String(f.id)).length, own = [['club', 'Club'], ['date', 'Day'], ['time', 'Time']];
+    const S = filSrc(), cols = v.got.cols.filter((c) => c.raw), from = (k) => cols.find((c) => c.field === k), n = (f) => v.got.shots.filter((x) => x.key.split(':')[0] === String(f.id)).length, own = [['club', 'Club'], ['date', 'Day'], ['time', 'Time']];
     const fields = own.concat(C.METRICS.reduce((l, m) => l.concat([[m.key, m.label]], m.key === 'launch_deg' ? [['launch_dir_deg', C.METRIC.launch_dir_deg.label]] : []), []));
     const row = ([k, label]) => {
       const c = from(k), units = c && FILES.UNITS[k] ? FILES.UNITS[k].concat(FILES.UNITS[k].indexOf(c.unit) < 0 && c.unit ? [c.unit] : []) : null;
       return `<div class="fil-col${units ? ' two' : ''}"><label for="fc_${k}">${esc(label)}</label><select id="fc_${k}" data-change="fil-col" data-f="${k}"><option value="">Not in it</option>${cols.map((x, i) => `<option value="${i}"${x === c ? ' selected' : ''}>${esc(x.raw)}</option>`).join('')}</select>${units ? `<select data-change="fil-colunit" data-f="${k}" aria-label="${esc(label)} is in">${units.map((u) => `<option value="${u}"${u === c.unit ? ' selected' : ''}>${esc(FILES.unitName(u))}</option>`).join('')}</select>` : ''}</div>`;
     };
     const found = fields.filter((f) => from(f[0])), none = fields.filter((f) => !from(f[0]));
-    return `<details class="more pic-more fil-how"${open ? ' open' : ''}><summary>The file, and how it was read</summary>
-      <ul class="plain fil-files">${fil.files.map((f) => `<li><span class="fil-name">${esc(f.name)}</span><span class="fil-n">${n(f) ? plural(n(f), 'shot') : 'Not read'}</span><button type="button" class="link-btn" data-action="fil-drop" data-id="${f.id}" aria-label="Take out ${esc(f.name)}">Take out</button></li>`).join('')}</ul>
-      <div class="row-actions"><button type="button" class="btn small ghost" data-action="fil-pick">Add another file</button></div>
-      ${cols.length ? `<p class="hint">Which of its columns each number came from. If one’s wrong, pick the right one.</p><div class="fil-cols">${found.map(row).join('')}</div>
+    return `<details class="more pic-more fil-how"${open ? ' open' : ''}><summary>${cap(S.the)}, and how ${S.p + S.n > 1 ? 'they were' : 'it was'} read</summary>
+      ${S.p ? `<div class="pic-photos">${fil.pics.map((p, i) => { const k = lstMade(v, p); return `<div class="pic-photo">${p.thumb ? `<img src="${p.thumb}" alt="Photo ${i + 1}">` : `<span class="pic-nothumb">${icon('alert')}</span>`}<span class="pic-n">${i + 1}</span><span class="pic-got${k ? '' : ' warn'}">${k ? plural(k, 'shot') : p.state === 'bad' ? 'Didn’t open' : 'No shots'}</span><button type="button" class="link-btn" data-action="fil-picdrop" data-id="${p.id}" aria-label="Take out photo ${i + 1}">Take out</button></div>`; }).join('')}</div>` : ''}
+      ${S.n ? `<ul class="plain fil-files">${fil.files.map((f) => `<li><span class="fil-name">${esc(f.name)}</span><span class="fil-n">${n(f) ? plural(n(f), 'shot') : 'Not read'}</span><button type="button" class="link-btn" data-action="fil-drop" data-id="${f.id}" aria-label="Take out ${esc(f.name)}">Take out</button></li>`).join('')}</ul>` : ''}
+      <div class="row-actions">${S.p ? '<button type="button" class="btn small ghost" data-action="fil-photos">Add more photos</button>' : ''}${S.n ? '<button type="button" class="btn small ghost" data-action="fil-pick">Add another file</button>' : ''}</div>
+      ${cols.length ? `<p class="hint">Which column each number came from. If one’s wrong, pick the right one.</p><div class="fil-cols">${found.map(row).join('')}</div>
         ${none.length ? `<details class="more fil-miss"${miss ? ' open' : ''}><summary>What it didn’t find (${none.length})</summary><div class="fil-cols">${none.map(row).join('')}</div></details>` : ''}
         ${v.got.sides === 'signs' || v.got.sides === 'letters' ? `<label class="gm-check pic-use"><input type="checkbox" id="filFlip" data-change="fil-flip"${fil.fix.flip ? ' checked' : ''}>Swap left and right${v.got.sides === 'signs' ? ' (a minus is left)' : ''}</label>` : ''}` : ''}</details>`;
   }
@@ -12671,28 +13022,31 @@
     if (c) to[c.raw] = field;
     filFix({ cols: to });
   }
-  // When they were hit: the day, for him to change, or a list of days to tick.
+  // When they were hit: the day, for him to change, or a list of days to tick. A screenshot can be taken any day after, as a
+  // file can be saved, so those days are only offered.
   function filWhen(v, name) {
-    const at = fil.files.filter((f) => !f.cant && f.at).map((f) => dayISO(new Date(f.at))).sort().pop() || '', none = v.sess.some((s) => !s.date) || (v.one && !v.dates[0]);
+    const S = filSrc(), shot = lstDay(false), at = shot || (S.p ? '' : fil.files.filter((f) => !f.cant && f.at).map((f) => dayISO(new Date(f.at))).sort().pop() || ''), none = v.sess.some((s) => !s.date) || (v.one && !v.dates[0]);
     const box = (label, value) => `<div class="field"><label for="filDate">${label}</label><input id="filDate" type="date" max="${todayISO()}" value="${esc(value)}" data-change="fil-date"></div>`;
-    const saved = none && at && at <= todayISO() ? `<div class="chips" style="margin:-4px 0 14px"><button type="button" class="chip" data-action="fil-saved" data-d="${at}">${at === todayISO() ? 'Today' : esc(C.fmtDate(at, { short: true }))}, when the file was saved</button></div>` : '';
+    const sure = !v.day ? '' : v.taken && v.day === v.taken ? `The day the photo${S.p > 1 ? 's were' : ' was'} taken, so make sure it’s right.` : `${filSrc(v.got.shots.filter((x) => !x.date)).dont}, so make sure it’s right.`;
+    const saved = none && at && at <= todayISO() ? `<div class="chips" style="margin:-4px 0 14px"><button type="button" class="chip" data-action="fil-saved" data-d="${at}">${at === todayISO() ? 'Today' : esc(C.fmtDate(at, { short: true }))}, when the ${shot ? `screenshot${S.p > 1 ? 's were' : ' was'} taken` : 'file was saved'}</button></div>` : '';
     if (v.one) {
-      const day = v.sess.length ? v.sess[0].date : fil.date, s = v.sess[0], had = s ? s.shots.length - s.fresh.length : 0;
-      return `${box('Day at the range', day)}<p class="hint" style="margin:-6px 0 14px">${!v.dates[0] ? (day ? 'The file doesn’t say, so make sure it’s right.' : 'The file doesn’t say which day, so pick it.') : fil.byHand && fil.date !== v.dates[0] ? `The file says ${esc(C.fmtDate(v.dates[0]))}.` : 'From the file.'}</p>${day ? '' : saved}
-        ${s && s.target ? `<p class="note">${name} has a session that day already (${plural(shotCount(s.target), 'shot')}), so these go into it.${had ? ` ${had === s.shots.length ? 'All' : had} of them ${had === 1 ? 'is' : 'are'} there already.` : ''}</p>` : ''}`;
+      const day = v.day, s = v.sess[0], had = s ? s.shots.length - s.fresh.length : 0;
+      return `${box('Day at the range', day)}<p class="hint" style="margin:-6px 0 14px">${v.dates[0] ? (fil.byHand && fil.date !== v.dates[0] ? `${S.say} ${esc(C.fmtDate(v.dates[0]))}.` : `From ${S.the}.`) : sure || `${S.dont} which day, so pick it.`}</p>${day ? '' : saved}
+        ${s && s.target ? `<p class="note" style="margin:0 0 16px">${name} has a session that day already (${plural(shotCount(s.target), 'shot')}), so these go into it.${had ? ` ${had === s.shots.length ? 'All' : had} of them ${had === 1 ? 'is' : 'are'} there already.` : ''}</p>` : ''}`;
     }
     const list = v.sess.slice().reverse(), few = fil.allDays || list.length <= FIL_DAYS + 2 ? list : list.slice(0, FIL_DAYS), off = list.filter((s) => !s.on).length;
-    return `<p class="note">It has ${v.dates.filter(Boolean).length > 1 ? `${v.dates.filter(Boolean).length} days` : 'some shots with no day'}. Untick any you don’t want.</p>
+    return `<p class="note">${S.p + S.n > 1 ? 'They have' : 'It has'} ${v.dates.filter(Boolean).length > 1 ? `${v.dates.filter(Boolean).length} days` : 'some shots with no day'}. Untick any you don’t want.</p>
       <div class="fil-days">${few.map((s) => {
         const had = s.shots.length - s.fresh.length, clubs = C.sortClubs(Array.from(new Set(s.shots.map((x) => x.club).filter(Boolean))));
         return `<label class="gm-check fil-day"><input type="checkbox" data-change="fil-day" data-d="${esc(s.id)}"${s.on ? ' checked' : ''}><span><strong>${s.date ? esc(C.fmtDate(s.date)) : 'No day'}</strong>${v.devs.length > 1 && s.device ? ` · ${esc(C.shortDevice(s.device))}` : ''} · ${plural(s.shots.length, 'shot')}<span class="fil-sub">${esc(clubs.join(', '))}${had ? `${clubs.length ? ' · ' : ''}${had === s.shots.length ? 'all here already' : `${had} here already`}` : ''}</span></span></label>`;
       }).join('')}</div>
       <div class="row-actions">${few.length < list.length ? `<button type="button" class="btn small ghost" data-action="fil-alldays">Show all ${list.length}</button>` : ''}<button type="button" class="btn small ghost" data-action="fil-days" data-on="${off ? 1 : 0}">${off ? 'Tick them all' : 'Untick them all'}</button></div>
-      ${none || (fil.date && v.dates.indexOf('') >= 0) ? `${box('Day for the shots with none', fil.date)}${saved}` : ''}`;
+      ${v.dates.indexOf('') >= 0 ? `${box('Day for the shots with none', v.day)}${sure ? `<p class="hint" style="margin:-6px 0 14px">${sure}</p>` : saved}` : ''}`;
   }
   function renderFile(el) {
     if (!fil) { ui.sessionsView = 'list'; renderSessions(); return; }
-    const back = `<button class="back" data-action="fil-close">${icon('chevron')}All sessions</button><h2>Shots from a file</h2>`;
+    const S = filSrc(), back = `<button class="back" data-action="fil-close">${icon('chevron')}All sessions</button><h2>${S.title}</h2>`;
+    fil.cuts = [];
     if (fil.busy) {
       el.innerHTML = `${back}<div class="card"><h3 role="status">${FILES ? 'Reading the file…' : 'Getting the file reader…'}</h3>
         <p class="note">It’s all done on this device: the file isn’t uploaded or kept, only its shots.</p>
@@ -12708,62 +13062,74 @@
     const warn = notes.warn.length ? `<ul class="plain pic-warn">${notes.warn.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
     if (!g.ok && !g.who.length && !g.clubs.length) {
       el.innerHTML = `${back}<div class="card"><h3>No shots found</h3>${warn}
-        <p class="note" style="margin-top:14px">The file to pick is the one the launch monitor’s app saves: open the session there and look for Export, Share or CSV. If yours can’t save one, tap “+ New session” and type the shots in, or paste them.</p>
-        ${g.cols.length ? filHow(v, true, true) : '<div class="row-actions"><button class="btn small ghost" data-action="fil-pick">Pick another file</button></div>'}</div>`;
+        ${S.p && notes.more ? '' : `<p class="note" style="margin-top:14px">${S.p ? 'Take the photo straight on, close enough that the shots fill it, with the names over the numbers in it too. If the launch monitor’s app can save a file, add that instead, or type the shots in with “+ New session”.' : 'The file to pick is the one the launch monitor’s app saves: open the session there and look for Export, Share or CSV. If yours can’t save one, take photos of its list of shots and add those, or type the shots in with “+ New session”.'}</p>`}
+        ${g.cols.length || S.p ? filHow(v, true, !S.p || fil.lists.some((l) => l.cols.some((c) => c.what))) : '<div class="row-actions"><button class="btn small ghost" data-action="fil-pick">Pick another file</button></div>'}</div>`;
       return;
     }
     const by = {}, times = v.keep.map((r) => r.shot.time).filter(Boolean);
     v.keep.forEach((r) => { if (r.shot.club) by[r.shot.club] = (by[r.shot.club] || 0) + 1; });
-    const clubs = C.sortClubs(Object.keys(by)), ok = fil.files.filter((f) => !f.cant).length - g.bad.filter((b) => b.why === 'nohead' || b.why === 'noshots').length;
+    const clubs = C.sortClubs(Object.keys(by)), ok = fil.files.filter((f) => !f.cant).length - g.bad.filter((b) => b.name && (b.why === 'nohead' || b.why === 'noshots')).length, seen = fil.pics.filter((p) => lstMade(v, p)).length;
     const said = v.devs.length === 1 && v.devs[0] ? v.devs[0] : '', own = fil.club ? g.clubs.filter((c) => c.club === fil.club && c.words && C.normClub(c.words) !== fil.club).map((c) => `“${c.words}”`) : [];
     const twins = [].concat(...v.on.map(picTwins)).slice(0, 4), fresh = v.fresh.length, done = v.asks.filter((a) => a.done), isNew = v.on.length === 1 && !v.on[0].target;
     el.innerHTML = `${back}
       <div class="card"><h3>${n ? `${filMany(n, 'shot')} read` : 'Every shot is left out'}</h3>
-        <p class="note">From ${ok > 1 ? `${ok} files` : said ? `a ${esc(said)} file` : 'your file'}${v.one && times.length ? `, <span class="nb">${C.clockTime(times[0])}</span> to <span class="nb">${C.clockTime(times[times.length - 1])}</span>` : ''}.${clubs.length ? ' Tap a club to change it for all its shots.' : ''}</p>
+        <p class="note">From ${seen ? `${plural(seen, 'photo')}${ok ? ` and ${plural(ok, 'file')}` : ''}` : ok > 1 ? `${ok} files` : said ? `a ${esc(said)} file` : 'your file'}${v.one && times.length ? `, <span class="nb">${C.clockTime(times[0])}</span> to <span class="nb">${C.clockTime(times[times.length - 1])}</span>` : ''}.${clubs.length ? ' Tap a club to change it for all its shots.' : ''}</p>
         ${clubs.length ? `<div class="chips pic-clubs">${clubs.map((c) => `<button type="button" class="chip" data-action="fil-club" data-club="${esc(c)}" aria-expanded="${fil.club === c}">${esc(c)} <span class="pic-ct">${by[c]}</span></button>`).join('')}</div>` : ''}
-        ${fil.club && by[fil.club] ? `<div class="field pic-reclub"><label for="filReclub">The ${plural(by[fil.club], `${esc(fil.club)} shot`)}${own.length ? ` (${esc(joinAnd(own))} in the file)` : ''} ${by[fil.club] === 1 ? 'was' : 'were'} hit with</label><select id="filReclub" data-change="fil-reclub">${filClubs(fil.club, true)}</select></div>` : ''}
+        ${fil.club && by[fil.club] ? `<div class="field pic-reclub"><label for="filReclub">The ${plural(by[fil.club], `${esc(fil.club)} shot`)}${own.length ? ` (${esc(joinAnd(own))} ${S.p ? 'on the screen' : 'in the file'})` : ''} ${by[fil.club] === 1 ? 'was' : 'were'} hit with</label><select id="filReclub" data-change="fil-reclub">${filClubs(fil.club, true)}</select></div>` : ''}
         ${warn}${notes.info.length ? listHtml(notes.info) : ''}
+        ${notes.more && !how[0] ? '<div class="row-actions"><button type="button" class="btn small ghost" data-action="fil-photos">Add more photos</button></div>' : ''}
         ${filHow(v, how[0], how[1])}
       </div>
       <div class="card"><h3>${acct ? 'When' : 'Whose and when'}</h3>
         ${acct ? '' : `<div class="chips" role="group" aria-label="Whose shots" style="margin:12px 0 16px">${players.map((p) => `<button type="button" class="chip" data-action="pic-who" data-id="${esc(p.id)}" aria-pressed="${p.id === playerId}">${esc(p.name)}</button>`).join('')}</div>`}
         <div${acct ? ' style="margin-top:12px"' : ''}>${filWhen(v, name)}</div>
-        ${twins.length ? `<ul class="plain pic-warn">${twins.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
-        ${v.devs.length > 1 && v.devs.indexOf('') < 0 ? '' : `<div class="field"><label for="filDev">Launch monitor</label><select id="filDev" data-change="fil-dev">${v.dev ? '' : '<option value="" selected>Pick the one you hit on</option>'}${C.DEVICES.concat(v.dev && C.DEVICES.indexOf(v.dev) < 0 ? [v.dev] : []).map((d) => `<option${d === v.dev ? ' selected' : ''}>${esc(d)}</option>`).join('')}<option value="other">Another one…</option></select></div>${v.dev && !fil.device && !said ? '<p class="hint" style="margin:-6px 0 14px">The file doesn’t say, so make sure it’s right.</p>' : ''}`}
+        ${twins.length ? `<ul class="plain pic-warn" style="margin:0 0 16px">${twins.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+        ${v.devs.length > 1 && v.devs.indexOf('') < 0 ? '' : `<div class="field"><label for="filDev">Launch monitor</label><select id="filDev" data-change="fil-dev">${v.dev ? '' : '<option value="" selected>Pick the one you hit on</option>'}${C.DEVICES.concat(v.dev && C.DEVICES.indexOf(v.dev) < 0 ? [v.dev] : []).map((d) => `<option${d === v.dev ? ' selected' : ''}>${esc(d)}</option>`).join('')}<option value="other">Another one…</option></select></div>${v.dev && !fil.device && !said ? `<p class="hint" style="margin:-6px 0 14px">${filSrc(g.shots.filter((x) => !x.device)).dont}, so make sure it’s right.</p>` : ''}`}
         ${isNew ? `<div class="grid2"><div class="field"><label for="filBay">Location or bay</label><input id="filBay" type="text" placeholder="optional" value="${esc(fil.bay)}" data-change="fil-bay"></div>
         <div class="field"><label for="filTemp">Temp (°F)</label><input id="filTemp" type="number" inputmode="numeric" min="-20" max="120" step="1" placeholder="optional" value="${esc(fil.temp)}" data-change="fil-temp"></div></div>` : ''}
       </div>
-      ${v.asks.length ? `<div class="card" id="filAsks"><h3>${v.todo.length ? `Check ${plural(v.todo.length, 'thing')}` : 'All checked'}</h3>${v.todo.length ? '<p class="note">The file doesn’t say, so the tracker needs you to.</p>' : ''}${v.todo.concat(done).map((a, i) => filAsk(v, a, i)).join('')}</div>` : ''}
+      ${v.asks.length ? filAsks(v, done) : ''}
       ${picPlanCard(v)}
       <div class="card pic-save">${fresh ? `<button class="btn primary block" data-action="fil-save"${v.stop ? ' disabled' : ''}>${v.stop || `Add ${filMany(fresh, 'shot')} to ${name}’s`}</button>
         <p class="hint">${isAcct() ? canSave() ? 'They go in your account.' : 'You’ve been signed out, so they’re kept on this phone until you sign in again.' : ghReady() ? 'They’ll show on every phone.' : 'They’ll be saved on this phone only. To save them for every phone, add the GitHub key in Data &amp; backup.'}</p>` : `<p class="note">${!n ? 'There’s nothing to add.' : !v.on.length ? 'Tick a day to add its shots.' : `${name}’s sessions already have every one of these shots, so there’s nothing to add.`}</p>`}</div>
-      ${v.rows.length && (v.one || v.on.length) ? `<div class="card"><h3>Every shot</h3><p class="note">In the order they were hit. Tap one to change its club, say what sort of swing it was, or leave it out.</p>${filRows(v)}</div>` : ''}`;
+      ${v.rows.length && (v.one || v.on.length) ? `<div class="card"><h3>Every shot</h3><p class="note">In the order they were hit. ${S.p ? 'Tap one to check it against the photo, fix it or leave it out.' : 'Tap one to change its club, say what sort of swing it was, or leave it out.'}</p>${filRows(v)}</div>` : ''}`;
+    lstCuts(el);
+  }
+  // The things to check: a dozen at a time, then the ones he's done (behind a tap, once there are a few).
+  function filAsks(v, done) {
+    const read = (x) => x.kind === 'spot' || x.kind === 'odd', S = filSrc(), some = v.todo.some(read), left = v.todo.length - LST_FEW, all = v.todo.every(read);
+    const ask = (l, from) => l.map((x, i) => filAsk(v, x, from + i)).join('');
+    return `<div class="card" id="filAsks"><h3>${v.todo.length ? `Check ${plural(v.todo.length, 'thing')}` : 'All checked'}</h3>
+      ${v.todo.length ? `<p class="note">${all ? `The reader wasn’t sure of ${v.todo.length > 1 ? 'these' : 'this one'}. The rest it’s confident about.` : some ? `${S.dont} some of it, and the reader wasn’t sure of the rest.` : `${S.dont}, so the tracker needs you to.`}${v.todo.filter(read).length > 15 ? ' A straighter, closer photo leaves less to check.' : ''}</p>` : ''}
+      ${ask(v.todo.slice(0, LST_FEW), 0)}${left > 0 ? `<p class="hint">Then ${left} more.</p>` : ''}
+      ${done.length > 4 ? moreHtml('filDone', `What you’ve checked (${done.length})`, ask(done, v.todo.length)) : ask(done, v.todo.length)}</div>`;
   }
   // The first few shots of the days he wants, then a hundred more at a time, with the day over each day's.
   function filRows(v) {
-    const rows = v.rows.filter((r) => v.one || !fil.off[filDay(r.shot)]), most = rows.length <= PIC_FEW + 3 ? rows.length : fil.most || PIC_FEW, list = rows.slice(0, most), left = rows.length - list.length, at = {};
+    const rows = v.rows.filter((r) => v.one || !fil.off[filDay(r.shot)]), most = rows.length <= PIC_FEW + 3 ? rows.length : fil.most || PIC_FEW, list = rows.slice(0, most), left = rows.length - list.length;
     let day = null;
     return `${list.map((r) => {
       const d = r.shot.date, over = !v.one && d !== day ? `<h4 class="fil-dayh">${d ? esc(C.fmtDate(d)) : 'No day'}</h4>` : '';
       day = d;
-      at[d] = (at[d] || 0) + 1;
-      return over + filRowHtml(v, r, at[d]);
+      return over + filRowHtml(v, r);
     }).join('')}${left ? `<button type="button" class="btn small ghost block pic-rest" data-action="fil-more">Show ${left > FIL_MORE ? `${FIL_MORE} more` : fil.most ? 'the rest' : `all ${rows.length} shots`}</button>` : ''}`;
   }
-  function filRowHtml(v, r, i) {
+  function filRowHtml(v, r) {
     const open = fil.open === r.key, x = r.shot, nums = filNums(x), ball = r.out || !x.club ? '' : picBallWords(v, r), id = r.key.replace(':', '_');
-    return `<div class="pic-row${r.out ? ' out' : ''}" id="fr_${id}"><button type="button" class="pic-rowbtn" data-action="fil-open" data-key="${r.key}" aria-expanded="${open}"><span class="pic-main">${x.time ? C.clockTime(x.time) : `Shot ${i}`} · ${esc(x.club || (r.words ? `“${r.words}”` : 'no club yet'))}<span>${esc(nums.slice(0, 2).join(' · '))}</span>${ball ? `<span class="pic-mark">${esc(ball)}</span>` : ''}</span><span class="pic-sub">${r.out ? '<span class="pic-tag">Left out</span>' : nums.slice(2).map((t, j, a) => `<span class="nowrap">${esc(t)}${j < a.length - 1 ? ' ·' : ''}</span>`).join(' ')}</span>${icon('chevron', 'chev')}</button>
-      ${open ? `${r.out ? '' : `<div class="field"><label for="fs_${id}">Club</label><select id="fs_${id}" data-change="fil-shotclub" data-key="${r.key}">${filClubs(x.club)}</select></div>${x.club ? picBallField(v, r) : ''}`}<div class="row-actions"><button type="button" class="btn small" data-action="fil-open" data-key="${r.key}">Done</button><button type="button" class="btn small ghost" data-action="${r.out ? 'fil-in' : 'fil-out'}" data-key="${r.key}">${r.out ? 'Put this shot back' : 'Leave this shot out'}</button></div>` : ''}</div>`;
+    return `<div class="pic-row${r.out ? ' out' : ''}" id="fr_${id}"><button type="button" class="pic-rowbtn" data-action="fil-open" data-key="${r.key}" aria-expanded="${open}"><span class="pic-main">${r.name} · ${esc(x.club || (r.words ? `“${r.words}”` : 'no club yet'))}<span>${esc(nums.slice(0, 2).join(' · '))}</span>${ball ? `<span class="pic-mark">${esc(ball)}</span>` : ''}</span><span class="pic-sub">${r.out ? '<span class="pic-tag">Left out</span>' : nums.slice(2).map((t, j, a) => `<span class="nowrap">${esc(t)}${j < a.length - 1 ? ' ·' : ''}</span>`).join(' ')}</span>${icon('chevron', 'chev')}</button>
+      ${open ? `${r.out ? '' : `<div class="field"><label for="fs_${id}">Club</label><select id="fs_${id}" data-change="fil-shotclub" data-key="${r.key}">${filClubs(x.club)}</select></div>${x.club ? picBallField(v, r) : ''}${r.pic ? lstTiles(r.pic.l, r.pic.r, true, 'pf') : ''}`}<div class="row-actions"><button type="button" class="btn small" data-action="fil-open" data-key="${r.key}">Done</button><button type="button" class="btn small ghost" data-action="${r.out ? 'fil-in' : 'fil-out'}" data-key="${r.key}">${r.out ? 'Put this shot back' : 'Leave this shot out'}</button></div>` : ''}</div>`;
   }
   // The session for a day's new shots.
   function filSession(v, q) {
-    const base = `${q.date}-${slug(C.shortDevice(q.device))}`, from = v.dates.indexOf(q.date) >= 0 && !(v.one && fil.byHand);
+    const base = `${q.date}-${slug(C.shortDevice(q.device))}`, S = filSrc(), from = v.one && fil.byHand ? '' : v.dates.indexOf(q.date) >= 0 ? S.the : v.one && v.when === 'taken' ? `the photo${S.p > 1 ? 's' : ''}` : '';
     let k = 2, id = base;
     while (getSession(id) || local.hidden.indexOf(id) >= 0 || fileSession(id) || ownSession(id)) id = `${base}-${k++}`;
-    const s = { id, date: q.date, date_note: `${from ? 'Date from the file' : 'Date picked on the phone'}${q.fresh.some((x) => x.time) ? '; times are the launch monitor’s.' : '.'}`, device: q.device };
+    const s = { id, date: q.date, date_note: `${from ? `Date from ${from}` : 'Date picked on the phone'}${q.fresh.some((x) => x.time) ? '; times are the launch monitor’s.' : '.'}`, device: q.device };
     if (v.on.length === 1) sessionPlace(s, fil.bay, fil.temp);
+    const seen = new Set();   // (the photos they came from)
+    q.fresh.forEach((x) => { const w = fil.at.get(x.key); if (w) w.r.pg.forEach((n) => seen.add(w.l.pages[n])); });
     Object.assign(s, { shot_level_data: true, metrics_not_available: C.notGiven(q.fresh),
-      notes: FILES.sessionNotes(v.got, q.fresh).concat(v.plan && v.plan.on ? 'Which balls were the warm-up, half swings, wedge swings and combine balls comes from the range plan hit that day.' : []), coaching_notes: [], shots: [] });
+      notes: FILES.sessionNotes(v.got, q.fresh, seen.size).concat(v.plan && v.plan.on ? 'Which balls were the warm-up, half swings, wedge swings and combine balls comes from the range plan hit that day.' : []), coaching_notes: [], shots: [] });
     q.fresh.forEach((x) => s.shots.push(finalizeShot(s, x)));
     return s;
   }
@@ -16558,8 +16924,9 @@
     'pic-back'() { ui.sessionsView = 'photos'; ui.sessionId = null; renderSessions(); window.scrollTo(0, 0); },
     'pic-close'() {
       if (pic && !pic.busy && pic.list && pic.list.rows.length && !confirm('Leave without adding these shots?')) return;
+      const more = pic && pic.only && fil;
       picStop();
-      ui.sessionsView = 'list'; renderSessions(); window.scrollTo(0, 0);
+      ui.sessionsView = more ? 'file' : 'list'; renderSessions(); window.scrollTo(0, 0);
     },
     'pic-drop'(b) {
       const gone = +b.dataset.n - 1;
@@ -16624,9 +16991,17 @@
     'fil-drop'(b) {
       fil.files = fil.files.filter((f) => String(f.id) !== b.dataset.id);
       Object.assign(fil, { got: null, open: null, club: null });
-      if (!fil.files.length) { filStop(); ui.sessionsView = 'list'; }
+      if (!fil.files.length && !fil.pics.length) { filStop(); ui.sessionsView = 'list'; }
       renderSessions();
     },
+    'fil-photos'() { picPick('', true); },
+    'fil-picdrop'(b) {
+      fil.pics = fil.pics.filter((p) => { if (String(p.id) !== b.dataset.id) return true; lstFree(p); return false; });
+      Object.assign(fil, { got: null, open: null, club: null, other: null, mend: null });
+      if (!fil.files.length && !fil.pics.length) { filStop(); ui.sessionsView = 'list'; }
+      renderSessions();
+    },
+    'fil-avg'(b) { fil.avg = b.dataset.v; renderSessions(); },
     'fil-who'(b) { filFix({ who: fil.fix.who === b.dataset.name ? '' : b.dataset.name }); },
     'fil-club'(b) { fil.club = fil.club === b.dataset.club ? null : b.dataset.club; renderSessions(); },
     'fil-unit'(b) { fil.said['unit:' + b.dataset.f] = true; filFix({ units: Object.assign({}, fil.fix.units, { [b.dataset.f]: b.dataset.u }) }); },
@@ -16645,6 +17020,39 @@
     'fil-out'(b) { fil.out[b.dataset.key] = true; fil.open = null; renderSessions(); toast('Left out. It’s still in Every shot.'); },
     'fil-in'(b) { delete fil.out[b.dataset.key]; renderSessions(); },
     'fil-save'() { filSave(); },
+    // something in a photo the reader wasn't sure of: one of its guesses, typed in, left blank, or its shot left out
+    'lst-say'(b) { const at = lstAt(b.dataset); if (at) lstPut(at, b.dataset.v); fil.other = null; renderSessions(); },
+    'lst-other'(b) {
+      const k = `${b.dataset.key}:${b.dataset.col}`;
+      fil.other = fil.other === k ? null : k;
+      renderSessions();
+      const f = fil.other && $(`#${lstId('pq', b.dataset.key, b.dataset.col)}`);
+      if (f) f.focus();
+      if (f && f.select) f.select();   // (what he types takes the place of the guess)
+    },
+    'lst-typed'(b) {
+      const at = lstAt(b.dataset), f = $(`#${lstId('pq', b.dataset.key, b.dataset.col)}`), t = at && f ? lstTyped(f, at) : undefined;
+      if (!t) { if (at && f) toast(lstNo(f, at)); return; }
+      lstPut(at, t);
+      fil.other = null;
+      renderSessions();
+    },
+    'lst-blank'(b) { const at = lstAt(b.dataset); if (at) lstPut(at, ''); fil.other = null; renderSessions(); },
+    'lst-out'(b) { Object.assign(fil, { open: null, other: null, mend: null }).out[b.dataset.key] = true; renderSessions(); toast('Left out. It’s still in Every shot.'); },
+    'lst-match'(b) { const at = fil.at.get(b.dataset.key); if (at) LIST.pass(at.r, true); Object.assign(fil, { stale: true, mend: null }); renderSessions(); },
+    'lst-fix'(b) { fil.mend = b.dataset.key; renderSessions(); },
+    'lst-again'(b) {
+      const at = b.dataset.col === 'odd' ? fil.at.get(b.dataset.key) : lstAt(b.dataset);
+      if (at && b.dataset.col === 'odd') { LIST.pass(at.r, false); fil.stale = true; } else if (at) lstPut(at, null);
+      renderSessions();
+    },
+    'lst-side'(b) {
+      const box = b.closest('.lr'), f = $('input', box), at = lstAt(b.dataset);
+      $$('[data-side]', box).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      if (!at || b.closest('.pic-other') || !f.value) return;
+      const t = lstTyped(f, at);
+      if (t !== undefined) lstPut(at, t);
+    },
     // Accounts
     'ac-open'() { actions.tab({ dataset: { tab: 'account' } }); },
     'ac-view'(b) { const f = $('.ac-form'); if (f) doorRead(f); door.view = b.dataset.v; door.say = ''; doorDraw(); },
@@ -16937,6 +17345,18 @@
     'fil-col'(el) { filCol(el.dataset.f, el.value); },
     'fil-colunit'(el) { filFix({ units: Object.assign({}, fil.fix.units, { [el.dataset.f]: el.value }) }); },
     'fil-flip'(el) { filFix({ flip: el.checked }); },
+    // a box with a number from a photo: kept as he leaves it (the page draws again when he's done with the shot), but for the
+    // one being asked about, which waits for That's it, and a club, which counts for all the shots it's over
+    'lst-cell'(el) {
+      const at = lstAt(el.dataset), ask = !!el.closest('.pic-other');
+      if (!at || (ask && at.f !== 'club')) return;
+      const t = lstTyped(el, at);
+      if (t === undefined) { toast(lstNo(el, at)); return; }
+      const same = at.f === 'club' ? lstSame(at) : [];
+      if (t === 'out') same.forEach((k) => { fil.out[k] = true; });
+      else { lstPut(at, t); same.forEach((k) => { fil.clubs[k] = t; }); }
+      if (ask) { fil.other = null; renderSessions(); }
+    },
     'ns-device'(el) { $('#nsOtherWrap').hidden = el.value !== 'other'; },
     'entry-other-club'(el) {
       ui.entry.club = el.value || null;
@@ -17134,6 +17554,7 @@
     if (e.key === 'Escape' && lv && lv.mark) { e.preventDefault(); lvMarkClose(); lvRender(); return; }
     if (sm && gm && gm.big && !(lv && lv.mark) && !e.altKey && !e.ctrlKey && !e.metaKey && smKey(e)) { e.preventDefault(); return; }
     if (e.key === 'Enter' && e.target && e.target.id === 'goalText') { e.preventDefault(); addGoal(); }
+    if (e.key === 'Enter' && e.target && e.target.matches('.pic-other input')) { const b = $('[data-action="pic-typed"],[data-action="lst-typed"]', e.target.closest('.pic-other')); if (b) { e.preventDefault(); b.click(); } }
     if (e.key === 'Enter' && e.target && /^ck(Carry|Ball|Launch|Off)$/.test(e.target.id)) { e.preventDefault(); runCheck(); }
     if (e.key === 'Enter' && e.target && /^gm(Carry|Total|Off)$/.test(e.target.id)) { e.preventDefault(); actions['gm-live'](); }
   });
