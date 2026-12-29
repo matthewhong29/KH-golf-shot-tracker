@@ -13,6 +13,7 @@ const SwingReview = require('../js/review.js');
 const TIPS = require('../js/tips.js');
 const Book = require('../js/book.js');
 const GolfCore = require('../js/core.js');
+const Courses = require('../js/courses.js');
 const Plan = require('../js/plan.js');
 const Short = require('../js/short.js');
 const CLUB_RE = /^(Driver|[2-9]w|[2-7]hy|[2-9]i|PW|GW|SW|LW|\d{2}°)$/;
@@ -238,12 +239,13 @@ function checkPlayerFile(file, playerId) {
       tests = data.short_game_tests.length;
     }
   }
-  // equipment (optional): { note, bag: { "7i": { "model": "Lynx Black Cat", "loft_deg": 33 }, ... } }
+  // equipment (optional): { note, hand ("L" or "R"), bag: { "7i": { "model": "Lynx Black Cat", "loft_deg": 33 }, ... } }
   // The page sets each club's launch target from its loft (loft_deg may be null when unknown).
   if (data.equipment != null) {
-    const eq = data.equipment;
-    if (typeof eq !== 'object' || Array.isArray(eq)) errors.push('"equipment" must be an object');
-    else if (eq.bag != null) {
+    const eq = data.equipment, ok = typeof eq === 'object' && !Array.isArray(eq);
+    if (!ok) errors.push('"equipment" must be an object');
+    if (ok && eq.hand != null && eq.hand !== 'L' && eq.hand !== 'R') errors.push('equipment.hand must be "L" or "R"');
+    if (ok && eq.bag != null) {
       if (typeof eq.bag !== 'object' || Array.isArray(eq.bag)) errors.push('equipment.bag must be an object like { "7i": { "model": "…", "loft_deg": 33 } }');
       else Object.entries(eq.bag).forEach(([club, spec]) => {
         const w = `equipment.bag.${club}`;
@@ -303,12 +305,15 @@ function checkPlayerFile(file, playerId) {
     if (typeof ch !== 'object' || Array.isArray(ch)) errors.push(`${w} must be an object`);
     else {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(ch.date || '')) errors.push(`${w}.date must be the day it was added, YYYY-MM-DD (range sessions from that day on replace it)`);
+      if (ch.typed != null && ch.typed !== true) errors.push(`${w}.typed must be true, or left out`);
       if (!ch.clubs || typeof ch.clubs !== 'object' || Array.isArray(ch.clubs) || !Object.keys(ch.clubs).length) errors.push(`${w}.clubs must list each club, like { "7i": { "carry_yds": 153, "total_yds": 160 } }`);
       else Object.entries(ch.clubs).forEach(([club, x]) => {
         const wc = `${w}.clubs.${club}`;
         if (!CLUB_RE.test(club)) errors.push(`${wc}: "${club}" isn't a standard club name`);
-        else if (!clubs[club]) warnings.push(`${wc}: club ${club} is missing from the top-level "clubs" map`);
+        else if (!clubs[club] && !((data.equipment || {}).bag || {})[club]) warnings.push(`${wc}: club ${club} is missing from the top-level "clubs" map`);
         if (!x || typeof x !== 'object' || Array.isArray(x)) { errors.push(`${wc} must be an object`); return; }
+        if (x.guess != null && x.guess !== true) errors.push(`${wc}.guess must be true, or left out`);
+        if (x.guess === true && ch.typed !== true) warnings.push(`${wc} is a guess, in a chart he didn't type in himself`);
         const mid = {};
         for (const k of ['carry_yds', 'total_yds', 'ball_speed_mph', 'club_speed_mph']) {
           const v = x[k];
@@ -325,13 +330,23 @@ function checkPlayerFile(file, playerId) {
       });
     }
   }
+  // my_courses (optional): the ids of the courses he plays, in the order he starred them (Rounds →
+  // Your courses). The page passes over an id it doesn't know, so that's only a warning.
+  if (data.my_courses != null) {
+    const mine = data.my_courses, known = Courses.list.concat(Courses.cards || []).map((x) => x.id);
+    if (!Array.isArray(mine) || !mine.every((id) => typeof id === 'string' && id)) errors.push('"my_courses" must be a list of course ids, like ["sharp-park"]');
+    else {
+      mine.filter((id, i) => mine.indexOf(id) !== i).forEach((id) => errors.push(`my_courses has "${id}" twice`));
+      mine.filter((id) => known.indexOf(id) < 0).forEach((id) => warnings.push(`my_courses: "${id}" isn't a course in js/courses.js`));
+    }
+  }
   // swing_reviews (optional): frames from a swing video with markup; see CLAUDE.md and js/review.js.
   let reviews = 0;
   if (data.swing_reviews != null) {
     if (!Array.isArray(data.swing_reviews)) errors.push('"swing_reviews" must be an array (use [] for none)');
     else {
       const ids = new Set();
-      const tips = playerId ? TIPS[playerId] : null;
+      const tips = playerId ? TIPS[playerId] || TIPS.anyone : null;
       const ctx = {
         fileExists: (src) => fs.existsSync(path.join(ROOT, src)),
         clubOk: (c) => CLUB_RE.test(c),

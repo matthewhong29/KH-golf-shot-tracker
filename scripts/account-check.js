@@ -1,0 +1,460 @@
+#!/usr/bin/env node
+// Checks signing in (README, "Accounts") end to end in a browser, with a pretend Firebase (tests/cloud.js)
+// and a pretend GitHub (hub.js): someone new from the sign-in page to his first session, his clubs and his
+// courses; the same person on two phones, and two people on one; a forgotten password and a changed one; no
+// signal; the family's phones, with the key and without; one of the family with a sign-in of his own; an
+// account deleted; the site with accounts switched off; and that nothing goes anywhere but Google's three
+// addresses and GitHub, with no password kept. Then every page as someone new has it, at three sizes, against
+// ui-check.js's rules. Needs Playwright (preinstalled in Claude's cloud sessions).
+// Usage: node scripts/account-check.js [dir for screenshots]
+//        (PORT=8871 to choose the port, ONLY=part of a check's name for just those)
+'use strict';
+const fs = require('fs');
+const http = require('http');
+const path = require('path');
+const { spawn } = require('child_process');
+const ROOT = path.join(__dirname, '..');
+const ACC = require('../js/account.js'), SETUP = require('../js/setup.js');
+const { cloud } = require('../tests/cloud.js'), { audit } = require('./ui-check.js'), { hub, until, FILES } = require('./hub.js');
+const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
+const BASE = `http://localhost:${PORT}/`, OUT = process.argv[2] || '', LS = 'golfTracker.v3';
+const CONFIG = { apiKey: 'a-key-not-real', projectId: 'demo-golf' };
+const GOOGLE = /\/\/(identitytoolkit|securetoken|firestore)\.googleapis\.com\//, FONTS = /fonts\.(googleapis|gstatic)\.com|ytimg/;
+let bad = 0, good = 0;
+function ok(cond, msg, more) { if (cond) good++; else { bad++; console.error(`  ✗ ${msg}${more === undefined ? '' : `: ${JSON.stringify(more).slice(0, 600)}`}`); } }
+
+// A phone (or a computer) with its own storage. g: the pretend Google (none: accounts are off). store: what's on it
+// already. many: made-up courses beside the real ones, for a long list. still: nothing fades in. said: what its confirm boxes asked (all
+// answered OK); hosts: everywhere it asked for anything.
+async function phone(browser, g, h, { width = 390, height = 844, go = '', store = {}, many = 0, still = false } = {}) {
+  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, serviceWorkers: 'block', isMobile: width < 1024, hasTouch: width < 1024, reducedMotion: still ? 'reduce' : 'no-preference' });
+  const p = await ctx.newPage(), errors = [], said = [], hosts = new Set();
+  p.setDefaultTimeout(5000);
+  p.on('pageerror', (e) => errors.push(e.message));
+  p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
+  p.on('dialog', (d) => { said.push(d.message()); d.accept(); });
+  ctx.on('request', (r) => { if (/^https?:/.test(r.url())) hosts.add(new URL(r.url()).hostname); });
+  await ctx.route(FONTS, (r) => r.abort());
+  await ctx.route(/api\.github\.com/, h.route);
+  await ctx.route(new RegExp(`localhost:${PORT}/data/\\w+_golf_data\\.json`), h.site);
+  await ctx.route(GOOGLE, async (r) => {
+    const q = r.request(), cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+    if (!g || p.offline) return r.abort('internetdisconnected');
+    if (q.method() === 'OPTIONS') return r.fulfill({ status: 200, headers: cors });
+    try { const a = await g.fetch(q.url(), { headers: q.headers(), body: q.postData() }); await r.fulfill({ status: a.status, headers: { 'content-type': 'application/json', ...cors }, body: await a.text() }); } catch (e) { await r.abort('internetdisconnected').catch(() => {}); }
+  });
+  if (g) await ctx.addInitScript((c) => { window.GOLF_ACCOUNTS = c; }, CONFIG);
+  await ctx.addInitScript((s) => { if (!localStorage.getItem('check.filled')) { localStorage.setItem('check.filled', '1'); Object.keys(s).forEach((k) => localStorage.setItem(k, s[k])); } }, store);
+  if (many) await ctx.addInitScript(moreCourses, many);
+  await p.goto(BASE + go);
+  await p.waitForFunction(() => document.querySelector('main') && document.body.innerText.length > 40);
+  return Object.assign(p, { errors, said, hosts, close: async () => { ok(!errors.length, 'no errors on the page', errors); await ctx.close(); } });
+}
+// (runs in the page) Copies of Sharp Park's card under made-up names, put in the course list as it loads.
+function moreCourses(n) {
+  const names = ['Oak Hollow', 'Redwood Flats', 'Bay Meadow', 'Quail Ridge', 'Heron Point', 'Mission Creek', 'Vineyard Hills', 'Canyon View', 'Marsh Landing'], areas = ['East Bay', 'East Bay', 'South Bay'];
+  let kept;
+  Object.defineProperty(window, 'GolfCourses', { configurable: true, get: () => kept, set: (v) => {
+    for (let i = 0; i < n; i++) v.list.push(Object.assign({}, v.get('sharp-park'), { id: 'made-' + i, name: names[i % names.length], place: ['Oakmoor', 'Bayfield', 'Westmere'][i % 3] + ', California', area: areas[i % 3] }));
+    kept = v;
+  } });
+}
+const A = (a, o = {}) => `[data-action="${a}"]` + Object.keys(o).map((k) => `[data-${k}="${o[k]}"]`).join('');
+const text = (p, q) => p.locator(q).first().textContent({ timeout: 2500 }).then((t) => t.replace(/\s+/g, ' ').trim()).catch(() => '');
+const all = (p, q) => p.locator(q).allTextContents().then((l) => l.map((t) => t.replace(/\s+/g, ' ').trim()));
+const shown = (p, q) => p.locator(q).first().isVisible().catch(() => false);
+const pressed = (p, q) => p.locator(q).first().getAttribute('aria-pressed');
+const tab = (p, id) => p.click(`nav.tabs [data-tab="${id}"]`);
+const picture = async (p, name) => { if (OUT) await p.screenshot({ path: path.join(OUT, `account-${name}.png`), fullPage: true }); };
+// Everything this browser's keeping, in one string (the check's own mark aside).
+const kept = (p) => p.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([k]) => k !== 'check.filled')) + JSON.stringify(Object.entries(sessionStorage)));
+
+// The sign-in page: making an account, and signing in to one.
+const RAY = { name: 'Uncle Ray', email: 'ray@example.com', password: 'fairway-nine' }, SUE = { name: 'Sue', email: 'sue@example.com', password: 'birdie-putts' };
+async function join(p, who, more = {}) {
+  await p.fill('#acName', who.name); await p.fill('#acEmail', who.email); await p.fill('#acPass', who.password);
+  if (more.whose) await p.click(A('ac-whose', { v: more.whose }));
+  if (more.weekly) await p.check('input[name="weekly"]');
+  await Promise.all([p.waitForEvent('load'), p.click('#acGo')]);
+  await p.waitForSelector('#acBtn.in');
+}
+async function enter(p, who) {
+  await p.click(A('ac-view', { v: 'in' }));
+  await p.fill('#acEmail', who.email); await p.fill('#acPass', who.password);
+  await Promise.all([p.waitForEvent('load'), p.click('#acGo')]);
+  await p.waitForSelector('#acBtn.in');
+}
+async function leave(p) { await p.click('#acBtn'); await Promise.all([p.waitForEvent('load'), p.click(A('ac-out'))]); await until(async () => await shown(p, '.door-card') || await shown(p, '#view-home')); }
+// Rounds, with Your courses open (a part he's opened stays open for the visit).
+async function courses(p) { await tab(p, 'rounds'); if (!(await shown(p, '#fold-courses .crs'))) await p.click('#fold-courses > summary'); }
+// What's in somebody's account, read as another phone would: signed in with his own email and password.
+async function file(g, who) {
+  let box = null;
+  const a = ACC.make({ config: CONFIG, fetch: g.fetch, keep: { get: () => box, set: (v) => { box = v; } } });
+  await a.signIn(who.email, who.password);
+  const f = await a.getFile();
+  return f.text ? JSON.parse(f.text) : null;
+}
+const has = (g, who, test) => until(async () => { const f = await file(g, who).catch(() => null); return !!f && !!test(f); }, 7000);
+// A few shots typed into a session of his own on Sessions, as he'd paste them from a screen.
+const ROWS = ['12:52 PM 7i 128 134 98 19 60 42 6 ▶ 9 ▶', '12:53 PM 7i 131 137 99 18 62 42 4 ▶ 3 ▶', '12:54 PM 7i 126 133 97 20 61 43 ◀ 5 ◀ 8', '12:55 PM 7i 130 136 99 19 63 43 2 ▶ 5 ▶', '12:56 PM 7i 127 133 98 19 60 42 ◀ 3 ◀ 6', '12:57 PM 7i 129 135 98 18 60 41 5 ▶ 11 ▶'];
+async function typeShots(p, date) {
+  await p.click(A('new-session'));
+  await p.fill('#nsDate', date);
+  await p.click(A('create-session'));
+  await p.click(A('add-mode', { mode: 'paste' }));
+  await p.fill('#pasteText', ROWS.join('\n'));
+  await p.click(A('imp-add'));
+}
+
+const CHECKS = {
+  async 'someone new, from the sign-in page to his first session'(b) {
+    const g = cloud(), h = hub(), p = await phone(b, g, h);
+    ok(await shown(p, '.door-card') && !(await shown(p, 'nav.tabs')) && !(await shown(p, '#players')) && (await all(p, 'main > section:not([hidden]) h2')).join() === 'Make your account', 'the sign-in page and nothing else', await all(p, 'main > section:not([hidden]) h2'));
+    ok(!g.asked.length && !h.reads.length && !p.hosts.has('api.github.com'), 'and nothing’s asked of anybody yet', [g.asked, [...p.hosts]]);
+    ok(!/Dad|M2|M3/.test(await p.evaluate(() => document.body.innerText)), 'with nothing on it about the family');
+    // what's missing or won't do is said in words, by the box it's about
+    const says = async (want, focus) => ok((await text(p, '#acSay')).indexOf(want) >= 0 && await p.evaluate(() => document.activeElement.id) === focus, `asks for it: ${want}`, [await text(p, '#acSay'), await p.evaluate(() => document.activeElement.id)]);
+    await p.click('#acGo'); await says('name', 'acName');
+    await p.fill('#acName', RAY.name); await p.fill('#acEmail', 'ray@example'); await p.fill('#acPass', RAY.password); await p.click('#acGo'); await says('email', 'acEmail');
+    await p.fill('#acEmail', RAY.email); await p.fill('#acPass', 'short'); await p.click('#acGo'); await says(String(ACC.SHORTEST), 'acPass');
+    ok(!g.asked.length, 'before Google hears of it', g.asked);
+    await p.click(A('ac-show')); ok(await p.locator('#acPass').getAttribute('type') === 'text', 'he can look at what he typed'); await p.click(A('ac-show'));
+    await picture(p, 'door');
+    await p.fill('#acPass', RAY.password); await p.check('input[name="weekly"]');
+    await Promise.all([p.waitForEvent('load'), p.press('#acPass', 'Enter')]);
+    ok(await shown(p, '#view-home') && await text(p, '#toast') === 'You’re in, Uncle Ray. Look for an email to confirm your address.' && !(await shown(p, '#players')) && await shown(p, 'nav.tabs'), 'in, on Home, with no players to pick from', await text(p, '#toast'));
+    const u = g.byEmail(RAY.email), me = u && await g.person(u.uid);
+    ok(me && me.name === 'Uncle Ray' && me.email === RAY.email && me.weekly === true && me.sure === false && !me.family && g.mail.length === 1 && g.mail[0].type === 'VERIFY_EMAIL', 'his record: his name, his email and a yes to emails, and the email to confirm it is on its way', [me, g.mail]);
+    ok(!(await kept(p)).includes(RAY.password), 'his password isn’t kept on the phone');
+
+    // "Get set up": three things, each ticked as it's done
+    const ticks = async () => (await p.locator('.hm-step').evaluateAll((l) => l.map((x) => +x.classList.contains('done')))).join('');
+    ok((await all(p, '.hm-step .set-title')).join() === 'Your clubs,Your courses,Your first range session' && await ticks() === '000', 'three things to do', [await all(p, '.hm-step'), await ticks()]);
+    await picture(p, 'home');
+    await p.click(A('hm-setup', { id: 'clubs' }));
+    await p.click(A('bag-hand', { v: 'L' }));
+    await p.click(A('bag-club', { v: '5hy' })); await p.click(A('bag-club', { v: '4hy' }));
+    await p.fill('[data-input="bag-carry"][data-club="7i"]', '150');
+    ok(await p.locator('[data-input="bag-carry"][data-club="9i"]').getAttribute('placeholder') === String(SETUP.guess(['9i'], { '7i': 150 })['9i']) && await p.locator('[data-input="bag-carry"][data-club="5hy"]').count() === 0, 'one distance typed, and the others guessed from it', await p.locator('[data-input="bag-carry"]').evaluateAll((l) => l.map((x) => x.dataset.club + ' ' + x.placeholder)));
+    await picture(p, 'clubs');
+    await p.click(A('bag-save'));
+    ok(await shown(p, '#view-home') && await ticks() === '100', 'saved, back on Home, and ticked', await ticks());
+    await p.click(A('hm-setup', { id: 'courses' }));
+    ok(await shown(p, '#fold-courses .crs-list') && await p.locator('#crsQ-mine').count() === 0, 'to the courses, with no search box for a list this short');
+    await p.click(A('crs-star', { id: 'crystal-springs' })); await p.click(A('crs-star', { id: 'sharp-park' }));
+    ok(await pressed(p, A('crs-star', { id: 'sharp-park' })) === 'true' && await p.locator('.crs-row[aria-pressed="true"]').count() === 2, 'two starred');
+    ok(await has(g, RAY, (f) => (f.my_courses || []).join() === 'crystal-springs,sharp-park' && f.equipment && f.equipment.hand === 'L' && f.equipment.bag['4hy'] && !f.equipment.bag['5hy'] && f.yardage_chart.typed && f.yardage_chart.clubs['7i'].carry_yds === 150 && !f.yardage_chart.clubs['7i'].guess && f.yardage_chart.clubs['9i'].guess), 'all of it in his account a few seconds later', await file(g, RAY));
+    await tab(p, 'home');
+    ok(await ticks() === '110', 'two done', await ticks());
+    await p.click(A('hm-setup', { id: 'session' }));
+    await typeShots(p, '2026-12-20');
+    ok(await has(g, RAY, (f) => f.sessions.length === 1 && f.sessions[0].shots.length === 6 && f.sessions[0].date === '2026-12-20'), 'his first session’s in his account too', (await file(g, RAY)).sessions);
+    await tab(p, 'home');
+    ok(!(await shown(p, '.hm-setup')) && /6 shots/.test(await text(p, '#view-home')), 'and Home is about it now', (await text(p, '#view-home')).slice(0, 300));
+    await p.click(A('goals-edit')); await p.fill('#goalText', 'Break 100'); await p.click(A('goal-add'));
+    ok(await has(g, RAY, (f) => (f.personal_goals || []).map((x) => x.text).join() === 'Break 100'), 'and his goal');
+
+    // what he plays with before the range has every club, and his courses first
+    await tab(p, 'game');
+    ok(/^Crystal Springs/.test(await text(p, '.gm-setup')) && (await all(p, '#crsChips-game .chip')).join() === 'Crystal Springs,Sharp Park' && await pressed(p, A('gm-set', { k: 'mode', v: 'swing' })) !== null, 'the Game opens on his own course, with a swing to play it with', [await all(p, '#crsChips-game .chip'), (await text(p, '.gm-setup')).slice(0, 80)]);
+    ok(!(await p.locator('#view-game input[data-change="gm-hand"], #view-game [data-k="hand"]').count()) && await p.locator('#fold-together').count() === 0, 'without asking which way round he plays, or for anybody to play with');
+    await tab(p, 'rounds'); await p.click(A('bk-new'));
+    ok((await all(p, '#crsChips-book .chip')).join() === 'Crystal Springs,Sharp Park,Another course', 'and so does a real round', await all(p, '#crsChips-book .chip'));
+
+    // out: nothing of his stays on the phone. Back in: it's all there.
+    await p.click(A('bk-cancel'));
+    await leave(p);
+    ok(await shown(p, '.door-card') && p.said.slice(-1)[0] === 'Sign out? Your shots and rounds stay in your account.' && await text(p, '.door-h') === 'Welcome back', 'signed out, to the sign-in page', [p.said, await text(p, '.door-h')]);
+    const left = await kept(p);
+    ok(!/Ray|example\.com|fairway|crystal-springs|Break 100/.test(left), 'with nothing of his left behind', left.slice(0, 400));
+    await p.fill('#acEmail', RAY.email); await p.fill('#acPass', 'not-the-one'); await p.click('#acGo');
+    ok(await until(() => shown(p, '#acSay')) && /password/.test(await text(p, '#acSay')) && await p.locator('#acEmail').inputValue() === RAY.email, 'the wrong password is said to be, and his email stays typed', await text(p, '#acSay'));
+    await enter(p, RAY);
+    await until(async () => /6 shots/.test(await text(p, '#view-home')));
+    ok(await text(p, '#toast') === 'Welcome back, Uncle Ray' && /6 shots/.test(await text(p, '#view-home')) && /Break 100/.test(await text(p, '#goalsBar')) && !(await shown(p, '.hm-setup')), 'back in, with everything', [await text(p, '#toast'), (await text(p, '#view-home')).slice(0, 200)]);
+    ok(!h.puts.length && !p.hosts.has('api.github.com') && [...p.hosts].every((x) => /^(localhost|(identitytoolkit|securetoken|firestore)\.googleapis\.com|fonts\.(googleapis|gstatic)\.com)$/.test(x)), 'and nothing of his went anywhere but to Google', [...p.hosts]);
+    await p.close();
+  },
+  async 'one person, two phones'(b) {
+    const g = cloud(), h = hub(), p = await phone(b, g, h);
+    await join(p, RAY);
+    const q = await phone(b, g, h, { width: 1280, height: 860 });
+    await enter(q, RAY);
+    // each changes something at the same time: both are kept
+    await courses(p); await p.click(A('crs-star', { id: 'lincoln-park' }));
+    await q.click(A('goals-edit')); await q.fill('#goalText', 'Keep my head still'); await q.click(A('goal-add'));
+    ok(await has(g, RAY, (f) => (f.my_courses || []).join() === 'lincoln-park' && (f.personal_goals || []).length === 1), 'a course from one phone and a goal from the other, both in his account', await file(g, RAY));
+    // (a phone looks for news when it comes back on screen; opening it again is the same look)
+    await p.reload(); await q.reload();
+    await tab(p, 'home');
+    ok(await until(async () => /Keep my head still/.test(await text(p, '#goalsBar'))), 'the goal’s on the phone', await text(p, '#goalsBar'));
+    await tab(q, 'rounds');
+    ok(await until(async () => /Lincoln Park/.test(await text(q, '#fold-courses summary'))), 'and the course is on the computer', await text(q, '#fold-courses summary'));
+    // his name, changed on one, is his name on the other
+    await p.click('#acBtn'); await p.fill('#acMyName', 'Ray'); await p.press('#acMyName', 'Tab');
+    ok(await has(g, RAY, (f) => f.player && f.player.name === 'Ray'), 'a new name goes up');
+    await q.reload();
+    ok(await until(async () => /Ray$/.test(await text(q, '#acBtn')) && !/Uncle/.test(await text(q, '#acBtn'))), 'and shows on the other', await text(q, '#acBtn'));
+    await p.close(); await q.close();
+  },
+  async 'two people on one phone'(b) {
+    const g = cloud(), h = hub(), p = await phone(b, g, h);
+    await join(p, RAY);
+    await courses(p); await p.click(A('crs-star', { id: 'poplar-creek' }));
+    await has(g, RAY, (f) => (f.my_courses || []).length === 1);
+    await leave(p);
+    await p.click(A('ac-view', { v: 'new' }));
+    await join(p, SUE);
+    await tab(p, 'rounds');
+    ok(await text(p, '#fold-courses .fold-say') === 'Pick the ones you play' && !/Ray|Poplar/.test(await kept(p)), 'the second has a page of her own, with nothing of the first’s', await text(p, '#fold-courses summary'));
+    // the same email can't be used twice
+    await leave(p);
+    await p.click(A('ac-view', { v: 'new' }));
+    await p.fill('#acName', 'Someone'); await p.fill('#acEmail', RAY.email); await p.fill('#acPass', 'another-one'); await p.click('#acGo');
+    ok(await until(() => shown(p, '#acSay')) && /already/.test(await text(p, '#acSay')), 'and an email with an account says so', await text(p, '#acSay'));
+    await enter(p, RAY);
+    await tab(p, 'rounds');
+    ok(await until(async () => await text(p, '#fold-courses .fold-say') === 'Poplar Creek'), 'the first gets his own back', await text(p, '#fold-courses summary'));
+    await p.close();
+  },
+  async 'a forgotten password, a changed one, and an email confirmed'(b) {
+    const g = cloud(), h = hub(), p = await phone(b, g, h);
+    await join(p, RAY);
+    const q = await phone(b, g, h);
+    await q.click(A('ac-view', { v: 'in' })); await q.click(A('ac-view', { v: 'forgot' }));
+    await q.fill('#acEmail', RAY.email); await q.click('#acGo');
+    ok(await until(async () => await text(q, '.door-h') === 'Check your email') && g.mail.slice(-1)[0].type === 'PASSWORD_RESET', 'a link to set a new one goes to his email', [await text(q, '.door-h'), g.mail]);
+    g.tap(g.mail.slice(-1)[0], 'new-password-1');
+    await q.click(A('ac-view', { v: 'in' }));
+    const now = { ...RAY, password: 'new-password-1' };
+    await enter(q, now);
+    ok(await shown(q, '#view-home'), 'and it lets him in');
+    // the other phone was signed in with the old one: it asks once, and loses nothing
+    await p.reload();
+    await courses(p); await p.click(A('crs-star', { id: 'sharp-park' }));
+    ok(await until(() => p.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)); return !s.refresh; }, LS + '.account'), 8000), 'the phone with the old password is signed out', await kept(p).then((t) => t.slice(0, 300)));
+    await p.click('#acBtn');
+    ok(await text(p, '.door-h') === 'Sign in again' && /Everything you’ve added here is safe/.test(await text(p, '.door-card')), 'and says so', await text(p, '.door-card'));
+    await p.fill('#acPass', now.password);
+    await Promise.all([p.waitForEvent('load'), p.click('#acGo')]);
+    ok(await has(g, now, (f) => (f.my_courses || []).join() === 'sharp-park'), 'what he tapped meanwhile goes up once he’s back in', await file(g, now));
+    // changing it on the Account page
+    await p.click('#acBtn'); await p.click('#fold-ac-pass summary');
+    await p.fill('#acOld', 'wrong-one'); await p.fill('#acNew', 'brand-new-one'); await p.click('[data-form="pass"] button[type=submit]');
+    ok(await until(() => shown(p, '[data-form="pass"] .ac-say')) && g.byEmail(RAY.email).password === now.password, 'the old one has to be right', await text(p, '[data-form="pass"] .ac-say'));
+    await p.fill('#acOld', now.password); await p.click('[data-form="pass"] button[type=submit]');
+    ok(await until(() => g.byEmail(RAY.email).password === 'brand-new-one') && await until(async () => await text(p, '#toast') === 'Your password’s changed') && !/brand-new-one|new-password-1/.test(await kept(p)), 'changed, and not kept here', await text(p, '#toast'));
+    await p.close(); await q.close();
+  },
+  async 'an email confirmed, and emails switched on and off'(b) {
+    const g = cloud(), h = hub(), p = await phone(b, g, h);
+    await join(p, RAY);
+    await p.click('#acBtn');
+    ok(/Is that your email\?/.test(await text(p, '#acMe')) && await text(p, '.ac-mailto') === RAY.email, 'the Account page asks for his email to be confirmed', await text(p, '#acMe'));
+    g.mail.length = 0;
+    await p.click(A('ac-confirm'));
+    ok(await until(() => g.mail.length === 1) && g.mail[0].type === 'VERIFY_EMAIL' && g.mail[0].to === RAY.email, 'the email’s sent again', g.mail);
+    await p.click(A('ac-sure'));
+    ok(await until(async () => /^Not yet/.test(await text(p, '#toast'))), 'not confirmed until he’s tapped the link', await text(p, '#toast'));
+    g.tap(g.mail[0]);
+    await p.click(A('ac-sure'));
+    ok(await until(async () => await text(p, '#toast') === 'Your email’s confirmed') && !(await shown(p, A('ac-confirm'))) && await until(async () => (await g.person(g.byEmail(RAY.email).uid)).sure === true), 'then it is, on his record too', await g.person(g.byEmail(RAY.email).uid));
+    // emails, on and off
+    await p.click('input[data-change="ac-weekly"]');
+    ok(await until(async () => (await g.person(g.byEmail(RAY.email).uid)).weekly === true), 'emails on');
+    await p.click('input[data-change="ac-weekly"]');
+    ok(await until(async () => (await g.person(g.byEmail(RAY.email).uid)).weekly === false), 'and off again');
+    await p.close();
+  },
+  async 'no signal'(b) {
+    const g = cloud(), h = hub(), p = await phone(b, g, h);
+    p.offline = true;
+    await p.fill('#acName', RAY.name); await p.fill('#acEmail', RAY.email); await p.fill('#acPass', RAY.password); await p.click('#acGo');
+    ok(await until(() => shown(p, '#acSay')) && /signal/.test(await text(p, '#acSay')) && await p.locator('#acPass').inputValue() === RAY.password && await p.locator('#acGo').isEnabled(), 'the sign-in page says there’s no signal, and keeps what he typed', await text(p, '#acSay'));
+    p.offline = false;
+    await Promise.all([p.waitForEvent('load'), p.click('#acGo')]);
+    await p.waitForSelector('#acBtn.in');
+    await courses(p); await p.click(A('crs-star', { id: 'sharp-park' }));
+    await has(g, RAY, (f) => (f.my_courses || []).length === 1);
+    p.offline = true;
+    await p.reload();
+    await tab(p, 'rounds');
+    ok(/Sharp Park/.test(await text(p, '#fold-courses')) && await p.locator('.crs-row[aria-pressed="true"]').count() <= 1, 'signed in with no signal, his page opens as he left it', await text(p, '#fold-courses summary'));
+    await courses(p); await p.click(A('crs-star', { id: 'lincoln-park' }));
+    await p.waitForTimeout(3600);
+    ok((await file(g, RAY)).my_courses.join() === 'sharp-park', 'what he taps now waits');
+    await p.reload(); p.offline = false; await p.reload();
+    ok(await has(g, RAY, (f) => f.my_courses.join() === 'sharp-park,lincoln-park'), 'and goes up with the signal back', (await file(g, RAY)).my_courses);
+    // signed out before it's gone up: it waits for him, and only him
+    p.offline = true;
+    await courses(p);
+    await p.click(A('crs-star', { id: 'poplar-creek' }));
+    await leave(p);
+    ok(/It waits on this phone until you sign in here again/.test(p.said.slice(-1)[0]) && await shown(p, '.door-card'), 'signing out says what’s waiting', p.said.slice(-1));
+    p.offline = false;
+    await enter(p, RAY);
+    ok(await has(g, RAY, (f) => f.my_courses.join() === 'sharp-park,lincoln-park,poplar-creek'), 'and it goes up when he’s back', (await file(g, RAY)).my_courses);
+    await p.close();
+  },
+  async 'a long list of courses'(b) {
+    const g = cloud(), h = hub(), p = await phone(b, g, h, { many: 9 });
+    await join(p, RAY);
+    await tab(p, 'game');
+    ok(await p.locator('#crsChips-game .chip').count() === 6 && await text(p, A('crs-more', { at: 'game' })) === 'More courses', 'the first few, and the rest a tap away', await all(p, '#crsChips-game .chip'));
+    await p.click(A('crs-more', { at: 'game' }));
+    await p.fill('#crsQ-game', 'east hollow');
+    ok((await all(p, '#view-game .crs-n')).length === 1 && /^Oak Hollow/.test((await all(p, '#view-game .crs-n'))[0]) && await p.evaluate(() => document.activeElement.id) === 'crsQ-game', 'found by its area and the start of its name, as he types', await all(p, '#view-game .crs-n'));
+    await picture(p, 'search');
+    await p.click('#view-game ' + A('crs-star', { id: 'made-0' }));
+    ok(await pressed(p, '#view-game ' + A('crs-star', { id: 'made-0' })) === 'true' && await p.locator('#crsQ-game').inputValue() === 'east hollow', 'starred where he found it');
+    await p.fill('#crsQ-game', 'pebble');
+    ok(/“pebble” isn’t here yet/.test(await text(p, '#view-game .crs')), 'and one that isn’t here says so', await text(p, '#view-game .crs'));
+    await p.fill('#crsQ-game', '');
+    await p.click('#view-game .crs-row[data-v="made-0"]');
+    ok(/^Oak Hollow/.test(await text(p, '.gm-setup')) && await p.locator('#view-game .crs').count() === 0 && await p.locator('#crsChips-game .chip').count() === 0 && await p.evaluate(() => document.activeElement.dataset.action) === 'crs-more', 'picked: the list shuts, and his one course needs no buttons', (await text(p, '.gm-setup')).slice(0, 60));
+    // a real round: a card for a course that isn't on the list
+    await tab(p, 'rounds'); await p.click(A('bk-new'));
+    await p.click(A('crs-more', { at: 'book' })); await p.fill('#crsQ-book', 'pebble'); await p.click(A('crs-typed'));
+    ok(await p.locator('#bkName').inputValue() === 'pebble' && await pressed(p, '#crsChips-book .chip:last-child') === 'true', 'a card for it can be kept all the same', await p.locator('#bkName').inputValue().catch(() => null));
+    await p.close();
+  },
+  async 'a family phone with the key'(b) {
+    const g = cloud(), h = hub(), p = await phone(b, g, h, { store: { [LS + '.githubToken']: 'test-key-not-real' } }); // (not a key: the pretend GitHub takes anything)
+    ok(await text(p, '#view-account .ac-title') === 'Sign in' && await shown(p, A('ac-later')) && (await all(p, '#players button')).join() === 'Dad,M2,M3', 'it’s shown the sign-in page once, with the family’s pages round it', await all(p, '#players button'));
+    await p.click(A('ac-later'));
+    await p.reload();
+    ok(await shown(p, '#view-home') && await text(p, '#acBtn') === 'Sign in' && !g.asked.length, 'Not now, and it isn’t asked again', [await text(p, '#acBtn'), g.asked]);
+    // the family can set their clubs and courses too, and they're saved for every phone
+    await p.click('#players [data-id="brother"]');
+    await courses(p);
+    await p.click(A('crs-star', { id: 'sharp-park' })); await p.click(A('crs-star', { id: 'poplar-creek' }));
+    await p.click('#players [data-id="dad"]');
+    ok(await until(() => h.puts.length === 1) && h.puts[0].message === 'Update M3’s courses from the tracker' && h.puts[0].file === FILES.brother && h.file('brother').my_courses.join() === 'sharp-park,poplar-creek', 'M3’s courses go up as the page turns to Dad’s', [h.puts, h.file('brother').my_courses]);
+    ok(!h.file('dad').my_courses, 'and only his');
+    const was = h.file('brother');
+    await p.click('#players [data-id="brother"]');
+    await tab(p, 'tips'); await p.click('#fold-bag > summary'); await p.click(A('bag-open'));
+    ok(await p.locator(A('bag-club') + '[aria-pressed="true"]').count() === Object.keys(was.clubs).filter((c) => was.sessions.some((s) => (s.shots || []).some((x) => x.club === c))).length, 'his clubs are the ones he hits at the range', await all(p, A('bag-club') + '[aria-pressed="true"]'));
+    await p.click('#fold-bag-spec summary'); await p.fill('[data-input="bag-model"][data-club="7i"]', 'Test irons'); await p.fill('[data-input="bag-loft"][data-club="7i"]', '32');
+    await p.click(A('bag-save'));
+    ok(await until(() => h.puts.length === 2) && h.puts[1].message === 'Update M3’s clubs from the tracker' && h.file('brother').equipment.bag['7i'].loft_deg === 32 && h.file('brother').equipment.bag['7i'].model === 'Test irons' && !h.file('brother').yardage_chart && JSON.stringify(h.file('brother').sessions) === JSON.stringify(was.sessions), 'and his clubs, with nothing made up about how far they go', [h.puts.slice(1), h.file('brother').equipment, h.file('brother').yardage_chart]);
+    ok(!g.asked.length, 'none of it through anybody’s account', g.asked);
+    await p.close();
+  },
+  async 'one of the family, with a sign-in of his own'(b) {
+    // an old phone of theirs, without the key: it had their pages before there were accounts
+    const g = cloud(), h = hub(), p = await phone(b, g, h, { store: { [LS + '.dad.local']: JSON.stringify({ sessions: [] }), [LS + '.askedAccount']: '1' } });
+    ok(await shown(p, '#view-home') && (await all(p, '#players button')).length === 3, 'a phone with their pages on it keeps them');
+    await p.click('#acBtn');
+    await p.fill('#acName', 'M3'); await p.fill('#acEmail', 'm3@example.com'); await p.fill('#acPass', 'team-practice'); await p.click('#acGo');
+    ok(await until(async () => await text(p, '#acSay') === 'Say whose page is yours, or “I’m new here”.') && !g.asked.length, 'it asks whose page is his', await text(p, '#acSay'));
+    await p.click(A('ac-whose', { v: 'brother' }));
+    await Promise.all([p.waitForEvent('load'), p.click('#acGo')]);
+    await p.waitForSelector('#acBtn.in');
+    ok(await pressed(p, '#players [data-id="brother"]') === 'true', 'in, on his own page, with the others’ a tap away', await p.locator('#players').innerHTML());
+    const M3 = { email: 'm3@example.com', password: 'team-practice' };
+    ok((await g.person(g.byEmail(M3.email).uid)).family === 'brother' && (await g.records()).length === 1, 'his record says so, and holds nothing else', await g.records());
+    // a new phone of his, never the family's: signing in is enough
+    const q = await phone(b, g, h);
+    ok(await shown(q, '.door-card'), 'a phone nobody’s signed in on shows the sign-in page');
+    await enter(q, M3);
+    ok((await all(q, '#players button')).join() === 'Dad,M2,M3' && await until(async () => /shots/.test(await text(q, '#view-home'))), 'and signed in, the family’s pages', await all(q, '#players button'));
+    await leave(q);
+    ok(await shown(q, '.door-card') && !(await shown(q, '#players')) && !/brother|dad_golf/.test((await kept(q)).replace(/"golfTracker\.v3\.(players|github|lastPlayer)[^\]]*\]/g, '')), 'and out again, they’re gone from it', (await kept(q)).slice(0, 500));
+    await leave(p);
+    ok(await shown(p, '#view-home') && (await all(p, '#players button')).length === 3, 'the family’s own phone keeps their pages, signed in or not');
+    await p.close(); await q.close();
+  },
+  async 'an account deleted'(b) {
+    const g = cloud(), h = hub(), p = await phone(b, g, h);
+    await join(p, RAY);
+    await courses(p); await p.click(A('crs-star', { id: 'sharp-park' }));
+    await has(g, RAY, (f) => (f.my_courses || []).length === 1);
+    await p.click('#acBtn'); await p.click('#fold-ac-data summary'); await p.locator('details.more summary', { hasText: 'Delete my account' }).click();
+    await p.fill('#acGone', 'not-it-at-all'); await p.click('[data-form="gone"] button[type=submit]');
+    ok(await until(() => shown(p, '[data-form="gone"] .ac-say')) && g.users.size === 1 && (await g.records()).length === 2, 'not without his password', await text(p, '[data-form="gone"] .ac-say'));
+    await p.fill('#acGone', RAY.password);
+    await Promise.all([p.waitForEvent('load'), p.click('[data-form="gone"] button[type=submit]')]);
+    await p.waitForSelector('.door-card');
+    ok(g.users.size === 0 && !(await g.records()).length && !/Ray|example|sharp-park/.test(await kept(p)), 'then it’s gone, with everything in it, from Google and from the phone', [await g.records(), (await kept(p)).slice(0, 300)]);
+    ok(/everything in it\? This can’t be undone/.test(p.said.join(' ')), 'after being asked', p.said);
+    await p.close();
+  },
+  async 'accounts switched off'(b) {
+    const h = hub(), p = await phone(b, null, h);
+    ok(ACC.CONFIG !== null || (await shown(p, '#view-home') && !(await shown(p, '#acBtn')) && (await all(p, '#players button')).join() === 'Dad,M2,M3'), 'no Google settings, no sign-in: the family’s pages, as they were', await all(p, '#players button'));
+    ok(ACC.CONFIG !== null || ![...p.hosts].some((x) => /identitytoolkit|securetoken|firestore/.test(x)), 'and Google isn’t asked for anything', [...p.hosts]);
+    await p.close();
+  }
+};
+// Every page as someone new has it: with nothing, with his clubs and courses picked, and with a first session.
+[320, 390, 1280].forEach((w) => {
+  CHECKS[`every page, ${w} px`] = async (b) => {
+    const g = cloud(), h = hub(), p = await phone(b, g, h, { width: w, height: w < 1024 ? 844 : 860, many: 9, still: true }), found = [];
+    const look = async (where) => {
+      await p.waitForTimeout(120);
+      const r = await p.evaluate(audit, w);
+      if (r.scroll > 1) found.push(`${where}: ${r.scroll}px too wide (${r.overflow.slice(0, 2).join(', ')})`);
+      ['off', 'small', 'taps', 'contrast'].forEach((k) => r[k].forEach((x) => found.push(`${where}: ${k === 'small' ? 'under 16px' : k} ${x[0]} ${x[1]}`)));
+      // and nothing on it that's only so for the family
+      const m = /.{0,50}(Matthew|\bDad\b|\bM[23]\b|GitHub|[Dd]ata file|[Ff]amily).{0,30}/.exec(await p.evaluate(() => document.body.innerText));
+      if (m) found.push(`${where}: “${m[0]}”`);
+    };
+    const open = (sel) => p.evaluate((q) => document.querySelectorAll(q).forEach((s) => { if (s.isConnected && s.getClientRects().length && !s.parentElement.open) s.click(); }), sel);
+    await look('the sign-in page');
+    await p.click('#acGo'); await look('the sign-in page, told what’s missing');
+    await p.click(A('ac-view', { v: 'in' })); await look('signing in');
+    await p.click(A('ac-view', { v: 'forgot' })); await look('a forgotten password');
+    await p.fill('#acEmail', RAY.email); await p.click('#acGo'); await until(async () => await text(p, '.door-h') === 'Check your email'); await look('the link’s on its way');
+    await p.click(A('ac-view', { v: 'in' })); await p.click(A('ac-view', { v: 'new' }));
+    await join(p, RAY);
+    const tabs = async (when) => {
+      for (const t of ['home', 'stats', 'progress', 'sessions', 'tips', 'rounds', 'game']) {
+        await p.evaluate((x) => { window.location.hash = x === 'stats' ? 'numbers' : x; }, t);
+        await p.waitForTimeout(150);
+        await look(`${t}, ${when}`);
+        await open('main > section:not([hidden]) .fold > summary'); await open('main > section:not([hidden]) details.more > summary, main > section:not([hidden]) details.how > summary');
+        await look(`${t}, ${when}, all open`);
+        await picture(p, `${w}-${t}-${when.replace(/\W+/g, '-')}`);
+        if (t === 'tips') {
+          for (const v of ['swing', 'short', 'drills', 'range']) { await p.click(A('practice-view', { view: v })); await open('#view-tips .fold > summary'); await open('#view-tips details.more > summary, #view-tips details.how > summary'); await look(`Practice, ${v}, ${when}`); if (v !== 'range') await picture(p, `${w}-${v}-${when.replace(/\W+/g, '-')}`); }
+          if (await shown(p, A('pl-open'))) { await p.click(A('pl-open')); await look(`the range plan, ${when}`); await picture(p, `${w}-plan-${when.replace(/\W+/g, '-')}`); await p.click(A('pl-close')); }
+        }
+        if (t === 'rounds') { await p.click('#view-rounds ' + A('wy-open')); await look(`yardages, ${when}`); await p.click(A('wy-close')); await p.click(A('bk-new')); await look(`a new round, ${when}`); await p.click(A('bk-cancel')); }
+        if (t === 'sessions' && await shown(p, A('open-session'))) { await p.click(A('open-session')); await open('#view-sessions details.more > summary'); await look('a session'); await picture(p, `${w}-session`); await p.click(A('close-session')); }
+      }
+    };
+    await tabs('nothing yet');
+    await p.evaluate(() => { window.location.hash = 'tips'; }); await p.click(A('bag-open')); await look('Your clubs');
+    await p.fill('[data-input="bag-carry"][data-club="7i"]', '150'); await open('#view-tips .fold > summary'); await look('Your clubs, models and lofts');
+    await picture(p, `${w}-clubs`);
+    await p.click(A('bag-save'));
+    await p.evaluate(() => { window.location.hash = 'rounds'; });
+    if (!(await shown(p, '#crsQ-mine'))) await p.click('#fold-courses > summary');
+    await p.fill('#crsQ-mine', 'zzz'); await look('no such course'); await p.fill('#crsQ-mine', '');
+    await p.click(A('crs-star', { id: 'made-1' })); await p.click(A('crs-star', { id: 'sharp-park' }));
+    await tabs('set up');
+    await p.click('#acBtn'); await open('#view-account .fold > summary'); await open('#view-account details.more > summary'); await look('the Account page'); await picture(p, `${w}-account`);
+    await p.click('#view-account ' + A('open-data')); await look('a copy to keep');
+    await p.evaluate(() => { window.location.hash = 'sessions'; }); if (await shown(p, A('close-data'))) await p.click(A('close-data'));
+    await typeShots(p, '2026-12-20');
+    await tabs('a first session');
+    ok(!found.length, `at ${w} px`, [...new Set(found)].slice(0, 12));
+    await p.close();
+  };
+});
+
+(async () => {
+  const srv = spawn('python3', ['-m', 'http.server', String(PORT)], { cwd: ROOT, stdio: 'ignore' });
+  process.on('exit', () => srv.kill());
+  await until(() => new Promise((res) => http.get(BASE, (r) => { r.resume(); res(true); }).on('error', () => res(false))), 8000);
+  if (OUT) fs.mkdirSync(OUT, { recursive: true });
+  const b = await require('playwright').chromium.launch(), only = process.env.ONLY, queue = Object.keys(CHECKS).filter((n) => !only || n.includes(only));
+  // the long ones first, three at a time: enough to finish quickly without slowing each other into time-outs
+  queue.sort((x, y) => /every page/.test(y) - /every page/.test(x));
+  await Promise.all([1, 2, 3].map(async () => { for (let n; (n = queue.shift());) { const t0 = Date.now(); try { await CHECKS[n](b); } catch (e) { ok(false, `${n}: ${e.message.split('\n').slice(0, 3).join(' ')}`); } console.log(`  ${n} (${((Date.now() - t0) / 1000).toFixed(1)} s)`); } }));
+  await b.close();
+  console.log(`\n${good} passed, ${bad} failed`);
+  process.exit(bad ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

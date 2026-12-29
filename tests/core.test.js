@@ -506,9 +506,20 @@ const TIPS = require('../js/tips.js');
 }
 eq(TIPS.dad.focus.map((f) => f.id), ['straight', 'hands', 'turn', 'contact', 'short', 'fit', 'plan'], 'Dad focus areas: his biggest leaks first (the hybrid’s start line, then launch)');
 eq(TIPS.brother.focus.map((f) => f.id), ['clubs', 'strike', 'short', 'speed', 'games', 'plan'], 'M3 focus areas');
-// Tips are optional (M2 has none yet); a player who has them gets the full set.
-ok(TIPS.dad && TIPS.brother && !TIPS.matthew, 'tips for Dad and M3');
-for (const p of players.filter((x) => TIPS[x.id])) {
+// A player without a set of his own (M2, and anyone new) gets the one for anybody.
+ok(TIPS.dad && TIPS.brother && !TIPS.matthew, 'sets of their own for Dad and M3');
+eq(TIPS.anyone.focus.map((f) => f.id), ['contact', 'straight', 'hands', 'turn', 'short', 'speed', 'games', 'plan'], 'everybody else’s focus areas');
+{
+  // it's put together from theirs, so nothing in it may be about them; and every drill the club advice sends him to is there
+  const said = JSON.stringify(TIPS.anyone), hand = (k) => { const [f, d] = k.split(':'), x = TIPS.anyone.focus.find((q) => q.id === f); return x && x.drills[+d]; };
+  eq((said.match(/\b(Dad|M2|M3|Matthew|Lynx|Black Cat|Callaway|hybrid’s|your team|junior|kids?)\b/gi) || []), [], 'and it says nothing about them, or their clubs');
+  const lost = [];
+  ['Driver', '3w', '5hy', '7i', 'PW'].forEach((c) => [{ kind: 'contact' }, { kind: 'direction' }, { kind: 'start' }, { kind: 'curve' }, { kind: 'launch', status: 'low' }, { kind: 'launch', status: 'high' }, { kind: 'distance' }].forEach((f) => { if (!C.focusDrills(f, c).some(hand)) lost.push(c + ' ' + f.kind); }));
+  eq(lost, [], 'every club that needs work has a drill in it');
+  ok(/tipsFor\(\) \{ return TIPS\[playerId\] \|\| TIPS\.anyone; \}/.test(fs.readFileSync(path.join(root, 'js', 'app.js'), 'utf8')), 'the page falls back to it');
+  eq([TIPS.dad.focus.find((f) => f.id === 'plan').drills[1].art.frames.length, TIPS.brother.focus.find((f) => f.id === 'speed').drills[1].steps.join(' ').includes('Home, then After the range')], [4, false], 'and theirs are as they were');
+}
+for (const p of Object.keys(TIPS).map((id) => ({ id }))) {
   const t = TIPS[p.id];
   ok(t && t.intro && /coach/i.test(t.lesson || ''), `${p.id}: intro and a coach line`);
   ok(!/brother/i.test(JSON.stringify(t)), `${p.id}: tips don't say "brother" (names come from the data)`);
@@ -522,7 +533,7 @@ for (const p of players.filter((x) => TIPS[x.id])) {
 // ---------------------------------------------------------------------------
 section('Drill animations and coach videos');
 const DA = require('../js/drillart.js');
-for (const p of players.filter((x) => TIPS[x.id])) {
+for (const p of Object.keys(TIPS).map((id) => ({ id }))) {
   TIPS[p.id].focus.forEach((f) => f.drills.forEach((d, i) => {
     const w = `${p.id}/${f.id}:${i} ${d.name}`;
     eq(DA.validate(d.art), [], `${w}: animation is valid`);

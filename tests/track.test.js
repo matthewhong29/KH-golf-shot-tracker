@@ -99,7 +99,7 @@ const FAULTS = [['a good one', {}, 'face', []], ['a good one', {}, 'line', []],
 FAULTS.forEach(([what, o, view, want]) => { const { r } = swing(o, view); eq(r && r.fixes.map((f) => f.k), want, `${what}, ${view === 'face' ? 'face-on' : 'down the line'}`); });
 {
   const seen = new Set(), names = {};
-  ['dad', 'brother'].forEach((who) => { names[who] = new Set([].concat(...TIPS[who].focus.map((f) => f.drills.map((d) => d.name)))); });
+  ['dad', 'brother', 'anyone'].forEach((who) => { names[who] = new Set([].concat(...TIPS[who].focus.map((f) => f.drills.map((d) => d.name)))); });
   FAULTS.concat(FAULTS.map((f) => [f[0], Object.assign({ left: true }, f[1]), f[2]])).forEach(([, o, view]) => {
     const { r } = swing(o, view); if (!r) return;
     r.checks.forEach((c) => {
@@ -113,7 +113,7 @@ FAULTS.forEach(([what, o, view, want]) => { const { r } = swing(o, view); eq(r &
   Object.keys(K.WHY).forEach((k) => {
     const w = K.WHY[k];
     ok(w[0].length <= 24 && w[1].length <= 110 && w[2].length <= 130 && /[.]$/.test(w[1]) && /[.]$/.test(w[2]), `${k}: a title, why, and what to do, short enough to read`);
-    ['dad', 'brother'].forEach((who) => ok(w[3].some((d) => names[who].has(d)), `${k}: a drill ${who} has (${w[3].join(', ')})`));
+    ['dad', 'brother', 'anyone'].forEach((who) => ok(w[3].some((d) => names[who].has(d)), `${k}: a drill ${who} has (${w[3].join(', ')})`));
     ok(w[3].every((d) => names.dad.has(d) || names.brother.has(d)), `${k}: no drill that isn’t in tips.js`);
   });
   eq(K.speak(swing({ hipHit: -1, hipEnd: 5.5 }, 'face').r).replace(/^[\d.]+/, 'N'), 'N to 1. Hips hung back.', 'the tempo, then the one thing to work on');

@@ -129,10 +129,11 @@ eq(SH.advice(club(times(4, 0, 0))), null, 'four good ones are too few to call it
 eq(SH.why(club(times(5, -4, -11)), false), 'It starts 4 yds left and curves 11 yds more to the left.', 'why a club misses to one side');
 eq([SH.why(st, true), SH.why(cv, true), SH.why(ev, true)], ['That’s mostly the line it starts on.', 'That’s mostly how much it curves.', 'That’s where it starts and how much it curves, about equally.'], 'why a club misses all over');
 eq([SH.why(club(times(9, 5, 39)), true), SH.why(club(times(2, 5, 39)), false)], ['', ''], '...said only with enough shots');
-// the drill each gets: the first of C.focusDrills' that he has (Dad's and M3's; M2 has none)
+// the drill each gets: the first of C.focusDrills' that he has (Dad's, M3's, and everybody else's)
 const TIPS = require('../js/tips.js');
 const drill = (who, kind) => C.focusDrills({ kind }, '7i').map((k) => k.split(':')).map(([f, d]) => (TIPS[who].focus.find((x) => x.id === f) || { drills: [] }).drills[+d]).filter(Boolean).map((d) => d.name)[0];
 eq([drill('dad', 'start'), drill('dad', 'curve')], ['Gate drill for start line', 'Toe up to toe up'], 'Dad’s drills for the start line and the curve');
+eq([drill('anyone', 'start'), drill('anyone', 'curve')], ['Gate drill for start line', 'Toe up to toe up'], 'and anyone else’s');
 eq([drill('brother', 'start'), drill('brother', 'curve')], ['Gate drill for start line', 'Gate drill for start line'], 'M3’s: the gate, which has a step for a hook');
 
 section('shot shape: the face and the path');

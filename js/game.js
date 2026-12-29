@@ -610,7 +610,7 @@
     }
     if (!chart || !chart.clubs) return pools(sessions);
     var out = chartPools(chart), all = pools(sessions);
-    var since = pools((sessions || []).filter(function (s) { return s && String(s.date || '') >= chart.date; }));
+    var since = pools((sessions || []).filter(function (s) { return s && String(s.date || '') >= C.chartFrom(chart); }));
     Object.keys(all).forEach(function (c) { if (!out[c]) out[c] = all[c]; });
     Object.keys(since).forEach(function (c) { out[c] = since[c]; });
     return out;

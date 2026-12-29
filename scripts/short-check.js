@@ -140,7 +140,7 @@ const CHECKS = {
     const h = hub(), p = await phone(b, h, { player: 'matthew', key: false });
     await doTest(p, 'putt', PUTTS);
     ok(await text(p, '#toast') === 'Saved on this phone' && /^Saved on this phone only\. Save for every phone$/.test(await text(p, '#sgSync')) && !h.puts.length, 'with no key it’s kept on this phone, and says how to change that', [await text(p, '#toast'), await text(p, '#sgSync')]);
-    ok(await p.locator('#sg-putt ' + A('goto-tip')).count() === 0, 'M2 has no drills, so no button to one');
+    ok(/^Drill: /.test(await text(p, '#sg-putt ' + A('goto-tip'))), 'a player with no drills of his own (M2) gets one of the ones for any golfer', await text(p, '#sg-putt ' + A('goto-tip')));
     await p.reload();
     ok(await until(async () => await text(p, '#sg-putt details.more summary') === 'Every test (1)'), 'still there after a reload');
     await p.click('#sgSync ' + A('open-gh'));

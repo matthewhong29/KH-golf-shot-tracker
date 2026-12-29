@@ -93,13 +93,14 @@ ok(!/behavior: 'smooth'/.test(app) && (app.match(/behavior: REDUCED \? 'auto' : 
 // The tab is in the address (?player=dad#rounds) and the window's title; a session's details are
 // a history entry of their own, so Back closes them.
 {
-  ok(/function savedTab\(\) \{ const h = hashTab\(\); if \(h\) return h;/.test(app) && /want = q \+ '#' \+ tabHash\(ui\.tab\)/.test(app) && /function render\(\) \{\s*saveTab\(ui\.tab\);\s*setURL\(\);/.test(app),
+  ok(/function savedTab\(\) \{ const h = hashTab\(\); if \(h\) return h;/.test(app) && /want = q \+ '#' \+ tabHash\(ui\.tab\)/.test(app) && /function render\(\) \{\s*if \(mode === 'door'\) \{ renderDoor\(\); return; \}\s*saveTab\(ui\.tab\);\s*setURL\(\);/.test(app),
     'the page opens on the tab in its address and keeps the address in step');
   // the page's own functions, handed an address: a new visit opens on Home, and so does an old
   // bookmark's #stats, from when the site opened there; Stats' address is #numbers now
-  const at = (hash, kept) => new Function('window', 'sessionStorage', 'LS', (app.match(/  const TAB_KEY = [\s\S]*?\n {2}function saveTab/) || [''])[0].replace(/\n {2}function saveTab$/, '') + '\nreturn [savedTab(), tabHash(savedTab())];')({ location: { hash } }, { getItem: () => kept || null }, 'x');
+  const at = (hash, kept, acct) => new Function('window', 'sessionStorage', 'LS', 'acct', (app.match(/  const TAB_KEY = [\s\S]*?\n {2}function saveTab/) || [''])[0].replace(/\n {2}function saveTab$/, '') + '\nreturn [savedTab(), tabHash(savedTab())];')({ location: { hash } }, { getItem: () => kept || null }, 'x', acct || null);
   eq(['', '#stats', '#numbers', '#progress', '#sessions', '#tips', '#rounds', '#game', '#home', '#nonsense'].map((h) => at(h)[0]), ['home', 'home', 'stats', 'progress', 'sessions', 'tips', 'rounds', 'game', 'home', 'home'], 'which tab each address opens on');
   eq([at('', 'rounds')[0], at('', 'stats'), at('#game', 'rounds')[0]], ['rounds', ['stats', 'numbers'], 'game'], 'with no tab in the address, the one open before a reload');
+  eq([at('#account')[0], at('#account', null, {})[0]], ['home', 'account'], 'the Account page has an address only when the site has accounts');
   ok(/document\.title = \(PAGE_HEADS\[ui\.tab\] \? PAGE_HEADS\[ui\.tab\]\[0\] \+ ' · ' : ''\) \+ playerName\(\)/.test(app), 'the title names the tab: “Rounds · Dad · The H Golf”');
   ok(/'open-session'\(b\) \{[^\n]*pushSession\(b\.dataset\.id\)/.test(app) && /'close-session'\(\) \{ if \(pushedSession\(\) === ui\.sessionId\) \{ history\.back\(\); return; \}/.test(app) && /addEventListener\('popstate'/.test(app),
     'opening a session pushes a history entry, its back button and Back close it');
@@ -134,7 +135,7 @@ ok(!/behavior: 'smooth'/.test(app) && (app.match(/behavior: REDUCED \? 'auto' : 
   ok(/if \(document\.hidden \|\| navigator\.onLine === false \|\| Date\.now\(\) - lastFetch < Math\.max\(age, fetching \? 60000 : 0\)\) return;/.test(app),
     'never while hidden or offline, nor within 30 s of the last look, nor while one is loading (unless it’s been stuck a minute)');
   ok(/ghRequest\('GET', `contents\/\$\{dir\}\?ref=\$\{encodeURIComponent\(github\.branch\)\}/.test(app) && /if \(f && f\.sha === sha && bundleSha === sha\) \{ syncGoals\(\); syncRounds\(false\); return; \}/.test(app)
-    && /bundleSha = sha;\s*bundleStatus = 'fresh';/.test(app) && /saved = next; sha = put && put\.content \? put\.content\.sha : null;/.test(app),
+    && /bundleSha = sha;\s*bundleStatus = 'fresh';/.test(app) && /return \{ saved: next, sha: put && put\.content \? put\.content\.sha : null \};/.test(app),
     'with a key, the folder list’s sha says whether the file changed (a save keeps the sha it made), and the whole file is read only then');
   ok(/goalsOnly = changed && onlyGoalsDiffer\(d, bundle\)/.test(app) && /refreshWhenFree\(goalsOnly && data\.sessions\.length > 0\)/.test(app)
     && /if \(all\) refresh\(\); else \{ refreshGoals\(\); renderBanner\(\); \}/.test(app) && /if \(!goalsOnly\) refreshAll = true;/.test(app),
@@ -145,7 +146,7 @@ ok(!/behavior: 'smooth'/.test(app) && (app.match(/behavior: REDUCED \? 'auto' : 
 
 // The goals bar never invites a first goal before the file has said whether there are any: a
 // skeleton line while it loads, and a plain note when it couldn't load.
-ok(/if \(!bundle && bundleStatus === 'loading'\) \{\s*el\.innerHTML = `<div class="gb gb-loading" role="status">/.test(app) && /goals aren’t on this phone yet: they come with his shots\./.test(app),
+ok(/if \(!bundle && bundleStatus === 'loading'\) \{\s*el\.innerHTML = `<div class="gb gb-loading" role="status">/.test(app) && /\} aren’t on this phone yet: they come with the shots\./.test(app),
   'goals: a skeleton while the file loads, “not on this phone yet” when it couldn’t');
 
 // Past 1 MB GitHub's contents API leaves the file out (encoding "none"): it's fetched raw then,
@@ -240,7 +241,7 @@ ok(/if \(typeof j\.content !== 'string' \|\| !j\.content \|\| j\.encoding === 'n
 
 // Persistent storage (a Safari tab can lose a site's data after 7 days without a visit): asked for
 // when a key is saved, and at start when this phone holds goals, rounds or sessions saved nowhere else.
-ok(/localStorage\.setItem\(GH_TOKEN, token\); \} catch \(e\) \{ throw new Error\('storage'\); \}\s*keepStorage\(\);/.test(app) && /if \(unsavedHere\(\)\) keepStorage\(\);/.test(app) && /st\.persisted\(\)\.then\(\(yes\) => yes \|\| st\.persist\(\)\)/.test(app),
+ok(/localStorage\.setItem\(GH_TOKEN, token\); \} catch \(e\) \{ throw new Error\('storage'\); \}\s*keepStorage\(\);/.test(app) && /if \(mode === 'mine' \|\| unsavedHere\(\)\) keepStorage\(\);/.test(app) && /st\.persisted\(\)\.then\(\(yes\) => yes \|\| st\.persist\(\)\)/.test(app),
   'navigator.storage.persist() is asked for when a key is saved and when there are unsaved changes at start');
 
 // The service worker: stamp.js keeps its list (index.html and each stamped script) and version in

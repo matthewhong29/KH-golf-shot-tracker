@@ -222,6 +222,7 @@
     if (!me || !mine || mine.place === 1) return '';
     var a = aim(me, m, top.length ? top[0].go.score : null), went = !!mine.go && !mine.go.few;
     if (!a) return went ? '' : 'There’s no usual to go by for you yet, so your first go counts as 50.';
+    if (people.length < 2) return 'You usually have ' + a.usual + ' of ' + a.of + ' ' + didWord(a.kind) + '. More than that scores over 50.';
     var lead = a.need == null ? '' : 'About ' + a.need + ' of ' + a.of + ' ' + didWord(a.kind) + ' would take the lead';
     if (went) return lead ? lead + '.' : '';
     return 'You usually have ' + a.usual + ' of ' + a.of + ' ' + didWord(a.kind) + '.' + (lead ? ' About ' + a.need + ' would take the lead.' : '');
@@ -231,15 +232,17 @@
     var w = P.weeks[0];
     if (!w || w.monday !== monday(weekNo(m) - 1)) return '';
     var top = leaders(w.rows);
+    if (w.rows.length < 2) return 'You scored ' + top[0].go.score + ' last week.';
     return names(top) + (top.length > 1 ? ' shared last week with ' : ' won last week with ') + top[0].go.score + '.';
   }
   // "Weeks won in 2027: Dad 2, M3 1, M2 0", most first; '' before anybody has.
   function wonSays(people, P) {
+    if (people.length < 2) return '';   // on his own there's nobody to beat
     var list = people.filter(function (p) { return isNum(P.won[p.id]); }).map(function (p, i) { return { p: p, n: P.won[p.id], i: i }; }).sort(function (a, b) { return b.n - a.n || a.i - b.i; });
     return list.length && list[0].n ? 'Weeks won in ' + P.year + ': ' + list.map(function (x) { return x.p.name + ' ' + x.n; }).join(', ') + '.' : '';
   }
-  // A past week's scores: "M3 71, Dad 58".
-  function scores(rows) { return rows.filter(function (r) { return r.place; }).map(function (r) { return r.who.name + ' ' + r.go.score; }).join(', '); }
+  // A past week's scores: "M3 71, Dad 58"; just the number for someone on his own.
+  function scores(rows) { return rows.length === 1 && rows[0].place ? 'You scored ' + rows[0].go.score : rows.filter(function (r) { return r.place; }).map(function (r) { return r.who.name + ' ' + r.go.score; }).join(', '); }
   // For a text to the family.
   function text(rows, m, until) {
     var k = kindOf(m), had = rows.some(function (r) { return r.place; }), rest = rows.filter(function (r) { return !r.place; }).map(function (r) { return r.who.name; });

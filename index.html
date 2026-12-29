@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://i.ytimg.com; connect-src 'self' https://api.github.com; frame-src https://www.youtube-nocookie.com; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://i.ytimg.com; connect-src 'self' https://api.github.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com; frame-src https://www.youtube-nocookie.com; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <title>The H Golf · Shot Tracker</title>
-<meta name="description" content="The H Golf shot tracker for the family: range sessions club by club, progress, practice targets and drills, a stat book for rounds on the course, and a game on real courses played with your own shots.">
+<meta name="description" content="The H Golf shot tracker: range sessions club by club, progress, practice targets and drills, a stat book for rounds on the course, and a game on real courses played with your own shots.">
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#ffffff">
@@ -21,23 +21,25 @@
 <!-- The web font never holds up the first paint: it loads as a print sheet and app.js switches it on. -->
 <link id="fontCss" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&display=swap" rel="stylesheet" media="print">
 <!-- The page's own scripts: fetched together, and run in this order once the page is in. -->
-<script defer src="js/core.js?v=f4136e73"></script>
-<script defer src="js/tips.js?v=cebc9e18"></script>
+<script defer src="js/core.js?v=5dfeb650"></script>
+<script defer src="js/account.js?v=f1953924"></script>
+<script defer src="js/setup.js?v=e2ad12d9"></script>
+<script defer src="js/tips.js?v=8c992dc2"></script>
 <script defer src="js/plan.js?v=98d37335"></script>
-<script defer src="js/home.js?v=35b57ec3"></script>
+<script defer src="js/home.js?v=96c26061"></script>
 <script defer src="js/short.js?v=da233d9f"></script>
-<script defer src="js/week.js?v=b397fc22"></script>
+<script defer src="js/week.js?v=1afcf9c7"></script>
 <script defer src="js/drillart.js?v=3969f498"></script>
 <script defer src="js/review.js?v=c7bf5c85"></script>
 <script defer src="js/flight.js?v=66555169"></script>
-<script defer src="js/courses.js?v=cb137a06"></script>
-<script defer src="js/game.js?v=ba09ec11"></script>
+<script defer src="js/courses.js?v=686cbd38"></script>
+<script defer src="js/game.js?v=8b5f431f"></script>
 <script defer src="js/book.js?v=3ab53c03"></script>
 <script defer src="js/goals.js?v=86753b2c"></script>
 <script defer src="js/year.js?v=d0a469e9"></script>
 <script defer src="js/wind.js?v=417ae426"></script>
 <script defer src="js/shape.js?v=ef3898dd"></script>
-<script defer src="js/app.js?v=c07977d2"></script>
+<script defer src="js/app.js?v=db10fc32"></script>
 <!-- The big ones, which most visits don't use: a browser leaves these alone, and app.js loads each the first time
      it's wanted ("The big parts"). The second hash is of the whole file, so that a page opened before an update
      never runs a newer one. -->
@@ -122,6 +124,16 @@ header.top{position:relative;color:var(--ink);background:var(--surface);border-b
 .players button:focus-visible{outline:3px solid var(--g500);outline-offset:2px}
 @media (min-width:1024px){.who{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;min-height:30px}.who:empty{display:none}}
 .who-chip{font-size:16px;font-weight:600;color:var(--ink-2);background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:2px 12px;line-height:1.55}
+
+/* the way to the account, at the end of the brand's row: his initial, or Sign in */
+.ac-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;min-width:48px;border:0;border-radius:14px;background:transparent;color:var(--g700);font-size:1rem;font-weight:700;cursor:pointer;padding:4px 10px}
+.ac-btn[hidden]{display:none}
+.ac-btn.in{padding:2px;border-radius:50%}
+.ac-btn:focus-visible{outline:3px solid var(--g500);outline-offset:2px}
+.ac-av{flex:none;display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:50%;background:var(--g600);color:#fff;font-size:1.1rem;font-weight:750;line-height:1}
+.ac-btn[aria-current="page"] .ac-av{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--g600)}
+.ac-av.big{width:52px;height:52px;font-size:1.35rem}
+@media (max-width:1023px){.ac-btn.in .ac-bt{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
 
 /* ----- Layout and cards ----- */
 main{max-width:760px;margin:0 auto;padding:0 16px;position:relative}
@@ -549,7 +561,7 @@ details.more{margin-top:14px}
 details.more>summary{list-style:none;display:inline-flex;align-items:center;gap:8px;cursor:pointer;color:var(--g700);font-size:1.05rem;font-weight:700;min-height:48px;padding:4px 0}
 details.more>summary::-webkit-details-marker{display:none}
 details.more>summary::after{content:"";width:9px;height:9px;border-right:2.5px solid currentColor;border-bottom:2.5px solid currentColor;transform:rotate(45deg) translate(-2px,-2px);transition:transform .2s}
-@media (hover:hover){details.more>summary:hover{color:var(--g500)}}
+@media (hover:hover){details.more>summary:hover{color:var(--g600)}}
 details.more[open]>summary{margin-bottom:8px}
 details.more[open]>summary::after{transform:rotate(-135deg) translate(-2px,-2px)}
 
@@ -766,6 +778,7 @@ body.lv-open{overflow:hidden}
 .gm-sc .h.under .s{color:var(--g700)}
 .gm-sc-sum{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:12px;font-weight:700}
 .gm-courses{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:6px 0 12px}
+.gm-courses:empty{display:none}
 .gm-courses .chip{padding:8px 10px;line-height:1.2;text-align:center;border-radius:16px;min-height:56px}
 .gm-how{margin:12px 0 4px 1.1em;color:var(--ink-2)}
 .gm-how li{margin:7px 0;padding-left:2px}
@@ -965,7 +978,7 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 .tip{position:fixed;z-index:60;max-width:260px;background:rgba(16,24,40,.96);color:#fff;border-radius:13px;padding:10px 14px;font-size:16px;line-height:1.4;pointer-events:none;box-shadow:0 14px 34px rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.08)}
 .tip .tv{font-weight:700;font-size:17px}
 .tip .tl{color:#e2e8e4}
-.toast{position:fixed;left:50%;bottom:calc(104px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(16px);background:rgba(16,24,40,.96);color:#fff;padding:12px 20px;border-radius:15px;font-size:17px;font-weight:600;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;z-index:70;max-width:calc(100vw - 32px);box-shadow:0 16px 34px rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.08)}
+.toast{position:fixed;left:50%;bottom:calc(104px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(16px);background:rgba(16,24,40,.96);color:#fff;padding:12px 20px;border-radius:15px;font-size:17px;font-weight:600;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;z-index:70;width:max-content;max-width:min(560px,calc(100vw - 32px));box-shadow:0 16px 34px rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.08)}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 [hidden]{display:none!important}
 
@@ -1062,6 +1075,17 @@ nav.tabs.compact button:not([aria-current="page"]) .tl,nav.tabs.bare .tl{positio
 .hm-tile.on{background:var(--g600);border-color:var(--g600);color:#fff}
 .hm-tile.on .head-ico{background:rgba(255,255,255,.18);color:#fff}
 .hm-tile.on .hm-s{color:#fff}
+.hm-setup{margin-top:18px}
+@media (min-width:1024px){.hm-setup{margin-top:0}}
+.hm-setup .card-head{align-items:center}
+.hm-setup .card-title{flex:1 1 auto}
+.hm-steps{list-style:none;margin:10px 0 0;padding:0}
+.hm-step{display:flex;align-items:center;gap:14px;width:100%;min-height:64px;padding:10px 0;text-align:left;background:none;border:0;border-top:1px solid var(--line);color:var(--ink);cursor:pointer}
+.hm-step .set-text{flex:1 1 auto;min-width:0}
+.hm-tick{flex:none;display:grid;place-items:center;width:30px;height:30px;border:2px solid var(--line-2);border-radius:50%;color:#fff}
+.hm-tick .ico{width:18px;height:18px;stroke-width:3}
+.hm-step.done .hm-tick{background:var(--g600);border-color:var(--g600)}
+.hm-step.done .set-title{color:var(--muted)}
 .hm-last .card-head{align-items:center}
 .hm-ago{font-size:1.05rem;font-weight:600;color:var(--muted)}
 .nb{white-space:nowrap}
@@ -1605,6 +1629,7 @@ button.gb-track{cursor:pointer}
 .gm-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .gm-actions .btn{padding:8px 6px}
 .gm-setup .field>.chips[aria-labelledby]{display:grid;gap:8px}
+.gm-setup .chips[aria-labelledby="gmModeL"]>.chip:only-child{grid-column:1/-1}
 .gm-setup .chips[aria-labelledby="gmTeeL"]{grid-template-columns:repeat(auto-fit,minmax(144px,1fr))}
 .gm-setup .chips[aria-labelledby="gmHolesL"]{grid-template-columns:repeat(2,minmax(0,1fr))}
 .gm-setup .chips[aria-labelledby="gmModeL"]{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -1798,6 +1823,7 @@ body.sm-on{overflow:hidden}
 .ico.flip{transform:scaleX(-1)}
 /* ----- Rounds: everyone's yardages, and the wind ----- */
 .wy-tabs{margin:18px 0 14px}
+@media (max-width:359px){.pv.wy-tabs{grid-template-columns:minmax(0,5fr) minmax(0,6fr)}}
 .wy{display:grid;gap:14px;margin-top:14px}
 .wy>.card{margin:0;min-width:0}
 .wy-dir{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:10px}
@@ -2260,6 +2286,100 @@ body.fv-on .toast{bottom:auto;top:calc(76px + env(safe-area-inset-top))}
   .lt-chks strong{font-size:21px}
 }
 @media (max-width:359px){.fv-sheet .grid2{grid-template-columns:minmax(0,1fr)}.fv-top .seg button{padding:8px 9px}.fv-top .btn{min-width:0;padding:8px 10px}.fv-ctl,.fv-row{gap:6px}.fv-ctl button,.fv-row button{font-size:16px}.fv-tool{width:46px}}
+/* ----- Accounts: the sign-in page and the Account page ----- */
+.at-door nav.tabs,.at-door .players,.at-door .who,.at-door .page-head,.at-door #goalsBar,.at-door .view,.at-door #banner{display:none}
+.door-in{display:grid;gap:26px;max-width:460px;margin:22px auto 40px}
+.door-card{margin-bottom:0}
+.door-seg{display:flex;width:100%}
+.door-seg button{flex:1 1 0}
+.door-h{margin:20px 0 14px;font-size:1.6rem}
+.door-card>.door-h:first-child{margin-top:0}
+.ac-form{display:block;margin-top:14px}
+.ac-form .btn.block{margin-top:6px}
+.ac-form .hint{margin-top:6px}
+.ac-say{margin:0 0 14px}
+.ac-pass{position:relative}
+.ac-pass input{padding-right:84px}
+.ac-pass button{position:absolute;top:0;right:0;bottom:0;width:76px;border:0;border-radius:0 12px 12px 0;background:transparent;color:var(--g700);font-weight:700;font-size:1rem;cursor:pointer}
+.ac-pass button:focus-visible{outline:3px solid var(--g500);outline-offset:-4px}
+.ac-mail{align-items:flex-start;margin:4px 0 18px;color:var(--ink)}
+.ac-mail small{display:block;font-size:16px;font-weight:450;color:var(--muted)}
+.ac-alt{display:block;margin:10px auto 0}
+.ac-as{font-weight:700;margin:-4px 0 14px;overflow-wrap:anywhere}
+.door-lead{font-size:1.3rem;font-weight:750;letter-spacing:-.02em;margin:0 0 16px}
+.door-about ul{list-style:none;margin:0;padding:0;display:grid;gap:18px}
+.door-about li{display:flex;gap:14px;align-items:flex-start}
+.door-about strong{display:block}
+.door-about li span:not(.head-ico){color:var(--ink-2);font-size:17px}
+/* Your clubs: the ones he carries, by kind; a row each for how far it goes; their models and lofts */
+.bag-h{margin:18px 0 14px}
+.bag-h:focus{outline:none}
+.bag-hand{display:flex;width:100%;max-width:420px}
+.bag-hand button{flex:1 1 0;min-width:0;padding:8px 6px}
+.bag-kinds{display:grid;gap:10px}
+.bag-kinds .chips{gap:8px}
+.bag-kinds .chip{min-width:56px;padding:8px 12px}
+.bag-kinds .chip[data-hit]{border-style:dashed;border-color:var(--g600);color:var(--g700)}
+.bag-rows{list-style:none;margin:14px 0 0;padding:0}
+.bag-rows>li{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:64px;border-top:1px solid var(--line);padding:5px 0}
+.bag-n{display:flex;align-items:center;gap:12px;min-width:0;margin:0;font-size:1.05rem;font-weight:650;color:var(--ink)}
+.bag-in{flex:none;display:inline-flex;align-items:center;gap:8px;color:var(--muted)}
+.bag-in input{width:92px;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}
+.bag-in input::placeholder{color:var(--muted);font-weight:500;opacity:1}
+.bag-in input::-webkit-outer-spin-button,.bag-in input::-webkit-inner-spin-button{appearance:none;-webkit-appearance:none;margin:0}
+.bag-in input[type=number]{appearance:textfield;-moz-appearance:textfield}
+.bag-got{flex:none;text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.bag-got small{display:block;font-size:16px;font-weight:450;color:var(--muted)}
+.bag-spec{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:14px}
+.bag-spec>li{border-top:1px solid var(--line);padding-top:12px}
+.bag-spec .bag-two{display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:0 12px;margin-top:8px}
+.bag-spec .field{margin-bottom:0}
+.bag-end{margin-bottom:24px}
+.ac-notes .note+.note,#fold-ac-data .note+.note{margin-top:10px}
+@media (max-width:359px){.bag-rows>li,.bag-n{gap:8px}.bag-in input{width:66px;padding-left:6px;padding-right:6px}}
+
+/* ----- The courses he plays: a star for each, and the rest of the list ----- */
+.crs-more{display:block}
+.crs{margin-bottom:16px}
+.crs .field{margin:6px 0 4px}
+.crs-area{margin:16px 0 4px;font-size:16px;font-weight:700;color:var(--muted)}
+.crs-list{list-style:none;margin:0;padding:0}
+.crs-list>li{display:flex;align-items:stretch;border-top:1px solid var(--line)}
+.crs-row{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:12px;min-height:60px;padding:8px 0;text-align:left;background:none;border:0;color:var(--ink);cursor:pointer}
+.crs-row[aria-current=true] .crs-n{color:var(--g700)}
+.crs-n{flex:1 1 auto;min-width:0;font-size:1.05rem;font-weight:700;letter-spacing:-.01em;line-height:1.3}
+.crs-n small{display:block;margin-top:1px;font-size:16px;font-weight:450;letter-spacing:0;color:var(--muted)}
+.crs-star{flex:none;display:grid;place-items:center;width:48px;min-height:48px;padding:0;background:none;border:0;color:var(--muted);cursor:pointer}
+.crs-star .ico{width:26px;height:26px;stroke-width:1.8}
+.crs-star[aria-pressed=true],.crs-row[aria-pressed=true] .crs-star{color:var(--g600)}
+.crs-star[aria-pressed=true] .ico,.crs-row[aria-pressed=true] .crs-star .ico{fill:currentColor}
+@media (min-width:900px){.bag-rows,.bag-spec{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 32px}.bag-spec{gap:14px 32px}}
+.yard-row.still{cursor:default}
+.ac-title{margin-top:20px}
+.ac-who{min-width:0}
+.ac-mailto{color:var(--muted);font-size:17px;overflow-wrap:anywhere}
+.ac-name{margin-top:18px}
+#acMe .ac-mail{margin-bottom:0}
+.ac-end{margin-top:22px}
+#view-account>.door-card{max-width:520px}
+@media (min-width:1024px){
+  .ac-btn{position:static;display:flex;justify-content:flex-start;width:100%;min-height:54px;margin-top:18px;padding:6px 10px;border:1px solid var(--line);border-radius:14px;color:var(--ink);font-size:1.02rem}
+  .ac-btn.in{padding:5px 10px;border-radius:14px}
+  .ac-btn .ico{color:var(--g700)}
+  .ac-btn .ac-bt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ac-btn .ac-av{width:38px;height:38px}
+  .ac-btn:hover{background:var(--soft)}
+  .ac-title{display:none}
+  body.at-door{display:block}
+  .at-door .side{position:static;height:auto;display:block;box-shadow:none;border-bottom:1px solid var(--line)}
+  .at-door header.top{padding:16px 0}
+  .at-door .top-inner{display:flex;max-width:1080px;margin:0 auto;padding:0 40px}
+  .at-door main{max-width:1080px;margin:0 auto;padding:44px 40px}
+  .door-in{grid-template-columns:minmax(0,1fr) 440px;gap:64px;max-width:none;align-items:center;margin:0 auto}
+  .door-about{order:-1}
+  .door-lead{font-size:2.3rem;font-weight:800;letter-spacing:-.035em;line-height:1.12;margin-bottom:28px}
+  .door-about ul{gap:22px}
+}
 </style>
 </head>
 <body>
@@ -2275,6 +2395,7 @@ body.fv-on .toast{bottom:auto;top:calc(76px + env(safe-area-inset-top))}
       </svg>
       <h1 class="brand-text"><span class="brand-name">The H Golf</span> <span class="brand-sub">Shot Tracker</span></h1>
     </div>
+    <button type="button" class="ac-btn" id="acBtn" data-action="tab" data-tab="account" hidden></button>
     <div class="players" id="players" role="group" aria-label="Whose shots"></div>
     <p class="who" id="who"></p>
   </div>
@@ -2310,6 +2431,8 @@ body.fv-on .toast{bottom:auto;top:calc(76px + env(safe-area-inset-top))}
   <section class="view" id="view-rounds" data-view="rounds" aria-label="Rounds: your stat book on the course" hidden></section>
   <section class="view" id="view-game" data-view="game" aria-label="Game: play a real course with your own shots" hidden></section>
   <section class="view" id="view-sessions" data-view="sessions" aria-label="Sessions" hidden></section>
+  <section class="view" id="view-account" data-view="account" aria-label="Your account" hidden></section>
+  <section class="door" id="view-door" aria-label="Sign in" hidden></section>
 </main>
 
 

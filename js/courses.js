@@ -11,6 +11,9 @@
 // node every course's files are loaded at once. `surveyed`: its heights and every one of its
 // trees come from the USGS's laser survey of that year.
 //
+// `area`: the part of the country it's in, by the name people there use (the list of courses to pick from
+// is in these, and its search finds them).
+//
 // And courses with a scorecard and no map (cards), for the stat book only. card(id) finds a
 // course of either kind. `by`: whose scorecard it is, when nobody has checked it against the
 // one at the course yet, so the page says so.
@@ -24,6 +27,7 @@
     id: 'harding-park',
     name: 'TPC Harding Park',
     place: 'San Francisco, California',
+    area: 'San Francisco',
     blurb: 'A public course on Lake Merced, lined with tall cypress trees. It has hosted the PGA Championship.',
     water: 'Lake Merced',
     tees: [
@@ -77,6 +81,7 @@
     id: 'edgewood-tahoe',
     name: 'Edgewood Tahoe',
     place: 'Stateline, Nevada',
+    area: 'Lake Tahoe',
     blurb: 'On the shore of Lake Tahoe, among tall pines, with water on many holes. It hosts the American Century Championship. At 6,250 ft the ball carries about 7% farther than at sea level.',
     water: 'Lake Tahoe, the ponds and Edgewood Creek',
     altitudeFt: 6250,
@@ -132,7 +137,7 @@
   function scorecard(o) {
     var sum = function (xs) { return xs.reduce(function (t, v) { return t + v; }, 0); };
     var c = {
-      id: o.id, name: o.name, place: o.place, by: o.by,
+      id: o.id, name: o.name, place: o.place, area: o.area, by: o.by,
       tees: o.tees.map(function (t) { return { id: t[0].toLowerCase(), name: t[0], yds: sum(t[1]) }; }),
       holes: o.par.map(function (p, i) {
         var yds = {}, h = { n: i + 1, par: p, hcp: o.hcp[i], yds: yds };
@@ -156,7 +161,7 @@
   // Offcourse has the same handicap row, and the same Blue and White but for the 16th (360 and
   // 368); its Red is longer (5,699), so Red and Gold are the least sure.
   var SHARP = scorecard({
-    id: 'sharp-park', name: 'Sharp Park', place: 'Pacifica, California', by: 'GolfPass', surveyed: 2023,
+    id: 'sharp-park', name: 'Sharp Park', place: 'Pacifica, California', area: 'Peninsula', by: 'GolfPass', surveyed: 2023,
     blurb: 'A public course by Alister MacKenzie from 1932, beside the Pacific: cypress trees, the Laguna Salada marsh, and four holes up in the hills across the highway.',
     water: 'the Laguna Salada marsh',
     par: [4, 4, 4, 5, 3, 4, 4, 3, 5, 4, 4, 3, 5, 4, 3, 4, 4, 5],
@@ -195,7 +200,7 @@
   });
   // Greenskeeper.org has the same card, every number.
   var LINCOLN = scorecard({
-    id: 'lincoln-park', name: 'Lincoln Park', place: 'San Francisco, California', by: 'GolfPass', surveyed: 2023,
+    id: 'lincoln-park', name: 'Lincoln Park', place: 'San Francisco, California', area: 'San Francisco', by: 'GolfPass', surveyed: 2023,
     blurb: 'A short, hilly public course by the Legion of Honor, with small steep greens and the Golden Gate Bridge in view from the 17th.',
     par: [4, 4, 3, 4, 4, 4, 4, 3, 4, 4, 4, 3, 5, 4, 4, 3, 3, 4],
     hcp: [3, 11, 15, 7, 1, 17, 9, 13, 5, 18, 14, 6, 8, 12, 16, 4, 10, 2],
@@ -231,7 +236,7 @@
   });
   // BlueGolf has the same handicap row, and 18Birdies the Black tees at the same 6,069 yds.
   var POPLAR = scorecard({
-    id: 'poplar-creek', name: 'Poplar Creek', place: 'San Mateo, California', by: 'GolfPass', surveyed: 2023,
+    id: 'poplar-creek', name: 'Poplar Creek', place: 'San Mateo, California', area: 'Peninsula', by: 'GolfPass', surveyed: 2023,
     blurb: 'A flat public course by the Bay, with big greens, and creeks and ponds on about half its holes.',
     water: 'the creeks and ponds',
     par: [5, 4, 3, 4, 3, 4, 3, 4, 5, 4, 4, 3, 4, 5, 3, 5, 3, 4],
@@ -270,7 +275,7 @@
   });
   // BlueGolf has the same Blue tees, hole by hole.
   var CRYSTAL = scorecard({
-    id: 'crystal-springs', name: 'Crystal Springs', place: 'Burlingame, California', by: 'GolfPass', surveyed: 2023,
+    id: 'crystal-springs', name: 'Crystal Springs', place: 'Burlingame, California', area: 'Peninsula', by: 'GolfPass', surveyed: 2023,
     blurb: 'A public course on the hillside above Crystal Springs Reservoir, laid out by Herbert Fowler in 1924, with fairways that slope sideways and a big drop on the 6th.',
     water: 'the pond on the 15th',
     par: [4, 4, 3, 5, 4, 4, 5, 3, 4, 4, 3, 4, 3, 4, 4, 5, 4, 5],

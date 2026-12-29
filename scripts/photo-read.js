@@ -108,7 +108,7 @@ async function read(photos, player, date, out) {
 function marked(file, player, date, old, shots) {
   const steps = PLAN.onDay(file.range_plans, date), had = old ? C.sessionShots(old) : [], fresh = C.newRows(had, shots), all = C.inTimeOrder(had.concat(fresh));
   if (!steps.length || !fresh.length) return null;
-  const m = PLAN.marks(steps, all), drill = (k) => { const [id, i] = String(k).split(':'), f = ((TIPS[player] || {}).focus || []).find((x) => x.id === id); return f && f.drills[+i] ? f.drills[+i].name : ''; };
+  const m = PLAN.marks(steps, all), drill = (k) => { const [id, i] = String(k).split(':'), f = ((TIPS[player] || TIPS.anyone).focus || []).find((x) => x.id === id); return f && f.drills[+i] ? f.drills[+i].name : ''; };
   const lines = [`The range plan he hit that day${m.fits ? '' : ' DOESN’T FIT these shots well, so none are marked: look at its steps against the times'}${m.clock ? ` (the range’s clock looks ${m.clock > 0 ? m.clock + ' min ahead' : -m.clock + ' min behind'})` : ''}:`];
   steps.forEach((s, j) => {
     const mine = all.filter((x, i) => m.at[i] === j), odd = Array.from(new Set(mine.map((x) => x.club))).filter((c) => s.kind !== 'target' && s.kind !== 'warm' && c !== s.club);

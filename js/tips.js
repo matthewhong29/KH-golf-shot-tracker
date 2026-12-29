@@ -13,7 +13,7 @@
   else root.GolfTips = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  return {
+  var T = {
     dad: {
       intro: 'Pick one focus for each practice session and stick with it. Stay with it until that club’s Goals show “On target” two sessions running, then move to the next. Every drill plays its steps as a moving picture, and most have a coach’s video to watch.',
       focus: [
@@ -260,4 +260,79 @@
       lesson: 'Ask your team coach, or book a lesson with a PGA coach, to check your grip, setup and clubs in person. A quick look from a coach goes a long way.'
     }
   };
+
+  // Everybody else's: the same drills, with reasons that hold for any golfer. The page uses it for a player
+  // who has no set of his own here. `from` takes drills from a player's set, in the order given; `like` one
+  // of them with some of it changed (what's said about Matthew's family, mostly).
+  function from(who, id, which) { var f = T[who].focus.filter(function (x) { return x.id === id; })[0]; return which.map(function (i) { return f.drills[i]; }); }
+  function like(d, more) { var o = {}; [d, more].forEach(function (x) { Object.keys(x).forEach(function (k) { o[k] = x[k]; }); }); return o; }
+  function steps(d, change) { return like(d, { steps: d.steps.map(function (s, i) { return i in change ? change[i] : s; }) }); }
+  var straight = from('dad', 'straight', [0, 1, 2]), speed = from('brother', 'speed', [0, 1, 2]), plan = from('dad', 'plan', [0, 1, 2]), test = plan[1];
+  T.anyone = {
+    intro: 'Pick one focus for each practice session and stick with it. Stay with it until that club’s Goals show “On target” two sessions running, then move to the next. Every drill plays its steps as a moving picture, and most have a coach’s video to watch.',
+    focus: [
+      {
+        id: 'contact',
+        title: 'Solid contact first',
+        why: 'Thin, topped and fat shots cost the most distance. Hitting the ball first, then brushing the ground just after it, fixes most of them.',
+        callout: 'mishits',
+        drills: from('dad', 'contact', [0, 1, 2, 3])
+      },
+      {
+        id: 'straight',
+        title: 'Straighter shots',
+        why: 'The ball starts close to where the clubface points as you hit it, so alignment comes first, then a square face, then starting each ball on your line.',
+        callout: 'miss',
+        drills: [straight[0], straight[1], steps(straight[2], { 2: 'Hit 10 with your full routine and start them through the gate. If they start to one side of it, check your aim and your grip first.' })]
+      },
+      {
+        id: 'hands',
+        title: 'Hands ahead at impact',
+        why: 'When the line below shows your irons launching high, it usually means the hands are behind the ball at impact, adding loft. With your hands slightly ahead of the ball, it flies lower and farther.',
+        callout: 'launch',
+        drills: from('dad', 'hands', [0, 1])
+      },
+      {
+        id: 'turn',
+        title: 'Turn your body, not just your arms',
+        why: 'Turning your chest back and through gives more power for less effort, and makes contact easier to repeat.',
+        drills: from('dad', 'turn', [0, 1, 2])
+      },
+      {
+        id: 'short',
+        title: 'Short game',
+        why: 'About half the shots in a round happen on or around the green, and the range screen doesn’t see any of them. It’s where a little practice saves shots fastest.',
+        drills: from('brother', 'short', [0, 1, 2])
+      },
+      {
+        id: 'speed',
+        title: 'Speed and distance',
+        why: 'Swinging faster is a skill you can train, and knowing how far each club goes helps you pick the right one. After a range session, Your yardages on the Practice tab shows each club’s typical carry.',
+        callout: 'carry',
+        drills: [
+          steps(speed[0], { 3: 'Then 5 swings from the other side.' }),
+          steps(speed[1], { 1: 'Take photos of the All shots list and add them: Home, then After the range.' }),
+          steps(speed[2], { 2: 'Mark the short swings when you add the photos, so they don’t count as mis-hits.' })
+        ]
+      },
+      {
+        id: 'games',
+        title: 'Games to play with friends',
+        why: 'Practice is more fun when somebody wins. These games sharpen the shots that matter most.',
+        drills: from('brother', 'games', [0, 1, 2])
+      },
+      {
+        id: 'plan',
+        title: 'One-bucket practice plan',
+        why: 'A small bucket with a plan beats a big bucket of unplanned swings. Work on one focus each time, and finish with a few “test” shots for the tracker.',
+        drills: [
+          plan[0],
+          like(steps(test, { 2: 'Add the photos here: Home, then After the range. Mark the balls that were drills or half swings, so they’re kept out of your full-swing numbers.' }), { art: like(test.art, { frames: test.art.frames.slice(0, 3) }) }),
+          plan[2]
+        ]
+      }
+    ],
+    lesson: T.dad.lesson
+  };
+  return T;
 });

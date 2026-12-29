@@ -221,7 +221,7 @@ section('photos on the page');
   ok(part.length > 5000 && !/fetch\(|XMLHttpRequest|ghRequest|sendBeacon/.test(part), 'reading photos sends nothing anywhere');
   ok(/<input type="file" id="picFile" accept="image\/\*" multiple hidden>/.test(html), 'photos are picked with the phone’s own picker, several at once');
   ok(/function picPick\(date\) \{\s*part\('photo'\)/.test(app) && /try \{ await part\('photo'\); \} catch \(e\) \{[\s\S]{0,200}none: true/.test(part), 'the reader starts to come as he goes to pick his photos, they wait for it, and he’s told if it doesn’t');
-  const sync = (app.match(/async function syncSessions\(loud\) \{[\s\S]*?\n {2}\}/) || [''])[0];
-  ok(/if \(!ghReady\(\) \|\| ghBusy\) return;/.test(sync) && /C\.putSessions\(obj, sent\)/.test(sync) && /attempt < 3/.test(sync) && /409/.test(sync), 'a session goes up on its own turn, from the file’s latest copy, and tries again when another phone got in first');
+  const fn = (name) => (app.match(new RegExp(`async function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n {2}\\}`)) || [''])[0], sync = fn('syncSessions'), save = fn('saveFile');
+  ok(/if \(!canSave\(\) \|\| ghBusy\) return;/.test(sync) && /await saveFile\(info, \(obj\) => \{\s*let next = sent\.length \? C\.putSessions\(obj, sent\)/.test(sync) && /attempt < 3/.test(save) && /await fileGet\(p\)/.test(save) && /409/.test(save), 'a session goes up on its own turn, from the file’s latest copy, and tries again when another phone got in first');
   ok(/if \(!box\.puts\.length && !box\.dels\.length\) \{ if \(mine\) syncSessions\(false\); return; \}/.test(app) && /if \(ghBusy && pendingGoals\(\)\)/.test(app), 'rounds hand on to sessions, and the goals card only says it’s saving when goals are');
 }

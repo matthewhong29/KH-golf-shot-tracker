@@ -100,11 +100,15 @@ const g = (o) => W.says({ kind: 'line', made: 52, of: 88, usual: 44, score: 90, 
 eq([g({}), g({ kind: 'number' }), g({ kind: 'solid' }), g({ kind: 'putt', made: 24, of: 35, usual: 20 }), g({ kind: 'chip', made: 9, of: 20, usual: 7 }), g({ usual: null }), g({ few: true, of: 12 }), g({ few: true, of: 1 }), W.says(null)],
   ['52 of 88 on line, usually 44', '52 of 88 on the number, usually 44', '52 of 88 solid, usually 44', '24 of 35 putts made, usually 20', '9 of 20 chips within 5 ft, usually 7', '52 of 88 on line. No usual to go by yet, so it counts as 50', 'Only 12 shots to go by: it takes 20', 'Only 1 shot to go by: it takes 20', 'Not yet'], 'under each name');
 const aimSays = (list, id, m = M) => W.aimSays(list, W.table(list, m), m, id);
-eq([aimSays(fam, 'c'), aimSays([fam[1]], 'b')], ['', 'You usually have 20 of 40 on line.'], 'nothing for the one who leads; his usual when nobody’s been');
+eq([aimSays(fam, 'c'), aimSays([fam[1], who('a', 'Dad', null)], 'b')], ['', 'You usually have 20 of 40 on line.'], 'nothing for the one who leads; his usual when nobody’s been');
 ok(/^You usually have 20 of 40 on line\. About \d\d would take the lead\.$/.test(aimSays(fam, 'b')) && /^About \d\d of 40 on line would take the lead\.$/.test(aimSays(fam, 'a')), 'and what it would take, before he’s been and after', [aimSays(fam, 'b'), aimSays(fam, 'a')]);
 eq([aimSays([him([])], 'x'), aimSays(fam, 'nobody')], ['There’s no usual to go by for you yet, so your first go counts as 50.', ''], 'with nothing to go by; for nobody we know');
 eq([W.lastSays(W.past(fam, wk2), wk2), W.lastSays(P, '2027-01-18'), W.lastSays(W.past(fam, wk3), wk3)], [`M3 won last week with ${W.best(fam[2], M).score}.`, `Dad and M3 shared last week with ${W.best(later[0], wk3).score}.`, ''], 'last week, won, shared or missed');
 eq([W.wonSays(later, P), W.wonSays(fam, W.past(fam, M))], ['Weeks won in 2027: M3 2, Dad 1, M2 0.', ''], 'the weeks won, most first; nothing before anybody has');
+// someone on a page of his own: no lead to take, nobody to beat, and no name on his own score
+const solo = W.past([fam[2]], wk2), own = W.best(fam[2], M).score;
+eq([aimSays([fam[1]], 'b'), aimSays([fam[2]], 'c'), aimSays([him([])], 'x')], ['You usually have 20 of 40 on line. More than that scores over 50.', '', 'There’s no usual to go by for you yet, so your first go counts as 50.'], 'on his own: his usual is what to beat, until he’s been');
+eq([W.lastSays(solo, wk2), W.wonSays([fam[2]], solo), solo.weeks.map((x) => W.scores(x.rows))], [`You scored ${own} last week.`, '', [`You scored ${own}`]], 'and his last week, and the ones before, without his name');
 const line = 'This week’s golf challenge: Keep it on line (how many of your solid shots finish within 10 yds of the line, compared with your usual). ';
 eq([W.text(W.table(fam, M), M, 'Until Sunday, Jan 3'), W.text(W.table([fam[1]], M), M, 'Until Sunday, Jan 3'), W.text(W.table([fam[0], fam[1], { ...fam[1], id: 'c', name: 'M3' }], M), M, 'Until Sunday, Jan 3')],
   [`${line}M3 ${W.best(fam[2], M).score}, Dad 50. M2 hasn’t been yet. Until Sunday, Jan 3.`, `${line}Nobody’s been yet. Until Sunday, Jan 3.`, `${line}Dad 50. M2 and M3 haven’t been yet. Until Sunday, Jan 3.`], 'for a text to the family');

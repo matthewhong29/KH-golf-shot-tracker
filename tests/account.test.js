@@ -53,6 +53,8 @@ async function run() {
   const me = await a.acc.create({ name: ' Uncle  Ray ', email: ' Ray@Example.com ', password: 'fairway-1', weekly: true });
   eq([me.name, me.email, me.sure, me.weekly, me.family, me.out, /^\w{20,}$/.test(me.uid)], ['Uncle Ray', 'ray@example.com', false, true, null, false, true], 'a new account: the name tidied, the email not confirmed yet');
   eq([a.kept.due, 'password' in a.kept, JSON.stringify(a.kept).includes('fairway-1')], [false, false, false], 'the person’s record went up, and the password is nowhere on the phone');
+  const rec = await g.person(me.uid);
+  eq([rec.name, rec.email, rec.sure, rec.weekly, rec.family, /^20\d\d-/.test(rec.made)], ['Uncle Ray', 'ray@example.com', false, true, null, true], 'whoever runs the site can see who it is, the email and that they want emails');
   eq((await g.inbox()).map((m) => [m.to, m.type]), [['ray@example.com', 'VERIFY_EMAIL']], 'and an email went out to confirm the address');
   eq(await a.acc.getFile(), { text: null, sha: null }, 'there’s no data yet');
   const one = await a.acc.putFile('{"player":{"name":"Uncle Ray"}}', null);
@@ -101,8 +103,9 @@ async function run() {
   eq([await odd((b) => b, save), await odd((b) => b, who)], ['it worked', 'it worked'], 'his own saves go through');
   eq([await odd(field('extra', { stringValue: 'x' }), save), await odd(field('text', { stringValue: 'x'.repeat(A.PIECE + 1) }), save), await odd(field('text', { integerValue: '5' }), save), await odd(field('stamp'), save), await odd(name((n) => n.replace(/\d+$/, '40')), save), await odd(name((n) => n.replace(/\d+$/, '1x')), save), await odd(name((n) => n.replace('/file/', '/other/')), save)],
     Array(7).fill('PERMISSION_DENIED'), 'something extra, a piece too long, one that isn’t words or has no stamp, a 41st piece, or another place is refused');
-  eq([await odd(field('name', { stringValue: '' }), who), await odd(field('name', { stringValue: 'x'.repeat(41) }), who), await odd(field('weekly', { stringValue: 'yes' }), who), await odd(field('admin', { booleanValue: true }), who), await odd(field('family', { stringValue: 'x'.repeat(21) }), who), await odd(name((n) => n.replace(/people\/.*/, 'people/somebody')), who), await odd(name((n) => n.replace(/people\/.*/, 'settings/all')), who)],
-    Array(7).fill('PERMISSION_DENIED'), 'and so is a person’s record with no name, a long one, more in it than there should be, or somebody else’s');
+  eq([await odd(field('name', { stringValue: '' }), who), await odd(field('name', { stringValue: 'x'.repeat(41) }), who), await odd(field('weekly', { stringValue: 'yes' }), who), await odd(field('admin', { booleanValue: true }), who), await odd(field('family', { stringValue: 'x'.repeat(21) }), who), await odd(name((n) => n.replace(/people\/.*/, 'people/somebody')), who), await odd(name((n) => n.replace(/people\/.*/, 'settings/all')), who),
+    await odd(field('email', { stringValue: 'ray@example.com' }), who), await odd(field('sure', { booleanValue: true }), who), await odd(field('email'), who)],
+    Array(10).fill('PERMISSION_DENIED'), 'and so is a person’s record with no name, a long one, more in it than there should be, somebody else’s, another’s email, or one that says it’s confirmed when it isn’t');
 
   section('Accounts: changes to the person');
   await a.acc.change({ name: 'Ray', weekly: false, family: 'dad' });
@@ -170,7 +173,7 @@ async function run() {
   section('Accounts: the emails, and the password');
   eq(await a.acc.confirmed(), false, 'the address isn’t confirmed until the link’s been tapped');
   await g.tap((await g.inbox()).find((m) => m.to === 'ray@example.com' && m.type === 'VERIFY_EMAIL'));
-  eq([await a.acc.confirmed(), a.acc.me().sure], [true, true], 'then it is');
+  eq([await a.acc.confirmed(), a.acc.me().sure, (await g.person(me.uid)).sure], [true, true, true], 'then it is, and the record says so');
   await a.acc.confirm();
   eq((await g.inbox()).filter((m) => m.to === 'ray@example.com' && m.type === 'VERIFY_EMAIL').length, REAL ? 1 : 2, 'and it can be sent again');
   const n = (await g.inbox()).length;

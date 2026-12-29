@@ -11,10 +11,10 @@
  * read and write their own and nobody else's. While CONFIG is null the site has no accounts, and works the
  * way it did before them.
  *
- * In the database, people/{uid} is the person (name, whether they want the weekly email, whose page of the
- * family's is theirs), and people/{uid}/file/0, 1, … is their data: the same JSON as a player's data file in
- * data/, cut into pieces, because one record holds at most 1 MB. A save names the version it was made from
- * (as a save to GitHub does), so two phones can't write over each other.
+ * In the database, people/{uid} is the person (name, email and whether it's been confirmed, whether they want
+ * emails, whose page of the family's is theirs), and people/{uid}/file/0, 1, … is their data: the same JSON as
+ * a player's data file in data/, cut into pieces, because one record holds at most 1 MB. A save names the
+ * version it was made from (as a save to GitHub does), so two phones can't write over each other.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -212,13 +212,20 @@
         return out;
       });
     }
-    function write(writes) { return withPass(function (id) { return post(STORE + docs + ':commit', { writes: writes }, id); }); }
+    // writes: what to write, made once the pass is in hand
+    function write(writes) { return withPass(function (id) { return post(STORE + docs + ':commit', { writes: writes() }, id); }); }
 
     // ----- The person -----
     function savePerson() {
-      var s = kept();
-      return write([{ update: { name: personAt(s.uid), fields: fields({ v: 1, name: s.name, weekly: !!s.weekly, family: s.family || null, made: s.made || new Date(clock()).toISOString() }) } }])
-        .then(function () { if (kept() && kept().uid === s.uid && kept().name === s.name && !!kept().weekly === !!s.weekly && (kept().family || null) === (s.family || null)) put({ due: false }); });
+      var s;
+      // (the email, and whether it's confirmed, have to be what the pass says: firestore.rules)
+      return write(function () {
+        s = kept();
+        return [{ update: { name: personAt(s.uid), fields: fields({ v: 1, name: s.name, email: s.email, sure: !!s.sure, weekly: !!s.weekly, family: s.family || null, made: s.made || new Date(clock()).toISOString() }) } }];
+      }).then(function () {
+        var now = kept();
+        if (now && now.uid === s.uid && now.name === s.name && !!now.weekly === !!s.weekly && (now.family || null) === (s.family || null)) put({ due: false });
+      });
     }
     // The person as the database has them, unless this phone has a change of its own still to send.
     function tookPerson(doc) {
@@ -227,7 +234,8 @@
       if (s.due || !doc) return savePerson().catch(nothing);
       var p = plain(doc);
       put({ name: p.name || s.name, weekly: !!p.weekly, family: p.family || null, made: p.made || s.made });
-      return Promise.resolve();
+      // (the email's been confirmed since)
+      return p.email !== s.email || !!p.sure !== !!s.sure ? savePerson().catch(nothing) : Promise.resolve();
     }
 
     var acc = {
@@ -268,7 +276,13 @@
       },
       // The email with a link that confirms the address is theirs, and whether they've tapped it yet.
       confirm: function () { return withPass(function (id) { return auth('sendOobCode', { requestType: 'VERIFY_EMAIL', idToken: id }); }).then(nothing); },
-      confirmed: function () { pass = null; return getPass().then(function () { return !!kept().sure; }); },
+      confirmed: function () {
+        pass = null;
+        return getPass().then(function () {
+          var uid = kept().uid;
+          return kept().sure ? read([personAt(uid)]).then(function (d) { return tookPerson(d[personAt(uid)]); }).catch(nothing) : null;
+        }).then(function () { return !!(kept() && kept().sure); });
+      },
       // d: any of { name, weekly, family }. It shows at once, and goes up again later if it can't now.
       change: function (d) {
         var more = { due: true };
@@ -295,7 +309,7 @@
           return read([pieceAt(s.uid, 0)], ['n']).then(function (d) {
             var head = plain(d[pieceAt(s.uid, 0)]), gone = [];
             for (var i = 0; i < (head.n || 0); i++) gone.push({ delete: pieceAt(s.uid, i) });
-            return write(gone.concat([{ delete: personAt(s.uid) }]));
+            return write(function () { return gone.concat([{ delete: personAt(s.uid) }]); });
           }).then(function () { return auth('delete', { idToken: pass.id }); }).then(function () { acc.signOut(); });
         });
       },
@@ -338,7 +352,7 @@
         writes = list.map(function (t, k) { return { update: { name: pieceAt(s.uid, k), fields: fields(k ? { stamp: stamp, text: t } : { n: list.length, stamp: stamp, text: t }) } }; });
         writes[0].currentDocument = sha ? { updateTime: sha.split('/')[0] } : { exists: false };
         for (i = list.length; i < was; i++) writes.push({ delete: pieceAt(s.uid, i) });
-        return write(writes).then(function (r) {
+        return write(function () { return writes; }).then(function (r) {
           if (kept() && kept().uid === s.uid) put({ n: list.length });
           return r.writeResults[0].updateTime + '/' + list.length;
         });

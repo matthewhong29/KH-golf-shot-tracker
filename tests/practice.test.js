@@ -113,7 +113,7 @@ section('Practice: the feet-together drill shows the ball and the club (item 16)
 section('Practice: range-scene flag labels never run together (item 17)');
 {
   const DA = require('../js/drillart.js'), TIPS = require('../js/tips.js'), clash = [];
-  ['dad', 'brother'].forEach((p) => TIPS[p].focus.forEach((f) => f.drills.forEach((d) => {
+  ['dad', 'brother', 'anyone'].forEach((p) => TIPS[p].focus.forEach((f) => f.drills.forEach((d) => {
     if (!d.art || d.art.scene !== 'range') return;
     d.art.frames.forEach((fr, i) => {
       const L = [...DA.render(d.art, i, {}).matchAll(/<text class="da-t" x="([\d.]+)" y="188" text-anchor="middle">([^<]+)</g)]
@@ -127,7 +127,7 @@ section('Practice: range-scene flag labels never run together (item 17)');
 section('Practice: every drill frame shows its own step (item 18)');
 {
   const DA = require('../js/drillart.js'), TIPS = require('../js/tips.js'), same = [];
-  ['dad', 'brother'].forEach((p) => TIPS[p].focus.forEach((f) => f.drills.forEach((d) => {
+  ['dad', 'brother', 'anyone'].forEach((p) => TIPS[p].focus.forEach((f) => f.drills.forEach((d) => {
     if (!d.art) return;
     const r = d.art.frames.map((x, i) => DA.render(d.art, i, {}));
     r.forEach((a, i) => r.forEach((b, j) => { if (j > i && a === b) same.push(`${p} ${d.name}: frames ${i + 1} and ${j + 1}`); }));
@@ -157,7 +157,7 @@ section('Practice: drill text stays at 16 px or more in a small picture (item 24
 {
   const DA = require('../js/drillart.js'), TIPS = require('../js/tips.js'), u = 240 / 117, small = [], out = [];
   const BASE = { 'da-t': 18, 'da-bt': 17, 'da-n': 17, 'da-lt': 24, 'da-lt on': 24, 'da-big': 40 };
-  ['dad', 'brother'].forEach((p) => TIPS[p].focus.forEach((f) => f.drills.forEach((d) => d.art && d.art.frames.forEach((fr, i) => {
+  ['dad', 'brother', 'anyone'].forEach((p) => TIPS[p].focus.forEach((f) => f.drills.forEach((d) => d.art && d.art.frames.forEach((fr, i) => {
     const svg = DA.render(d.art, i, { u });
     for (const m of svg.matchAll(/<text class="([^"]+)"[^>]*?(?: style="font-size:([\d.]+)px")?>/g)) {
       const px = (m[2] ? +m[2] : BASE[m[1]]) / u;

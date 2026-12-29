@@ -232,7 +232,9 @@
   // session. { date, source, clubs: { "7i": { carry_yds, total_yds, ball_speed_mph,
   // club_speed_mph } } }, each number a value or a [low, high] range. What isn't one is left
   // out, and a chart needs its date and a club with a carry. The game plays it (see
-  // GolfGame.playPools) until range sessions from its date on have the club.
+  // GolfGame.playPools) until range sessions from its date on have the club. One he typed in
+  // himself (typed: true; js/setup.js) gives way to any range session with the club, whenever it
+  // was, and a carry in it can be a guess (guess: true).
   var CHART_KEYS = ['carry_yds', 'total_yds', 'ball_speed_mph', 'club_speed_mph'];
   function chartNum(v) {
     if (isNum(v) && v > 0) return v;
@@ -248,10 +250,15 @@
       if (!x || typeof x !== 'object' || !/^(Driver|[2-9]w|[1-7]hy|[1-9]i|PW|GW|AW|SW|LW)$/.test(c)) return;
       var out = {};
       CHART_KEYS.forEach(function (k) { var v = chartNum(x[k]); if (v) out[k] = v; });
+      if (x.guess === true) out.guess = true;
       if (out.carry_yds) clubs[c] = out;
     });
-    return Object.keys(clubs).length ? { date: raw.date, source: typeof raw.source === 'string' ? raw.source : '', clubs: clubs } : null;
+    var chart = { date: raw.date, source: typeof raw.source === 'string' ? raw.source : '', clubs: clubs };
+    if (raw.typed === true) chart.typed = true;
+    return Object.keys(clubs).length ? chart : null;
   }
+  // The day from which a range session's numbers take over from the chart's: '' for any day.
+  function chartFrom(chart) { return chart.typed ? '' : chart.date; }
   function hasSummary(s) { return !!(s && s.summary && typeof s.summary === 'object' && Object.keys(s.summary).length); }
   function isSummaryOnly(s) { return !sessionShots(s).length && hasSummary(s); }
   function compareSessions(a, b) {
@@ -1015,6 +1022,23 @@
     out.clubs = clubs;
     out.sessions = list;
     return out;
+  }
+  // The data file with whole parts of it as they were set on a phone (parts: { my_courses: […] }; null takes
+  // one out) and without the sessions deleted there (gone: their ids): a new object, or null when it's like
+  // that already. A new part goes in before the sessions.
+  function putParts(file, parts, gone) {
+    var out = {}, changed = false, set = parts || {}, list = Array.isArray(file && file.sessions) ? file.sessions : [];
+    function put(k) { if (set[k] != null || k === 'baseline_session_id') out[k] = set[k]; }
+    Object.keys(set).forEach(function (k) { if (JSON.stringify(set[k] == null ? null : set[k]) !== JSON.stringify(file[k] == null ? null : file[k])) changed = true; });
+    Object.keys(file).forEach(function (k) {
+      if (k === 'sessions') Object.keys(set).forEach(function (n) { if (!(n in file)) put(n); });
+      if (k in set) put(k); else out[k] = file[k];
+    });
+    if ((gone || []).length && list.some(function (s) { return gone.indexOf(s.id) >= 0; })) {
+      out.sessions = list.filter(function (s) { return gone.indexOf(s.id) < 0; });
+      changed = true;
+    }
+    return changed ? out : null;
   }
   // Sessions that already hold most of these rows, under any date: the same photos added before.
   // Times are left out, and so is one number either way. -> [{ s, same }], the closest first.
@@ -2346,7 +2370,7 @@
     fmtAvg: fmtAvg, fmtSigned: fmtSigned, fmtDate: fmtDate, shortDevice: shortDevice, plural: plural,
     summarize: summarize, median: median,
     normClub: normClub, clubRank: clubRank, sortClubs: sortClubs, clubName: clubName, launchFloor: launchFloor, misKind: misKind, rateChange: rateChange, rateShots: rateShots, prevSession: prevSession,
-    sessionShots: sessionShots, hasSummary: hasSummary, isSummaryOnly: isSummaryOnly, compareSessions: compareSessions, recentSessions: recentSessions, RECENT_SHOTS: RECENT_SHOTS, yardageChart: yardageChart, chartMid: chartMid,
+    sessionShots: sessionShots, hasSummary: hasSummary, isSummaryOnly: isSummaryOnly, compareSessions: compareSessions, recentSessions: recentSessions, RECENT_SHOTS: RECENT_SHOTS, yardageChart: yardageChart, chartFrom: chartFrom, chartMid: chartMid,
     asList: asList, clubData: clubData, entryHasData: entryHasData, metricStat: metricStat, mishits: mishits,
     sessionMishits: sessionMishits, outliers: outliers, sessionOutliers: sessionOutliers, OUTLIER: OUTLIER,
     practiceSwings: practiceSwings, fullSwings: fullSwings, SWING_LENGTHS: SWING_LENGTHS, WEDGES: WEDGES, wedgeMatrix: wedgeMatrix, swingFor: swingFor, COMBINE: COMBINE, combinePoints: combinePoints, combineScore: combineScore, combines: combines, combinePlan: combinePlan, combineText: combineText, combineChange: combineChange, combineShared: combineShared, TEMP: TEMP, tempEffect: tempEffect, tempText: tempText, tempGap: tempGap, bestRun: bestRun, runText: runText, RUN_MIN: RUN_MIN, weekStreak: weekStreak, dateApprox: dateApprox, sessionPractice: sessionPractice, practiceText: practiceText, WARMUP: WARMUP,
@@ -2354,7 +2378,7 @@
     needsWork: needsWork, NEEDS_WORK: NEEDS_WORK, clubGoals: clubGoals, focusDrills: focusDrills, GOALS: GOALS, LAUNCH_WINDOWS: LAUNCH_WINDOWS,
     mergeGoals: mergeGoals, applyGoals: applyGoals, setupLink: setupLink, setupKeyFrom: setupKeyFrom, qrPath: qrPath, SETUP_KEY: SETUP_KEY,
     sameShot: sameShot, nextShotId: nextShotId, applyEdits: applyEdits, sessionDiff: sessionDiff, emptyEdit: emptyEdit, reconcileLocal: reconcileLocal, mergeLocalSessions: mergeLocalSessions,
-    clockTime: clockTime, sameRow: sameRow, newRows: newRows, inTimeOrder: inTimeOrder, fileTrouble: fileTrouble, putSessions: putSessions, twinSessions: twinSessions,
+    clockTime: clockTime, sameRow: sameRow, newRows: newRows, inTimeOrder: inTimeOrder, fileTrouble: fileTrouble, putSessions: putSessions, putParts: putParts, twinSessions: twinSessions,
     bestStrikes: bestStrikes, strikeReference: strikeReference, pureSpeed: pureSpeed, slowSpeed: slowSpeed, pinFor: pinFor, pinBasis: pinBasis, bestShots: bestShots, checkShot: checkShot,
     launchWindow: launchWindow, launchFocus: launchFocus, clubLoft: clubLoft, clubSpec: clubSpec, clubKind: clubKind, LAUNCH_PER_LOFT: LAUNCH_PER_LOFT,
     sessionCallout: sessionCallout, resolvePlayer: resolvePlayer, fmtHeight: fmtHeight, youtubeSearchUrl: youtubeSearchUrl,

@@ -61,13 +61,16 @@
   // ----- Something to try -----
   // What's on the site that he hasn't used yet, one a day in turn, so it's never the same nudge twice
   // running. used: { id: true }; at: { month: 1 to 12, year }, for the ones with a season.
+  // fresh: what it says to someone with no range sessions yet.
   var TRIES = [
     { id: 'putt', icon: 'flag', title: 'Take the putting test', text: '35 putts from 3 to 9 ft, on a mat or a green, and it says which golfers putt like you.' },
     { id: 'tracker', icon: 'body', title: 'Track your swing live', text: 'Stand the phone up. It times your swing and watches your head, hips and back.' },
     { id: 'wind', icon: 'wind', title: 'See what the wind does', text: 'How far each of your clubs goes into a wind, or with one behind you.' },
-    { id: 'game', icon: 'flag', title: 'Play a real course', text: 'Harding Park, Sharp Park or four more, with your own shots from the range.' },
+    { id: 'game', icon: 'flag', title: 'Play a real course', text: 'Harding Park, Sharp Park or four more, with your own shots from the range.', fresh: 'Harding Park, Sharp Park or four more, with clubs that go as far as yours.' },
+    { id: 'clubs', icon: 'club', title: 'Fill in your clubs', text: 'What’s in your bag, and its lofts: they set the launch to aim for.' },
     { id: 'video', icon: 'play', title: 'Step through a swing video', text: 'Frame by frame, with your tempo and lines you can draw on it.' },
     { id: 'combine', icon: 'target', title: 'Score a range trip', text: 'The combine: 3 balls at each of your targets, scored out of 100.' },
+    { id: 'courses', icon: 'flag', title: 'Pick the courses you play', text: 'They come first in Rounds and the Game, with the rest a tap away.' },
     { id: 'chip', icon: 'target', title: 'Take the chipping test', text: '20 chips from 5 to 20 yds: how many stop within 5 ft?' },
     { id: 'year', icon: 'trend', title: 'Your year in one picture', text: 'Your best numbers of the year, ready to text.', season: true }
   ];

@@ -18,8 +18,9 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == uid;
     }
     function person(d) {
-      return d.keys().hasOnly(['v', 'name', 'weekly', 'family', 'made'])
+      return d.keys().hasOnly(['v', 'name', 'email', 'sure', 'weekly', 'family', 'made'])
         && d.name is string && d.name.size() > 0 && d.name.size() <= 40
+        && d.email == request.auth.token.email && d.sure == request.auth.token.email_verified
         && d.weekly is bool
         && (d.get('family', null) == null || (d.family is string && d.family.size() <= 20))
         && d.made is string && d.made.size() <= 40;

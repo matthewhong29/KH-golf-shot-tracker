@@ -7,6 +7,8 @@ const answer = (j, status) => new Response(JSON.stringify(j, null, 2), { status:
 const no = (code, message, status) => answer({ error: Object.assign({ code, message }, status ? { status } : { errors: [{ message, domain: 'global', reason: 'invalid' }] }) }, code);
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 
+const val = (f) => (f ? Object.values(f)[0] : undefined);
+
 function cloud(o) {
   const clock = (o && o.now) || (() => Date.now()), users = new Map(), docs = new Map(), passes = new Map(), mail = [], asked = [];
   let count = 0, tick = 0;
@@ -17,6 +19,7 @@ function cloud(o) {
     unset: false,      // Email/Password isn't switched on in the console
     byEmail: (email) => [...users.values()].find((u) => u.email === String(email).toLowerCase()) || null,
     inbox: async () => mail,
+    person: async (uid) => { const d = [...docs.entries()].find(([n]) => n.endsWith('/people/' + uid)); return d ? Object.fromEntries(Object.entries(d[1].fields).map(([k, f]) => [k, val(f)])) : null; },
     records: async () => [...docs.keys()].map((n) => n.split('/documents/')[1]).sort(),
     // Tapping the link in an email: it confirms the address, or sets a new password.
     tap(m, password) {
@@ -31,7 +34,8 @@ function cloud(o) {
     passes.set(refresh, { uid: u.uid, at: ++tick });
     return { idToken: id, refreshToken: refresh, expiresIn: '3600' };
   };
-  const whose = (id) => { try { const c = JSON.parse(Buffer.from(String(id).split('.')[1], 'base64url').toString()); return c.exp * 1000 > clock() && users.has(c.user_id) ? users.get(c.user_id) : null; } catch (e) { return null; } };
+  const claimOf = (id) => { try { return JSON.parse(Buffer.from(String(id).split('.')[1], 'base64url').toString()); } catch (e) { return {}; } };
+  const whose = (id) => { const c = claimOf(id); return c.exp * 1000 > clock() && users.has(c.user_id) ? users.get(c.user_id) : null; };
   const auth = {
     signUp(b) {
       if (!/^\S+@\S+\.\S+$/.test(b.email || '')) return no(400, 'INVALID_EMAIL');
@@ -78,26 +82,26 @@ function cloud(o) {
   }
   // firestore.rules, again in JavaScript: who may read, and what may be written.
   const at = (name) => { const m = /^projects\/[\w-]+\/databases\/\(default\)\/documents\/people\/([^/]+)(?:\/file\/([^/]+))?$/.exec(name); return m ? { uid: m[1], piece: m[2] } : null; };
-  const val = (f) => (f ? Object.values(f)[0] : undefined), kind = (f) => (f ? Object.keys(f)[0] : '');
+  const kind = (f) => (f ? Object.keys(f)[0] : '');
   const only = (f, keys) => Object.keys(f).every((k) => keys.indexOf(k) >= 0), text = (f, most, least) => kind(f) === 'stringValue' && val(f).length <= most && val(f).length >= (least || 0);
-  function allowed(u, name, f) {
-    const a = at(name);
+  function allowed(id, name, f) {
+    const a = at(name), u = whose(id);
     if (!u || !a || a.uid !== u.uid) return false;
     if (!f) return true;
-    if (a.piece == null) return only(f, ['v', 'name', 'weekly', 'family', 'made']) && text(f.name, 40, 1) && kind(f.weekly) === 'booleanValue' && (!f.family || kind(f.family) === 'nullValue' || text(f.family, 20)) && text(f.made, 40);
+    if (a.piece == null) return only(f, ['v', 'name', 'email', 'sure', 'weekly', 'family', 'made']) && val(f.email) === u.email && val(f.sure) === claimOf(id).email_verified && text(f.name, 40, 1) && kind(f.weekly) === 'booleanValue' && (!f.family || kind(f.family) === 'nullValue' || text(f.family, 20)) && text(f.made, 40);
     return /^([0-9]|[1-3][0-9])$/.test(a.piece) && only(f, ['n', 'stamp', 'text']) && text(f.stamp, 40) && text(f.text, 250000);
   }
   const stamp = () => new Date(1798000000000 + ++tick * 1000).toISOString().replace('Z', '123Z');
-  function batchGet(u, b) {
-    if (!b.documents.every((n) => allowed(u, n))) return answer([{ error: { code: 403, message: 'Missing or insufficient permissions.', status: 'PERMISSION_DENIED' } }], 403);
+  function batchGet(id, b) {
+    if (!b.documents.every((n) => allowed(id, n))) return answer([{ error: { code: 403, message: 'Missing or insufficient permissions.', status: 'PERMISSION_DENIED' } }], 403);
     const mask = b.mask && b.mask.fieldPaths;
     return answer(b.documents.map((n) => {
       const d = docs.get(n);
       return d ? { found: { name: n, fields: mask ? Object.fromEntries(Object.entries(d.fields).filter(([k]) => mask.indexOf(k) >= 0)) : d.fields, createTime: d.made, updateTime: d.at }, readTime: stamp() } : { missing: n, readTime: stamp() };
     }));
   }
-  function commit(u, b) {
-    if (!b.writes.every((w) => allowed(u, w.delete || w.update.name, w.update && w.update.fields))) return no(403, 'Missing or insufficient permissions.', 'PERMISSION_DENIED');
+  function commit(id, b) {
+    if (!b.writes.every((w) => allowed(id, w.delete || w.update.name, w.update && w.update.fields))) return no(403, 'Missing or insufficient permissions.', 'PERMISSION_DENIED');
     for (const w of b.writes) {
       const c = w.currentDocument, d = docs.get(w.delete || w.update.name);
       if (c && c.exists === false && d) return no(409, `Document already exists: ${w.update.name}`, 'ALREADY_EXISTS');
@@ -114,9 +118,9 @@ function cloud(o) {
     if (me.down) throw new TypeError('Failed to fetch');
     if (u.hostname === 'firestore.googleapis.com') {
       if (me.full) return no(429, 'Quota exceeded.', 'RESOURCE_EXHAUSTED');
-      const who = whose(String((q.headers || {}).Authorization || (q.headers || {}).authorization || '').replace('Bearer ', ''));
-      if (!who && /Bearer/.test(String((q.headers || {}).Authorization || (q.headers || {}).authorization))) return no(401, 'Missing or invalid authentication.', 'UNAUTHENTICATED');
-      return what === 'batchGet' ? batchGet(who, JSON.parse(q.body)) : what === 'commit' ? commit(who, JSON.parse(q.body)) : no(404, 'Not found', 'NOT_FOUND');
+      const said = String((q.headers || {}).Authorization || (q.headers || {}).authorization || ''), id = said.replace('Bearer ', '');
+      if (said && !whose(id)) return no(401, 'Missing or invalid authentication.', 'UNAUTHENTICATED');
+      return what === 'batchGet' ? batchGet(id, JSON.parse(q.body)) : what === 'commit' ? commit(id, JSON.parse(q.body)) : no(404, 'Not found', 'NOT_FOUND');
     }
     if (!u.searchParams.get('key')) return no(403, 'The request is missing a valid API key.', 'PERMISSION_DENIED');
     if (u.searchParams.get('key') === 'wrong') return no(400, 'API key not valid. Please pass a valid API key.');
@@ -138,6 +142,10 @@ function emulators() {
     async fetch(url, q) { me.asked.push(new URL(url).pathname.split(':')[1] || new URL(url).pathname.split('/').pop()); if (me.down) throw new TypeError('Failed to fetch'); return fetch(to(url), q); },
     async inbox() { return (await codes()).filter((x) => old.indexOf(x.oobCode) < 0).map((x) => ({ to: x.email, type: x.requestType, link: x.oobLink })); },
     async tap(m, password) { await (await fetch(m.link + (password ? '&newPassword=' + encodeURIComponent(password) : ''))).text(); },
+    async person(uid) {
+      const r = await fetch('http://127.0.0.1:8085/v1/projects/demo-golf/databases/(default)/documents/people/' + uid, { headers: { Authorization: 'Bearer owner' } });
+      return r.ok ? Object.fromEntries(Object.entries((await r.json()).fields).map(([k, f]) => [k, val(f)])) : null;
+    },
     async records() {
       const at = 'http://127.0.0.1:8085/v1/projects/demo-golf/databases/(default)/documents', owner = { headers: { Authorization: 'Bearer owner' } }, out = [];
       for (const p of (await (await fetch(at + '/people?showMissing=true', owner)).json()).documents || []) {
