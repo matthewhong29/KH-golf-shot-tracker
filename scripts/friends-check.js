@@ -3,8 +3,9 @@
 // pretend Firebase (tests/cloud.js) and a pretend GitHub (hub.js): the link, from somebody with no account to his name in the game;
 // anybody picked on one phone, taking turns with their own clubs and shots; a game with everybody on their own phone, from the start to who won;
 // two sharing a phone while somebody else plays from home; no signal; somebody stopping, the game ended, somebody taken out; shots
-// hit on somebody else's phone sent home; the database without its new rules; and every page of it at three sizes, against
-// ui-check.js's rules. Needs Playwright (preinstalled in Claude's cloud sessions).
+// hit on somebody else's phone sent home; a real round with one phone keeping everybody's cards, each sent to its player's own page;
+// the database without its new rules; and every page of it at three sizes, against ui-check.js's rules. Needs Playwright (preinstalled
+// in Claude's cloud sessions).
 // Usage: node scripts/friends-check.js [dir for screenshots]
 //        (PORT=8874 to choose the port, ONLY=part of a check's name for just those)
 'use strict';
@@ -13,7 +14,7 @@ const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
-const ACC = require('../js/account.js'), GROUP = require('../js/group.js'), GM = require('../js/game.js'), C = require('../js/core.js');
+const ACC = require('../js/account.js'), GROUP = require('../js/group.js'), GM = require('../js/game.js'), C = require('../js/core.js'), BK = require('../js/book.js'), COURSES = require('../js/courses.js');
 const { cloud } = require('../tests/cloud.js'), { audit } = require('./ui-check.js'), { hub, until, firebase, person, stranger, together, CONFIG } = require('./hub.js');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`, OUT = process.argv[2] || '', LS = 'golfTracker.v3';
@@ -98,6 +99,27 @@ async function swing(p) {
   for (let k = 1; k <= 6; k++) { await p.mouse.move(x, y + 100 - 130 * k / 6); await p.waitForTimeout(41); }
   await p.mouse.up();
 }
+// A real round on the Rounds tab, with these players' cards on this phone too (their ids), up to its first hole.
+async function round(p, who, { course = 'sharp-park', holes = 'front' } = {}) {
+  await tab(p, 'rounds');
+  if (await shown(p, A('bk-fam-back'))) await p.click(A('bk-fam-back'));
+  if (!(await shown(p, '.bk-setup'))) await p.click(A('bk-new'));
+  for (const id of who) await p.click(`.bk-setup ${A('bk-pick', { v: id })}`);
+  await p.click(A('bk-set', { k: 'course', v: course })); await p.click(A('bk-set', { k: 'holes', v: holes }));
+  await p.click(A('bk-start'));
+  await p.waitForSelector('.bk-page');
+}
+// Everybody's scores and putts from the hole at `from` (0 is the first): { [id]: [[score, putts], …] }.
+async function marks(p, want, from = 0) {
+  for (let i = 0; i < Math.max(...Object.values(want).map((l) => l.length)); i++) {
+    await p.click(A('bk-hole', { i: from + i }));
+    for (const id of Object.keys(want)) if (want[id][i]) { await p.click(A('bk-said', { id, v: want[id][i][0] })); await p.click(A('bk-sput', { id, v: want[id][i][1] })); }
+  }
+}
+const M9 = [[4, 2], [4, 1], [3, 1], [5, 2], [3, 2], [6, 2], [5, 2], [4, 2], [5, 2]], R9 = [[5, 2], [5, 2], [6, 2], [7, 3], [4, 2], [6, 2], [5, 1], [5, 3], [6, 2]], sum = (l, k = 0) => l.reduce((t, x) => t + x[k], 0);
+// What's in his account, or a family member's data file, now: his rounds.
+const saved = async (x) => (JSON.parse((await x.acc.getFile()).text).stat_book_rounds || []);
+const scores = (r) => r.cards.filter((c) => BK.holeParts(c).done).map((c) => [BK.scoreOf(c), c.putts]);
 const recs = async (g, what) => (await g.records()).filter((n) => what.test(n));
 const rec = (g, end) => { const d = [...g.docs.entries()].find(([n]) => n.endsWith(end)); return d ? Object.fromEntries(Object.entries(d[1].fields).map(([k, f]) => [k, Object.values(f)[0]])) : null; };
 
@@ -439,6 +461,178 @@ const CHECKS = {
     await m.close(); await r.close();
   },
 
+  async 'a real round, everybody’s cards on one phone'(b) {
+    const g = cloud(), h = hub(), { people: [matt, ray] } = await together(g, h, [[MATT], [RAY, rayFile(h)]]), rid = 'u-' + ray.uid, cards = () => recs(g, new RegExp(`people/${ray.uid}/shots/`)), was = JSON.stringify(h.files);
+    const m = await phone(b, g, h, matt, { key: true });
+    await tab(m, 'rounds'); await m.click(A('bk-new'));
+    ok(await until(async () => (await all(m, '.bk-setup ' + A('bk-pick'))).join() === 'Dad,M2,M3,Uncle Ray'), 'whoever’s joined him is there to pick, after the family', await all(m, '.bk-setup ' + A('bk-pick')));
+    ok(/Tap anyone else whose card you’re keeping/.test(await text(m, '.bk-setup')) && await shown(m, '.bk-setup ' + A('fr-add')), 'with a way to ask somebody else', await text(m, '.bk-setup'));
+    await m.click('.bk-setup ' + A('fr-add'));
+    ok(await shown(m, '.bk-setup .fr-url') && /keep their card on the course|Text them this|link/.test(await text(m, '.bk-setup .fr-link')), 'his link, right there', await text(m, '.bk-setup .fr-link'));
+    await picture(m, 'cards-link');
+    await m.click('.bk-setup ' + A('fr-add'));
+    await round(m, ['dad', rid]);
+    ok((await all(m, '.bk-tabs button')).join() === 'All,Dad,M2,Uncle Ray', 'a page each, and everyone’s', await all(m, '.bk-tabs button'));
+    await marks(m, { dad: R9, matthew: M9, [rid]: R9 });
+    // his own page of a hole: his clubs, and nothing to type about him
+    await m.click(A('bk-hole', { i: 0 })); await m.click('.bk-tabs ' + A('bk-as', { v: rid }));
+    const clubs = Object.keys(rayFile(h).clubs).sort().join();
+    ok(/Tap the club Uncle Ray hit/.test(await text(m, '.bk-page')) && !(await shown(m, '#bkNote')) && (await all(m, A('bk-tclub'))).sort().join() === clubs, 'his page of the hole has his clubs, and no notes', [clubs, await all(m, A('bk-tclub'))]);
+    await m.click(A('bk-tzone', { v: 'left' })); await m.click(A('bk-tclub', { v: '8i' }));
+    await picture(m, 'cards-his-hole');
+    await m.click('.bk-tabs ' + A('bk-as', { v: '' }));
+    await picture(m, 'cards-everyone');
+    await m.click(A('bk-card'));
+    ok(/Dad’s and M2’s cards go up for every phone when you finish the round\.Uncle Ray’s card goes to Uncle Ray’s own page when you finish the round\./.test((await text(m, '#bkSync')).replace(/\. /g, '.')), 'the card says where each one goes', await text(m, '#bkSync'));
+    ok(!(await cards()).length && !h.puts.length && !/mate/.test(Object.keys(JSON.parse(was)).join()), 'and nothing’s gone anywhere yet');
+    await m.click(A('bk-fam-back'));
+    await m.click('.bk-banner ' + A('bk-finish'));
+    ok(await until(async () => h.puts.length === 2 && (await cards()).length === 1), 'finished: two saved in the data files, one sent to Uncle Ray', [h.puts, await g.records()]);
+    ok(h.puts.map((x) => x.file.replace(/data\/|_golf_data\.json/g, '')).sort().join() === 'dad,matthew' && !Object.values(h.files).some((x) => x.text.includes('Uncle Ray') || x.text.includes(ray.uid)) && !JSON.stringify(h.puts).includes('Ray'), 'and nothing about him in the public files', h.puts);
+    ok(await until(async () => /Saved to GitHub\. Uncle Ray’s card is on Uncle Ray’s own page, ready to add/.test(await text(m, '#toast'))), 'it says where they went', await text(m, '#toast'));
+    ok(await until(async () => /✓ Dad’s and M2’s cards are saved for every phone\..*✓ Uncle Ray’s card has been sent to Uncle Ray’s own page\..*Send it again/.test(await text(m, '#bkSync'))), 'and so does the card', await text(m, '#bkSync'));
+    await picture(m, 'cards-finished');
+    const sent = rec(g, (await cards())[0]);
+    ok(sent.by === matt.uid && sent.from === 'Matt' && GROUP.kindOf(sent.text) === 'round' && !/note|email|@/.test(sent.text), 'the card, and nothing else', sent);
+    // Uncle Ray's own phone
+    const r = await phone(b, g, h, ray);
+    ok(await until(() => shown(r, '#view-home .dc')), 'it’s on his Home', await page(r));
+    const say = await text(r, '#view-home .dc');
+    ok(/Matt kept your card/.test(say) && /Sharp Park/.test(say) && /9 holes/.test(say) && say.includes(`${sum(R9, 1)} putts`) && (await text(r, '#view-home .dc .bk-row-v')) === String(sum(R9)), 'who from, where, and what he scored', say);
+    ok(!/Dad|M2|M3|Matthew|GitHub/.test(await page(r)), 'with nothing of the family’s on his page');
+    await r.click('#view-home .dc .more > summary');
+    ok(await shown(r, '#view-home .dc table') && (await all(r, '#view-home .dc .bk-s')).slice(0, 3).join() === '5,5,6', 'the card, hole by hole', await all(r, '#view-home .dc .bk-s'));
+    await picture(r, 'cards-home');
+    await tab(r, 'rounds');
+    ok(await shown(r, '#view-rounds .dc') && !(await saved(ray)).length, 'and on Rounds, with nothing added till he says so');
+    await picture(r, 'cards-rounds');
+    await r.click('#view-rounds ' + A('dc-add'));
+    ok((await text(r, '.bk-sum-score')) === String(sum(R9)) && !(await shown(r, '.dc')), 'added, it opens', await text(r, '#view-rounds'));
+    ok(await until(async () => (await saved(ray)).length === 1 && !(await cards()).length), 'it’s in his account, and off the list', [await saved(ray), await cards()]);
+    const mine = (await saved(ray))[0];
+    ok(JSON.stringify(scores(mine)) === JSON.stringify(R9) && mine.course === 'sharp-park' && mine.cards[0].tee && mine.cards[0].tee.to === 'left' && mine.cards[0].tee.club === '8i' && !BK.check(mine, []).length, 'every hole as it was marked', mine);
+    ok(await until(async () => /It’s in your rounds now, and saved to your account/.test(await text(r, '#toast'))), 'and it says so', await text(r, '#toast'));
+    await fresh(r, '#rounds');
+    ok(await until(async () => (await text(r, '.bk-row-v')) === String(sum(R9))) && !(await shown(r, '.dc')), 'it’s there the next time too', await text(r, '#view-rounds'));
+    // Matt sends it again by mistake: Uncle Ray has it already, so there's nothing to ask
+    await m.click(A('bk-again'));
+    ok(await until(async () => (await cards()).length === 1), 'sent again');
+    await fresh(r);
+    ok(await until(async () => !(await cards()).length) && !(await shown(r, '.dc')) && (await saved(ray)).length === 1, 'the same card twice is one round, with nothing to answer', await cards());
+    await m.close(); await r.close();
+  },
+
+  async 'a card with no signal, one thrown away, and one that’s changed'(b) {
+    const g = cloud(), h = hub(), { people: [sue, ray] } = await together(g, h, [[SUE, rayFile(h, 'Sue')], [RAY, rayFile(h)]]), rid = 'u-' + ray.uid, sid = 'u-' + sue.uid, cards = () => recs(g, new RegExp(`people/${ray.uid}/shots/`)), was = JSON.stringify(h.files);
+    const p = await phone(b, g, h, sue);
+    await round(p, [rid]);
+    ok((await all(p, '.bk-tabs button')).join() === 'All,Sue,Uncle Ray', 'somebody who isn’t family keeps a friend’s card too', await all(p, '.bk-tabs button'));
+    await marks(p, { [sid]: M9.slice(0, 3), [rid]: R9.slice(0, 3) });
+    p.offline = true; await p.context().setOffline(true);
+    await p.click('.bk-end ' + A('bk-quit'));
+    ok(/End/.test(p.said.join()) && await until(async () => /Uncle Ray’s card hasn’t been sent yet/.test(await text(p, '#bkSync'))), 'out of signal, it stays on her phone and says so', [p.said, await text(p, '#bkSync')]);
+    ok(!(await cards()).length && !(await saved(sue)).length, 'nothing’s gone');
+    p.offline = false; await p.context().setOffline(false);
+    ok(await until(async () => (await cards()).length === 1 && (await saved(sue)).length === 1), 'back in signal, both go by themselves', [await cards(), (await saved(sue)).length]);
+    ok(await until(async () => /✓ Saved in your account\..*✓ Uncle Ray’s card has been sent/.test(await text(p, '#bkSync'))), 'and the card says so', await text(p, '#bkSync'));
+    ok(!JSON.stringify((await saved(sue))[0]).includes('Ray') && JSON.stringify(h.files) === was, 'her account has her own card alone', await saved(sue));
+    // he throws it away, and she sends it again
+    const r = await phone(b, g, h, ray, { go: '#rounds' });
+    ok(await until(() => shown(r, '#view-rounds .dc')) && /3 of 9 holes/.test(await text(r, '#view-rounds .dc')), 'three holes of it are his to look at', await text(r, '#view-rounds .dc'));
+    await r.click(A('dc-no'));
+    ok(/Throw this card away\? If you change your mind, Sue can send it again\./.test(r.said.join()) && await until(async () => !(await cards()).length) && !(await shown(r, '.dc')), 'thrown away', [r.said, await cards()]);
+    await p.click(A('bk-again'));
+    ok(await until(async () => (await cards()).length === 1), 'she sends it again', await cards());
+    await fresh(r, '#rounds');
+    ok(await until(() => shown(r, '#view-rounds .dc')), 'and it’s there again');
+    await r.click(A('dc-add'));
+    ok(await until(async () => (await saved(ray)).length === 1), 'added this time');
+    // the same round, changed on her phone: stopped early, then taken up again
+    await round(p, [rid]);
+    await marks(p, { [sid]: M9.slice(0, 2), [rid]: R9.slice(0, 2) });
+    await p.click('.bk-end ' + A('bk-who')); await p.click('.bk-whos ' + A('bk-join', { v: rid }));
+    ok(/Stop keeping Uncle Ray’s card\? The 2 holes marked go to Uncle Ray’s own page\./.test(p.said.join()) && await until(async () => (await cards()).length === 1), 'stopped after two holes, they go to him', [p.said, await cards()]);
+    await fresh(r, '#rounds'); await until(() => shown(r, '#view-rounds .dc'));
+    ok(/You have a round here that day already, a 16\. Add this one only if it’s another round\./.test(await text(r, '#view-rounds .dc')), 'he’s told there’s a round here that day already', await text(r, '#view-rounds .dc'));
+    await r.click(A('dc-add')); await until(async () => (await saved(ray)).length === 2);
+    await p.click('.bk-whos ' + A('bk-join', { v: rid }));
+    ok(await shown(p, `.bk-said[aria-label="Uncle Ray"]`), 'his card taken up again where it stopped');
+    await marks(p, { [sid]: M9.slice(2, 4), [rid]: R9.slice(2, 4) }, 2);
+    await p.click('.bk-end ' + A('bk-quit'));
+    ok(await until(async () => (await cards()).length === 1), 'and finished', await cards());
+    await fresh(r, '#rounds'); await until(() => shown(r, '#view-rounds .dc'));
+    ok(/You have this round already, with a 10\. This card says 23\./.test(await text(r, '#view-rounds .dc')) && /Use this one/.test(await text(r, '#view-rounds .dc')) && /Keep yours/.test(await text(r, '#view-rounds .dc')), 'the same round with more on it: which one to keep is his to say', await text(r, '#view-rounds .dc'));
+    await picture(r, 'cards-changed');
+    await r.click(A('dc-add'));
+    ok(await until(async () => { const l = await saved(ray); return l.length === 2 && l.some((x) => scores(x).length === 4); }), 'the new one takes its place', (await saved(ray)).map(scores));
+    await p.close(); await r.close();
+  },
+
+  async 'one of the family’s cards, kept by somebody else'(b) {
+    const g = cloud(), h = hub(), { people: [ray, matt] } = await together(g, h, [[RAY, rayFile(h)], [MATT]]), rid = 'u-' + ray.uid, mid = 'u-' + matt.uid, cards = () => recs(g, new RegExp(`people/${matt.uid}/shots/`));
+    const r = await phone(b, g, h, ray);
+    await round(r, [mid]);
+    await marks(r, { [rid]: R9.slice(0, 2), [mid]: M9.slice(0, 2) });
+    ok(!/Dad|M2|M3|Matthew|GitHub/.test(await page(r)), 'he’s Matt there, by his first name', await page(r));
+    await r.click('.bk-end ' + A('bk-quit'));
+    ok(await until(async () => (await cards()).length === 1), 'sent to Matt', await cards());
+    // on his phone, with the key: into his data file like any round of his
+    const m = await phone(b, g, h, matt, { key: true }), pc = await phone(b, g, h, matt, { key: true, width: 1280, height: 860 });
+    ok(await until(() => shown(m, '#view-home .dc')) && /Uncle Ray kept your card/.test(await text(m, '#view-home .dc')), 'on Matt’s Home', await text(m, '#view-home .dc'));
+    ok(await until(() => shown(pc, '#view-home .dc')), 'and on his computer’s');
+    await picture(pc, 'cards-home-pc');
+    await m.click('#view-home ' + A('dc-add'));
+    ok(await until(() => h.puts.length === 1) && h.puts[0].file === 'data/matthew_golf_data.json' && /^Add M2’s round at Sharp Park \(\d{4}-\d\d-\d\d\) from the tracker$/.test(h.puts[0].message) && !h.files[h.puts[0].file].text.includes('Ray'), 'added, it’s in his data file, with nothing about who kept it', h.puts);
+    ok(JSON.stringify(scores((h.file('matthew').stat_book_rounds || []).slice(-1)[0])) === JSON.stringify(M9.slice(0, 2)), 'as Uncle Ray marked it', h.file('matthew').stat_book_rounds);
+    ok(await until(async () => /It’s in your rounds now, on every phone/.test(await text(m, '#toast'))), 'and it says so', await text(m, '#toast'));
+    await fresh(pc);
+    ok(await until(async () => !(await cards()).length) && !(await shown(pc, '.dc')), 'answered on one, it’s gone from the other', await cards());
+    await m.close(); await pc.close();
+    // without the key, one of the family sends another's card the same way, if he's joined
+    await r.close();
+  },
+
+  async 'a round deleted, a friend who’s gone, and signing out'(b) {
+    const g = cloud(), h = hub(), { people: [sue, ray, matt] } = await together(g, h, [[SUE, rayFile(h, 'Sue')], [RAY, rayFile(h)], [MATT]]), rid = 'u-' + ray.uid, mid = 'u-' + matt.uid, sid = 'u-' + sue.uid;
+    const cards = (x) => recs(g, new RegExp(`people/${x.uid}/shots/`)), left = (p) => p.evaluate(() => Object.keys(localStorage).filter((k) => /\.mate\./.test(k)).length), p = await phone(b, g, h, sue);
+    // both sent, then deleted on her phone: hers goes, and Uncle Ray's is his
+    await round(p, [rid]); await marks(p, { [sid]: M9.slice(0, 2), [rid]: R9.slice(0, 2) }); await p.click('.bk-end ' + A('bk-quit'));
+    ok(await until(async () => (await cards(ray)).length === 1 && (await saved(sue)).length === 1), 'both have gone where they go');
+    await p.click(A('bk-fam-del'));
+    ok(/^Delete the round at Sharp Park on [^?]+\? It’s deleted on every phone\. Uncle Ray’s card has been sent already, so Uncle Ray keeps it\. This can’t be undone\.$/.test(p.said.pop()), 'it says whose stays', p.said);
+    ok(await until(async () => !(await saved(sue)).length) && (await cards(ray)).length === 1 && !(await left(p)), 'hers is gone, and his is still waiting for him', [await saved(sue), await cards(ray), await left(p)]);
+    // a round where nothing was marked for her: his goes just the same, and all there is to do here is take it off
+    await round(p, [rid]); await marks(p, { [rid]: R9.slice(0, 2) }); await p.click('.bk-end ' + A('bk-quit'));
+    ok(await until(async () => (await cards(ray)).length === 2 && /Uncle Ray’s card has been sent/.test(await text(p, '#bkSync'))) && !(await saved(sue)).length, 'only his was marked: it goes, and there’s nothing of hers to save', [await cards(ray), await text(p, '#bkSync')]);
+    await p.click(A('bk-fam-del'));
+    ok(/^Take the round at Sharp Park on [^?]+ off this phone\? Uncle Ray’s card has been sent already, so Uncle Ray keeps it\.$/.test(p.said.pop()) && !(await left(p)) && (await cards(ray)).length === 2, 'taking it off this phone says that, and leaves him his', [p.said, await left(p), await cards(ray)]);
+    // he leaves with a round going
+    await round(p, [rid, mid]); await marks(p, { [sid]: M9.slice(0, 2), [rid]: R9.slice(0, 2), [mid]: M9.slice(0, 2) });
+    ok((await all(p, '.bk-tabs button')).join() === 'All,Sue,Uncle Ray,Matt', 'three cards', await all(p, '.bk-tabs button'));
+    await ray.acc.fresh(); await ray.acc.leaveGroup();
+    await fresh(p, '#rounds');
+    ok(await until(async () => !(JSON.parse(await p.evaluate(() => localStorage.getItem('golfTracker.v3.pals'))).list || []).some((x) => x.name === 'Uncle Ray')) && (await all(p, '.bk-tabs button')).join() === 'All,Sue,Uncle Ray,Matt', 'he’s gone, and his card’s still there by his name', await all(p, '.bk-tabs button'));
+    await p.click('.bk-end ' + A('bk-quit'));
+    ok(await until(async () => /✓ Saved in your account\..*✓ Matt’s card has been sent to Matt’s own page\..*Uncle Ray isn’t playing with you any more, so that card stays on this phone\./.test(await text(p, '#bkSync'))) && (await cards(matt)).length === 1, 'finished: hers is saved, Matt’s is sent, and his stays put', await text(p, '#bkSync'));
+    await picture(p, 'cards-gone');
+    ok((await kept(p, sid, 'mate.' + ray.uid)).rounds.length === 1, 'where she can still see it');
+    // signed out with one still to send: it waits, and goes when she's back
+    await round(p, [mid]); await marks(p, { [sid]: M9.slice(0, 2), [mid]: M9.slice(0, 2) });
+    const real = matt.uid, went = (await cards(matt)).length;
+    await p.route(/firestore\.googleapis\.com/, (r) => r.abort('internetdisconnected'));
+    await p.click('.bk-end ' + A('bk-quit')); await until(async () => /Matt’s card hasn’t been sent yet/.test(await text(p, '#bkSync')));
+    await p.click('#acBtn'); await Promise.all([p.waitForEvent('load'), p.click(A('ac-out'))]);
+    ok(/It waits on this phone until you sign in here again/.test(p.said.pop()) && await until(() => shown(p, '.door-card')) && await left(p) === 2, 'signing out says something’s waiting, and keeps it', [p.said, await left(p)]);
+    await p.unroute(/firestore\.googleapis\.com/);
+    await p.click(A('ac-view', { v: 'in' })); await p.fill('#acEmail', SUE.email); await p.fill('#acPass', SUE.password); await Promise.all([p.waitForEvent('load'), p.click('#acGo')]);
+    ok(await until(async () => (await cards({ uid: real })).length === went + 1 && (await saved(sue)).length === 2, 12000), 'signed in again, both go by themselves', [await cards(matt), (await saved(sue)).length]);
+    // with nothing left to send, signing out leaves nobody's card behind
+    await until(() => p.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k) || '{}'); return Object.keys(s.sent || {}).length === 2; }, `${LS}.${sid}.mate.${matt.uid}`));
+    await p.click('#acBtn'); await Promise.all([p.waitForEvent('load'), p.click(A('ac-out'))]);
+    ok(p.said.pop() === 'Sign out? Your shots and rounds stay in your account.' && await until(() => shown(p, '.door-card')) && !(await left(p)) && !JSON.stringify(await p.evaluate(() => ({ ...localStorage }))).includes('Uncle Ray'), 'signed out with nothing waiting: nobody else’s card, or name, stays on the phone', [p.said, await p.evaluate(() => Object.keys(localStorage))]);
+    await p.close();
+  },
+
   async 'before the new rules are in'(b) {
     const g = cloud(), h = hub();
     g.old = true;
@@ -465,19 +659,20 @@ const CHECKS = {
 };
 // Every page of it, with a long name in it, against ui-check.js's rules; and nothing on somebody else's page that only the family say.
 const LONG = { name: 'Bartholomew Fitzwilliam-Smythe', email: 'bart@example.com', password: 'a-long-name-too', family: null };
+const looker = (w, found) => async (p, where, his) => {
+  await p.waitForTimeout(120);
+  const r = await p.evaluate(audit, w);
+  if (r.scroll > 1) found.push(`${where}: ${r.scroll}px too wide (${r.overflow.slice(0, 2).join(', ')})`);
+  ['off', 'small', 'taps', 'contrast'].forEach((k) => r[k].forEach((x) => found.push(`${where}: ${k === 'small' ? 'under 16px' : k} ${x[0]} ${x[1]}`)));
+  // (M3, who hasn't joined and plays on Matt's phone, goes by what Matt's page calls him)
+  const said = his && /.{0,40}(Matthew|\bDad\b|\bM2\b|GitHub|[Dd]ata file|[Ff]amily).{0,30}/.exec(await p.evaluate(() => document.body.innerText));
+  if (said) found.push(`${where}: “${said[0]}”`);
+  await picture(p, `${w}-${where.replace(/\W+/g, '-')}`);
+};
 [320, 390, 1280].forEach((w) => {
   CHECKS[`every page, ${w} px`] = async (b) => {
     const g = cloud(), h = hub(), { gid, people: [matt, dad, bart] } = await together(g, h, [[MATT], [DAD], [LONG, rayFile(h, LONG.name)]]), size = { width: w, height: w < 1024 ? 844 : 860 }, found = [], bid = 'u-' + bart.uid;
-    const look2 = async (p, where, his) => {
-      await p.waitForTimeout(120);
-      const r = await p.evaluate(audit, w);
-      if (r.scroll > 1) found.push(`${where}: ${r.scroll}px too wide (${r.overflow.slice(0, 2).join(', ')})`);
-      ['off', 'small', 'taps', 'contrast'].forEach((k) => r[k].forEach((x) => found.push(`${where}: ${k === 'small' ? 'under 16px' : k} ${x[0]} ${x[1]}`)));
-      // (M3, who hasn't joined and plays on Matt's phone, goes by what Matt's page calls him)
-      const said = his && /.{0,40}(Matthew|\bDad\b|\bM2\b|GitHub|[Dd]ata file|[Ff]amily).{0,30}/.exec(await p.evaluate(() => document.body.innerText));
-      if (said) found.push(`${where}: “${said[0]}”`);
-      await picture(p, `${w}-${where.replace(/\W+/g, '-')}`);
-    };
+    const look2 = looker(w, found);
     // an invitation, to somebody new and to somebody in another group already
     const n = await phone(b, g, h, null, { ...size, go: '#join=' + gid });
     await look2(n, 'the sign-in page, invited', true);
@@ -514,6 +709,40 @@ const LONG = { name: 'Bartholomew Fitzwilliam-Smythe', email: 'bart@example.com'
     await m.evaluate(() => { window.location.hash = 'sessions'; }); await m.click(`#lvSave-${bid} ` + A('lv-day')); await look2(m, 'shots to send');
     ok(!found.length, `at ${w} px`, [...new Set(found)].slice(0, 12));
     await m.close(); await p.close();
+  };
+  // a real round: four cards on Matt's phone, and Bartholomew's on its way to him
+  CHECKS[`every page of a round, ${w} px`] = async (b) => {
+    const g = cloud(), h = hub(), { people: [matt, ray, bart] } = await together(g, h, [[MATT], [RAY, rayFile(h)], [LONG, rayFile(h, LONG.name)]]), size = { width: w, height: w < 1024 ? 844 : 860 }, found = [], rid = 'u-' + ray.uid, bid = 'u-' + bart.uid, look2 = looker(w, found);
+    const cards = () => recs(g, new RegExp(`people/${bart.uid}/shots/`)), m = await phone(b, g, h, matt, { ...size, key: true });
+    await tab(m, 'rounds'); await m.click(A('bk-new'));
+    for (const v of ['dad', rid, bid]) await m.click('.bk-setup ' + A('bk-pick', { v }));
+    await m.click('.bk-setup ' + A('fr-add')); await look2(m, 'a round, the setup');
+    await m.click('.bk-setup ' + A('fr-add')); await m.click(A('bk-pick', { v: bid })); await round(m, [bid]);
+    await marks(m, { dad: R9.slice(0, 2), matthew: M9.slice(0, 2), [rid]: R9.slice(0, 2), [bid]: R9.slice(0, 2) });
+    await look2(m, 'a round, everyone’s page');
+    await m.click('.bk-end ' + A('bk-who')); await m.click('.bk-whos ' + A('fr-add')); await look2(m, 'a round, who’s playing');
+    await m.click('.bk-end ' + A('bk-who')); await m.click('.bk-tabs ' + A('bk-as', { v: bid })); await look2(m, 'a round, his page of a hole');
+    await m.click(A('bk-card')); await look2(m, 'a round, the card so far');
+    await m.click(A('bk-fam-back')); m.offline = true; await m.click('.bk-end ' + A('bk-quit'));
+    await until(async () => /haven’t been sent yet/.test(await text(m, '#bkSync'))); await look2(m, 'a round, not sent yet');
+    m.offline = false; await m.click('#bkSync ' + A('bk-sync')); ok(await until(async () => (await cards()).length === 1 && /have been sent to their own pages/.test(await text(m, '#bkSync'))), 'tried again, they go', await text(m, '#bkSync')); await look2(m, 'a round, sent');
+    // on Bartholomew's: new, and then with the same round there already
+    const p = await phone(b, g, h, bart, size);
+    await until(() => shown(p, '#view-home .dc')); await look2(p, 'a card for him, Home', true);
+    await p.click('#view-home .dc .more > summary'); await look2(p, 'a card for him, open', true);
+    await tab(p, 'rounds'); await look2(p, 'a card for him, Rounds', true);
+    await p.click('#view-rounds ' + A('dc-add')); await look2(p, 'a card for him, added', true);
+    await until(async () => !(await cards()).length);
+    const was = (await saved(bart))[0], more = JSON.parse(JSON.stringify(was)); Object.assign(more.cards[2], { score: 7, putts: 3 }); more.updated = '2027-01-01T00:00:00.000Z';
+    await matt.acc.give(bart.uid, GROUP.roundText(BK.cardOf(more, COURSES.card))); more.id += 'b'; await ray.acc.give(bart.uid, GROUP.roundText(BK.cardOf(more, COURSES.card)));
+    await fresh(p, '#rounds'); ok(await until(async () => await p.locator('#view-rounds .dc').count() === 2), 'two more', await all(p, '#view-rounds .dc')); await look2(p, 'two cards, one he has already', true);
+    // somebody nobody's joined yet
+    const s = await phone(b, g, h, await person(g, SUE), size);
+    await tab(s, 'rounds'); await s.click(A('bk-new')); ok(/Just you\. To keep somebody else’s card too, tap Someone else and text them a link\./.test(await text(s, '.bk-setup')), 'alone, it says how', await text(s, '.bk-setup')); await look2(s, 'a round, nobody’s joined', true);
+    await s.click('.bk-setup ' + A('fr-add')); await look2(s, 'a round, his first link', true);
+    await s.click(A('fr-make')); ok(await until(() => shown(s, '.bk-setup .fr-url')), 'a link’s made there', await text(s, '.bk-setup .fr-link')); await look2(s, 'a round, his link', true);
+    ok(!found.length, `a round, at ${w} px`, [...new Set(found)].slice(0, 12));
+    await m.close(); await p.close(); await s.close();
   };
 });
 

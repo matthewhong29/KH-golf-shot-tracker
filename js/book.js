@@ -824,6 +824,71 @@
     return !!r && typeof r === 'object' && typeof r.id === 'string' && !!r.id && /^\d{4}-\d{2}-\d{2}$/.test(r.date || '') &&
       Array.isArray(r.cards) && r.cards.length > 0 && r.cards.every(function (c) { return c && isNum(c.n) && isNum(c.par); });
   }
+  // ----- A card one phone kept for somebody else -----
+  // The round as it goes to them, and as theirs reads one that comes: only what a round has, in the same order every
+  // time, and nothing else (a note typed on a hole stays where it was typed). What comes was written by somebody
+  // else's phone, so nothing's taken as it is. Null when it isn't a card: no id or day, holes out of order, a number
+  // that can't be (a wrong score is worse than none), or no hole finished. A detail that can't be, such as a club
+  // nobody makes, is left out. course(id): the course list's, or null; one the page hasn't got is a course by name.
+  var CLUB = /^(Driver|[2-9]w|[1-7]hy|[1-9]i|PW|GW|AW|SW|LW|\d{2}°)$/, LAND = ['fairway', 'left', 'right', 'short'];
+  function box(v) { return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+  function str(v, most) { return typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, most) : ''; }
+  function whole(v, a, b) { return Number.isInteger(v) && v >= a && v <= b; }
+  function dayOk(d) { var t = /^20\d\d-\d\d-\d\d$/.test(d) ? new Date(d + 'T00:00:00Z') : null; return !!t && !isNaN(t) && t.toISOString().slice(0, 10) === d; }
+  function holeOf(c) {
+    c = box(c);
+    if (!whole(c.n, 1, 18) || !whole(c.par, 3, 6)) return null;
+    var o = { n: c.n, par: c.par }, wrong = false;
+    var count = function (k, a, b) { if (c[k] == null) return; if (whole(c[k], a, b)) o[k] = c[k]; else wrong = true; };
+    // one shot's details: what's one of a few words, what's between two numbers, and its flags
+    var shot = function (k, words, nums, flags) {
+      var from = box(c[k]), to = {};
+      Object.keys(words).forEach(function (w) { if (words[w].indexOf(from[w]) >= 0) to[w] = from[w]; });
+      Object.keys(nums).forEach(function (n) { if (isNum(from[n]) && Math.abs(from[n]) <= Math.abs(nums[n]) && (nums[n] < 0 || from[n] >= 0)) to[n] = Math.round(from[n] * 1000) / 1000; });
+      if (typeof from.club === 'string' && CLUB.test(from.club)) to.club = from.club;
+      Object.keys(flags).forEach(function (g) { if (from[g]) to[g] = flags[g]; });
+      if (Object.keys(to).length) o[k] = to;
+    };
+    if (whole(c.yds, 1, 999)) o.yds = c.yds;
+    if (okHcp(c.hcp)) o.hcp = c.hcp;
+    var fix = FIX.filter(function (k) { return Array.isArray(c.fix) && c.fix.indexOf(k) >= 0; });
+    if (fix.length) o.fix = fix;
+    ['putts', 'chips', 'sand', 'pen'].forEach(function (k) { count(k, 0, 9); });
+    count('extra', 3 - c.par, 9);
+    count('score', 1, 20);
+    if (isNum(c.first) && c.first > 0 && c.first <= 150) o.first = c.first;
+    shot('set', {}, {}, { chips: 1, sand: 1 });
+    // (x and y are where he tapped on the drawing, from its middle: either way)
+    if (c.par >= 4) shot('tee', { to: LAND, pen: ['water', 'ob', 'lost', 'both'] }, { x: -1, yds: 500 }, { re: 1, gps: 1 });
+    if (c.par === 5) shot('sec', { to: LAND }, { x: -1, yds: 500 }, { go: true, gps: 1 });
+    shot('app', { to: ['green', 'miss'].concat(MISS) }, { x: -3, y: -3, yds: 700 }, { sand: true, holed: true });
+    return wrong ? null : o;
+  }
+  function cardOf(x, course) {
+    x = box(x);
+    var cards = (Array.isArray(x.cards) ? x.cards : []).map(holeOf), at = typeof x.course === 'string' && course ? course(x.course) : null;
+    var tee = at ? at.tees.filter(function (t) { return t.id === x.tee; })[0] : null, nn = ninesOf(box(x.nines)), r = { v: 2 };
+    if (typeof x.id !== 'string' || !/^r-\d{8}-[a-z0-9-]{1,40}$/.test(x.id) || !dayOk(str(x.date, 10)) || !cards.length || cards.length > 18) return null;
+    if (cards.some(function (c, i) { return !c || (i > 0 && c.n <= cards[i - 1].n); })) return null;
+    r.id = x.id;
+    r.date = str(x.date, 10);
+    if (okGroup(x.group)) r.group = x.group;
+    if (at) r.course = at.id;
+    r.name = at ? at.name : str(x.name, 60) || 'A course';
+    if (tee) r.tee = tee.id;
+    if (tee || str(x.teeName, 24)) r.teeName = tee ? tee.name : str(x.teeName, 24);
+    if (okRating(x.rating) && okSlope(x.slope)) { r.rating = x.rating; r.slope = x.slope; if (nn) r.nines = nn; }
+    if (typeof x.updated === 'string' && /^20\d\d-\d\d-\d\dT[\d:.]{5,15}Z$/.test(x.updated)) r.updated = x.updated;
+    r.cards = cards;
+    return cards.some(function (c) { return holeParts(c).done; }) && !check(r, []).length ? r : null;
+  }
+  // Whether two copies of a round say the same: the day, the tees and every hole (not when each was changed, or a
+  // rating he's put on his).
+  function sameCard(a, b, course) {
+    var say = function (r) { var c = cardOf(cleanRound(r), course); return c ? JSON.stringify([c.date, c.tee || c.teeName, c.cards]) : ''; }, s = say(a);
+    return !!s && s === say(b);
+  }
+
   // A round from the file, for the page: finished, unless this phone has it open to change a hole.
   function fromFile(f, mine) {
     var r = JSON.parse(JSON.stringify(f));
@@ -916,7 +981,7 @@
   return { FAIRWAY: FAIRWAY, MISS: MISS, SIDE_AT: SIDE_AT, PART_NAMES: PART_NAMES, driveZone: driveZone, greenZone: greenZone, missParts: missParts, newRound: newRound, fixHole: fixHole, courseHoles: courseHoles,
     autoScore: autoScore, scoreOf: scoreOf, ownExtra: ownExtra, againShot: againShot, unsaid: unsaid, leastScore: leastScore, settle: settle, setScore: setScore, setPutts: setPutts, clearScore: clearScore, stepScore: stepScore, setGreen: setGreen,
     newGroup: newGroup, okGroup: okGroup, together: together, setTees: setTees, appYds: appYds, teePen: teePen, setTeePen: setTeePen, setSec: setSec, setPar: setPar, holeParts: holeParts, stats: stats, lately: lately, LONG: LONG, weakness: weakness, callouts: callouts, check: check, pct: pct,
-    cleanRound: cleanRound, okRound: okRound, mergeRounds: mergeRounds, applyRounds: applyRounds,
+    cleanRound: cleanRound, okRound: okRound, mergeRounds: mergeRounds, applyRounds: applyRounds, cardOf: cardOf, sameCard: sameCard,
     HCP: HCP, HCP_TABLE: HCP_TABLE, okRating: okRating, okSlope: okSlope, okHcp: okHcp, okNine: okNine, ninesAddUp: ninesAddUp, teeRate: teeRate, nineRate: nineRate,
     courseHandicap: courseHandicap, playedHcp: playedHcp, strokesOn: strokesOn, adjustedScore: adjustedScore,
     differential: differential, hcpHoles: hcpHoles, hcpWhy: hcpWhy, handicap: handicap,

@@ -245,6 +245,11 @@ section('playing together: how often to look, and shots hit on somebody else’s
   eq(G.readShots(G.shotsText(shots)), [{ date: '2026-12-29', r: { time: '18:04', club: '7i', carry_yds: 131, total_yds: 140, ball_speed_mph: 95.5, offline_ft: -12 }, part: false }, { date: '2026-12-29', r: { time: '18:06', club: 'SW', carry_yds: 40 }, part: true }], 'they come through as they were');
   eq([null, 'x', '{}', '{"v":1}', '{"v":1,"shots":[null,5,["soon",0,"7i",0,100],["2026-12-29",0,"<b>",0,100],["2026-12-29",0,"7i",0],["2026-12-29",0,"7i",0,-3]]}'].map(G.readShots), [[], [], [], [], []], 'and nothing that isn’t a shot does');
   eq(G.readShots(JSON.stringify({ v: 1, shots: Array.from({ length: 900 }, () => ['2026-12-29', 0, '7i', 0, 100]) })).length, 600, 'or more than anyone hits in a day');
+  // a real round's card this phone kept for them
+  const BK = require('../js/book.js'), round = BK.cardOf(BK.cleanRound(Object.assign(BK.newRound({ date: '2026-12-29', course: 'sharp-park', tee: 'white', salt: 'ab12', holes: [{ n: 1, par: 4 }, { n: 2, par: 3 }] }), { cards: [{ n: 1, par: 4, putts: 2 }, { n: 2, par: 3, putts: 1 }] })), COURSES.card), read = (d) => BK.cardOf(d, COURSES.card);
+  eq(G.readRound(G.roundText(round), read), round, 'a card they had kept for them goes the same way');
+  eq([null, 'x', '{}', '{"v":1}', '{"v":2,"round":{}}', '{"v":1,"round":[]}', '{"v":1,"round":{"id":"x"}}', G.shotsText(shots), JSON.stringify({ v: 1, round: Object.assign({}, round, { more: 'x'.repeat(60000) }) })].map((t) => G.readRound(t, read)), Array(9).fill(null), 'and nothing that isn’t one is read as one');
+  eq([G.shotsText(shots), G.roundText(round), '{"v":2,"round":{}}', '{"v":1,"swing":{}}', 'x', null, '{"v":1,"round":[]}'].map(G.kindOf), ['shots', 'round', '', '', '', '', ''], 'the page knows which it’s been sent, and that something else is neither');
 }
 
 section('playing together: the page’s part');
@@ -268,6 +273,11 @@ section('playing together: the page’s part');
   ok(/m\.on && !more/.test(fn('smGo')) && /See how everyone’s doing/.test(fn('smHoledHtml')), 'the big screen goes on without the ones at home');
   // shots hit on this phone by somebody outside the family
   ok(/key\('guest\.' \+ frUid\(id\)\)/.test(fn('lvLogKey')) && /canSave\(id\)\) \? 'file' : lvTo\(id\) \? 'send' : ''/.test(fn('lvWay')) && /acct\.give\(to, GROUP\.shotsText\(his\)\)\.then\(\(\) => \{\s*lvShotsKeep\(/.test(fn('lvSendTo')), 'are kept apart, go to them alone, and stay here until they’ve gone');
+  // a real round's card kept on this phone for somebody outside the family
+  ok(/return bkMate\(id\) \? key\('mate\.' \+ frUid\(id\)\) : /.test(fn('bkKey')) && /const p = BK && players\.find\(/.test(fn('syncOthers')) && !/tgPeople|bkPeople|bkMate/.test(fn('syncOthers') + fn('syncLeft')), 'their card is kept apart, and only the family’s are ever saved in the data files');
+  ok((app.match(/GROUP\.roundText\(/g) || []).length === 1 && /card = BK\.cardOf\(BK\.cleanRound\(r\), bkCourse\)/.test(fn('bkGive')) && /acct\.give\(lvTo\(p\.id\), GROUP\.roundText\(card\)\)/.test(fn('bkGive')), 'it goes to them alone, with only what cardOf says a round has');
+  ok(/GROUP\.readRound\(x\.text, \(d\) => BK\.cardOf\(d, bkCourse\)\)/.test(fn('dcHave')) && !/bkMark|bkStore|saveJSON/.test(fn('dcHave')) && (app.match(/\bdcAdd\(/g) || []).length === 2 && /dcAdd\(x\)/.test(act('dc-add')), 'one that comes is read as if anybody had written it, and it’s in nobody’s rounds till he taps Add');
+  ok(/bkMate\(bkPid\(\)\) \? '' : `<section class="bk-sec"><label class="bk-sub" for="bkNote">Notes/.test(app), 'there’s nowhere to type a note on their page of a hole');
   // nothing of theirs outlives it
   ok(/k === PALS \|\| k\.indexOf\(PAL\) === 0/.test(fn('frDrop')) && /frDrop\(\);/.test(fn('frLost')) && /ogStopAll\(\)/.test(act('fr-leave')), 'leaving takes their copies off this phone, and him out of the games');
   ok(/\.tg-sc\{position:relative;[^}]*overflow-x:auto\}/.test(html) && html.indexOf('src="js/group.js') > html.indexOf('src="js/game.js') && html.indexOf('src="js/group.js') < html.indexOf('src="js/app.js'), 'a wide card scrolls inside its own box, and the page has group.js before it needs it');

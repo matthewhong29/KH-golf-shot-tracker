@@ -26,7 +26,7 @@
 <script defer src="js/setup.js?v=e2ad12d9"></script>
 <script defer src="js/tips.js?v=8c992dc2"></script>
 <script defer src="js/plan.js?v=98d37335"></script>
-<script defer src="js/home.js?v=013fc8d0"></script>
+<script defer src="js/home.js?v=cafdb301"></script>
 <script defer src="js/short.js?v=da233d9f"></script>
 <script defer src="js/week.js?v=1afcf9c7"></script>
 <script defer src="js/drillart.js?v=3969f498"></script>
@@ -34,13 +34,13 @@
 <script defer src="js/flight.js?v=66555169"></script>
 <script defer src="js/courses.js?v=686cbd38"></script>
 <script defer src="js/game.js?v=65fffe5c"></script>
-<script defer src="js/group.js?v=e4e4885e"></script>
-<script defer src="js/book.js?v=7a3fcbef"></script>
+<script defer src="js/group.js?v=cc00d8ae"></script>
+<script defer src="js/book.js?v=3ecb9f44"></script>
 <script defer src="js/goals.js?v=86753b2c"></script>
 <script defer src="js/year.js?v=d0a469e9"></script>
 <script defer src="js/wind.js?v=417ae426"></script>
 <script defer src="js/shape.js?v=ef3898dd"></script>
-<script defer src="js/app.js?v=3e729fbe"></script>
+<script defer src="js/app.js?v=aa429678"></script>
 <!-- The big ones, which most visits don't use: a browser leaves these alone, and app.js loads each the first time
      it's wanted ("The big parts"). The second hash is of the whole file, so that a page opened before an update
      never runs a newer one. -->
@@ -790,7 +790,7 @@ body.lv-open{overflow:hidden}
 .gm-holes{margin-top:10px}
 .gp>.note{margin-bottom:14px}
 .tg-setup>.note{margin:14px 0 0}
-.tg-setup>.fr-link{margin-top:14px;padding:16px;border-radius:var(--r-sm);background:var(--soft)}
+.tg-setup>.fr-link,.bk-setup .fr-link,.bk-whos .fr-link{margin-top:14px;padding:16px;border-radius:var(--r-sm);background:var(--soft)}
 .tg-setup .field{margin:18px 0 0}
 .tg-setup>.more{margin-top:4px}
 /* the button that starts it stays on the screen while he picks who's playing, and the course */
@@ -853,7 +853,7 @@ ul.tg-won li{padding:8px 14px;border:0;border-radius:var(--r-sm);background:var(
 .tg-tab tbody th{overflow-wrap:anywhere}
 @media (min-width:1024px){.tg-tab,.tg-card{max-width:640px}}
 /* each on his own phone: the invitation, the link, a game waiting or being played, and how everyone's doing */
-.card.jn,.card.og{border-color:var(--accent-line);box-shadow:0 0 0 1px var(--accent-line),var(--shadow)}
+.card.jn,.card.og,.card.dc{border-color:var(--accent-line);box-shadow:0 0 0 1px var(--accent-line),var(--shadow)}
 .fr-link{margin-top:4px}
 .fr-url{margin:12px 0 0;padding:12px 14px;border-radius:var(--r-sm);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}
 .fr-list{margin:0 0 14px}
@@ -867,8 +867,8 @@ ul.fr-list .link-btn{flex:none}
 .og-tell .row-actions{margin-top:10px}
 .og-ready .field{margin:18px 0 0}
 .tg-hole .gm-done+.note{margin-top:14px}
-#view-home>.jn-box:not(:empty),#view-home>.og-box:not(:empty){margin-top:18px}
-@media (min-width:1024px){#view-home>.jn-box:not(:empty),#view-home>.og-box:not(:empty){margin-top:0}}
+#view-home>:is(.jn-box,.og-box,.dc-box):not(:empty){margin-top:18px}
+@media (min-width:1024px){#view-home>:is(.jn-box,.og-box,.dc-box):not(:empty){margin-top:0}}
 
 /* ----- Tips & drills ----- */
 .fnum{flex:none;width:42px;height:42px;border-radius:11px;background:var(--g600);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-family:var(--display);font-size:1.15rem;font-weight:750}
@@ -2084,7 +2084,7 @@ body.sm-on{overflow:hidden}
 /* One phone keeping everyone's cards: each player's score and putts on a hole, whose tees, and the
    card with all of them */
 .bk-said{border-top:1px solid var(--line);padding:10px 0 16px}
-.bk-said-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 6px}
+.bk-said-h{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 10px;margin:0 0 6px}
 .bk-said-n{display:inline-flex;align-items:center;gap:4px;min-height:44px;min-width:0;padding:0 8px 0 0;border:0;background:none;color:var(--ink);font-size:1.2rem;font-weight:750;text-align:left;overflow-wrap:anywhere;cursor:pointer}
 .bk-said-n .ico{width:20px;height:20px;flex:none;color:var(--muted)}
 .bk-said-t{color:var(--ink-2);text-align:right}
@@ -2101,16 +2101,21 @@ body.sm-on{overflow:hidden}
 @media (max-width:359px){.bk-cells{gap:4px}.bk-all .bk-yd span{white-space:nowrap}}
 .bk-who .chip{min-width:0}
 .bk-tees{display:grid;gap:10px}
-.bk-tee{display:grid;grid-template-columns:fit-content(6em) minmax(0,1fr);align-items:center;gap:10px;font-weight:700}
+.bk-tee{display:grid;grid-template-columns:fit-content(7em) minmax(0,1fr);align-items:center;gap:10px;font-weight:700}
 .bk-tee>span{min-width:2.2em;overflow-wrap:anywhere}
 .bk-tee select{padding-left:12px;padding-right:36px;background-position:right 10px center}
 .bk-whos{margin-top:12px}
 .bk-whos .field:last-child{margin-bottom:0}
+/* whose page of the hole: up to four names and everyone's, on as many lines as they need */
+.bk-tabs{display:flex;flex-wrap:wrap;margin:10px 0 14px}
+.bk-tabs button{flex:1 1 auto;min-width:56px;padding:6px 10px;overflow-wrap:anywhere}
 .bk-with{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin:0 0 14px;font-weight:650}
 .bk-fam-l{margin:10px 0 18px;border-top:1px solid var(--line)}
 .bk-fam-r{display:flex;align-items:center;gap:10px;width:100%;min-height:64px;padding:12px 2px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);text-align:left;cursor:pointer}
 .bk-fam-r>.ico{width:20px;height:20px;flex:none;color:var(--muted)}
 .bk-fam-b{flex:1;min-width:0;display:flex;flex-direction:column}
+/* (a card somebody kept for him, on Home and Rounds: the same line, with nothing to tap) */
+.dc-r{display:flex;align-items:center;gap:10px;margin:2px 0 12px}
 .bk-fam-n{font-size:1.2rem;font-weight:750;overflow-wrap:anywhere}
 .bk-fam-m{color:var(--ink-2)}
 @media (min-width:1180px){

@@ -8,6 +8,7 @@
  *   linkTo        cardText, fill    a player's card in a game on several phones, as it goes up after every shot
  *   joinFrom      setupText, readGame, toMatch, merge   the game itself, as the game together on one phone has it
  *                 shotsText, readShots   shots somebody hit on another person's phone
+ *                 roundText, readRound   a real round's card somebody else's phone kept for them (js/book.js)
  *
  * Everything that comes from the database was written by somebody else's phone, so nothing in it is taken as it
  * is: only what's known is read, each piece checked, and anything else is left out. There's no DOM in here, so
@@ -321,6 +322,20 @@
     }).filter(Boolean);
   }
 
+  // ----- A real round's card kept on this phone for them, sent the same way -----
+  // What a round is, is js/book.js's to say: round is its cardOf's, and so is read, which takes nothing as it is.
+  var ROUND = 60000;
+  function roundText(round) { return JSON.stringify({ v: 1, round: round }); }
+  function readRound(text, read) {
+    var d = typeof text === 'string' && text.length <= ROUND ? parse(text) : null;
+    return obj(d) && d.v === 1 && obj(d.round) ? read(d.round) : null;
+  }
+  // What it is that somebody's sent: 'shots', 'round', or '' for anything else (from a newer page than this, say).
+  function kindOf(text) {
+    var d = typeof text === 'string' ? parse(text) : null;
+    return !obj(d) || d.v !== 1 ? '' : Array.isArray(d.shots) ? 'shots' : obj(d.round) ? 'round' : '';
+  }
+
   return { linkTo: linkTo, joinFrom: joinFrom, copyOf: copyOf, readCopy: readCopy, stampOf: stampOf, cardText: cardText, readCard: readCard, fill: fill, where: where, whereSays: whereSays, agoSays: agoSays,
-    setupText: setupText, startOf: startOf, readGame: readGame, toMatch: toMatch, merge: merge, holeNow: holeNow, touch: touch, outbox: outbox, wentUp: wentUp, allDone: allDone, live: live, wait: wait, shotsText: shotsText, readShots: readShots, SEATS: SEATS, NUMS: NUMS };
+    setupText: setupText, startOf: startOf, readGame: readGame, toMatch: toMatch, merge: merge, holeNow: holeNow, touch: touch, outbox: outbox, wentUp: wentUp, allDone: allDone, live: live, wait: wait, shotsText: shotsText, readShots: readShots, roundText: roundText, readRound: readRound, kindOf: kindOf, SEATS: SEATS, NUMS: NUMS };
 });

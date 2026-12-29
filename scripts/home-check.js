@@ -160,7 +160,7 @@ const CHECKS = {
   },
 
   async 'something to try'(b) {
-    const h = hub(), where = { putt: '#sg-putt', chip: '#sg-chip', tracker: '#ltCard', wind: '.wy-yards', game: '#view-game .card', video: '#fvCard', combine: '#combineCard', year: '#yrCard', clubs: '#bagTitle', courses: '#fold-courses' }, seen = {};
+    const h = hub(), where = { putt: '#sg-putt', chip: '#sg-chip', tracker: '#ltCard', wind: '.wy-yards', game: '#view-game .card', video: '#fvCard', combine: '#combineCard', year: '#yrCard', clubs: '#bagTitle', courses: '#fold-courses', cards: '.bk-setup .bk-who' }, seen = {};
     const p = await phone(b, h, { at: '2026-12-20T10:00:00' });
     const id = () => p.evaluate(() => { const e = document.querySelector('[data-action="hm-try"]'); return e ? e.dataset.id : null; });
     const n = HOME.tries({}, { month: 12 }).length;

@@ -1724,9 +1724,10 @@
       const goals = (Array.isArray(g.added) ? g.added.length : 0) + Object.keys(g.edits || {}).length + (Array.isArray(g.removed) ? g.removed.length : 0);
       const count = (x) => (Array.isArray(x) ? x.length : x && typeof x === 'object' ? Object.keys(x).length : 0);
       const sessions = l ? ['sessions', 'edits', 'plans', 'tests', 'testsGone', 'sets'].concat(p.account ? ['hidden', 'player', 'clubs'] : []).reduce((n, k) => n + count(l[k]), 0) + (p.account && l.baselineSessionId != null ? 1 : 0) : 0;
-      const rounds = bk && Array.isArray(bk.rounds) ? (bk.v !== 2 ? bk.rounds.length : Object.keys(bk.pending || {}).length + (Array.isArray(bk.gone) ? bk.gone.length : 0)) : 0;
+      // (a card of theirs that's gone to their own page isn't only here)
+      const rounds = bk && Array.isArray(bk.rounds) ? (bk.v !== 2 ? bk.rounds.length : bk.rounds.filter((r) => r && (bk.pending || {})[r.id] && (bk.sent || {})[r.id] !== (r.updated || '')).length + (Array.isArray(bk.gone) ? bk.gone.length : 0)) : 0;
       return goals + sessions + rounds > 0;
-    });
+    }) || bkMateIds().some(bkWaiting);
   }
   // Can this key save to the repo? Any key can read a public repo, so reading proves nothing.
   // Making a blob needs Contents: write, and makes no commit: no branch or file changes (the
@@ -1783,18 +1784,22 @@
   // Only what was sent, and hasn't changed since, is cleared. loud: he just did something,
   // so say how it went; otherwise it's quiet and waits a minute after a failure. This phone can
   // keep everyone's cards for a round (the Rounds tab), so the other players' go up too, each into
-  // his own file, once the page's player's own changes are up (syncOthers). rk: how each player's
-  // last save went, { [player's id]: { busy, error, failedAt } }.
+  // his own file, once the page's player's own changes are up (syncOthers), or to somebody's own page
+  // when this phone can't save for them (bkGive). rk: how each player's last save went,
+  // { [player's id]: { busy, error, failedAt } }.
   const rk = {};
   function rkOf(id) { return rk[id] || (rk[id] = { busy: false, error: '', failedAt: 0 }); }
   function rkRetry() { Object.keys(rk).forEach((id) => { rk[id].error = ''; }); }
   function rkHeld(id) { return !!rkOf(id).error && Date.now() - rkOf(id).failedAt < 60000; }
-  // Whether that player has a finished or deleted round here that isn't in his file yet.
+  // How somebody's card gets to them: 'file' (this phone can save it: his own, and the family's with the key), 'send'
+  // (they've joined him: to their own page, to look over and add), or '' when it can't.
+  function bkWay(id) { return id === playerId ? (canSave() ? 'file' : '') : lvWay(id); }
+  // Whether that player has a finished or deleted round here that isn't in his file, or hasn't been sent to him, yet.
   function bkWaiting(id) {
     const raw = BK ? loadJSON(bkKey(id)) : null;
     if (!raw || (raw.v === 2 && !Object.keys(raw.pending || {}).length && !(raw.gone || []).length)) return false;
-    const box = bkOutbox(bkState(id));
-    return box.puts.length + box.dels.length > 0;
+    const s = bkState(id), way = bkWay(id), box = bkOutbox(s);
+    return way === 'send' ? bkToSend(id, s).length > 0 : !bkMate(id) && box.puts.length + box.dels.length > 0;
   }
   function syncOthers() {
     if (!canSave() || ghBusy) return;
@@ -1841,8 +1846,46 @@
     if (!rkTell) return;
     const left = rkTell.ids.filter(bkWaiting), bad = left.find((id) => rkOf(id).error);
     if (left.length && !bad) return;
-    toast(left.length ? 'Saved on this phone. ' + rkOf(bad).error : rkTell.ok);
+    toast(left.length ? 'Saved on this phone. ' + rkOf(bad).error : rkTell.ok, left.length || rkTell.ok.length < 60 ? undefined : 5000);
     rkTell = null;
+  }
+  // The cards kept here for somebody this phone can't save for go to them instead, one at a time, as soon as they're
+  // finished: their page offers them (dcHave), and they add them to their own rounds. A card changed after that goes
+  // again. What's gone is noted with it (sent, or bkWent when this phone has no room to note it).
+  const bkWent = {};
+  let bkGiving = false;
+  function bkToSend(id, s) { return bkOutbox(s).puts.filter((r) => [(s.sent || {})[r.id], bkWent[id + r.id]].indexOf(r.updated || '') < 0); }
+  function bkGive() {
+    if (bkGiving || !BK || !frGid()) return;
+    const p = bkPeople().find((x) => x.id !== playerId && !rkHeld(x.id) && bkWay(x.id) === 'send' && bkWaiting(x.id));
+    if (!p) { bkTidy(); return; }
+    const r = bkToSend(p.id, bkState(p.id))[0], card = BK.cardOf(BK.cleanRound(r), bkCourse), how = rkOf(p.id), at = r.updated || '';
+    bkGiving = true; how.busy = true; how.error = ''; bkSyncNote();
+    (card ? acct.give(lvTo(p.id), GROUP.roundText(card)) : Promise.reject(new Error('no card'))).then(() => {
+      const s = bkState(p.id);
+      s.sent = Object.assign({}, s.sent, { [r.id]: at });
+      bkWent[p.id + r.id] = at;
+      saveJSON(bkKey(p.id), s);
+    }, (e) => { how.error = card ? frSays(e) : 'Something on it isn’t right, so it stays here.'; how.failedAt = Date.now(); }).then(() => {
+      bkGiving = false; how.busy = false;
+      bkSyncNote();
+      rkTold();
+      bkGive();
+    });
+  }
+  // A friend's card stays here as long as his own from that round does, for the card with everyone's on it, or while that
+  // card's on the screen. (Once his newest rounds are in, and who he plays with: until then, one that isn't here may be
+  // in his file, or still to send.)
+  function bkTidy() {
+    if (bundleStatus !== 'fresh' || !(frGroup() || {}).at) return;
+    const ids = bkMateIds(), mine = ids.length ? bkState().rounds.map((r) => r.group) : [];
+    ids.forEach((id) => {
+      const s = bkState(id), wait = bkWay(id) ? bkToSend(id, s) : [], n = s.rounds.length;
+      s.rounds = s.rounds.filter((r) => !r.done || mine.indexOf(r.group) >= 0 || wait.indexOf(r) >= 0 || (ui.tab === 'rounds' && r.group === ui.book.fam));
+      if (n && s.rounds.length === n) return;
+      [s.pending, s.sent || {}].forEach((o) => Object.keys(o).forEach((k) => { if (!s.rounds.some((r) => r.id === k)) delete o[k]; }));
+      if (s.rounds.length) saveJSON(bkKey(id), s); else dropKeys((k) => k === bkKey(id));
+    });
   }
   function bkOutbox(s) {
     return { puts: s.rounds.filter((r) => s.pending[r.id] && r.done && bkPlayed(r) > 0), dels: s.gone.map((id) => ({ id, at: (s.goneAt || {})[id] || '' })) };
@@ -2012,22 +2055,29 @@
   }
   // Where the rounds are saved: for the tab (r = null), or for one round's summary.
   function bkSyncHtml(s, r) {
+    // the others' cards this phone kept, when they haven't gone up, or to them, yet
+    const others = r ? [] : bkPeople().map((p) => p.id).filter((id) => id !== playerId), sends = (id) => bkWay(id) === 'send';
+    return [bkMineSyncHtml(s, r, others.filter((id) => !sends(id))), bkCardsSyncHtml(others.filter(sends))].filter(Boolean).join('<br>');
+  }
+  function bkMineSyncHtml(s, r, others) {
     if (!canSave()) return onlyHere(true);
     if (r && !r.done) return isAcct() ? 'This round goes to your account when you finish it.' : 'This round goes up for every phone when you finish it.';
     const box = bkOutbox(s), waiting = r ? !!s.pending[r.id] : box.puts.length + box.dels.length > 0, mine = rkOf(playerId);
     if (mine.busy && waiting) return savingSay();
     if (waiting) return `<span class="warn">${notUpSay()}${mine.error ? ' ' + esc(mine.error) : ''}</span> <button type="button" class="link-btn" data-action="bk-sync">Try again</button>`;
-    // the others' cards this phone kept, when they haven't gone up yet
-    const others = r ? '' : bkCardsSyncHtml(players.filter((p) => p.id !== playerId).map((p) => p.id));
-    return others || savedOk() + (r ? '' : ' Each round goes up when you finish it.');
+    return bkCardsSyncHtml(others) || savedOk() + (r ? '' : ' Each round goes up when you finish it.');
   }
-  // The same for these players' cards kept here: '' when none of them is waiting.
+  // The same for these players' cards kept here, all of them on their way to their files, or all to their own pages:
+  // '' when none of them is waiting.
   function bkCardsSyncHtml(ids) {
-    const left = ids.filter(bkWaiting), bad = left.find((id) => rkOf(id).error);
+    const left = ids.filter(bkWaiting), bad = left.find((id) => rkOf(id).error), whose = esc(bkWhose(left)), sends = left.length > 0 && bkWay(left[0]) === 'send', cards = left.length > 1 ? 'cards' : 'card';
     if (!left.length) return '';
-    if (left.some((id) => rkOf(id).busy)) return 'Saving to GitHub…';
-    return `<span class="warn">${esc(andList(left.map((id) => tgName(id) + '’s')))} ${left.length > 1 ? 'cards aren’t' : 'card isn’t'} on other phones yet.${bad ? ' ' + esc(rkOf(bad).error) : ''}</span> <button type="button" class="link-btn" data-action="bk-sync">Try again</button>`;
+    if (left.some((id) => rkOf(id).busy)) return sends ? `Sending ${whose} ${cards}…` : savingSay();
+    if (sends && !frGid()) return `<span class="warn">${whose} ${cards} ${left.length > 1 ? 'haven’t' : 'hasn’t'} been sent yet, because you’ve been signed out.</span> <button type="button" class="link-btn" data-action="ac-open">Sign in again</button>`;
+    return `<span class="warn">${sends ? `${whose} ${cards} ${left.length > 1 ? 'haven’t' : 'hasn’t'} been sent yet.` : isAcct() ? notUpSay() : `${whose} ${cards} ${left.length > 1 ? 'aren’t' : 'isn’t'} on other phones yet.`}${bad ? ' ' + esc(rkOf(bad).error) : ''}</span> <button type="button" class="link-btn" data-action="bk-sync">Try again</button>`;
   }
+  // “Dad’s and M3’s”
+  function bkWhose(ids) { return andList(ids.map((id) => tgName(id) + '’s')); }
   function bkSyncNote() {
     const el = $('#bkSync');
     if (!el || ui.tab !== 'rounds') return;
@@ -2199,7 +2249,7 @@
   function hmUsed() {
     const s = hmSeen(), g = gmState(), test = (k) => !SG || data.tests.some((t) => t.test === k), fresh = hmSetup(), bag = (data.equipment && data.equipment.bag) || {};
     return { putt: test('putt'), chip: test('chip'), tracker: !!ltCan() || ltSaved().sessions.length > 0, wind: !!s.wind || (!data.sessions.length && !data.yardageChart),
-      game: !GM || !!g.round || (g.history || []).length > 0, video: !!s.video, combine: !data.sessions.length || C.combines(data.sessions).length > 0, year: !yrNow() || !!s.year,
+      game: !GM || !!g.round || (g.history || []).length > 0, video: !!s.video, combine: !data.sessions.length || C.combines(data.sessions).length > 0, year: !yrNow() || !!s.year, cards: !BK || !tgCan() || bkState().rounds.some((r) => r.group),
       // every club he carries has its loft, and every one he hits is in the bag; and his courses are picked
       clubs: !SETUP || fresh || (bagListed() && Object.keys(bag).every((c) => C.isNum(bag[c].loft_deg)) && Object.keys(practiceClubs()).every((c) => bag[c])), courses: !SETUP || fresh || data.myCourses.length > 0 };
   }
@@ -2273,7 +2323,7 @@
     plTidy();
     hmDay = todayISO();
     const pc = practiceClubs(), cards = [hmLastHtml(), hmWorkHtml(pc)].filter(Boolean), t = bundle ? HOME.tryFor(hmUsed(), hmDay) : null, fresh = hmSetup();
-    el.innerHTML = `<div class="jn-box">${jnHtml()}</div><div class="og-box" data-most="2">${ogCardsHtml(2)}</div>${fresh ? hmSetupHtml() : ''}<h3 class="hm-h" id="hmWhere">Where are you?</h3>
+    el.innerHTML = `<div class="jn-box">${jnHtml()}</div><div class="og-box" data-most="2">${ogCardsHtml(2)}</div><div class="dc-box" data-most="2">${dcHtml(2)}</div>${fresh ? hmSetupHtml() : ''}<h3 class="hm-h" id="hmWhere">Where are you?</h3>
       ${hmTiles(pc)}
       ${data.sessions.length ? `<div class="hm-grid">${cards.join('')}</div>` : fresh ? '' : emptyState('home')}
       <div id="hmWeek">${wkHtml()}</div>`;
@@ -9964,7 +10014,7 @@
   const LV_DEVICES = ['Rapsodo MLM2PRO', 'Toptracer Range', 'Garmin Approach R10', 'TrackMan'];
   // (somebody's who's joined him, from a game on this phone, are kept apart from any of their own on it)
   function lvLogKey(id) { return id !== playerId && frUid(id) ? key('guest.' + frUid(id)) : LS + '.' + id + '.live'; }
-  function lvGuests() { const at = key('guest.'); try { return Object.keys(localStorage).filter((k) => k.indexOf(at) === 0).map((k) => 'u-' + k.slice(at.length)); } catch (e) { return []; } }
+  function lvGuests() { return frKept('guest'); }
   function lvShots(id) { const s = loadJSON(lvLogKey(id || playerId)); return s && Array.isArray(s.shots) ? s.shots.filter((x) => x && x.id && /^\d{4}-\d{2}-\d{2}$/.test(x.date) && x.r && C.isNum(x.r.carry_yds)) : []; }
   function lvShotsKeep(id, list) { if (list.length) saveJSON(lvLogKey(id), { v: 1, shots: list.slice(-LV_MOST) }); else { try { localStorage.removeItem(lvLogKey(id)); } catch (e) { /* no storage */ } } }
   function lvLogId() { return gm && gm.who ? gm.who.id : playerId; }
@@ -10754,7 +10804,7 @@
   let tgShowing = 0;   // the game together on the page: 1 on this phone, 2 on several, 0 none
   function tgState() { const t = loadJSON(TG_KEY); return Object.assign(t && typeof t === 'object' && !Array.isArray(t) ? t : {}, { tg: 1 }); }
   function tgStore(t) { gmStore(t); }
-  function tgName(id) { const p = tgPeople().find((x) => x.id === id); return p ? p.name : familyId(id) && mode === 'family' ? cap(id) : 'Somebody'; }
+  function tgName(id) { const p = tgPeople().find((x) => x.id === id); return p ? p.name : familyId(id) && mode === 'family' ? cap(id) : (bkMate(id) && (loadJSON(bkKey(id)) || {}).name) || 'Somebody'; }
   // Everybody he can pick: the family on their own pages, and whoever's joined him. uid: their account, so
   // they can play on their own phone; '' for one of the family who hasn't joined. By first names, where no two
   // are the same.
@@ -13003,8 +13053,9 @@
     acct.confirmed().then((yes) => { if (yes && ui.tab === 'account') acMeDraw(); }, () => { /* no signal: next time */ });
   }
   function acMeDraw() { const el = $('#acMe'), m = acct.me(); if (!el || !m) return; const spot = focusSpot(document.activeElement); el.outerHTML = acMeHtml(m); acBtnDraw(); keepFocus(spot); }
-  // Everything of this player's on this phone, or only what's in his account too.
-  function dropPlayer(id, kinds) { const at = LS + '.' + id + '.'; dropKeys((k) => k.indexOf(at) === 0 && (!kinds || kinds.indexOf(k.slice(at.length)) >= 0)); }
+  // Everything of this player's on this phone, or only what's in his account too, and the cards he kept for others
+  // ('mate.', all of them), which they have on their own pages.
+  function dropPlayer(id, kinds) { const at = LS + '.' + id + '.'; dropKeys((k) => k.indexOf(at) === 0 && (!kinds || kinds.some((x) => (/\.$/.test(x) ? k.indexOf(at + x) === 0 : k === at + x)))); }
   // Signing out loses nothing: what's in his account comes off this phone, and what's only here (anything
   // still to go up, his rounds in the Game, his swings) waits for him to sign in on it again. A phone that's
   // only had the family's pages because he was signed in shows them no more, so there he's told first.
@@ -13014,7 +13065,7 @@
       : mine ? 'Sign out? Some of what you’ve added hasn’t gone up to your account yet. It waits on this phone until you sign in here again.'
         : 'Some of what you’ve added is only on this phone, and signing out deletes it. Sign out anyway?')) return;
     clearTimeout(soon);
-    if (mine) dropPlayer(playerId, waiting ? ['bundle'] : ['bundle', 'local', 'book']);
+    if (mine) dropPlayer(playerId, waiting ? ['bundle'] : ['bundle', 'local', 'book', 'mate.']);
     else if (lent) players.forEach((p) => dropPlayer(p.id));
     acLeave();
   }
@@ -13060,7 +13111,7 @@
   // and shots, on one phone or each on their own. This phone keeps who they are (PALS: { gid, by, from, out, at,
   // list: [{ uid, name, family, stamp }] }) and a copy of each one's clubs and shots (LS.pal.{uid}: { stamp,
   // text }), fetched again only when it's changed. His own copy goes up when his has.
-  const PALS = LS + '.pals', PAL = LS + '.pal.', FR_EVERY = 120000, FR_GIVEN = 600000;
+  const PALS = LS + '.pals', PAL = LS + '.pal.', FR_EVERY = 120000, FR_OLD = 30 * 864e5;
   const fr = { add: false, busy: false, say: '', at: 0, gave: 0, look: null, share: null, full: new Set() }, frMemo = new Map();
   const frWords = (v, most) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, most || 40) : '');
   // The group he's in, or null. any: even while he's signed out here, so what's on this phone still shows.
@@ -13079,6 +13130,8 @@
     return by;
   }
   function frUid(id) { return /^u-./.test(id) ? id.slice(2) : ''; }
+  // Who there's something kept here for: their shots from a game on this phone ('guest'), or their cards for a real round ('mate').
+  function frKept(kind) { const at = key(kind + '.'); try { return Object.keys(localStorage).filter((k) => k.indexOf(at) === 0).map((k) => 'u-' + k.slice(at.length)); } catch (e) { return []; } }
   // Somebody's clubs and shots from the copy here, as a page's own data is (tgData), or null.
   function frData(uid) {
     let raw = null;
@@ -13125,7 +13178,7 @@
       saveJSON(PALS, { gid, by: frWords(g && g.by, 128), from: frWords(g && g.from), out: frWords(g && g.out, 4000), at: Date.now(), list: who });
       const came = ogCame(games, fr.at);
       return frCopies().then((more) => more || came || JSON.stringify(who) !== was);
-    }).catch((e) => (e && e.code === 'PERMISSION_DENIED' ? frLost(gid) : false)).then((news) => { fr.look = null; if (news) frDraw(); return news; });
+    }).catch((e) => (e && e.code === 'PERMISSION_DENIED' ? frLost(gid) : false)).then((news) => { fr.look = null; if (news) frDraw(); bkGive(); return news; });   // (a card can go once it knows who's there)
     return fr.look;
   }
   // The copies that have changed since the last look.
@@ -13151,18 +13204,23 @@
     }).catch(() => false);
   }
   // Out of it: nothing of theirs stays on this phone.
-  function frDrop() { dropKeys((k) => k === PALS || k.indexOf(PAL) === 0 || k === key('copied')); frMemo.clear(); }
-  // Shots he hit on somebody else's phone come here, to look over and add on Sessions like the ones he hit on his own.
+  function frDrop() { dropKeys((k) => k === PALS || k.indexOf(PAL) === 0 || k === key('copied') || k === key('dealt')); frMemo.clear(); dc.list = []; dcDraw(); }
+  // What's been sent to him. Shots he hit on somebody else's phone come here, to look over and add on Sessions like the
+  // ones he hit on his own; a card somebody kept for him stays where it is till he's answered it (dcHave). Anything
+  // this page can't read may be from a newer one, so it's left for a month.
   function frTake() {
-    if (!frGid() || document.hidden || navigator.onLine === false || Date.now() - fr.gave < FR_GIVEN) return;
+    if (!frGid() || document.hidden || navigator.onLine === false || Date.now() - fr.gave < FR_EVERY) return;
     fr.gave = Date.now();
-    acct.given().then((list) => {
-      if (!list.length) return null;
+    acct.given().then((all) => {
+      const of = (kind) => all.filter((x) => GROUP.kindOf(x.text) === kind), list = of('shots'), cards = dcHave(of('round'));
       const had = lvShots(), more = [].concat(...list.map((x) => GROUP.readShots(x.text).map((s, i) => Object.assign({ id: `${x.id}-${i}`, played: true }, s)))).filter((x) => !had.some((y) => y.id === x.id));
       if (more.length) lvShotsKeep(playerId, had.concat(more));
-      const now = lvShots();
-      if (more.some((x) => !now.some((y) => y.id === x.id))) return null;   // (no room: they wait where they are)
-      return acct.taken(list.map((x) => x.id)).then(() => {
+      const now = lvShots(), room = !more.some((x) => !now.some((y) => y.id === x.id));   // (no room: they wait where they are)
+      const out = (room ? list : []).concat(of('').filter((x) => !(Date.now() - Date.parse(x.made) < FR_OLD))).map((x) => x.id).concat(cards);
+      if (!out.length) return null;
+      return acct.taken(out).then(() => {
+        dcGone(cards);
+        if (!list.length || !room) return;
         const from = andList(Array.from(new Set(list.map((x) => frWords(x.from)).filter(Boolean))));
         if (more.length) toast(`${from || 'Somebody'} sent you ${plural(more.length, 'shot')} you hit. ${more.length === 1 ? 'It’s' : 'They’re'} under Stats, on Sessions, ready to add.`, 7000);
         if (ui.tab === 'sessions') lvSaveDraw(playerId);
@@ -13170,13 +13228,19 @@
     }).catch(() => { fr.gave = 0; });
   }
   // On each of the page's regular looks (and when it comes back on screen), once his newest data are in (frBegin).
-  function frTick() { if (!frBegun || !frGid()) return; if (ui.tab === 'home' || ui.tab === 'game' || ui.tab === 'account') frLook(); if (ui.tab === 'home' || ui.tab === 'sessions') frTake(); }
+  function frTick() {
+    if (!frBegun || !frGid()) return;
+    if (ui.tab === 'home' || ui.tab === 'game' || ui.tab === 'account' || bkAsking()) frLook();
+    if (FR_GIVES.indexOf(ui.tab) >= 0) frTake();
+    bkGive();
+  }
+  const FR_GIVES = ['home', 'sessions', 'rounds'];   // (where what's sent to him shows)
   // Once his newest data are in, on opening the site. (On the family's pages nothing else has asked which group he's in.)
   let frBegun = false;
   function frBegin() {
     if (frBegun || !GROUP || !signedIn) return;
     frBegun = true;
-    (mode === 'mine' ? Promise.resolve() : acct.fresh()).catch(() => { /* no signal */ }).then(() => { if (jnMine()) jnDraw(); frShare(); frLook(true); if (ui.tab === 'home' || ui.tab === 'sessions') frTake(); });
+    (mode === 'mine' ? Promise.resolve() : acct.fresh()).catch(() => { /* no signal */ }).then(() => { if (jnMine()) jnDraw(); frShare(); frLook(true); if (FR_GIVES.indexOf(ui.tab) >= 0) frTake(); bkGive(); });
   }
   // What went wrong, in words. (Not his fault, and nothing he can do about it: the first of them.)
   function frSays(e) {
@@ -13189,6 +13253,7 @@
     if (ui.tab === 'home') ogCardsDraw();
     if (ui.tab === 'account') acWithDraw();
     if (ui.tab === 'sessions') players.map((p) => p.id).filter((id) => id !== playerId).concat(lvGuests()).forEach(lvSaveDraw);
+    if (bkAsking() && !userBusy()) { const spot = focusSpot(document.activeElement); renderRounds(); keepFocus(spot); }
   }
 
   // ----- His link -----
@@ -13204,7 +13269,7 @@
   function frAddHtml() {
     const say = `<p class="gh-msg fr-say" role="alert"${fr.say ? '' : ' hidden'}>${esc(fr.say)}</p>`;
     if (!frGroup()) {
-      return `<div class="fr-link"><p class="note">Make a link and text it to whoever you play with. Once they’ve joined, you can pick them in the game, with their own clubs and shots.</p>
+      return `<div class="fr-link"><p class="note">Make a link and text it to whoever you play with. Once they’ve joined, you can pick them in the game, with their own clubs and shots, and keep their card on the course.</p>
         <p class="hint">${FR_SEES}</p>${say}
         <div class="row-actions"><button type="button" class="btn small" data-action="fr-make"${fr.busy ? ' disabled' : ''}>${fr.busy ? 'Making it…' : 'Make my link'}</button></div></div>`;
     }
@@ -13214,6 +13279,82 @@
       <p class="hint">Anyone with the link can join, so send it only to people you play with.</p></div>`;
   }
   function frText() { return 'Let’s play golf with our own shots, at the range or online. Tap this to join:'; }
+
+  // ----- Cards somebody kept for him -----
+  // From a real round, when it was somebody else's phone that kept the cards (bkGive). One's on Home and on Rounds till
+  // he's added it to his own rounds or thrown it away, whichever phone or computer he opens: it stays in the group's
+  // records till then, so there's nothing of it to keep here. dc.list: [{ id, ids (its records: the same card sent again
+  // is one card), by, from, r (the round, as BK.cardOf reads it) }], the newest round first. LS.{id}.dealt: the records
+  // he's answered that couldn't be cleared away yet.
+  const dc = { list: [] };
+  function dcAnswered() { const l = loadJSON(key('dealt')); return Array.isArray(l) ? l.filter((x) => typeof x === 'string') : []; }
+  function dcGone(ids) { const l = dcAnswered().filter((x) => ids.indexOf(x) < 0); if (l.length) saveJSON(key('dealt'), l); else dropKeys((k) => k === key('dealt')); }
+  // These are what's there now. → the ones to clear away: answered, or for a round he has already, just the same.
+  function dcHave(recs) {
+    const done = dcAnswered(), was = dc.list.map((x) => x.id), s = BK ? bkState() : null, by = {}, out = [];
+    recs.forEach((x) => {
+      if (done.indexOf(x.id) >= 0) { out.push(x.id); return; }
+      const r = BK ? GROUP.readRound(x.text, (d) => BK.cardOf(d, bkCourse)) : null;
+      if (!r) { if (!(Date.now() - Date.parse(x.made) < FR_OLD)) out.push(x.id); return; }
+      const k = x.by + r.id, at = by[k], late = !at || String(r.updated || '') >= String(at.r.updated || '');
+      by[k] = Object.assign({}, late ? { id: x.id, by: x.by, from: x.from, r } : at, { ids: (at ? at.ids : []).concat(x.id) });
+    });
+    dc.list = Object.keys(by).map((k) => by[k]).filter((x) => {
+      const mine = bkRound(s, x.r.id), same = !!mine && BK.sameCard(mine, x.r, bkCourse);
+      if (same) out.push(...x.ids);
+      return !same;
+    }).sort((a, b) => (a.r.date < b.r.date ? 1 : a.r.date > b.r.date ? -1 : String(b.r.updated || '').localeCompare(String(a.r.updated || ''))));
+    const now = dc.list.map((x) => x.id), news = dc.list.filter((x) => was.indexOf(x.id) < 0);
+    if (now.join() !== was.join()) dcDraw();
+    if (news.length && !$$('.dc-box').some((b) => b.offsetParent)) toast(news.length > 1 ? `${plural(news.length, 'card')} for your rounds: they’re on Rounds, ready to add` : `${dcFrom(news[0])} kept your card at ${news[0].r.name}. It’s on Rounds, ready to add.`, 7000);
+    return out;
+  }
+  function dcFrom(x) { const p = frList().find((q) => q.uid === x.by); return p ? frShown(p) : frWords(x.from) || 'Somebody'; }
+  function dcHtml(most) {
+    const more = dc.list.length - most;
+    return !BK ? '' : dc.list.slice(0, most).map(dcCardHtml).join('') + (more > 0 ? `<p class="hint">${plural(more, 'more card')} for you ${more > 1 ? 'are' : 'is'} on Rounds.</p>` : '');
+  }
+  function dcCardHtml(x) {
+    const r = x.r, S = BK.stats([r]), s = bkState(), mine = bkRound(s, r.id), n = r.cards.length, nm = r.name.trim().toLowerCase(), score = (q) => BK.stats([q]).score;
+    const other = mine ? null : bkDone(s).find((q) => q.date === r.date && (r.course ? q.course === r.course : String(q.name || '').trim().toLowerCase() === nm));
+    const say = mine ? (score(mine) === S.score ? 'You have this round already, but something else on it is different.' : `You have this round already, with a ${score(mine)}. This card says ${S.score}.`)
+      : other ? `You have a round here that day already, a ${score(other)}. Add this one only if it’s another round.` : '';
+    return `<section class="card dc" aria-labelledby="dcT-${esc(x.id)}"><div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title" id="dcT-${esc(x.id)}">${esc(dcFrom(x))} kept your card</h3></div>
+        <div class="dc-r"><span class="bk-fam-b"><span class="bk-fam-n">${esc(r.name)}</span>
+            <span class="bk-fam-m">${esc([bkDate(r.date), r.teeName ? r.teeName + ' tees' : '', S.holes < n ? `${S.holes} of ${n} holes` : plural(n, 'hole')].filter(Boolean).join(' · '))}</span>
+            <span class="bk-fam-m">${esc(`${plural(S.putts, 'putt')} · ${plural(S.greens.hit, 'green')} hit`)}</span></span>
+          <span class="bk-row-score"><span class="bk-row-v">${S.score}</span><span class="bk-row-p">${bkToPar(S.over)}</span></span></div>
+        ${say ? `<p class="note">${say}</p>` : ''}
+        ${moreHtml('dc-' + esc(x.id), 'See the card', bkCardHtml(r))}
+        <div class="row-actions"><button type="button" class="btn primary" data-action="dc-add" data-id="${esc(x.id)}">${mine ? 'Use this one' : 'Add it to your rounds'}</button><button type="button" class="btn ghost" data-action="dc-no" data-id="${esc(x.id)}">${mine ? 'Keep yours' : 'Throw it away'}</button></div></section>`;
+  }
+  function dcDraw() { $$('.dc-box').forEach((b) => { const spot = focusSpot(document.activeElement); b.innerHTML = dcHtml(+b.dataset.most || 9); keepFocus(spot); }); }
+  // Answered: off the page now, and out of the group's records as soon as they can be.
+  function dcAnswer(x) {
+    dc.list = dc.list.filter((q) => q !== x);
+    saveJSON(key('dealt'), dcAnswered().concat(x.ids));
+    acct.taken(x.ids).then(() => dcGone(x.ids), () => { /* the next look tries again */ });
+  }
+  // Into his own rounds, over an earlier copy of it. The rating and slope are the ones on his copy, or else what he
+  // had last on those tees, as when he starts one himself.
+  function dcAdd(x) {
+    const s = bkState(), old = bkRound(s, x.r.id), r = Object.assign(clone(x.r), { idx: 0, done: true }), rated = BK.okRating(r.rating);
+    const v = old && BK.okRating(old.rating) ? old : rated ? r : bkRates(s, bkCourse(r.course), r.tee, r.name);
+    ['rating', 'slope', 'nines'].forEach((k) => { if (v[k] == null) delete r[k]; else r[k] = v[k]; });
+    if (old) bkOff(s, old);
+    s.rounds = s.rounds.filter((q) => q !== old).concat(r);
+    s.gone = s.gone.filter((id) => id !== r.id);
+    delete s.goneAt[r.id];
+    bkMark(s, r);
+    dcAnswer(x);
+    ui.crs = crsShut();
+    Object.assign(ui.book, { setup: false, set: null, yards: false, fam: null, from: null, as: null, open: r.id });
+    ui.tab = 'rounds'; hideTip();
+    if (!saveJSON(bkKey(), s)) toast('Couldn’t save the round on this phone');
+    render();
+    window.scrollTo(0, 0);
+    if (canSave()) bkSend([playerId], isAcct() ? 'It’s in your rounds now, and saved to your account' : 'It’s in your rounds now, on every phone'); else toast('It’s in your rounds now, on this phone');
+  }
 
   // ----- An invitation -----
   // Come from somebody's link: whose it is and what joining does, at the top of the Game tab and of Home until he's
@@ -13313,8 +13454,20 @@
   // file, with when (goneAt), so a later change on another phone wins over the delete. back is the
   // round being played, set aside while a finished one is open to change a hole.
   // id: whose (without one, the page's player's). One phone can keep everyone's cards for a round:
-  // each is that player's own round, in his own book here, and they share a group.
-  function bkKey(id) { return LS + '.' + (id || playerId) + '.book'; }
+  // each is that player's own round, in his own book here, and they share a group. One for somebody
+  // who's joined him is kept apart from any of their own on this phone (mate.{uid}), with their name on
+  // it, so it says whose it is after they've left, and sent: { round's id: when what's gone to them
+  // was last changed } (bkGive).
+  function bkKey(id) { return bkMate(id) ? key('mate.' + frUid(id)) : LS + '.' + (id || playerId) + '.book'; }
+  function bkMate(id) { return !!id && id !== playerId && !!frUid(id); }
+  function bkMateIds() { return frKept('mate'); }
+  // Everybody there can be a card for: whoever he can pick, and anybody whose card's here who isn't with him any more.
+  function bkPeople() {
+    const all = tgPeople();
+    return all.concat(bkMateIds().filter((id) => !all.some((p) => p.id === id)).map((id) => ({ id, name: tgName(id), uid: '' })));
+  }
+  // Whether who's playing is being picked, in the setup or on the hole's page.
+  function bkAsking() { return ui.tab === 'rounds' && !!BK && (ui.book.setup || ui.book.who); }
   function bkState(id) {
     const other = !!id && id !== playerId, d = other ? tgData(id) : null, file = other ? d && d.file : bundle;
     let s = loadJSON(bkKey(id));
@@ -13337,7 +13490,7 @@
   function bkStore(s, id) {
     if (!saveJSON(bkKey(id), s)) toast('Couldn’t save the round on this phone');
     clearTimeout(bkSyncTimer);
-    bkSyncTimer = setTimeout(() => syncRounds(false), 0);
+    bkSyncTimer = setTimeout(() => { syncRounds(false); bkGive(); }, 0);
   }
   let bkSyncTimer = 0;
   // A round changed on this phone: stamped, and waiting to go up to the data file.
@@ -13362,7 +13515,7 @@
   }
   // Every round being played on this phone, whoever's.
   function bkPlaying() {
-    return players.map((p) => { const s = bkState(p.id), r = bkGoing(s); return r ? { id: p.id, name: p.name, s, r } : null; }).filter(Boolean);
+    return bkPeople().map((p) => { const s = bkState(p.id), r = bkGoing(s); return r ? { id: p.id, name: p.name, s, r } : null; }).filter(Boolean);
   }
   // Whose page of the hole is up: with everyone's cards here, the player picked at its top (none:
   // everyone's page); otherwise the page's player's.
@@ -13375,7 +13528,7 @@
   function bkYour() { return bkMine() ? 'your' : `${esc(tgName(bkPid()))}’s`; }
   function bkYou() { return bkMine() ? 'you' : esc(tgName(bkPid())); }
   // The other players' files, once each time the page opens: their clubs, and the rounds played together.
-  function bkFetchAll() { players.forEach((p) => tgFetch(p.id, () => { if (ui.tab === 'rounds' && !userBusy()) renderRounds(); })); }
+  function bkFetchAll() { players.forEach((p) => tgFetch(p.id, () => { if (ui.tab === 'rounds' && !userBusy()) renderRounds(); })); if (frBegun) frLook(); }
   // His clubs, longest first: the ones in his bag and the ones he's hit at the range.
   function bkClubs() {
     const d = bkData(), have = new Set(Object.keys(d.clubs || {}).concat(Object.keys((d.equipment && d.equipment.bag) || {})));
@@ -13472,6 +13625,7 @@
     ui.book.as = null;
     bkGpsStop();
     el.innerHTML = bkMainHtml(s);
+    frTick();
   }
   // The hole's page: everyone's, or one player's (r: his round).
   function bkPage() {
@@ -13483,7 +13637,7 @@
     return { html: bkHoleHtml(r, team), r };
   }
   // Everyone's rounds as this phone has them, for the cards of a round played together.
-  function bkBooks() { return players.map((p) => ({ id: p.id, name: p.name, rounds: bkState(p.id).rounds })); }
+  function bkBooks() { return bkPeople().map((p) => ({ id: p.id, name: p.name, rounds: bkState(p.id).rounds })); }
   // The day a round was last changed (on this phone's clock), YYYY-MM-DD.
   function bkDay(iso) { const d = new Date(iso || ''); return isNaN(d) ? '' : d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
   // At the top of a round's hole page: Finish and save once every hole is marked, and a round
@@ -13548,11 +13702,11 @@
         <p>${done.length ? 'Mark each hole as you go, and see where the strokes went.' : 'Mark each hole as you play: where the drive finished, the approach’s yardage and whether it found the green, then the chips and the putts. After the round it shows where the strokes went.'}</p>
         <button class="btn block primary" data-action="bk-new">${icon('flag')}<span>Start a round</span></button>
       </div>`;
-    const mine = foldsHtml([crsPart()].filter(Boolean), 3);
-    if (!done.length) return wyTabsHtml() + (cur ? bkCurHtml(cur) : bkTheirsHtml()) + hero + mine + `<p class="hint bk-keep" id="bkSync">${bkSyncHtml(s, null)}</p>`;
+    const mine = foldsHtml([crsPart()].filter(Boolean), 3), dealt = `<div class="dc-box">${dcHtml(9)}</div>`;
+    if (!done.length) return wyTabsHtml() + dealt + (cur ? bkCurHtml(cur) : bkTheirsHtml()) + hero + mine + `<p class="hint bk-keep" id="bkSync">${bkSyncHtml(s, null)}</p>`;
     const books = done.some((r) => r.group) ? bkBooks() : [];
     if (books.length) bkFetchAll();
-    return `${wyTabsHtml()}${cur ? bkCurHtml(cur) : bkTheirsHtml()}${hero}${mine}
+    return `${wyTabsHtml()}${dealt}${cur ? bkCurHtml(cur) : bkTheirsHtml()}${hero}${mine}
       <h2>Where your strokes go</h2>
       ${bkStrokesHtml(S, recent.length > 1 ? `Your last ${recent.length} rounds` : 'Your round')}
       ${bkKpisHtml(S)}
@@ -14008,13 +14162,18 @@
     return there ? there.tee : null;
   }
   // Who's playing: the players picked in the setup, in the players' order, the page's player always
-  // one of them. With two or more, this phone keeps all their cards.
-  function bkWho(set) { return players.filter((p) => p.id === playerId || (Array.isArray(set.who) && set.who.indexOf(p.id) >= 0)).map((p) => p.id); }
+  // one of them. With two or more (up to TG_MAX), this phone keeps all their cards.
+  function bkWho(set) { return tgPeople().filter((p) => p.id === playerId || (Array.isArray(set.who) && set.who.indexOf(p.id) >= 0)).map((p) => p.id); }
   // A player's tees in the setup: picked just now, or the ones he last played there (else the
   // course's White, or its second longest: bkTeeOf).
   function bkTeeFor(id, set, course) {
     const t = set.tees && set.tees[id];
     return bkTeeOf(course, t || (id === playerId ? set.tee : bkLastTee(bkState(id), course.id)));
+  }
+  // The names to tap (action), with who's playing now marked, and the way to ask somebody else in: his link.
+  function bkNamesHtml(action, ids) {
+    const can = !!(GROUP && signedIn), all = tgPeople(), list = all.concat(bkPeople().filter((p) => ids.indexOf(p.id) >= 0 && !all.some((q) => q.id === p.id)));
+    return `<div class="chips bk-who" role="group" aria-labelledby="bkWhoL">${list.map((p) => bkPick(action, p.id, esc(p.name), ids.indexOf(p.id) >= 0)).join('')}${can ? `<button type="button" class="chip" data-action="fr-add" aria-expanded="${fr.add}">+ Someone else</button>` : ''}</div>${can && fr.add ? frAddHtml() : ''}`;
   }
   // Each player's tees, a line each (in the setup, and in a round's Who's playing).
   function bkTeesHtml(course, ids, teeOf) {
@@ -14061,8 +14220,9 @@
       <h2 style="margin-top:6px">Start a round</h2>
       ${ends.length ? `<p class="note">Starting a new round ends the one at ${esc(andList(at))}${ends.length > 1 || ends[0].id !== playerId ? ` for ${esc(andList(ends.map((x) => x.name)))}` : ''} (holes played so far are kept).</p>` : ''}
       <div class="card bk-setup">
-        ${players.length > 1 ? `<div class="field"><span class="label" id="bkWhoL">Who’s playing</span><div class="chips bk-who" role="group" aria-labelledby="bkWhoL">${players.map((p) => bkPick('bk-pick', p.id, esc(p.name), ids.indexOf(p.id) >= 0)).join('')}</div>
-          <p class="hint">${many ? 'This phone keeps a card for each of you, and each card goes in that player’s own stat book.' : 'Tap anyone else whose card you’re keeping.'}</p></div>` : ''}
+        ${tgCan() ? `<div class="field"><span class="label" id="bkWhoL">Who’s playing</span>${bkNamesHtml('bk-pick', ids)}
+          <p class="hint">${!many ? tgPeople().length > 1 ? 'Tap anyone else whose card you’re keeping.' : 'Just you. To keep somebody else’s card too, tap Someone else and text them a link.'
+        : ids.some(bkMate) ? 'This phone keeps a card for each of you. After the round, each one goes to its player’s own page.' : 'This phone keeps a card for each of you, and each card goes in that player’s own stat book.'}</p></div>` : ''}
         <div class="field"><span class="label" id="bkCourseL">Course</span><div class="chips" id="crsChips-book" role="group" aria-labelledby="bkCourseL">
           ${crsChips('book', set.course)}</div>${crsMoreHtml('book', set.course)}</div>
         ${course ? `<div class="field"><span class="label" id="bkTeeL">Tees</span>${many ? bkTeesHtml(course, ids, (id) => bkTeeFor(id, set, course)) : `<div class="chips" role="group" aria-labelledby="bkTeeL">${course.tees.map((x) => bkChip('tee', x.id, `${esc(x.name)} · ${x.yds.toLocaleString('en-US')} yds`, tee)).join('')}</div>`}
@@ -14118,6 +14278,7 @@
     const r = BK.newRound({ course: o.course ? o.course.id : null, name: o.name, tee: t ? t.id : null, teeName: t ? t.name : '', date: o.date, group: o.group, holes: o.holes,
       rating: o.rate.rating, slope: o.rate.slope, nines: o.rate.nines, seq: s.rounds.filter((x) => x.date === o.date).length + 1 });
     while (s.rounds.some((x) => x.id === r.id)) r.id += 'b';
+    if (bkMate(id)) s.name = tgName(id);
     // a finished round of his that's open to change a hole is finished again
     [bkCur(s), bkGoing(s)].forEach((x) => { if (x) bkEnd(s, x); });
     bkMark(s, r);
@@ -14129,10 +14290,11 @@
   // ----- Who's playing, once the round's going: a card added, stopped, or moved to other tees -----
   function bkWhoHtml(r, team) {
     const course = bkCourse(r.course), ids = team.map((x) => x.id);
-    return `<div class="card bk-whos"><div class="field"><span class="label" id="bkWhoL">Who’s playing</span><div class="chips bk-who" role="group" aria-labelledby="bkWhoL">${players.map((p) => bkPick('bk-join', p.id, esc(p.name), ids.indexOf(p.id) >= 0)).join('')}</div>
-        <p class="hint">Tap a name to keep that player’s card on this phone too, or to stop keeping it. Each card goes in its player’s own stat book.</p></div>
+    return `<div class="card bk-whos"><div class="field"><span class="label" id="bkWhoL">Who’s playing</span>${bkNamesHtml('bk-join', ids)}
+        <p class="hint">${tgPeople().length > 1 ? 'Tap a name to keep that player’s card on this phone too, or to stop keeping it. Each card goes in its player’s own stat book.' : 'To keep somebody else’s card too, tap Someone else and text them a link.'}</p></div>
       ${course ? `<div class="field"><span class="label" id="bkTeeL">Tees</span>${bkTeesHtml(course, ids, (id) => team.find((x) => x.id === id).r.tee)}</div>` : ''}</div>`;
   }
+  const BK_MOST = `Up to ${TG_MAX} cards on one phone`;
   function bkTouched(c) { return [c.score, c.putts].some(C.isNum) || !!(c.tee || c.sec || c.app || c.chips || c.sand || c.pen || c.extra || c.note); }
   function bkJoin(id) {
     const team = bkTeam(), x = team.find((q) => q.id === id), cur = team.length ? team.find((q) => q.id === playerId) : null;
@@ -14140,13 +14302,14 @@
     if (x) {
       if (team.length < 2) { toast('To stop, tap “End the round here”'); return; }
       if (acct && id === playerId) { toast('It’s your stat book, so your card stays. To stop for everyone, tap “End the round here”.'); return; }
-      const n = bkPlayed(x.r), who = x.name;
-      if (x.r.cards.some(bkTouched) && !window.confirm(n ? `Stop keeping ${who}’s card? The ${plural(n, 'hole')} marked ${n === 1 ? 'is' : 'are'} kept in ${who}’s stat book.` : `Stop keeping ${who}’s card? No hole on it is finished, so it’s deleted.`)) return;
+      const n = bkPlayed(x.r), who = x.name, sends = bkWay(id) === 'send', stays = bkMate(id) && !sends;
+      if (x.r.cards.some(bkTouched) && !window.confirm(n ? `Stop keeping ${who}’s card? The ${plural(n, 'hole')} marked ${sends ? `${n === 1 ? 'goes' : 'go'} to ${who}’s own page` : `${n === 1 ? 'is' : 'are'} kept ${stays ? 'on this phone' : `in ${who}’s stat book`}`}.` : `Stop keeping ${who}’s card? No hole on it is finished, so it’s deleted.`)) return;
       bkEnd(x.s, x.r);
       bkStore(x.s, id);
       if (id === playerId) ui.book.who = false;
-      toast(`${who}’s card is ${n ? 'in ' + (id === playerId ? 'your' : who + '’s') + ' stat book' : 'off this phone'}`);
+      if (n && sends) bkSend([id], bkThereSay([id])); else toast(`${who}’s card is ${!n ? 'off this phone' : stays ? 'on this phone' : 'in ' + (id === playerId ? 'your' : who + '’s') + ' stat book'}`);
     } else {
+      if (team.length >= TG_MAX) { toast(BK_MOST); return; }
       const s = bkState(id), going = bkEnds([id]), course = bkCourse(cur.r.course);
       if (going.length && !window.confirm(`${tgName(id)} has a round going at ${going[0].r.name} on this phone. End it, and start a card here? The holes marked are kept.`)) return;
       going.forEach((q) => { const st = q.id === id ? s : q.s; bkEnd(st, bkRound(st, q.r.id)); bkStore(st, q.id); });
@@ -14189,7 +14352,7 @@
   // The pages of a round with everyone's cards here: everyone's, or one player's.
   function bkTabsHtml(team) {
     if (team.length < 2) return '';
-    return `<div class="pv wy-who bk-tabs" style="--n:${team.length + 1}" role="group" aria-label="Whose card">${[{ id: '', name: 'All' }].concat(team).map((x) => `<button type="button" data-action="bk-as" data-v="${esc(x.id)}" aria-pressed="${(ui.book.as || '') === x.id}"${x.id ? '' : ' aria-label="Everyone’s card"'}>${esc(x.name)}</button>`).join('')}</div>`;
+    return `<div class="pv bk-tabs" role="group" aria-label="Whose card">${[{ id: '', name: 'All' }].concat(team).map((x) => `<button type="button" data-action="bk-as" data-v="${esc(x.id)}" aria-pressed="${(ui.book.as || '') === x.id}"${x.id ? '' : ' aria-label="Everyone’s card"'}>${esc(x.name)}</button>`).join('')}</div>`;
   }
   function bkNavHtml(r, i) {
     const prev = r.cards[i - 1], next = r.cards[i + 1];
@@ -14201,7 +14364,7 @@
   // Under the hole: who's playing (to add or stop a card, or change the tees), and ending the round.
   function bkEndHtml(r, team) {
     if (r.reopened) return `<div class="row-actions bk-end"><button class="btn small primary" data-action="bk-quit">${icon('check')}<span>Done changing holes</span></button></div>`;
-    return `<div class="row-actions bk-end">${players.length > 1 ? `<button class="btn small ghost" data-action="bk-who" aria-expanded="${!!ui.book.who}">${team.length > 1 ? 'Who’s playing' : 'Add a player'}</button>` : ''}<button class="btn small ghost" data-action="bk-quit">End the round here</button></div>
+    return `<div class="row-actions bk-end">${tgCan() ? `<button class="btn small ghost" data-action="bk-who" aria-expanded="${!!ui.book.who}">${team.length > 1 ? 'Who’s playing' : 'Add a player'}</button>` : ''}<button class="btn small ghost" data-action="bk-quit">End the round here</button></div>
       ${ui.book.who ? bkWhoHtml(r, team) : ''}`;
   }
   // team: who's playing (bkTeam; empty while a finished round is being changed).
@@ -14448,9 +14611,9 @@
           <output aria-label="Score">${C.isNum(sc) ? sc : '–'}</output><button type="button" class="bk-sb" data-action="bk-step" data-f="score" data-d="1" aria-label="Score: one extra full shot"${off || (ex >= 9 ? ' disabled' : '')}>+</button></div>
           <p class="bk-sub">${marked ? `${esc(bkScoreWord(sc, c.par))} · ${esc(how)}` : C.isNum(sc) ? 'Mark the putts to finish the hole' : 'Mark the putts first'}</p></div>
       </section>
-      <section class="bk-sec"><label class="bk-sub" for="bkNote">Notes</label>
+      ${bkMate(bkPid()) ? '' : `<section class="bk-sec"><label class="bk-sub" for="bkNote">Notes</label>
         <textarea id="bkNote" rows="2" data-input="bk-note" aria-describedby="bkNoteH" placeholder="The wind, the pin, what you’d do again">${esc(c.note || '')}</textarea>
-        <p class="bk-hint bk-note-h" id="bkNoteH">${isAcct() ? 'Kept with the round in your account.' : ghReady() ? 'Notes go up with the round to the public GitHub repo, where anyone can read them.' : 'Saved on this phone. With a GitHub key, notes go up with the round to the public repo.'}</p></section>`;
+        <p class="bk-hint bk-note-h" id="bkNoteH">${isAcct() ? 'Kept with the round in your account.' : ghReady() ? 'Notes go up with the round to the public GitHub repo, where anyone can read them.' : 'Saved on this phone. With a GitHub key, notes go up with the round to the public repo.'}</p></section>`}`;
   }
   // Each row of clubs scrolled so the one picked (or suggested) shows, and the strip of holes
   // so the hole he's on does (hole 18 is off the right of a phone).
@@ -14694,11 +14857,19 @@
   }
   // Where everyone's cards are saved.
   function bkFamSyncHtml(group) {
-    if (!ghReady()) return 'These cards are saved on this phone only. <button type="button" class="link-btn" data-action="open-gh">Save them for every phone</button>';
     const F = BK.together(group, bkBooks());
     if (!F) return '';
-    if (F.cards.some((x) => !x.round.done)) return 'The cards go up for every phone when you finish the round.';
-    return bkCardsSyncHtml(F.cards.map((x) => x.id)) || '<span class="ok">✓ Saved for every phone.</span>';
+    const ids = F.cards.map((x) => x.id), going = (id) => !F.cards.find((x) => x.id === id).round.done, to = ids.filter((id) => bkWay(id) === 'send'), off = ids.filter((id) => bkMate(id) && !bkWay(id)), own = ids.filter((id) => to.indexOf(id) < 0 && off.indexOf(id) < 0);
+    const whose = (l) => esc(bkWhose(l)), cards = (l) => (l.length > 1 ? 'cards' : 'card'), pages = (l) => (l.length > 1 ? 'their own pages' : `${esc(tgName(l[0]))}’s own page`), some = to.length + off.length > 0, lines = [];
+    // his own (and the family's), then the ones that go to somebody else's page: the ones still being played, and the ones that have gone
+    if (own.length && isAcct()) lines.push(!canSave() ? onlyHere(true) : own.some(going) ? 'Your card goes to your account when you finish the round.' : bkCardsSyncHtml(own) || savedOk());
+    else if (own.length && !ghReady()) lines.push(`${some ? `${whose(own)} ${cards(own)} ${own.length > 1 ? 'are' : 'is'}` : 'These cards are'} saved on this phone only. <button type="button" class="link-btn" data-action="open-gh">Save them for every phone</button>`);
+    else if (own.length) lines.push(own.some(going) ? `${some ? `${whose(own)} ${cards(own)} ${own.length > 1 ? 'go' : 'goes'}` : 'The cards go'} up for every phone when you finish the round.` : bkCardsSyncHtml(own) || `<span class="ok">✓ ${some ? `${whose(own)} ${cards(own)} ${own.length > 1 ? 'are saved' : 'is saved'}` : 'Saved'} for every phone.</span>`);
+    const on = to.filter(going), gone = to.filter((id) => !going(id));
+    if (on.length) lines.push(`${whose(on)} ${cards(on)} ${on.length > 1 ? 'go' : 'goes'} to ${pages(on)} when you finish the round.`);
+    if (gone.length) lines.push(bkCardsSyncHtml(gone) || `<span class="ok">✓ ${whose(gone)} ${cards(gone)} ${gone.length > 1 ? 'have' : 'has'} been sent to ${pages(gone)}.</span> <button type="button" class="link-btn" data-action="bk-again" data-id="${esc(group)}">Send ${gone.length > 1 ? 'them' : 'it'} again</button>`);
+    if (off.length) lines.push(`${esc(andList(off.map(tgName)))} ${off.length > 1 ? 'aren’t' : 'isn’t'} playing with you any more, so ${off.length > 1 ? 'those cards stay' : 'that card stays'} on this phone.`);
+    return lines.join('<br>');
   }
 
   // ----- Marking a hole -----
@@ -14819,14 +14990,23 @@
     Object.assign(ui.book, { as: null, who: false, from: null, fam: kept.length && !(kept.length === 1 && mine) ? group : null, open: kept.length === 1 && mine ? mine.r.id : null });
     renderRounds();
     window.scrollTo(0, 0);
-    bkSend(kept.map((x) => x.id), 'Saved to GitHub. Everyone’s cards will show on every phone.');
+    bkSend(kept.map((x) => x.id), bkThereSay(kept.map((x) => x.id), 'Everyone’s cards'));
   }
-  // Those players' cards on their way to their files now, said once when they're all there.
+  // Those players' cards on their way to where they go now, said once when they're all there.
   function bkSend(ids, ok) {
-    if (!ids.length || !canSave()) return;
+    const go = ids.filter((id) => bkWay(id) && bkWaiting(id));
+    if (!go.length) return;
     rkRetry();
-    rkTell = { ids, ok: isAcct() && /^Saved/.test(ok) ? 'Saved to your account' : ok };
+    rkTell = { ids: go, ok };
     syncRounds(false);
+    bkGive();
+  }
+  // What to say when these players' cards are there: in his account, or the family's files, and on the others' own
+  // pages. what: what to call them when they're all the family's.
+  function bkThereSay(ids, what) {
+    const to = ids.filter((id) => bkWay(id) === 'send'), own = ids.filter((id) => bkWay(id) === 'file'), cards = (l) => `${bkWhose(l)} ${l.length > 1 ? 'cards' : 'card'}`;
+    return [!own.length ? '' : isAcct() ? 'Saved to your account' : to.length ? 'Saved to GitHub' : `Saved to GitHub. ${own.length < ids.length ? cards(own) : what || 'The card'} will show on every phone.`,
+      !to.length ? '' : `${cards(to)} ${to.length > 1 ? 'are on their own pages' : `is on ${tgName(to[0])}’s own page`}, ready to add`].filter(Boolean).join('. ');
   }
   function bkFinish(quit) {
     const team = bkTeam();
@@ -14924,6 +15104,7 @@
       else if (id === 'year') { tab('progress'); foldTo('year'); }
       else if (id === 'clubs') bagOpen('home');
       else if (id === 'courses') crsGo();
+      else if (id === 'cards') { tab('rounds'); actions['bk-new'](); }
     },
     // the pinned goal: all of them, on Home (with the box for the next one when they're all done)
     'goals-go'() {
@@ -14968,6 +15149,7 @@
     'bk-pick'(b) {
       const id = b.dataset.v, set = ui.book.set || (ui.book.set = { date: todayISO() }), who = new Set(bkWho(set));
       if (id === playerId) { toast(acct ? 'It’s your stat book, so you’re always in the round' : `These are ${playerName()}’s pages. For a round without ${playerName()}, start it from another player’s.`); return; }
+      if (!who.has(id) && who.size >= TG_MAX) { toast(BK_MOST); return; }
       if (who.has(id)) who.delete(id); else who.add(id);
       set.who = [...who];
       bkFetchAll();
@@ -14975,6 +15157,8 @@
     },
     'bk-who'() {
       ui.book.who = !ui.book.who;
+      fr.add = false;
+      bkFetchAll();
       renderRounds();
       const list = $('.bk-whos');
       if (list) list.scrollIntoView({ block: 'nearest' });
@@ -14997,8 +15181,10 @@
       window.scrollTo(0, 0);
     },
     'bk-fam-del'(b) {
-      const F = BK.together(b.dataset.id, bkBooks());
-      if (!F || !window.confirm(`Delete the round at ${F.name} on ${bkDate(F.date)} for ${andList(F.cards.map((x) => x.name))}?${ghReady() ? ' It’s deleted on every phone.' : ''} This can’t be undone.`)) return;
+      const F = BK.together(b.dataset.id, bkBooks()), went = F ? F.cards.filter((x) => bkWay(x.id) === 'send' && !bkWaiting(x.id)).map((x) => x.id) : [], ids = F ? F.cards.map((x) => x.id).filter((id) => went.indexOf(id) < 0) : [];
+      const what = F && `the round at ${F.name} on ${bkDate(F.date)}`, alone = isAcct() && ids.length === 1 && ids[0] === playerId;
+      const ask = F && `${!ids.length ? `Take ${what} off this phone?` : `Delete ${what}${alone ? '' : ` for ${andList(ids.map((id) => (isAcct() && id === playerId ? 'you' : tgName(id))))}`}?`}${ids.some((id) => bkWay(id) === 'file') ? ' It’s deleted on every phone.' : ''}${went.length ? ` ${bkWhose(went)} ${went.length > 1 ? 'cards have' : 'card has'} been sent already, so ${went.length > 1 ? 'they keep them' : `${tgName(went[0])} keeps it`}.` : ''}${ids.length ? ' This can’t be undone.' : ''}`;
+      if (!F || !window.confirm(ask)) return;
       F.cards.forEach((x) => { const s = bkState(x.id), r = bkRound(s, x.round.id); if (r) { bkDrop(x.id, s, r); bkStore(s, x.id); } });
       Object.assign(ui.book, { fam: null, from: null, open: null });
       renderRounds();
@@ -15011,8 +15197,8 @@
     'wy-dir'(b) { wySet({ dir: b.dataset.v }); renderRounds(); },
     'wy-mph'(b) { wySet({ mph: +b.dataset.v }); renderRounds(); },
     'wy-who'(b) { wySet({ who: b.dataset.v }); renderRounds(); },
-    'bk-new'() { ui.crs = crsShut(); Object.assign(ui.book, { setup: true, set: { date: todayISO() }, open: null, fam: null, from: null }); renderRounds(); window.scrollTo(0, 0); },
-    'bk-cancel'() { ui.crs = crsShut(); ui.book.setup = false; ui.book.set = null; renderRounds(); window.scrollTo(0, 0); },
+    'bk-new'() { ui.crs = crsShut(); fr.add = false; Object.assign(ui.book, { setup: true, set: { date: todayISO() }, open: null, fam: null, from: null }); renderRounds(); window.scrollTo(0, 0); frTick(); },
+    'bk-cancel'() { ui.crs = crsShut(); fr.add = false; ui.book.setup = false; ui.book.set = null; renderRounds(); window.scrollTo(0, 0); },
     'bk-set'(b) {
       const set = Object.assign(ui.book.set || {}, { [b.dataset.k]: b.dataset.v });
       // another course or tees: their own rating and slope (his last round's there)
@@ -15216,9 +15402,16 @@
     },
     // whoever's cards are waiting, now: his own says how it went; the others' say so once they're all up
     'bk-sync'() {
-      const ids = players.map((p) => p.id).filter(bkWaiting);
+      const ids = bkPeople().map((p) => p.id).filter(bkWaiting);
       if (ids.length === 1 && ids[0] === playerId) { rkRetry(); syncRounds(true); return; }
-      bkSend(ids, `Saved to GitHub. ${ids.length > 1 ? 'The cards' : 'The card'} will show on every phone.`);
+      bkSend(ids, bkThereSay(ids, ids.length > 1 ? 'The cards' : 'The card'));
+    },
+    // the cards of a round that have gone to their players' own pages, once more
+    'bk-again'(b) {
+      const F = BK.together(b.dataset.id, bkBooks()), ids = F ? F.cards.filter((x) => x.round.done).map((x) => x.id).filter((id) => bkWay(id) === 'send') : [];
+      ids.forEach((id) => { const s = bkState(id), r = F.cards.find((x) => x.id === id).round.id; if (s.sent) delete s.sent[r]; delete bkWent[id + r]; saveJSON(bkKey(id), s); });
+      bkSend(ids, bkThereSay(ids));
+      bkSyncNote();
     },
     // a round's rating and slope, added or changed on its card (it goes up to the data file)
     'bk-rate-save'(b) {
@@ -16120,7 +16313,7 @@
     'ac-whose'(b) { door.whose = b.dataset.v; $$('[data-action="ac-whose"]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); $('#acKept').textContent = doorKept(true); if (door.say) doorSay(''); },
     'ac-out': acOut,
     // the people he plays with
-    'fr-add'() { fr.add = !fr.add; fr.say = ''; tgRefresh(); const b = $('.fr-link .btn'); if (fr.add && b) b.focus({ preventScroll: true }); },
+    'fr-add'() { fr.add = !fr.add; fr.say = ''; if (ui.tab === 'rounds') renderRounds(); else tgRefresh(); const b = $('.fr-link .btn'); if (fr.add && b) b.focus({ preventScroll: true }); },
     'fr-make'() {
       if (fr.busy) return;
       const d = frMine();
@@ -16138,9 +16331,18 @@
     },
     'fr-leave'(b) {
       if (navigator.onLine === false) { toast('You need a signal for that'); return; }
-      if (!window.confirm('Stop playing with them? They won’t be able to pick you, or see your clubs and shots, and any game you’re in with them ends for you.')) return;
+      if (!window.confirm(`Stop playing with them? They won’t be able to pick you, or see your clubs and shots, and any game you’re in with them ends for you.${dc.list.length ? ` The ${dc.list.length > 1 ? 'cards' : 'card'} waiting for you on Rounds ${dc.list.length > 1 ? 'go' : 'goes'} too.` : ''}`)) return;
       b.disabled = true;
       ogStopAll().then(() => acct.leaveGroup()).then(() => { frDrop(); fr.add = false; toast('Done. Nobody has your clubs and shots now.'); renderAccount(); }, (e) => { b.disabled = false; toast(frSays(e), 5000); });
+    },
+    // a card somebody kept for him: into his rounds, or away
+    'dc-add'(b) { const x = dc.list.find((q) => q.id === b.dataset.id); if (x) dcAdd(x); },
+    'dc-no'(b) {
+      const x = dc.list.find((q) => q.id === b.dataset.id), mine = x && bkRound(bkState(), x.r.id);
+      if (!x || (!mine && !window.confirm(`Throw this card away? If you change your mind, ${dcFrom(x)} can send it again.`))) return;
+      dcAnswer(x);
+      dcDraw();
+      toast(mine ? 'Yours stays as it is' : 'It’s gone');
     },
     'jn-go'() { jnJoin(); },
     'jn-no'() { dropKeys((k) => k === JOIN); jn.for = null; jnDraw(); },
@@ -16630,7 +16832,7 @@
 
   // Back in signal (after a round out of range): goals, rounds and shots saved meanwhile go up, and
   // anything changed on another phone meanwhile comes down.
-  window.addEventListener('online', () => { ghError = ''; rkRetry(); seError = ''; if (bundleStatus === 'offline' || bundleStatus === 'missing') fetchBundle(); else recheck(0); syncGoals(); syncRounds(false); });
+  window.addEventListener('online', () => { ghError = ''; rkRetry(); seError = ''; if (bundleStatus === 'offline' || bundleStatus === 'missing') fetchBundle(); else recheck(0); syncGoals(); syncRounds(false); bkGive(); });
 
   // A replay pauses while the page is in the background, and picks up when it's back;
   // a swing on the game's meter starts over.

@@ -130,7 +130,7 @@ ok(!/behavior: 'smooth'/.test(app) && (app.match(/behavior: REDUCED \? 'auto' : 
     && /window\.addEventListener\('focus', \(\) => recheck\(RECHECK_SOON\)\);/.test(app)
     && /setInterval\(\(\) => \{ if \(!userBusy\(\)\) recheck\(RECHECK_EVERY\); frTick\(\); \}, RECHECK_SOON\);/.test(app)
     && /const RECHECK_SOON = 30000, RECHECK_EVERY = 120000;/.test(app)
-    && /fetchBundle\(\); else recheck\(0\); syncGoals\(\); syncRounds\(false\); \}\);/.test(app),
+    && /fetchBundle\(\); else recheck\(0\); syncGoals\(\); syncRounds\(false\); bkGive\(\); \}\);/.test(app),
     'the file is looked at again back on screen, on focus, restored, back online, and every 2 minutes while showing');
   ok(/if \(document\.hidden \|\| navigator\.onLine === false \|\| Date\.now\(\) - lastFetch < Math\.max\(age, fetching \? 60000 : 0\)\) return;/.test(app),
     'never while hidden or offline, nor within 30 s of the last look, nor while one is loading (unless it’s been stuck a minute)');

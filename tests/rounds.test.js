@@ -670,6 +670,74 @@ section('Rounds: everyone’s cards for one round');
   eq(B.setTees(son, SP, 'plaid').tee, 'gold', 'and only to tees the course has');
 }
 
+// It goes to their own page (js/group.js's roundText), which reads it as if anybody had written it.
+section('Rounds: a card one phone kept for somebody else');
+{
+  const GC = require('../js/courses.js'), at = (id) => GC.card(id), SP = at('sharp-park'), g = B.newGroup('2026-12-27', 'ab12'), copy = (x) => JSON.parse(JSON.stringify(x));
+  const start = (o) => B.newRound(Object.assign({ date: '2026-12-27', course: 'sharp-park', name: 'Sharp Park', tee: 'white', teeName: 'White', group: g, salt: 'cd34', rating: 70.1, slope: 120, holes: B.courseHoles(SP, 'white', [], (n) => n <= 9) }, o));
+  const of = (x) => B.cardOf(B.cleanRound(x), at), sent = (x) => B.cardOf(copy(of(x)), at);
+  // a card with a bit of everything on it
+  const r = start(), by = (par) => r.cards.find((c) => c.par === par && c.putts == null);
+  Object.assign(by(4), { tee: { to: 'right', x: 0.82, yds: 214, gps: 1, club: 'Driver' }, app: { to: 'short', x: 0.12, y: -1.4, yds: 146, club: '8i', sand: true }, sand: 1, set: { sand: 1 }, chips: 1, putts: 1, first: 5.5 });
+  Object.assign(by(3), { app: { to: 'green', x: -0.31, y: 0.2, club: '56°' }, putts: 2, first: 22 });
+  Object.assign(by(5), { tee: { to: 'left', pen: 'ob', re: 1, club: '3w' }, pen: 1, extra: 1, sec: { to: 'fairway', yds: 188, club: '5hy' }, app: { to: 'green' }, putts: 3 });
+  { const c = by(4); B.setScore(c, 6); B.setPutts(c, 2); }
+  { const c = by(4); c.yds = 301; B.fixHole(c, { par: c.par, yds: SP.holes[c.n - 1].yds.white, hcp: c.hcp }); B.setScore(c, 5); B.setPutts(c, 2); }
+  Object.assign(r, { done: true, idx: 6, updated: '2026-12-27T23:41:07.123Z' });
+  r.cards[0].note = 'He said it’s his back';
+  const out = of(r), had = B.stats([r]), got = B.stats([out]), tidy = (v) => JSON.stringify(v, v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).sort() : null);
+  const plain = B.cleanRound(r); plain.cards.forEach((c) => { delete c.note; });
+  eq(copy(out), copy(Object.assign({}, plain, { cards: out.cards })), 'everything a round has goes with it: the day, the course, the tees, their rating, whose round it was');
+  eq(out.cards.map((c, i) => Object.keys(plain.cards[i]).filter((k) => tidy(c[k]) !== tidy(plain.cards[i][k]))), Array(9).fill([]), 'and every hole, number for number');
+  eq([got.score, got.putts, got.greens.hit, got.parts, got.unsaid], [had.score, had.putts, had.greens.hit, had.parts, had.unsaid], 'so it says the same on their page');
+  ok(!/back|note|idx|done/.test(JSON.stringify(out)), 'but not the notes typed here, or where he’d got to');
+  eq(JSON.stringify(sent(r)), JSON.stringify(out), 'read back, it’s the same card');
+  ok(JSON.stringify(out).length < 1500, 'a nine is small', JSON.stringify(out).length);
+  eq([B.check(sent(r)), B.okRound(sent(r))], [[], true], 'and it’s a round the page can keep');
+
+  // what can't be a card
+  const bad = (f) => { const x = copy(out); f(x); return B.cardOf(x, at); };
+  const no = { 'no id': (x) => { delete x.id; }, 'an id with a tag in it': (x) => { x.id = 'r-20261227-1-<b>'; }, 'a day that isn’t one': (x) => { x.date = '2026-02-30'; }, 'no holes': (x) => { x.cards = []; }, 'holes that aren’t a list': (x) => { x.cards = { 0: x.cards[0] }; },
+    'nineteen holes': (x) => { x.cards = Array.from({ length: 19 }, (_, i) => ({ n: i + 1, par: 4, putts: 2 })); }, 'a hole twice': (x) => { x.cards[1].n = 1; }, 'holes out of order': (x) => { x.cards.reverse(); }, 'a par 2': (x) => { x.cards[0].par = 2; }, 'a hole that’s nothing': (x) => { x.cards[2] = null; },
+    'twelve putts': (x) => { x.cards[0].putts = 12; }, 'half a chip': (x) => { x.cards[0].chips = 0.5; }, 'putts in words': (x) => { x.cards[0].putts = '2'; }, 'a 25': (x) => { x.cards[3].score = 25; }, 'a score below its putts': (x) => { x.cards[0].score = 1; }, 'minus four full shots': (x) => { x.cards[0].extra = -4; },
+    'no hole finished': (x) => { x.cards.forEach((c) => { delete c.putts; }); } };
+  eq(Object.keys(no).filter((k) => bad(no[k])), [], 'a card that can’t be isn’t read at all: a wrong score is worse than none');
+  eq([null, 5, 'x', [], {}, { cards: 'x' }, { id: out.id, date: out.date }].map((x) => B.cardOf(x, at)), Array(7).fill(null), 'and neither is anything else');
+  // what's left out of one
+  const odd = bad((x) => { Object.assign(x, { extra: '<img>', rating: 12, note: 'hello', group: 'me', updated: 'soon' }); Object.assign(x.cards[0], { name: 'x', tee: { to: 'moon', x: 40, yds: 9000, club: '<b>', gps: 'yes' }, app: { to: 'short', y: 'far', yds: -5, why: 1 }, first: 999, yds: 5000, hcp: 40, fix: ['par', 'x'] }); });
+  eq([Object.keys(odd), odd.cards[0]], [['v', 'id', 'date', 'course', 'name', 'tee', 'teeName', 'cards'], { n: 1, par: out.cards[0].par, fix: ['par'], putts: out.cards[0].putts, ...(out.cards[0].chips != null ? { chips: out.cards[0].chips } : {}), ...(out.cards[0].sand != null ? { sand: out.cards[0].sand } : {}), ...(out.cards[0].pen != null ? { pen: out.cards[0].pen } : {}), ...(out.cards[0].extra != null ? { extra: out.cards[0].extra } : {}), ...(out.cards[0].score != null ? { score: out.cards[0].score } : {}), ...(out.cards[0].set ? { set: out.cards[0].set } : {}), ...(out.cards[0].par >= 4 ? { tee: { gps: 1 } } : {}), app: { to: 'short' } }], 'details nobody makes, and anything it doesn’t know, are left out of it');
+  // the course
+  eq([bad((x) => { x.name = 'Pebble <b>Beach</b>'; x.teeName = 'Tips'; }).name, bad((x) => { x.teeName = 'Tips'; }).teeName], ['Sharp Park', 'White'], 'a course on the list goes by its own name, and so do its tees');
+  const far = bad((x) => { x.course = 'corica-park'; x.name = '  Corica   Park ' + 'x'.repeat(90); x.tee = 'black'; x.teeName = 'Black'; });
+  eq([far.course, far.name, far.name.length, far.tee, far.teeName], [undefined, 'Corica Park ' + 'x'.repeat(48), 60, undefined, 'Black'], 'one this page hasn’t got is a round there by name');
+
+  // the same card, or not
+  const same = (f) => { const x = copy(r); f(x); return B.sameCard(r, x, at); };
+  eq([same(() => {}), same((x) => { x.updated = '2026-12-28T01:00:00Z'; x.idx = 2; x.cards[0].note = 'other'; x.rating = 71; delete x.done; }), same((x) => { x.cards[0].putts = 2; }), same((x) => { x.tee = 'red'; }), same((x) => { x.date = '2026-12-26'; }), B.sameCard(r, null, at), B.sameCard(null, null, at)],
+    [true, true, false, false, false, false, false], 'the same day, tees and holes are the same card, whenever each was changed and whatever’s noted on it');
+
+  // nothing he can tap makes a card that's turned away, or that says something else when it gets there
+  let seed = 11, tried = 0;
+  const rand = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 2147483648 * n); }, sides = Object.keys(B.SIDE_AT), wrong = [];
+  for (let t = 0; t < 1500; t++) {
+    const x = start({ holes: Array.from({ length: 3 }, (_, i) => ({ n: i + 1, par: 3 + rand(3), yds: 120 + rand(400), hcp: i + 1 })) });
+    x.cards.forEach((c) => {
+      for (let i = 0; i < 9; i++) {
+        const a = rand(11), v = rand(9);
+        if (a === 0) B.setScore(c, v + 1); else if (a === 1) B.setPutts(c, v % 5); else if (a === 2 && !rand(4)) B.clearScore(c); else if (a === 3 && c.putts != null) B.stepScore(c, rand(2) ? 1 : -1);   // (the page asks for the putts first)
+        else if (a === 4) B.setGreen(c, rand(3) ? sides[rand(sides.length)] : 'green', (rand(400) - 200) / 100, (rand(400) - 200) / 100); else if (a === 5 && c.par > 3) B.setTeePen(c, ['water', 'ob', 'lost'][rand(3)]);
+        else if (a === 6) { c.chips = rand(4); c.set = Object.assign({}, c.set, { chips: 1 }); } else if (a === 7) { c.sand = rand(3); c.set = Object.assign({}, c.set, { sand: 1 }); } else if (a === 8) c.pen = Math.max(B.teePen(c), rand(4)); else if (a === 9 && c.par === 5) B.setSec(c, { go: rand(2) === 0 }); else if (a === 10) c.putts = rand(5);
+        B.settle(c);
+      }
+    });
+    if (!x.cards.some((c) => B.holeParts(c).done)) continue;
+    tried++;
+    const y = sent(x), s = (q) => { const S2 = B.stats([q]); return JSON.stringify([S2.holes, S2.score, S2.over, S2.putts, S2.parts, S2.unsaid, S2.greens, S2.fairways, S2.misses]); };
+    if (!y || s(y) !== s(x) || !B.sameCard(x, y, at)) wrong.push([copy(x.cards), y && copy(y.cards)]);
+  }
+  eq([tried > 1200, wrong.slice(0, 1)], [true, []], `${tried} cards marked at random: every one goes through, and says the same at the other end`);
+}
+
 section('Rounds: strokes nobody marked, in the stats');
 {
   const bare = (list) => rnd(list.map(([par, s, p]) => { const c = hole({ par }); B.setScore(c, s); B.setPutts(c, p); return c; }));

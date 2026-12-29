@@ -88,6 +88,7 @@
     { id: 'combine', icon: 'target', title: 'Score a range trip', text: 'The combine: 3 balls at each of your targets, scored out of 100.' },
     { id: 'courses', icon: 'flag', title: 'Pick the courses you play', text: 'They come first in Rounds and the Game, with the rest a tap away.' },
     { id: 'chip', icon: 'target', title: 'Take the chipping test', text: '20 chips from 5 to 20 yds: how many stop within 5 ft?' },
+    { id: 'cards', icon: 'people', title: 'Keep everyone’s card', text: 'On a real course, one phone can keep a card for each of you.' },
     { id: 'year', icon: 'trend', title: 'Your year in one picture', text: 'Your best numbers of the year, ready to text.', season: true }
   ];
   function tries(used, at) {
