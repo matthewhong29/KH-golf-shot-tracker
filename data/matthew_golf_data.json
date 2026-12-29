@@ -206,6 +206,126 @@
   },
   "baseline_session_id": null,
   "personal_goals": [],
+  "stat_book_rounds": [
+    {
+      "v": 1,
+      "id": "r-20261129-1",
+      "date": "2026-11-29",
+      "course": "harding-park",
+      "name": "TPC Harding Park",
+      "tee": "white",
+      "teeName": "White",
+      "updated": "2026-11-29T17:47:54.425Z",
+      "cards": [
+        {
+          "n": 1,
+          "par": 4,
+          "yds": 375,
+          "tee": {
+            "to": "fairway",
+            "x": -0.228,
+            "yds": 280,
+            "club": "Driver"
+          },
+          "app": {
+            "to": "green",
+            "x": -0.304,
+            "y": -0.074,
+            "yds": 95,
+            "club": "GW"
+          },
+          "chips": 0,
+          "sand": 0,
+          "putts": 2
+        },
+        {
+          "n": 2,
+          "par": 4,
+          "yds": 400
+        },
+        {
+          "n": 3,
+          "par": 3,
+          "yds": 155
+        },
+        {
+          "n": 4,
+          "par": 5,
+          "yds": 540
+        },
+        {
+          "n": 5,
+          "par": 4,
+          "yds": 365
+        },
+        {
+          "n": 6,
+          "par": 4,
+          "yds": 390
+        },
+        {
+          "n": 7,
+          "par": 4,
+          "yds": 325
+        },
+        {
+          "n": 8,
+          "par": 3,
+          "yds": 190
+        },
+        {
+          "n": 9,
+          "par": 5,
+          "yds": 475
+        },
+        {
+          "n": 10,
+          "par": 5,
+          "yds": 530
+        },
+        {
+          "n": 11,
+          "par": 3,
+          "yds": 155
+        },
+        {
+          "n": 12,
+          "par": 5,
+          "yds": 450
+        },
+        {
+          "n": 13,
+          "par": 4,
+          "yds": 375
+        },
+        {
+          "n": 14,
+          "par": 4,
+          "yds": 410
+        },
+        {
+          "n": 15,
+          "par": 4,
+          "yds": 375
+        },
+        {
+          "n": 16,
+          "par": 4,
+          "yds": 310
+        },
+        {
+          "n": 17,
+          "par": 3,
+          "yds": 165
+        },
+        {
+          "n": 18,
+          "par": 4,
+          "yds": 420
+        }
+      ]
+    }
+  ],
   "sessions": [
     {
       "id": "2026-05-01-toptracer",
@@ -251,7 +371,7 @@
           "launch_deg": 22,
           "apex_ft": 53,
           "landing_deg": 32,
-          "hang_time_s": 4.0,
+          "hang_time_s": 4,
           "curve_ft": 12,
           "offline_ft": 18
         }
@@ -309,7 +429,7 @@
           "launch_deg": 30,
           "apex_ft": 81,
           "landing_deg": 42,
-          "hang_time_s": 5.0,
+          "hang_time_s": 5,
           "curve_ft": 23,
           "offline_ft": 48
         },
@@ -351,7 +471,7 @@
           "launch_deg": 34,
           "apex_ft": 84,
           "landing_deg": 43,
-          "hang_time_s": 5.0,
+          "hang_time_s": 5,
           "curve_ft": 30,
           "offline_ft": 66
         },
@@ -365,7 +485,7 @@
           "launch_deg": 28,
           "apex_ft": 77,
           "landing_deg": 41,
-          "hang_time_s": 5.0,
+          "hang_time_s": 5,
           "curve_ft": 23,
           "offline_ft": 9
         },
@@ -379,7 +499,7 @@
           "launch_deg": 18,
           "apex_ft": 43,
           "landing_deg": 29,
-          "hang_time_s": 4.0,
+          "hang_time_s": 4,
           "curve_ft": 52,
           "offline_ft": 81
         },
@@ -533,7 +653,7 @@
           "launch_deg": 22,
           "apex_ft": 48,
           "landing_deg": 31,
-          "hang_time_s": 4.0,
+          "hang_time_s": 4,
           "curve_ft": 45,
           "offline_ft": 105
         },
@@ -603,7 +723,7 @@
           "launch_deg": 19,
           "apex_ft": 43,
           "landing_deg": 30,
-          "hang_time_s": 4.0,
+          "hang_time_s": 4,
           "curve_ft": -11,
           "offline_ft": -45
         },
@@ -715,7 +835,7 @@
           "launch_deg": 25,
           "apex_ft": 73,
           "landing_deg": 38,
-          "hang_time_s": 5.0,
+          "hang_time_s": 5,
           "curve_ft": 28,
           "offline_ft": 45
         },
@@ -771,7 +891,7 @@
           "launch_deg": 24,
           "apex_ft": 71,
           "landing_deg": 39,
-          "hang_time_s": 5.0,
+          "hang_time_s": 5,
           "curve_ft": 25,
           "offline_ft": 18
         },
@@ -883,7 +1003,7 @@
           "launch_deg": 25,
           "apex_ft": 74,
           "landing_deg": 39,
-          "hang_time_s": 5.0,
+          "hang_time_s": 5,
           "curve_ft": 16,
           "offline_ft": 27
         },
@@ -967,7 +1087,7 @@
           "launch_deg": 13,
           "apex_ft": 5,
           "landing_deg": 12,
-          "hang_time_s": 1.0,
+          "hang_time_s": 1,
           "curve_ft": null,
           "offline_ft": -69
         },
@@ -1051,7 +1171,7 @@
           "launch_deg": 5,
           "apex_ft": 16,
           "landing_deg": 13,
-          "hang_time_s": 3.0,
+          "hang_time_s": 3,
           "curve_ft": 78,
           "offline_ft": 108
         },
@@ -1247,7 +1367,7 @@
           "launch_deg": 15,
           "apex_ft": 69,
           "landing_deg": 31,
-          "hang_time_s": 5.0,
+          "hang_time_s": 5,
           "curve_ft": 157,
           "offline_ft": 204
         },
@@ -1401,7 +1521,7 @@
           "launch_deg": 19,
           "apex_ft": 17,
           "landing_deg": 23,
-          "hang_time_s": 2.0,
+          "hang_time_s": 2,
           "curve_ft": -13,
           "offline_ft": 51
         },
@@ -1471,7 +1591,7 @@
           "launch_deg": 12,
           "apex_ft": 13,
           "landing_deg": 14,
-          "hang_time_s": 2.0,
+          "hang_time_s": 2,
           "curve_ft": null,
           "offline_ft": 18
         },
@@ -1779,7 +1899,7 @@
           "launch_deg": 7,
           "apex_ft": 16,
           "landing_deg": 13,
-          "hang_time_s": 3.0,
+          "hang_time_s": 3,
           "curve_ft": 5,
           "offline_ft": -6
         },
@@ -2185,7 +2305,7 @@
           "launch_deg": 16,
           "apex_ft": 43,
           "landing_deg": 29,
-          "hang_time_s": 4.0,
+          "hang_time_s": 4,
           "curve_ft": -13,
           "offline_ft": -36
         },
@@ -2199,7 +2319,7 @@
           "launch_deg": 18,
           "apex_ft": 41,
           "landing_deg": 29,
-          "hang_time_s": 4.0,
+          "hang_time_s": 4,
           "curve_ft": 28,
           "offline_ft": 51
         },
@@ -2297,7 +2417,7 @@
           "launch_deg": 15,
           "apex_ft": 42,
           "landing_deg": 28,
-          "hang_time_s": 4.0,
+          "hang_time_s": 4,
           "curve_ft": 3,
           "offline_ft": -9
         }
@@ -2432,7 +2552,7 @@
           "launch_deg": 26,
           "apex_ft": 75,
           "landing_deg": 43,
-          "hang_time_s": 5.0,
+          "hang_time_s": 5,
           "curve_ft": -6,
           "offline_ft": -18
         },
@@ -2782,7 +2902,7 @@
           "launch_deg": 19,
           "apex_ft": 68,
           "landing_deg": 40,
-          "hang_time_s": 5.0,
+          "hang_time_s": 5,
           "curve_ft": 16,
           "offline_ft": 39
         },
@@ -2895,7 +3015,7 @@
           },
           "total_yds": {
             "min": 181.4,
-            "max": 191.0
+            "max": 191
           },
           "launch_deg": {
             "min": 20,
@@ -2921,7 +3041,7 @@
           "time": null,
           "club": "7i",
           "carry_yds": null,
-          "total_yds": 191.0,
+          "total_yds": 191,
           "ball_speed_mph": null,
           "launch_deg": null,
           "apex_ft": null,
@@ -3238,7 +3358,7 @@
           "id": "2026-08-d-9i-12-shots-004",
           "time": null,
           "club": "9i",
-          "carry_yds": 125.0,
+          "carry_yds": 125,
           "total_yds": null,
           "ball_speed_mph": 93.2,
           "launch_deg": 23.5,
@@ -3354,10 +3474,10 @@
           "id": "2026-08-d-9i-12-shots-010",
           "time": null,
           "club": "9i",
-          "carry_yds": 125.0,
+          "carry_yds": 125,
           "total_yds": null,
           "ball_speed_mph": 92.8,
-          "launch_deg": 28.0,
+          "launch_deg": 28,
           "apex_ft": null,
           "landing_deg": null,
           "hang_time_s": null,
@@ -3382,7 +3502,7 @@
           "hang_time_s": null,
           "curve_ft": null,
           "offline_ft": null,
-          "club_speed_mph": 79.0,
+          "club_speed_mph": 79,
           "smash_factor": 1.207,
           "launch_dir_deg": null,
           "shot_type": null,
