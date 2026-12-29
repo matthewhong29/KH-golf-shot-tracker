@@ -1,6 +1,6 @@
 # The H Golf Shot Tracker
 
-A phone-friendly tracker for the family's range sessions: Dad, Matthew (M2) and his brother M3. It reads each player's data file and shows, club by club, how far and where the ball goes, how that changes over time, and what to practise next. Anyone else can have a page of their own, with an email and a password (see [Accounts](#accounts); it's built, and switched off until the site has its Firebase project).
+A phone-friendly tracker for the family's range sessions: Dad, Matthew (M2) and his brother M3. It reads each player's data file and shows, club by club, how far and where the ball goes, how that changes over time, and what to practise next. Anyone else can have a page of their own, with an email and a password (see [Accounts](#accounts)).
 
 **Live site:** https://matthewhong29.github.io/KH-golf-shot-tracker/ (on an iPhone, open it in Safari and use Share → Add to Home Screen)
 
@@ -9,7 +9,7 @@ Each player has his own page:
 - M2 (Matthew): https://matthewhong29.github.io/KH-golf-shot-tracker/?player=matthew
 - M3: https://matthewhong29.github.io/KH-golf-shot-tracker/?player=brother
 
-Add your own link to the home screen. Without `?player=`, the page opens on the last player used on that phone.
+Add your own link to the home screen. Without `?player=`, the page opens on the last player used on that phone. On a phone the family hasn't used, every link opens the sign-in page: sign in there as one of the family, and these open as always ([Whose page opens](#whose-page-opens)).
 
 Static HTML, CSS and JavaScript with no build step and no dependencies, served by GitHub Pages from `main`.
 
