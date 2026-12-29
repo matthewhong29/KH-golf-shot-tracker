@@ -124,10 +124,17 @@ function work(id, f, every, book, today) {
   const now = C.clubsLately(every), clubs = {}, bag = Object.keys((f.equipment && f.equipment.bag) || {}), late = BK.lately(book), S = late.length ? BK.stats(late) : null;
   Object.keys(now).forEach((c) => { clubs[c] = { entry: now[c].entry, typical: now[c].typical, last: now[c].last, date: now[c].session.date || '' }; });
   const w = HOME.work({ clubs, have: bag.length ? bag : Object.keys(now), equipment: f.equipment || null, today }, S ? { w: BK.weakness(S), date: late[0].date, rounds: late.length } : null);
-  if (!w) return null;
-  const mine = TIPS[id] || TIPS.anyone, drillAt = (k) => { const m = /^([\w-]+):(\d+)$/.exec(k), p = m && mine.focus.find((x) => x.id === m[1]); return (p && p.drills[+m[2]]) || null; };
-  return { w, drill: w.kind === 'club' ? C.focusDrills(w.focus, w.club).map(drillAt).filter(Boolean)[0] || null : null };
+  return w && { w, drill: w.kind === 'club' ? drillFor(id, w.focus, w.club) : null };
 }
+// The drill Practice gives him for a club: { name, reps, video }, or null. own: it's hit with that club, as the range plan has
+// it (js/plan.js), so says() doesn't send him off with the ones its card names ("10 balls with the hybrid or 5 wood").
+function drillFor(id, focus, club) {
+  const mine = TIPS[id] || TIPS.anyone, at = (k) => { const m = /^([\w-]+):(\d+)$/.exec(k), p = m && mine.focus.find((x) => x.id === m[1]); return (p && p.drills[+m[2]]) || null; };
+  const key = C.focusDrills(focus, club).find(at), d = key && at(key);
+  return d ? { name: d.name, reps: d.reps || '', video: d.video || null, own: !PLAN.DRILLS[key] } : null;
+}
+// How much of it to do, in words. club: his club's name.
+const amount = (d, club) => (d.own ? d.reps.replace(/^(\d+ balls) with .*$/, (all, n) => `${n} with your ${club}`) : d.reps);
 
 // ----- In words -----
 // The first of each part of his golf (the range, the course, the practice green), then the rest, up to MOST.
@@ -242,7 +249,7 @@ function says(D) {
     tiles, first: first ? 'These are your first numbers here. From next week they’re set against your usual.' : '',
     played: played.concat(shorts), well, less, none: D.rounds.length || D.tests.length || N.full >= USUAL ? 'Nothing stood out. That’s a good week.' : 'Too few balls to tell this time.',
     days: D.shares.map((d) => ({ when: day(d.date), now: d.now, solid: whole(d.solid), line: d.line == null ? null : whole(d.line) })), far, rounds, index,
-    work: wk && { title: wk.title, text: wk.text, sub: less.some((x) => wk.sub.toLowerCase().indexOf(x.text.toLowerCase()) >= 0) ? '' : wk.sub, drill: dr ? { name: dr.name, reps: dr.reps || '', video: dr.video ? { url: 'https://www.youtube.com/watch?v=' + dr.video.id, by: dr.video.by } : null } : null },
+    work: wk && { title: wk.title, text: wk.text, sub: less.some((x) => wk.sub.toLowerCase().indexOf(x.text.toLowerCase()) >= 0) ? '' : wk.sub, drill: dr ? { name: dr.name, reps: amount(dr, D.names(D.work.w.club)), video: dr.video ? { url: 'https://www.youtube.com/watch?v=' + dr.video.id, by: dr.video.by } : null } : null },
     week: challenge(D)
   };
 }

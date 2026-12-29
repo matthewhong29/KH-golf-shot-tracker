@@ -19,6 +19,7 @@ const SG = require('../js/short.js');
 const GG = require('../js/goals.js');
 const WEEK = require('../js/week.js');
 const HOME = require('../js/home.js');
+const PLAN = require('../js/plan.js');
 const TIPS = require('../js/tips.js');
 const { cloud } = require('./cloud.js');
 const ROOT = path.join(__dirname, '..');
@@ -73,8 +74,26 @@ section('the weekly email: a good week');
   eq(X.far.map((x) => [x.club, x.carry, x.say, x.since]), [['Pitching wedge', '97 yds', 'up 8 yds', 'since Dec 5'], ['8 iron', '120 yds', 'steady', ''], ['6 iron', '140 yds', 'steady', '']], 'and how far each club went');
   // the thing to work on is Home's, and its drill is one of the page's
   const w = X.D.work.w, S = HOME.says(w, X.D.names, (d) => C.fmtDate(d, { short: true })), drill = TIPS.anyone.focus.flatMap((x) => x.drills).find((d) => d.name === X.work.drill.name);
-  eq([X.work.title, X.work.text, X.work.sub, !!drill, X.work.drill.reps], [S.title, S.text, S.sub, true, drill.reps], 'the next thing to work on is Home’s, with one of the page’s drills');
+  eq([X.work.title, X.work.text, X.work.sub, !!drill, X.work.drill.reps], [S.title, S.text, S.sub, true, '10 balls with your 5 hybrid'], 'the next thing to work on is Home’s, with one of the page’s drills');
   eq(X.preview, '96% solid, 90% on line. ' + lines(X.well)[0] + '.', 'the line the inbox shows says how it went');
+}
+
+section('the weekly email: a drill with the club he’s working on');
+{
+  // one club spraying, for each of the family's drills and everybody else's: the drill's card names clubs of its own ("10 balls
+  // with the hybrid or 5 wood"), but he's told to hit it with the one that needs it, as the range plan has it
+  const drills = (who) => (TIPS[who] || TIPS.anyone).focus, at = (who, k) => { const [id, i] = k.split(':'), p = drills(who).find((x) => x.id === id); return p && p.drills[+i]; };
+  const got = Object.keys(CLUBS).flatMap((club) => ['dad', 'brother', null].map((id) => {
+    const f = golfer({ sessions: [day('2026-12-30', Object.assign({ PW: [20], '8i': [20], '6i': [20], '5hy': [20] }, { [club]: [5, 15] }))] }), X = letter(f, { id }), lately = C.clubsLately(f.sessions), clubs = {};
+    Object.keys(lately).forEach((c) => { clubs[c] = { entry: lately[c].entry, typical: lately[c].typical, last: lately[c].last }; });
+    const step = PLAN.build({ clubs, have: Object.keys(CLUBS), equipment: f.equipment, today: NEXT, drill: (focus, c) => C.focusDrills(focus, c).find((k) => at(id, k)) || null }, 50).blocks.find((b) => b.id === 'work').steps[0];
+    return [X.work.title, X.work.drill.name, X.work.drill.reps, at(id, step.drill).name, step.club];
+  }));
+  const name = (c) => CLUBS[c].charAt(0).toLowerCase() + CLUBS[c].slice(1), gate = 'Gate drill for start line';
+  eq(got, Object.keys(CLUBS).flatMap((c) => Array(3).fill(['Work on your ' + name(c), gate, '10 balls with your ' + name(c), gate, c])), 'the club he’s told to work on, the drill and what to hit it with all agree, and with the range plan');
+  // one that's a half swing with a set club stays as its card has it, and so does one that names none
+  const topped = letter(golfer({ sessions: [day('2026-12-30', { PW: [20], '6i': [12, 0, 8] })] }));
+  eq([topped.work.title, topped.work.drill.reps], ['Work on your 6 iron', TIPS.anyone.focus.flatMap((x) => x.drills).find((d) => d.name === topped.work.drill.name).reps], 'any other drill is as its card has it');
 }
 
 section('the weekly email: a bad week, and a first one');
