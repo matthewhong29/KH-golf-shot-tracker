@@ -24,6 +24,12 @@ section('Accounts: what’s typed, and what goes wrong, in words');
   eq(codes.filter((c) => /Something went wrong/.test(s(c))), [], 'every fault of its own has its words');
 }
 {
+  // The site's own: the two every visitor's browser needs, and nothing that's a secret.
+  const c = A.CONFIG, src = fs.readFileSync(path.join(__dirname, '../js/account.js'), 'utf8');
+  ok(c === null || Object.keys(c).sort().join() === 'apiKey,projectId' && /^AIza[\w-]{35}$/.test(c.apiKey) && /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(c.projectId), 'the site’s settings are the web app’s key and the project’s name');
+  ok(!/private_key|client_secret|service_account|BEGIN [A-Z ]*KEY/.test(src), 'and there’s no key in there that’s a secret');
+}
+{
   const long = '⛳️'.repeat(150000) + 'end', at = A.cut(long);
   eq([at.length, at.join('') === long, at.every((p) => p.length <= A.PIECE), at.some((p) => /[\uD800-\uDBFF]$/.test(p)), A.cut(''), A.cut('x'.repeat(A.PIECE)).length, A.cut('x'.repeat(A.PIECE + 1)).map((p) => p.length)],
     [2, true, true, false, [''], 1, [A.PIECE, 1]], 'a file in pieces goes back together the same');

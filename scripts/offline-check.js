@@ -12,6 +12,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const { spawn, execFileSync } = require('child_process');
+const { ours } = require('./hub.js');
 
 const ROOT = path.join(__dirname, '..');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
@@ -42,6 +43,7 @@ function unserve() { return new Promise((res) => { if (!srv) return res(); srv.o
   try {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'allow' });
     await ctx.route(/fonts\.googleapis\.com|fonts\.gstatic\.com|i\.ytimg\.com|youtube|api\.github\.com/, (r) => r.abort());
+    await ours(ctx);
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));

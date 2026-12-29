@@ -1,6 +1,7 @@
 // A pretend GitHub for the browser checks (photo-check.js, cards-check.js, short-check.js, home-check.js, live-check.js, fold-check.js): the
 // players' data files as they are here, their versions, what was saved, and a switch for each way a save can fail.
-// again() makes a day at the range out of a real one, for a check of the week's challenge (ui-check.js too).
+// again() makes a day at the range out of a real one, for a check of the week's challenge (ui-check.js too). ours() makes a browser
+// one of the family's phones, for every check of their pages.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -38,5 +39,13 @@ function again(file, date, n) {
   const s = file.sessions.filter((x) => (x.shots || []).length >= (n || 40)).sort((a, b) => (a.date < b.date ? -1 : 1)).pop(), id = date + '-toptracer';
   return { id, date, device: 'Toptracer Range', shot_level_data: true, shots: s.shots.slice(0, n).map((x, i) => ({ ...x, id: `${id}-${String(i + 1).padStart(3, '0')}` })) };
 }
+// One of the family's phones, as far as accounts go (README, "Whose page opens"): their pages open on it, signed in or not, and it's
+// been asked about signing in. (A browser with nothing on it opens on the sign-in page.) Nothing it does can reach Google's accounts,
+// which are the real ones. open: that's seen to already.
+const GOOGLE = /\/\/(identitytoolkit|securetoken|firestore)\.googleapis\.com\//;
+async function ours(ctx, open) {
+  if (!open) await ctx.route(GOOGLE, (r) => r.abort());
+  await ctx.addInitScript(() => { ['family', 'askedAccount'].forEach((k) => localStorage.setItem('golfTracker.v3.' + k, '1')); });
+}
 async function until(fn, ms = 6000) { for (const t0 = Date.now(); Date.now() - t0 < ms; await new Promise((r) => setTimeout(r, 50))) if (await fn()) return true; return false; }
-module.exports = { hub, until, again, FILES };
+module.exports = { hub, until, again, ours, FILES, GOOGLE };

@@ -3,7 +3,7 @@
 // and a pretend GitHub (hub.js): someone new from the sign-in page to his first session, his clubs and his
 // courses; the same person on two phones, and two people on one; a forgotten password and a changed one; no
 // signal; the family's phones, with the key and without; one of the family with a sign-in of his own; an
-// account deleted; the site with accounts switched off; and that nothing goes anywhere but Google's three
+// account deleted; the site's own settings, and with accounts switched off; and that nothing goes anywhere but Google's three
 // addresses and GitHub, with no password kept. Then every page as someone new has it, at three sizes, against
 // ui-check.js's rules. Needs Playwright (preinstalled in Claude's cloud sessions).
 // Usage: node scripts/account-check.js [dir for screenshots]
@@ -15,25 +15,26 @@ const path = require('path');
 const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const ACC = require('../js/account.js'), SETUP = require('../js/setup.js');
-const { cloud } = require('../tests/cloud.js'), { audit } = require('./ui-check.js'), { hub, until, FILES } = require('./hub.js');
+const { cloud } = require('../tests/cloud.js'), { audit } = require('./ui-check.js'), { hub, until, FILES, GOOGLE } = require('./hub.js');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`, OUT = process.argv[2] || '', LS = 'golfTracker.v3';
 const CONFIG = { apiKey: 'a-key-not-real', projectId: 'demo-golf' };
-const GOOGLE = /\/\/(identitytoolkit|securetoken|firestore)\.googleapis\.com\//, FONTS = /fonts\.(googleapis|gstatic)\.com|ytimg/;
+const FONTS = /fonts\.(googleapis|gstatic)\.com|ytimg/;
 let bad = 0, good = 0;
 function ok(cond, msg, more) { if (cond) good++; else { bad++; console.error(`  ✗ ${msg}${more === undefined ? '' : `: ${JSON.stringify(more).slice(0, 600)}`}`); } }
 
-// A phone (or a computer) with its own storage. g: the pretend Google (none: accounts are off). store: what's on it
-// already. many: made-up courses beside the real ones, for a long list. still: nothing fades in. said: what its confirm boxes asked (all
-// answered OK); hosts: everywhere it asked for anything.
-async function phone(browser, g, h, { width = 390, height = 844, go = '', store = {}, many = 0, still = false } = {}) {
+// A phone (or a computer) with its own storage. g: the pretend Google (none: accounts are off), which takes the site's real settings
+// too (own: the page as it's put up). store: what's on it already. many: made-up courses beside the real ones, for a long list. still:
+// nothing fades in. said: what its confirm boxes asked (all answered OK); hosts: everywhere it asked for anything; google: what it
+// asked Google's accounts.
+async function phone(browser, g, h, { width = 390, height = 844, go = '', store = {}, many = 0, still = false, own = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, serviceWorkers: 'block', isMobile: width < 1024, hasTouch: width < 1024, reducedMotion: still ? 'reduce' : 'no-preference' });
-  const p = await ctx.newPage(), errors = [], said = [], hosts = new Set();
+  const p = await ctx.newPage(), errors = [], said = [], hosts = new Set(), google = [];
   p.setDefaultTimeout(5000);
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
   p.on('dialog', (d) => { said.push(d.message()); d.accept(); });
-  ctx.on('request', (r) => { if (/^https?:/.test(r.url())) hosts.add(new URL(r.url()).hostname); });
+  ctx.on('request', (r) => { if (/^https?:/.test(r.url())) hosts.add(new URL(r.url()).hostname); if (GOOGLE.test(r.url())) google.push(r.url()); });
   await ctx.route(FONTS, (r) => r.abort());
   await ctx.route(/api\.github\.com/, h.route);
   await ctx.route(new RegExp(`localhost:${PORT}/data/\\w+_golf_data\\.json`), h.site);
@@ -43,12 +44,13 @@ async function phone(browser, g, h, { width = 390, height = 844, go = '', store 
     if (q.method() === 'OPTIONS') return r.fulfill({ status: 200, headers: cors });
     try { const a = await g.fetch(q.url(), { headers: q.headers(), body: q.postData() }); await r.fulfill({ status: a.status, headers: { 'content-type': 'application/json', ...cors }, body: await a.text() }); } catch (e) { await r.abort('internetdisconnected').catch(() => {}); }
   });
-  if (g) await ctx.addInitScript((c) => { window.GOLF_ACCOUNTS = c; }, CONFIG);
+  if (g && !own) await ctx.addInitScript((c) => { window.GOLF_ACCOUNTS = c; }, CONFIG);
+  if (!g) await ctx.route(/\/js\/account\.js/, (r) => r.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(ROOT, 'js/account.js'), 'utf8').replace(/var CONFIG = .*/, 'var CONFIG = null;') }));
   await ctx.addInitScript((s) => { if (!localStorage.getItem('check.filled')) { localStorage.setItem('check.filled', '1'); Object.keys(s).forEach((k) => localStorage.setItem(k, s[k])); } }, store);
   if (many) await ctx.addInitScript(moreCourses, many);
   await p.goto(BASE + go);
   await p.waitForFunction(() => document.querySelector('main') && document.body.innerText.length > 40);
-  return Object.assign(p, { errors, said, hosts, close: async () => { ok(!errors.length, 'no errors on the page', errors); await ctx.close(); } });
+  return Object.assign(p, { errors, said, hosts, google, close: async () => { ok(!errors.length, 'no errors on the page', errors); await ctx.close(); } });
 }
 // (runs in the page) Copies of Sharp Park's card under made-up names, put in the course list as it loads.
 function moreCourses(n) {
@@ -381,10 +383,24 @@ const CHECKS = {
     ok(/everything in it\? This can’t be undone/.test(p.said.join(' ')), 'after being asked', p.said);
     await p.close();
   },
+  async 'the site’s own settings'(b) {
+    if (!ACC.CONFIG) return;   // (they've been taken out: accounts are off)
+    const g = cloud(), h = hub(), p = await phone(b, g, h, { own: true });
+    ok(await shown(p, '.door-card') && !(await shown(p, '#players')) && !p.google.length, 'as it’s put up, somebody new gets the sign-in page', p.google);
+    await join(p, RAY);
+    await courses(p); await p.click(A('crs-star', { id: 'sharp-park' }));
+    ok(g.users.size === 1 && await until(async () => (await g.records()).length === 2, 7000) && p.google.length > 2 && p.google.every((u) => u.includes('key=' + ACC.CONFIG.apiKey) || u.includes(`/projects/${ACC.CONFIG.projectId}/databases/(default)/`)), 'and all he’s asked goes to the site’s own project', p.google);
+    await p.close();
+    const f = await phone(b, g, h, { own: true, store: { [LS + '.dad.bundle']: fs.readFileSync(path.join(ROOT, FILES.dad), 'utf8') } });
+    ok((await all(f, '#players button')).join() === 'Dad,M2,M3' && await shown(f, '#view-account') && await shown(f, A('ac-later')) && !f.google.length, 'a phone with their pages on it still has them, and is asked about signing in once', [await all(f, '#players button'), f.google]);
+    await f.click(A('ac-later')); await f.reload(); await f.waitForSelector('#view-home:not([hidden])');
+    ok(!(await shown(f, '#view-account')) && !f.google.length, 'and only once', f.google);
+    await f.close();
+  },
   async 'accounts switched off'(b) {
     const h = hub(), p = await phone(b, null, h);
-    ok(ACC.CONFIG !== null || (await shown(p, '#view-home') && !(await shown(p, '#acBtn')) && (await all(p, '#players button')).join() === 'Dad,M2,M3'), 'no Google settings, no sign-in: the family’s pages, as they were', await all(p, '#players button'));
-    ok(ACC.CONFIG !== null || ![...p.hosts].some((x) => /identitytoolkit|securetoken|firestore/.test(x)), 'and Google isn’t asked for anything', [...p.hosts]);
+    ok(await shown(p, '#view-home') && !(await shown(p, '#acBtn')) && (await all(p, '#players button')).join() === 'Dad,M2,M3', 'no Google settings, no sign-in: the family’s pages, as they were', await all(p, '#players button'));
+    ok(!p.google.length, 'and Google isn’t asked for anything', p.google);
     await p.close();
   }
 };

@@ -16,7 +16,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { AsyncLocalStorage } = require('async_hooks');
 const { audit } = require('./ui-check.js');
-const { hub, until } = require('./hub.js');
+const { hub, until, ours } = require('./hub.js');
 const ROOT = path.join(__dirname, '..');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`, OUT = process.argv[2] || '';
@@ -94,6 +94,7 @@ async function open(browser, { w = 1280, h = 800, player = 'dad', last, first = 
   // nothing leaves this computer: the font is an empty sheet, and anything else is stopped and written down
   await ctx.route((u) => u.hostname !== 'localhost', (r) => { const q = r.request(); if (/fonts\.(googleapis|gstatic)\.com/.test(q.url())) return r.fulfill({ contentType: 'text/css', body: '' }); sent.push(q.method() + ' ' + q.url().slice(0, 120)); return r.abort(); });
   p.on('request', (q) => { if (!/api\.github\.com/.test(q.url()) && (q.method() !== 'GET' || q.postData())) sent.push(q.method() + ' ' + q.url().slice(0, 120)); });
+  await ours(ctx, true);
   if (git) {
     await ctx.route(/api\.github\.com/, git.route);
     await ctx.route(new RegExp(`localhost:${PORT}/data/\\w+_golf_data\\.json`), git.site);

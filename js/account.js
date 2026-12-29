@@ -21,7 +21,7 @@
   else root.GolfAccount = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  var CONFIG = null;   // { apiKey: '…', projectId: '…' }, from the Firebase console's settings block
+  var CONFIG = { apiKey: 'AIzaSyD9DIaZqhmGEiPmcsNKXecNYQ8V4UfvnqM', projectId: 'h-golf-tracker' };
 
   var AUTH = 'https://identitytoolkit.googleapis.com/v1/accounts:';
   var TOKEN = 'https://securetoken.googleapis.com/v1/token';

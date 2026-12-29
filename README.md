@@ -139,10 +139,11 @@ scripts/photo-check.js       checks adding shots from photos end to end in a bro
 scripts/cards-check.js       checks one phone keeping everyone's cards for a round end to end in a browser, with a pretend GitHub
 scripts/short-check.js       checks the short-game tests end to end in a browser, with a pretend GitHub
 scripts/home-check.js        checks Home end to end in a browser: the four places, what he left half done, Back, its numbers against Stats', everything to try, the goals, the week's challenge from one Monday to the next, and a phone with no sessions or no signal
-scripts/account-check.js     checks signing in end to end in a browser, with a pretend Firebase and a pretend GitHub: someone new, two phones, two people on one phone, a forgotten password, no signal, the family's phones, an account deleted, accounts switched off, and every page as someone new has it
+scripts/account-check.js     checks signing in end to end in a browser, with a pretend Firebase and a pretend GitHub: someone new, two phones, two people on one phone, a forgotten password, no signal, the family's phones, an account deleted, the site's own settings, accounts switched off, and every page as someone new has it
+scripts/account-real.js      tries accounts on the real Firebase project, with two throwaway ones that it deletes: is signing in on, are the rules published, can nobody get at anybody else's
 scripts/fold-check.js        checks the short pages end to end in a browser: how long each page is, every row's line and its number, opening and closing, what stays open, the links that open a part, the keyboard, and a computer
 scripts/load-check.js        checks how the page opens, in a browser: a first visit, each big part coming when it's used, one that doesn't come, what an update brings down, a signal too weak to bring the page, and no signal
-scripts/hub.js               the pretend GitHub that photo-check.js, cards-check.js, short-check.js, home-check.js, live-check.js, fold-check.js and account-check.js use
+scripts/hub.js               the pretend GitHub that photo-check.js, cards-check.js, short-check.js, home-check.js, live-check.js, fold-check.js and account-check.js use, and what makes a check's browser one of the family's phones
 scripts/swing-check.js       checks swing videos end to end in a browser, with a made-up video: marking, drawing, keeping, comparing, and that nothing is sent anywhere
 scripts/track-check.js       checks the live swing tracker end to end in a browser: a pretend camera films a golfer drawn by a program, whose real tempo and moves are known; and that no picture leaves the phone
 scripts/scene-check.js       checks the Game tab and the shot replay in 3D end to end in a browser: a hole on a phone, sideways and on a computer, the replay's cameras, a lost graphics card, and the simple drawing
@@ -823,7 +824,7 @@ The key is stored only in that phone's browser (`localStorage`), never in the si
 
 Everyone can have a sign-in: an email, a password and a page of their own. Matthew asked for it on Dec 28, 2026, to share the site with people outside the family, and to have their emails, for sending them things about their golf (nothing sends any yet).
 
-**It's off until the site has its Firebase project** ([Switching it on](#switching-it-on)). `CONFIG` in `js/account.js` is `null` till then, and the site is only the family's, exactly as before.
+**It's been on since Dec 28, 2026.** `CONFIG` in `js/account.js` has the settings of Matthew's Firebase project ([Switching it on](#switching-it-on)). With `null` there instead, accounts are off, and the site is only the family's, as it was before them.
 
 ### Whose page opens
 
@@ -866,15 +867,17 @@ It's worked out as the site loads (`mode` in `js/app.js`):
 
 ### Switching it on
 
-Matthew's part, once, at [console.firebase.google.com](https://console.firebase.google.com) with a personal Google account:
+Matthew did his part on Dec 28, 2026, at [console.firebase.google.com](https://console.firebase.google.com) with a personal Google account. These are the steps as the console had them that day, for looking something up or doing it again:
 
 1. **Create a project,** called "H Golf Tracker", with Google Analytics off.
-2. **Security → Authentication → Sign-in method → Email/Password:** switch it on and save.
-3. **Databases & Storage → Firestore → Create database:** Standard edition, a US West location, production mode.
-4. **Firestore → Rules → New ruleset:** put the whole of [`firestore.rules`](firestore.rules) in place of what's there, and [**Publish**](https://firebase.google.com/docs/firestore/security/get-started). Until that's done nobody can save anything.
-5. **The project's front page → the web icon (`</>`):** give it a name, **Register app**, and send Claude the settings block it shows. [It isn't a secret](https://firebase.google.com/docs/projects/api-keys): every visitor's browser needs it. A *service account key* is a secret, and isn't needed for this: never put one in the repo or a chat.
+2. **Security → Authentication → Get started → Email/Password:** the first switch on, the second (**Email link**, which the site doesn't use) off, and save. After the first time it's under the **Sign-in method** tab.
+3. **Databases & Storage → Firestore → Create database:** Standard edition, the database's ID left as `(default)`, because that's the one the page asks for, a US West location, production mode.
+4. **Firestore → Rules:** put the whole of [`firestore.rules`](firestore.rules) in the box in place of what's there, and [**Publish**](https://firebase.google.com/docs/firestore/security/get-started). Until that's done nobody can save anything.
+5. **Project Overview → Add app → the web one (`</>`):** give it a name, **Register app**, and send Claude the settings block it shows. [It isn't a secret](https://firebase.google.com/docs/projects/api-keys): every visitor's browser needs it. A *service account key* is a secret, and isn't needed for this: never put one in the repo or a chat.
 
 Then its `apiKey` and `projectId` go in `CONFIG` in `js/account.js`, with `node scripts/stamp.js` after it and a push. Taking them out again switches accounts off: nobody's data is lost, but only the family's pages open. When `firestore.rules` changes, it has to be pasted and published again.
+
+**To see that it's all working,** `node scripts/account-real.js` tries it on the real project: it makes two throwaway accounts, saves with one, checks that the other can't get at it, and deletes them both.
 
 ### Trying it without Firebase
 
@@ -890,4 +893,4 @@ Start them there with `npx firebase-tools emulators:start --project demo-golf --
 
 In the repo on GitHub, go to **Settings → Pages**. Under **Build and deployment**, choose **Deploy from a branch**, then pick **main** and **/ (root)** and save. The site appears at `https://<user>.github.io/<repo>/` within a minute or two. `.nojekyll` makes Pages serve the files as they are.
 
-To try it locally, run `python3 -m http.server` in this folder and open http://localhost:8000. Opening `index.html` directly from disk can't load the data files; use Import JSON in that case.
+To try it locally, run `python3 -m http.server` in this folder and open http://localhost:8000. A browser that's new to it gets the sign-in page, as it would on the site (an account made there is a real one); for the family's pages, run `localStorage.setItem('golfTracker.v3.family', '1')` in its console and reload. Opening `index.html` directly from disk can't load the data files; use Import JSON in that case.

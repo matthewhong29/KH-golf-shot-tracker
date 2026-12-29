@@ -14,7 +14,7 @@ const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const HOME = require('../js/home.js');
 const WEEK = require('../js/week.js');
-const { hub, until, again, FILES } = require('./hub.js');
+const { hub, until, again, ours, FILES } = require('./hub.js');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`, OUT = process.argv[2] || '', DAY = '2026-12-20';
 let bad = 0, good = 0;
@@ -31,6 +31,7 @@ async function phone(browser, h, { address = '?player=dad', width = 390, at = DA
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|ytimg/, (r) => r.abort());
   await ctx.route(/api\.github\.com/, h.route);
   await ctx.route(new RegExp(`localhost:${PORT}/data/\\w+_golf_data\\.json`), h.site);
+  await ours(ctx);
   await ctx.addInitScript((list) => { if (!localStorage.getItem('seeded')) { localStorage.setItem('seeded', '1'); Object.keys(list).forEach((k) => localStorage.setItem('golfTracker.v3.' + k, JSON.stringify(list[k]))); } }, first);
   await p.clock.install({ time: new Date(at) });
   await p.goto(BASE + address);
@@ -296,6 +297,7 @@ const CHECKS = {
     const g = hub(), gone = { status: 503, body: '' };
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', isMobile: true, hasTouch: true }), q = await ctx.newPage();
     let some = false;
+    await ours(ctx);
     await ctx.route(/fonts\.(googleapis|gstatic)\.com|api\.github\.com|ytimg/, (r) => r.abort());
     await ctx.route(new RegExp(`localhost:${PORT}/data/\\w+_golf_data\\.json`), (r) => (some || /dad_golf/.test(r.request().url()) ? g.site(r) : r.fulfill(gone)));
     await q.clock.install({ time: new Date('2026-12-29T10:00:00') });

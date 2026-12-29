@@ -13,7 +13,7 @@ const http = require('http');
 const path = require('path');
 const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
-const S = require('../js/swing.js');
+const S = require('../js/swing.js'), { ours } = require('./hub.js');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`;
 const OUT = process.argv[2] || '';
@@ -59,6 +59,7 @@ async function phone(browser, { player = 'dad', width = 390, height = 844, init 
       d.sessions = d.sessions.filter((s) => s.date !== DAY).concat({ id: SESSION, date: DAY, device: 'Toptracer Range', shot_level_data: true, metrics_not_available: [], notes: [], shots: SHOTS });
       return r.fulfill({ contentType: 'application/json', body: JSON.stringify(d) });
     });
+    await ours(c);
     if (init) await c.addInitScript(init);
   }
   await p.goto(`${BASE}?player=${player}#tips`);

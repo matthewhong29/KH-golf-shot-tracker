@@ -12,7 +12,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const BK = require('../js/book.js'), COURSES = require('../js/courses.js');
-const { hub, until, FILES } = require('./hub.js');
+const { hub, until, ours, FILES } = require('./hub.js');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`, OUT = process.argv[2] || '', DAY = '2026-12-27';
 let bad = 0, good = 0;
@@ -29,6 +29,7 @@ async function phone(browser, h, { player = 'dad', key = true, width = 390, at =
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|ytimg/, (r) => r.abort());
   await ctx.route(/api\.github\.com/, h.route);
   await ctx.route(new RegExp(`localhost:${PORT}/data/\\w+_golf_data\\.json`), h.site);
+  await ours(ctx);
   if (key) await ctx.addInitScript(() => localStorage.setItem('golfTracker.v3.githubToken', 'test-key-not-real')); // not a key: the pretend GitHub takes anything
   await p.clock.install({ time: new Date(at) });
   await p.goto(`${BASE}?player=${player}#rounds`);

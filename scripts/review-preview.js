@@ -6,6 +6,7 @@
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
+const { ours } = require('./hub.js');
 
 const [player, reviewId, outDir = path.join(require('os').tmpdir(), 'review-preview')] = process.argv.slice(2);
 if (!player || !reviewId) { console.log('Usage: node scripts/review-preview.js <player id> <review id> [out dir]'); process.exit(1); }
@@ -19,7 +20,9 @@ const PORT = 8900 + Math.floor(Math.random() * 90);
   await new Promise((r) => setTimeout(r, 800));
   const browser = await chromium.launch();
   try {
-    const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })).newPage();
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    await ours(ctx);
+    const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(`http://localhost:${PORT}/?player=${encodeURIComponent(player)}`);

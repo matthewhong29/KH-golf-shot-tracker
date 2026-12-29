@@ -10,7 +10,7 @@ const http = require('http');
 const path = require('path');
 const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
-const { hub, until } = require('./hub.js');
+const { hub, until, ours } = require('./hub.js');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`, PLAYERS = ['dad', 'matthew', 'brother'];
 let bad = 0, good = 0;
@@ -23,6 +23,7 @@ async function page(browser, address, { width = 390, height = 844, ctx, first = 
   if (own) {
     await ctx.route(/fonts\.(googleapis|gstatic)\.com|ytimg/, (r) => r.abort());
     await ctx.route(/api\.github\.com/, h.route);
+    await ours(ctx);
     await ctx.addInitScript((list) => { if (!localStorage.getItem('seeded')) { localStorage.setItem('seeded', '1'); Object.keys(list).forEach((k) => localStorage.setItem('golfTracker.v3.' + k, JSON.stringify(list[k]))); } }, first);
   }
   const p = await ctx.newPage(), errors = [];

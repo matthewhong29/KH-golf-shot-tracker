@@ -12,7 +12,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const C = require('../js/core.js');
-const HUB = require('./hub.js'), { until, FILES } = HUB;
+const HUB = require('./hub.js'), { until, ours, FILES } = HUB;
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`;
 const OUT = process.argv[2] || '';
@@ -38,6 +38,7 @@ async function phone(browser, h, { player = 'dad', key = true, width = 390, at =
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|ytimg/, (r) => r.abort());
   await ctx.route(/api\.github\.com/, h.route);
   await ctx.route(new RegExp(`localhost:${PORT}/data/\\w+_golf_data\\.json`), h.site);
+  await ours(ctx);
   if (key) await ctx.addInitScript(() => localStorage.setItem('golfTracker.v3.githubToken', 'test-key-not-real')); // not a key: the pretend GitHub takes anything
   if (at) await p.clock.install({ time: new Date(at) });
   if (trip) await ctx.addInitScript(([k, v]) => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem(k, v); } }, [`golfTracker.v3.${player}.trip`, JSON.stringify(trip)]);

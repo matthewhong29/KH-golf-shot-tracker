@@ -21,7 +21,7 @@ const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`;
 const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return i > 0 && process.argv[i + 1] ? process.argv[i + 1].split(',') : def; };
 const FAMILY = require('../data/players.json').players, PLAYERS_ALL = FAMILY.map((p) => p.id);
-const { again } = require('./hub.js'), FILE = (p) => JSON.parse(fs.readFileSync(path.join(ROOT, p.file), 'utf8'));
+const { again, ours } = require('./hub.js'), FILE = (p) => JSON.parse(fs.readFileSync(path.join(ROOT, p.file), 'utf8'));
 const PLAYERS = arg('players', ['dad', 'matthew', 'brother']);
 const TABS = arg('tabs', ['home', 'stats', 'progress', 'tips', 'rounds', 'game', 'sessions']);
 const WIDTHS = arg('widths', ['320', '390', '1280']).map(Number);
@@ -136,6 +136,7 @@ if (require.main !== module) return;
         const ctx = await browser.newContext(Object.assign({ viewport: { width: w, height: phone ? 844 : 860 }, deviceScaleFactor: 1, serviceWorkers: 'block' }, phone ? { isMobile: true, hasTouch: true } : {}));
         await ctx.route(BLOCKED, (r) => r.abort());
         await ctx.route(/api\.github\.com/, (r) => r.abort()); // never the real GitHub (there's no key here anyway)
+        await ours(ctx);
         // the first player has a range plan that fits the made-up photos, for their review
         const plans = pid === PLAYERS[0] ? [PLAN] : [];
         await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [`golfTracker.v3.${pid}.local`, JSON.stringify({ sessions: [], plans, tests: TESTS, goals: { added: GOALS, edits: {}, removed: [] } })]);
@@ -163,6 +164,7 @@ if (require.main !== module) return;
           const where = (what) => `${pid} home (the challenge${what}) @${w}`, bad = (what) => add('console errors', what, where('')), others = FAMILY.filter((p) => p.id !== pid), c2 = await browser.newContext(Object.assign({ viewport: { width: w, height: phone ? 844 : 860 }, deviceScaleFactor: 1, serviceWorkers: 'block' }, phone ? { isMobile: true, hasTouch: true } : {}));
           await c2.route(BLOCKED, (r) => r.abort());
           await c2.route(/api\.github\.com/, (r) => r.abort());
+          await ours(c2);
           const seed = Object.fromEntries(FAMILY.map((p) => [`golfTracker.v3.${p.id}.local`, { sessions: [again(FILE(p), '2026-12-30', p.id === others[1].id ? 40 : 60), again(FILE(p), '2027-01-05', p.id === others[1].id ? 12 : 50)], edits: {}, plans: [],
             tests: p.id === pid ? TESTS.concat({ ...TESTS[0], id: 'putt-check-week', date: '2027-01-06' }) : [], goals: { added: [], edits: {}, removed: [] } }]));
           await c2.addInitScript((o) => { Object.keys(o).forEach((k) => { if (!localStorage.getItem(k)) localStorage.setItem(k, JSON.stringify(o[k])); }); }, seed);

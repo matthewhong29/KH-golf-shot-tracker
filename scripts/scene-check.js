@@ -16,7 +16,7 @@ const { spawn } = require('child_process');
 const path = require('path');
 let chromium;
 try { ({ chromium } = require('playwright')); } catch (e) { ({ chromium } = require(path.join(require('child_process').execSync('npm root -g').toString().trim(), 'playwright'))); }
-const { screen } = require('./live-check.js');
+const { screen } = require('./live-check.js'), { ours } = require('./hub.js');
 const ROOT = path.join(__dirname, '..'), PORT = +(process.env.PORT || 8898), SHOTS = process.env.SHOTS || '';
 
 let failed = 0, passed = 0;
@@ -29,6 +29,7 @@ function ok(cond, name, msg, extra) {
 async function open(name, o) {
   const b = await chromium.launch(), errs = [], phone = o.width < 700;
   const ctx = await b.newContext({ viewport: { width: o.width, height: o.height }, deviceScaleFactor: 1, hasTouch: phone, isMobile: phone, serviceWorkers: 'block' });
+  await ours(ctx);
   const pg = await ctx.newPage(), pid = o.player || 'dad';
   pg.setDefaultTimeout(8000);
   pg.on('pageerror', (e) => errs.push(e.message));
