@@ -871,7 +871,7 @@ Matthew's part, once, at [console.firebase.google.com](https://console.firebase.
 1. **Create a project,** called "H Golf Tracker", with Google Analytics off.
 2. **Security → Authentication → Sign-in method → Email/Password:** switch it on and save.
 3. **Databases & Storage → Firestore → Create database:** Standard edition, a US West location, production mode.
-4. **Firestore → Rules:** put the whole of [`firestore.rules`](firestore.rules) in place of what's there, and **Publish**. Until that's done nobody can save anything.
+4. **Firestore → Rules → New ruleset:** put the whole of [`firestore.rules`](firestore.rules) in place of what's there, and [**Publish**](https://firebase.google.com/docs/firestore/security/get-started). Until that's done nobody can save anything.
 5. **The project's front page → the web icon (`</>`):** give it a name, **Register app**, and send Claude the settings block it shows. [It isn't a secret](https://firebase.google.com/docs/projects/api-keys): every visitor's browser needs it. A *service account key* is a secret, and isn't needed for this: never put one in the repo or a chat.
 
 Then its `apiKey` and `projectId` go in `CONFIG` in `js/account.js`, with `node scripts/stamp.js` after it and a push. Taking them out again switches accounts off: nobody's data is lost, but only the family's pages open. When `firestore.rules` changes, it has to be pasted and published again.
