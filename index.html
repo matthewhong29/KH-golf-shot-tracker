@@ -22,7 +22,7 @@
 <link id="fontCss" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&display=swap" rel="stylesheet" media="print">
 <!-- The page's own scripts: fetched together, and run in this order once the page is in. -->
 <script defer src="js/core.js?v=5dfeb650"></script>
-<script defer src="js/account.js?v=c4e43e90"></script>
+<script defer src="js/account.js?v=e6edaa7f"></script>
 <script defer src="js/setup.js?v=e2ad12d9"></script>
 <script defer src="js/tips.js?v=8c992dc2"></script>
 <script defer src="js/plan.js?v=98d37335"></script>
@@ -40,7 +40,7 @@
 <script defer src="js/year.js?v=d0a469e9"></script>
 <script defer src="js/wind.js?v=417ae426"></script>
 <script defer src="js/shape.js?v=ef3898dd"></script>
-<script defer src="js/app.js?v=08a282e7"></script>
+<script defer src="js/app.js?v=994c05ea"></script>
 <!-- The big ones, which most visits don't use: a browser leaves these alone, and app.js loads each the first time
      it's wanted ("The big parts"). The second hash is of the whole file, so that a page opened before an update
      never runs a newer one. -->
@@ -168,6 +168,7 @@ select{appearance:none;-webkit-appearance:none;padding-right:48px;font-weight:65
 textarea{resize:vertical;line-height:1.45}
 input[type=checkbox]{width:26px;height:26px;min-height:0;padding:0;box-shadow:none;accent-color:var(--accent)}
 button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--g500);outline-offset:2px}
+.held:focus{outline:none}
 .field{margin-bottom:14px;min-width:0}
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
 .req{color:var(--warn)}
@@ -1624,6 +1625,7 @@ button.gb-track{cursor:pointer}
   main{display:grid;grid-template-columns:minmax(0,860px) 340px;column-gap:40px;justify-content:center;align-items:start}
   main>*{grid-column:1;max-width:none;margin-left:0;margin-right:0;min-width:0}
   main>.goals-bar,main>.goals-bar.mini{grid-column:2;grid-row:1/span 12;position:sticky;top:34px;margin:18px 0 0}
+  main>.sub-tabs{margin-left:0;margin-right:0}
   .gb{padding:18px 18px 16px}
 }
 @media (min-width:1024px) and (hover:hover){
@@ -2334,6 +2336,7 @@ body.fv-on .toast{bottom:auto;top:calc(76px + env(safe-area-inset-top))}
 .door-seg button{flex:1 1 0}
 .door-h{margin:20px 0 14px;font-size:1.6rem}
 .door-card>.door-h:first-child{margin-top:0}
+.door-h:focus{outline:none}
 .ac-form{display:block;margin-top:14px}
 .ac-form .btn.block{margin-top:6px}
 .ac-form .hint{margin-top:6px}
@@ -2343,6 +2346,8 @@ body.fv-on .toast{bottom:auto;top:calc(76px + env(safe-area-inset-top))}
 .ac-pass button{position:absolute;top:0;right:0;bottom:0;width:76px;border:0;border-radius:0 12px 12px 0;background:transparent;color:var(--g700);font-weight:700;font-size:1rem;cursor:pointer}
 .ac-pass button:focus-visible{outline:3px solid var(--g500);outline-offset:-4px}
 .ac-mail{align-items:flex-start;margin:4px 0 18px;color:var(--ink)}
+.ac-from{overflow-wrap:anywhere;font-weight:600;color:var(--ink-2)}
+.gh-setup.ac-sure .hint{margin:6px 0 0;color:var(--ink-2)}
 .ac-mail small{display:block;font-size:16px;font-weight:450;color:var(--muted)}
 .ac-alt{display:block;margin:10px auto 0}
 .ac-as{font-weight:700;margin:-4px 0 14px;overflow-wrap:anywhere}
@@ -2415,11 +2420,23 @@ body.fv-on .toast{bottom:auto;top:calc(76px + env(safe-area-inset-top))}
   .at-door .side{position:static;height:auto;display:block;box-shadow:none;border-bottom:1px solid var(--line)}
   .at-door header.top{padding:16px 0}
   .at-door .top-inner{display:flex;max-width:1080px;margin:0 auto;padding:0 40px}
-  .at-door main{max-width:1080px;margin:0 auto;padding:44px 40px}
-  .door-in{grid-template-columns:minmax(0,1fr) 440px;gap:64px;max-width:none;align-items:center;margin:0 auto}
+  /* (block: from 1600px the other pages leave room for the goals. The form's button shows without scrolling on a laptop) */
+  .at-door main{display:block;max-width:1080px;margin:0 auto;padding:0 40px 44px}
+  .at-door main>*{max-width:none}
+  .door-in{grid-template-columns:minmax(0,1fr) 440px;gap:64px;max-width:none;align-items:start;margin:0 auto;padding-top:clamp(14px,calc(25vh - 148px),84px)}
+  .door-in.asks{padding-top:clamp(14px,calc(10vh - 60px),84px)}
   .door-about{order:-1}
   .door-lead{font-size:2.3rem;font-weight:800;letter-spacing:-.035em;line-height:1.12;margin-bottom:28px}
   .door-about ul{gap:22px}
+}
+@media (min-width:1024px) and (max-height:760px){
+  .at-door header.top{padding:10px 0}
+  .door-card{padding:20px 24px}
+  .door-card .field{margin-bottom:10px}
+  .door-card input:not([type=checkbox]){min-height:48px;padding-top:9px;padding-bottom:9px}
+  .door-card .ac-mail{margin:2px 0 12px}
+  .door-h{margin:12px 0 8px}
+  .door-card .ac-form{margin-top:10px}
 }
 </style>
 </head>

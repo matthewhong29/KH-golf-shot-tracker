@@ -20,6 +20,8 @@ section('Accounts: what’s typed, and what goes wrong, in words');
   eq([s('INVALID_LOGIN_CREDENTIALS') === s('EMAIL_NOT_FOUND') && s('EMAIL_NOT_FOUND') === s('INVALID_PASSWORD'), /Forgot/.test(s('INVALID_PASSWORD'))], [true, true], 'a wrong password and an email with no account read the same, so nobody can find out who has one');
   ok(/isn’t working on this site/.test(s('OPERATION_NOT_ALLOWED')) && /OPERATION_NOT_ALLOWED/.test(s('OPERATION_NOT_ALLOWED')) && /API_KEY/.test(s('API_KEY')), 'when the site’s settings are wrong it says so, with the code for whoever runs it');
   eq([s('SOMETHING_NEW'), A.says(new Error('x'))], ['Something went wrong. Try again in a minute (it said SOMETHING_NEW).', 'Something went wrong. Try again in a minute.'], 'and an answer it doesn’t know still reads as a sentence');
+  const many = { code: 'TOO_MANY_ATTEMPTS_TRY_LATER' };
+  eq([/set a new password/.test(A.says(many)), /only just gone out/.test(A.says(many, true)), /password/.test(A.says(many, true)), A.says({ code: 'OFFLINE' }, true) === s('OFFLINE')], [true, true, false, true], 'too many tries at a password, and an email asked for again too soon, are two different things to be told');
   const src = fs.readFileSync(path.join(__dirname, '../js/account.js'), 'utf8'), codes = [...src.matchAll(/fault\('([A-Z_]+)'/g)].map((m) => m[1]).filter((c) => c !== 'CONFLICT');
   eq(codes.filter((c) => /Something went wrong/.test(s(c))), [], 'every fault of its own has its words');
 }
@@ -64,6 +66,7 @@ async function run() {
   const rec = await g.person(me.uid);
   eq([rec.name, rec.email, rec.sure, rec.weekly, rec.family, /^20\d\d-/.test(rec.made)], ['Uncle Ray', 'ray@example.com', false, true, null, true], 'whoever runs the site can see who it is, the email and that they want emails');
   eq((await g.inbox()).map((m) => [m.to, m.type]), [['ray@example.com', 'VERIFY_EMAIL']], 'and an email went out to confirm the address');
+  eq([Math.abs(Date.now() - a.acc.mailed()) < 60e3, a.acc.mailFrom], [true, 'noreply@demo-golf.firebaseapp.com'], 'when it went is kept, for the page to say, and who it’s from');
   eq(await a.acc.getFile(), { text: null, sha: null }, 'there’s no data yet');
   const one = await a.acc.putFile('{"player":{"name":"Uncle Ray"}}', null);
   eq([await a.acc.getFile(), await a.acc.look()], [{ text: '{"player":{"name":"Uncle Ray"}}', sha: one }, one], 'saved, and read back with the same version');
@@ -73,6 +76,7 @@ async function run() {
   eq([b.kept, await fails(b.acc.signIn('ray@example', 'x')), await fails(b.acc.signIn('ray@example.com', ''))], [null, 'INVALID_EMAIL', 'NO_PASSWORD'], 'and nothing’s kept of it');
   eq(await b.acc.signIn('RAY@example.com', 'fairway-1'), me, 'the right one opens the same account, with the name and the weekly email as they were');
   eq(await b.acc.getFile(), { text: '{"player":{"name":"Uncle Ray"}}', sha: one }, 'and the same data');
+  eq(b.acc.mailed(), 0, 'this phone doesn’t know of any email, so it won’t say that one’s been sent');
   eq(await fails(phone().acc.create({ name: 'Ray 2', email: 'ray@example.com', password: 'fairway-1' })), 'EMAIL_EXISTS', 'one account to an email');
   eq([await fails(phone().acc.create({ name: 'Ray', email: 'r@example.com', password: 'short' })), await fails(phone().acc.create({ name: '', email: 'r@example.com', password: 'long enough' }))], ['WEAK_PASSWORD', 'NO_NAME'], 'and a short password or no name doesn’t make one');
 
@@ -184,6 +188,17 @@ async function run() {
   eq([await a.acc.confirmed(), a.acc.me().sure, (await g.person(me.uid)).sure], [true, true, true], 'then it is, and the record says so');
   await a.acc.confirm();
   eq((await g.inbox()).filter((m) => m.to === 'ray@example.com' && m.type === 'VERIFY_EMAIL').length, REAL ? 1 : 2, 'and it can be sent again');
+  if (!REAL) {   // (the emulators send as many as they're asked for)
+    const p = phone(), sent = a.acc.mailed(), had = g.mail.length;
+    g.soon = true; a.ahead = 30e3;
+    eq([await fails(a.acc.confirm()), a.acc.mailed() === sent], ['TOO_MANY_ATTEMPTS_TRY_LATER', true], 'not straight away, though: Google says no, and when the last one went stays as it was');
+    const made = await p.acc.create({ name: 'Lou', email: 'lou@example.com', password: 'nineteenth-hole' });
+    eq([made.name, p.acc.mailed(), g.mail.length - had], ['Lou', 0, 0], 'an account’s made even when the email to confirm it won’t go, and the page knows it hasn’t');
+    g.soon = false; a.ahead = 0;
+    await p.acc.confirm();
+    eq([p.acc.mailed() > 0, g.mail.slice(had).map((m) => m.to)], [true, ['lou@example.com']], 'and it can be asked for later');
+    await p.acc.remove('nineteenth-hole'); g.mail.length = had;
+  }
   const n = (await g.inbox()).length;
   eq([await fails(phone().acc.forgot('nobody@example.com')), (await g.inbox()).length - n, await fails(phone().acc.forgot('nobody'))], ['it worked', 0, 'INVALID_EMAIL'], 'forgot, with an email nobody has: it says the same, and nothing’s sent');
   await phone().acc.forgot('Ray@example.com');

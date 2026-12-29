@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Checks signing in (README, "Accounts") end to end in a browser, with a pretend Firebase (tests/cloud.js)
 // and a pretend GitHub (hub.js): someone new from the sign-in page to his first session, his clubs and his
-// courses; the same person on two phones, and two people on one; a forgotten password and a changed one; no
-// signal; the family's phones, with the key and without; one of the family with a sign-in of his own; an
-// account deleted; the site's own settings, and with accounts switched off; and that nothing goes anywhere but Google's three
-// addresses and GitHub, with no password kept. Then every page as someone new has it, at three sizes, against
-// ui-check.js's rules. Needs Playwright (preinstalled in Claude's cloud sessions).
+// courses; the sign-in page on a computer, from a small laptop to a big monitor; the same person on two phones, and
+// two people on one; a forgotten password and a changed one; the email that confirms an address; no signal; the
+// family's phones, with the key and without; one of the family with a sign-in of his own; an account deleted; the
+// site's own settings, and with accounts switched off; and that nothing goes anywhere but Google's three addresses and
+// GitHub, with no password kept. Then every page as someone new has it, at three sizes, against ui-check.js's rules.
+// Needs Playwright (preinstalled in Claude's cloud sessions).
 // Usage: node scripts/account-check.js [dir for screenshots]
 //        (PORT=8871 to choose the port, ONLY=part of a check's name for just those)
 'use strict';
@@ -119,7 +120,7 @@ const CHECKS = {
     await picture(p, 'door');
     await p.fill('#acPass', RAY.password); await p.check('input[name="weekly"]');
     await Promise.all([p.waitForEvent('load'), p.press('#acPass', 'Enter')]);
-    ok(await shown(p, '#view-home') && await text(p, '#toast') === 'You’re in, Uncle Ray. Look for an email to confirm your address.' && !(await shown(p, '#players')) && await shown(p, 'nav.tabs'), 'in, on Home, with no players to pick from', await text(p, '#toast'));
+    ok(await shown(p, '#view-home') && await text(p, '#toast') === 'You’re in, Uncle Ray. We’ve emailed you a link to confirm your address. Look in spam too.' && !(await shown(p, '#players')) && await shown(p, 'nav.tabs'), 'in, on Home, with no players to pick from', await text(p, '#toast'));
     const u = g.byEmail(RAY.email), me = u && await g.person(u.uid);
     ok(me && me.name === 'Uncle Ray' && me.email === RAY.email && me.weekly === true && me.sure === false && !me.family && g.mail.length === 1 && g.mail[0].type === 'VERIFY_EMAIL', 'his record: his name, his email and a yes to emails, and the email to confirm it is on its way', [me, g.mail]);
     ok(!(await kept(p)).includes(RAY.password), 'his password isn’t kept on the phone');
@@ -173,6 +174,46 @@ const CHECKS = {
     await until(async () => /6 shots/.test(await text(p, '#view-home')));
     ok(await text(p, '#toast') === 'Welcome back, Uncle Ray' && /6 shots/.test(await text(p, '#view-home')) && /Break 100/.test(await text(p, '#goalsBar')) && !(await shown(p, '.hm-setup')), 'back in, with everything', [await text(p, '#toast'), (await text(p, '#view-home')).slice(0, 200)]);
     ok(!h.puts.length && !p.hosts.has('api.github.com') && [...p.hosts].every((x) => /^(localhost|(identitytoolkit|securetoken|firestore)\.googleapis\.com|fonts\.(googleapis|gstatic)\.com)$/.test(x)), 'and nothing of his went anywhere but to Google', [...p.hosts]);
+    await p.close();
+  },
+  async 'the sign-in page on a computer'(b) {
+    // (a small laptop's window, two usual ones on Windows, a full-HD monitor's and a big one's: from 1600px wide the other pages leave
+    // room for the goals beside them, and the sign-in page has none)
+    const look = (p) => p.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), n = Math.round, c = r('.door-card'), a = r('.door-about'); return { go: n(r('#acGo').bottom), card: [n(c.left), n(c.top), n(c.width)], about: [n(a.left), n(a.top), n(a.width)], logo: n(r('.brand').left), wide: document.documentElement.scrollWidth - innerWidth, down: scrollY }; });
+    const right = (m, tall) => m.go <= tall && !m.down && m.wide <= 0 && m.card[2] === 440 && m.about[2] >= 380 && m.card[0] >= m.about[0] + m.about[2] && m.card[1] === m.about[1] && m.about[0] === m.logo;
+    for (const [width, height] of [[1024, 700], [1366, 650], [1536, 730], [1920, 950], [2560, 1300]]) {
+      const p = await phone(b, cloud(), hub(), { width, height });
+      await p.evaluate(() => document.fonts.ready);
+      const fresh = await look(p);
+      await picture(p, `door-${width}`);
+      await p.click(A('ac-view', { v: 'in' }));
+      const back = await look(p);
+      ok(right(fresh, height) && right(back, height), `at ${width} by ${height}: what the site does beside the form, with its button in the window`, [fresh, back]);
+      await p.close();
+    }
+    // one of the family's, which asks whose page is his too
+    const f = await phone(b, cloud(), hub(), { width: 1920, height: 950, store: { [LS + '.dad.local']: JSON.stringify({ sessions: [] }) } });
+    await f.evaluate(() => document.fonts.ready);
+    ok((await all(f, A('ac-whose'))).length === 4 && right(await look(f), 950), 'the family’s, which is longer, fits a full-HD monitor too', await look(f));
+    await f.close();
+    // by the keyboard alone: an account made; then every page across its column; then a forgotten password
+    const g = cloud(), p = await phone(b, g, hub(), { width: 1920, height: 950 });
+    const key = async (...keys) => { for (const x of keys) await p.keyboard.press(x); };
+    await p.focus('#acName'); await p.keyboard.type(RAY.name); await key('Tab'); await p.keyboard.type(RAY.email); await key('Tab'); await p.keyboard.type(RAY.password);
+    await Promise.all([p.waitForEvent('load'), key('Enter')]);
+    await p.waitForSelector('#acBtn.in');
+    ok(await shown(p, '#view-home') && !!g.byEmail(RAY.email), 'an account made without touching the mouse');
+    for (const t of ['home', 'stats', 'progress', 'sessions', 'tips', 'rounds', 'game', 'account']) {
+      await p.evaluate((x) => { window.location.hash = x === 'stats' ? 'numbers' : x; }, t);
+      if (t === 'account') await p.click('#acBtn');
+      await p.waitForTimeout(150);
+      const thin = await p.evaluate(() => { const on = [...document.querySelectorAll('main > *')].filter((x) => x.getClientRects().length && !x.matches('.goals-bar')), r = on.map((x) => x.getBoundingClientRect()), l = Math.min(...r.map((x) => x.left)), e = Math.max(...r.map((x) => x.right)); return on.filter((x, i) => r[i].left > l + 1 || r[i].right < e - 1).map((x) => x.id || x.className); });
+      ok(!thin.length, `${t} on a full-HD monitor: everything on it as wide as the page`, thin);
+    }
+    await leave(p);
+    await p.click(A('ac-view', { v: 'forgot' }));
+    await p.focus('#acEmail'); await p.keyboard.type(RAY.email); await key('Enter');
+    ok(await until(async () => await text(p, '.door-h') === 'Check your email') && await p.evaluate(() => [document.activeElement.className, getComputedStyle(document.activeElement).outlineStyle].join()) === 'door-h,none' && (await text(p, '.door-card')).includes(`noreply@${CONFIG.projectId}.firebaseapp.com`), 'a forgotten password: where to look for the email, with no ring round the page', [await text(p, '.door-card'), await p.evaluate(() => document.activeElement.outerHTML.slice(0, 80))]);
     await p.close();
   },
   async 'one person, two phones'(b) {
@@ -250,20 +291,42 @@ const CHECKS = {
     const g = cloud(), h = hub(), p = await phone(b, g, h);
     await join(p, RAY);
     await p.click('#acBtn');
-    ok(/Is that your email\?/.test(await text(p, '#acMe')) && await text(p, '.ac-mailto') === RAY.email, 'the Account page asks for his email to be confirmed', await text(p, '#acMe'));
-    g.mail.length = 0;
+    const asks = (x) => text(x, '#acMe .ac-sure'), had = async (x) => x.evaluate(() => { const e = document.activeElement; return [e.dataset.action || e.id, getComputedStyle(e).outlineStyle].join(); });
+    ok(/^Is that your email\? We sent it a link today\./.test(await asks(p)) && await text(p, '.ac-mailto') === RAY.email, 'the Account page asks for his email to be confirmed', await asks(p));
+    ok((await asks(p)).includes(`It comes from noreply@${CONFIG.projectId}.firebaseapp.com.`) && /spam or junk/.test(await asks(p)) && /works without it/.test(await asks(p)), 'and says who it’s from, where to look for it, and that nothing’s waiting for it', await asks(p));
+    // asked for again too soon, Google won't send one: it doesn't read as too many tries at his password
+    g.mail.length = 0; g.soon = true;
+    await p.click(A('ac-confirm'));
+    ok(await until(async () => /only just gone out/.test(await text(p, '#toast'))) && !g.mail.length && await p.locator(A('ac-confirm')).isEnabled(), 'asked for again too soon, it says one’s on its way', [await text(p, '#toast'), g.mail]);
+    g.soon = false;
     await p.click(A('ac-confirm'));
     ok(await until(() => g.mail.length === 1) && g.mail[0].type === 'VERIFY_EMAIL' && g.mail[0].to === RAY.email, 'the email’s sent again', g.mail);
+    ok(await until(async () => /^Sent to ray@example\.com\./.test(await text(p, '#toast'))) && /^ac-confirm,/.test(await had(p)), 'with the button he pressed still picked', [await text(p, '#toast'), await had(p)]);
+    // another phone of his hasn't sent one, so it doesn't say that one's been sent
+    const q = await phone(b, g, h);
+    await enter(q, RAY); await q.click('#acBtn');
+    ok(/We’ll send it a link/.test(await asks(q)) && await text(q, A('ac-confirm')) === 'Send me the link', 'another phone offers to send him one', await asks(q));
+    await q.click(A('ac-confirm'));
+    ok(await until(async () => /We sent it a link today/.test(await asks(q))) && g.mail.length === 2 && await text(q, A('ac-confirm')) === 'Send it again', 'and does', [await asks(q), g.mail]);
+    await q.close();
     await p.click(A('ac-sure'));
     ok(await until(async () => /^Not yet/.test(await text(p, '#toast'))), 'not confirmed until he’s tapped the link', await text(p, '#toast'));
     g.tap(g.mail[0]);
     await p.click(A('ac-sure'));
     ok(await until(async () => await text(p, '#toast') === 'Your email’s confirmed') && !(await shown(p, A('ac-confirm'))) && await until(async () => (await g.person(g.byEmail(RAY.email).uid)).sure === true), 'then it is, on his record too', await g.person(g.byEmail(RAY.email).uid));
+    ok(await had(p) === 'acMe,none', 'with no ring round the whole card', await had(p));
     // emails, on and off
     await p.click('input[data-change="ac-weekly"]');
     ok(await until(async () => (await g.person(g.byEmail(RAY.email).uid)).weekly === true), 'emails on');
     await p.click('input[data-change="ac-weekly"]');
     ok(await until(async () => (await g.person(g.byEmail(RAY.email).uid)).weekly === false), 'and off again');
+    // someone whose email won't go: her account's made all the same, and nothing says that it went
+    await leave(p); await p.click(A('ac-view', { v: 'new' }));
+    g.soon = true; g.mail.length = 0;
+    await join(p, SUE);
+    ok(await text(p, '#toast') === 'You’re in, Sue.' && !g.mail.length, 'with no email sent, it doesn’t say there is one', await text(p, '#toast'));
+    await p.click('#acBtn');
+    ok(await text(p, A('ac-confirm')) === 'Send me the link', 'and Account offers it', await asks(p));
     await p.close();
   },
   async 'no signal'(b) {

@@ -12817,8 +12817,9 @@
     const button = go ? `<button type="submit" class="btn block primary" id="acGo"${door.busy ? ' disabled' : ''}>${door.busy ? go[1] : go[0]}</button>` : '';
     const form = (inner) => `<form class="ac-form" data-form="door" novalidate>${inner}${say}${button}</form>`;
     if (v === 'sent') {
-      return `<div class="card door-card"><h2 class="door-h">Check your email</h2>
-        <p class="note">If there’s an account for <strong>${esc(door.email)}</strong>, a link to set a new password is on its way. It can take a minute or two, and it sometimes lands in spam.</p>
+      return `<div class="card door-card"><h2 class="door-h" tabindex="-1">Check your email</h2>
+        <p class="note">If there’s an account for <strong>${esc(door.email)}</strong>, a link to set a new password is on its way. It can take a minute or two.</p>
+        <p class="hint">${acFrom()}</p>
         <div class="row-actions"><button type="button" class="btn block" data-action="ac-view" data-v="in">Back to signing in</button></div></div>`;
     }
     if (v === 'forgot') {
@@ -12827,7 +12828,7 @@
         <button type="button" class="link-btn ac-alt" data-action="ac-view" data-v="in">Back to signing in</button></div>`;
     }
     if (v === 'again') {
-      return `<div class="card door-card"><h2 class="door-h">Sign in again</h2><p class="note">You’ve been signed out on this phone. Everything you’ve added here is safe, and goes up once you’re back in.</p>
+      return `<div class="card door-card"><h2 class="door-h">Sign in again</h2><p class="note">You’ve been signed out. Everything you’ve added here is safe, and goes up once you’re back in.</p>
         ${form(`<input type="hidden" name="email" value="${esc(me.email)}"><p class="ac-as">${esc(me.email)}</p>${doorPass(false)}`)}
         <button type="button" class="link-btn ac-alt" data-action="ac-forgot">Forgot your password?</button></div>`;
     }
@@ -12837,13 +12838,15 @@
       <div class="seg door-seg" role="group" aria-label="New here, or signing in"><button type="button" data-action="ac-view" data-v="new" aria-pressed="${fresh}">I’m new</button><button type="button" data-action="ac-view" data-v="in" aria-pressed="${!fresh}">Sign in</button></div>
       <h2 class="door-h">${fresh ? 'Make your account' : 'Welcome back'}</h2>
       ${joinNow() ? `<p class="note door-join">${icon('people')}<span>You’ve been invited to play golf together. ${fresh ? 'Make your account, and you can join' : 'Sign in, and you can join'}.</span></p>` : ''}
-      ${asks ? '<p class="note">Everyone has a page of their own now. Make your account once, and the site opens on yours from then on. All your shots and rounds are still there.</p>' : ''}
+      ${asks ? '<p class="note">Make your account once, and the site opens on your page from then on. All your shots and rounds are still there.</p>' : ''}
       ${form(fresh ? `<div class="field"><label for="acName">Your name</label><input id="acName" name="name" type="text" autocomplete="name" maxlength="${ACC.LONGEST_NAME}" value="${esc(door.name)}"></div>${email}${doorPass(true)}${pick}
-        <label class="gm-check ac-mail"><input type="checkbox" name="weekly"${door.weekly ? ' checked' : ''}><span>Email me about my golf<small>Like how my week went. You can stop it any time.</small></span></label>` : email + doorPass(false))}
+        <label class="gm-check ac-mail"><input type="checkbox" name="weekly"${door.weekly ? ' checked' : ''}><span>Email me about my golf<small>Like how my week went. Stop it any time.</small></span></label>` : email + doorPass(false))}
       ${fresh ? `<p class="hint" id="acKept">${doorKept(asks)}</p>`
         : '<button type="button" class="link-btn ac-alt" data-action="ac-view" data-v="forgot">Forgot your password?</button>'}
     </div>`;
   }
+  // Where to look for an email that hasn't turned up.
+  function acFrom() { return `It comes from <span class="ac-from">${esc(acct.mailFrom)}</span>. Can’t see it? Look in your spam or junk folder. School and work email can block it.`; }
   // What the site does, for someone who's been sent the link.
   function doorAbout() {
     const li = (ico, title, text) => `<li><span class="head-ico">${icon(ico)}</span><div><strong>${title}</strong><span>${text}</span></div></li>`;
@@ -12858,7 +12861,7 @@
     // (a phone being set up from another one's code: the key first, then he signs in)
     if (setupKey === '') { setupKey = null; door.say = 'That setup code was cut short, so there’s no key in it. Make a new one on the other phone and scan it again.'; }
     el.hidden = false;
-    el.innerHTML = `<div class="door-in">${setupKey ? `<div class="card door-card"><h2 class="door-h">Set up this phone</h2><div id="ghCard">${ghCardHtml()}</div></div>` : doorCard()}${doorAbout()}</div>`;
+    el.innerHTML = `<div class="door-in${doorAsks() ? ' asks' : ''}">${setupKey ? `<div class="card door-card"><h2 class="door-h">Set up this phone</h2><div id="ghCard">${ghCardHtml()}</div></div>` : doorCard()}${doorAbout()}</div>`;
     ghCardFill();
     document.title = 'Sign in · The H Golf';
   }
@@ -12898,10 +12901,10 @@
     (v === 'new' ? acct.create({ name: door.name, email: door.email, password, weekly: door.weekly, family: familyId(door.whose) ? door.whose : null })
       : v === 'forgot' ? acct.forgot(door.email) : acct.signIn(door.email, password)).then(() => {
       door.busy = false;
-      if (v === 'forgot') { door.view = 'sent'; doorDraw(); return; }
+      if (v === 'forgot') { door.view = 'sent'; doorDraw(); const h = $('.door-h'); if (h) h.focus(); return; }
       if (!acct.me()) { doorBack(b, go); doorSay('This browser won’t keep you signed in. If it’s a private window, open the site in an ordinary one.'); return; }
       doorIn(v === 'new' ? 'new' : 'in');
-    }, (e) => { doorBack(b, go); doorSay(ACC.says(e), DOOR_FIELD[e && e.code]); });
+    }, (e) => { doorBack(b, go); doorSay(ACC.says(e, v === 'forgot'), DOOR_FIELD[e && e.code]); });
   }
   function doorBack(b, go) { door.busy = false; if (b.isConnected) { b.disabled = false; b.textContent = go[0]; } }
   // The site opens again, at the top of its page (a browser would go back to where he'd scrolled to).
@@ -12917,7 +12920,7 @@
     let how = null;
     try { how = sessionStorage.getItem(LS + '.justIn'); sessionStorage.removeItem(LS + '.justIn'); } catch (e) { /* private mode */ }
     if (how === 'key') toast(signedIn ? 'Key saved. Now open Account and say whose page is yours.' : 'Key saved. Now sign in, or make your account.', 6000);
-    else if (how && signedIn) toast(how === 'new' ? `You’re in, ${signedIn.name}. Look for an email to confirm your address.` : `Welcome back, ${signedIn.name}`, 5000);
+    else if (how && signedIn) toast(how === 'new' ? `You’re in, ${signedIn.name}.${acct.mailed() ? ' We’ve emailed you a link to confirm your address. Look in spam too.' : ''}` : `Welcome back, ${signedIn.name}`, how === 'new' ? 7000 : 5000);
   }
 
   // The way to it, at the top of every page: his initial, or Sign in.
@@ -12947,10 +12950,16 @@
   }
   function acMeHtml(m) {
     return `<div class="card" id="acMe"><div class="card-head"><span class="ac-av big" aria-hidden="true">${esc(acName(m).charAt(0).toUpperCase())}</span><div class="ac-who"><h3 class="card-title">${esc(acName(m))}</h3><p class="ac-mailto">${esc(m.email)}</p></div></div>
-      ${m.sure ? '' : `<div class="gh-setup"><p><strong>Is that your email?</strong> We sent it a link when you made your account. Tap the link to confirm it’s yours.</p>
-        <div class="row-actions"><button type="button" class="btn small ghost" data-action="ac-confirm">Send it again</button><button type="button" class="btn small ghost" data-action="ac-sure">I’ve tapped it</button></div></div>`}
+      ${m.sure ? '' : acSureHtml()}
       <div class="field ac-name"><label for="acMyName">Your name</label><input id="acMyName" type="text" autocomplete="name" maxlength="${ACC.LONGEST_NAME}" data-change="ac-name" value="${esc(acName(m))}"></div>
       <label class="gm-check ac-mail"><input type="checkbox" data-change="ac-weekly"${m.weekly ? ' checked' : ''}><span>Email me about my golf<small>Like how my week went. Untick it to stop.</small></span></label></div>`;
+  }
+  // Until his email's confirmed: the link that does it, and where to look for it. Nothing on the site waits for it.
+  function acSureHtml() {
+    const at = acct.mailed(), d = new Date(at), day = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    return `<div class="gh-setup ac-sure"><p><strong>Is that your email?</strong> ${at ? `We sent it a link ${day === todayISO() ? 'today' : `on ${C.fmtDate(day, { short: true })}`}. Tap the link to confirm it’s yours.` : 'We’ll send it a link, and you tap the link to confirm it’s yours.'}</p>
+        <p class="hint">${acFrom()} Everything on the site works without it: only emails about your golf wait for it.</p>
+        <div class="row-actions"><button type="button" class="btn small ghost" data-action="ac-confirm">${at ? 'Send it again' : 'Send me the link'}</button><button type="button" class="btn small ghost" data-action="ac-sure">I’ve tapped it</button></div></div>`;
   }
   // The page's parts, each a row.
   function acParts(m) {
@@ -16090,7 +16099,7 @@
     // Accounts
     'ac-open'() { actions.tab({ dataset: { tab: 'account' } }); },
     'ac-view'(b) { const f = $('.ac-form'); if (f) doorRead(f); door.view = b.dataset.v; door.say = ''; doorDraw(); },
-    'ac-forgot'() { const m = signedIn; acct.forgot(m.email).then(() => toast(`A link to set a new password is on its way to ${m.email}`, 6000), (e) => doorSay(ACC.says(e))); },
+    'ac-forgot'() { const m = signedIn; acct.forgot(m.email).then(() => toast(`A link to set a new password is on its way to ${m.email}. Look in spam too.`, 6000), (e) => doorSay(ACC.says(e, true))); },
     'ac-show'(b) {
       const box = $('#acPass'), on = box.type === 'password';
       box.type = on ? 'text' : 'password';
@@ -16128,12 +16137,14 @@
     'jn-no'() { dropKeys((k) => k === JOIN); jn.for = null; jnDraw(); },
     'jn-retry'() { Object.assign(jn, { for: null, say: '' }); jnDraw(); },
     'ac-confirm'(b) {
+      const spot = focusSpot(b);
       b.disabled = true;
-      acct.confirm().then(() => toast(`Sent to ${acct.me().email}. Look in spam if it isn’t there in a few minutes.`, 6000), (e) => { b.disabled = false; toast(ACC.says(e), 5000); });
+      acct.confirm().then(() => { acMeDraw(); keepFocus(spot); toast(`Sent to ${acct.me().email}. If it isn’t there in a few minutes, look in spam.`, 6000); }, (e) => { b.disabled = false; keepFocus(spot); toast(ACC.says(e, true), 6000); });
     },
     'ac-sure'(b) {
+      const spot = focusSpot(b);
       b.disabled = true;
-      acct.confirmed().then((yes) => { acMeDraw(); toast(yes ? 'Your email’s confirmed' : 'Not yet. Tap the link in the email, then try again.', 5000); }, (e) => { b.disabled = false; toast(ACC.says(e), 5000); });
+      acct.confirmed().then((yes) => { acMeDraw(); keepFocus(spot); toast(yes ? 'Your email’s confirmed' : 'Not yet. Tap the link in the email, then try again.', 5000); }, (e) => { b.disabled = false; keepFocus(spot); toast(ACC.says(e), 5000); });
     },
     // whose page is his: the site opens again on it
     'ac-mine'(b) {
@@ -16493,7 +16504,7 @@
     let to = spot.sel ? $$(spot.sel).find((x) => shown(x) && !x.disabled) : null;
     if (!to) {
       to = spot.ids.map((id) => document.getElementById(id)).find(shown);
-      if (to && !to.matches('a[href],button,input,select,textarea,summary,[tabindex]')) to.setAttribute('tabindex', '-1');
+      if (to && !to.matches('a[href],button,input,select,textarea,summary,[tabindex]')) { to.setAttribute('tabindex', '-1'); to.classList.add('held'); }   // (.held: no ring round the whole card)
     }
     if (to) to.focus({ preventScroll: true });
   }

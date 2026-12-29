@@ -75,12 +75,19 @@
   };
   // Nothing he can do about these: the site's own settings are wrong (README, "Accounts").
   var SETUP = ['API_KEY', 'OPERATION_NOT_ALLOWED', 'CONFIGURATION_NOT_FOUND', 'PERMISSION_DENIED', 'NOT_FOUND', 'PROJECT_NOT_FOUND', 'ADMIN_ONLY_OPERATION'];
-  function says(e) {
+  // mail: it was an email that was asked for. (Google sends one person only so many, so close together.)
+  function says(e, mail) {
     var c = (e && e.code) || '';
+    if (mail && c === 'TOO_MANY_ATTEMPTS_TRY_LATER') return 'One’s only just gone out. Look for it, in spam too, and give it a few minutes before you ask for another.';
     if (TYPED[c] || OTHER[c]) return TYPED[c] || OTHER[c];
     if (SETUP.indexOf(c) >= 0) return 'Signing in isn’t working on this site right now. Tell whoever runs it that it said ' + c + '.';
     return 'Something went wrong. Try again in a minute' + (c ? ' (it said ' + c + ').' : '.');
   }
+
+  // Who the emails come from: the one that confirms an address, and the one that sets a new password. They're Google's,
+  // sent for this project, and often land in spam (a school's or an office's mail may not let them in at all), so the
+  // page says what to look for.
+  function mailFrom(cfg) { return 'noreply@' + cfg.projectId + '.firebaseapp.com'; }
 
   // ----- Google's answers -----
   // An error's code, whichever way it came: "EMAIL_EXISTS", "WEAK_PASSWORD : Password should be …", or the
@@ -331,8 +338,11 @@
         if (bad) return Promise.reject(fault(bad));
         return auth('sendOobCode', { requestType: 'PASSWORD_RESET', email: at }).then(nothing, function (e) { if (e.code !== 'EMAIL_NOT_FOUND') throw e; });
       },
-      // The email with a link that confirms the address is theirs, and whether they've tapped it yet.
-      confirm: function () { return withPass(function (id) { return auth('sendOobCode', { requestType: 'VERIFY_EMAIL', idToken: id }); }).then(nothing); },
+      // The email with a link that confirms the address is theirs, when one last went out from here (0: none that this
+      // phone knows of), and whether they've tapped it yet.
+      confirm: function () { return withPass(function (id) { return auth('sendOobCode', { requestType: 'VERIFY_EMAIL', idToken: id }); }).then(function () { if (kept()) put({ mailed: clock() }); }); },
+      mailed: function () { var s = kept(); return (s && s.mailed) || 0; },
+      mailFrom: mailFrom(cfg),
       confirmed: function () {
         pass = null;
         return getPass().then(function () {

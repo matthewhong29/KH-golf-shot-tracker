@@ -18,6 +18,7 @@ function cloud(o) {
     full: false,       // the day's free use is spent
     unset: false,      // Email/Password isn't switched on in the console
     old: false,        // the rules published are the ones from before people could play together
+    soon: false,       // an email's only just gone out: it won't send another yet (the real one waits about a minute)
     byEmail: (email) => [...users.values()].find((u) => u.email === String(email).toLowerCase()) || null,
     inbox: async () => mail,
     person: async (uid) => { const d = [...docs.entries()].find(([n]) => n.endsWith('/people/' + uid)); return d ? Object.fromEntries(Object.entries(d[1].fields).map(([k, f]) => [k, val(f)])) : null; },
@@ -55,6 +56,7 @@ function cloud(o) {
     sendOobCode(b) {
       const u = b.requestType === 'PASSWORD_RESET' ? me.byEmail(b.email) : whose(b.idToken);
       if (b.requestType !== 'PASSWORD_RESET' && !u) return no(400, 'INVALID_ID_TOKEN');
+      if (me.soon) return no(400, 'TOO_MANY_ATTEMPTS_TRY_LATER');
       if (u) mail.push({ to: u.email, type: b.requestType });
       return answer({ kind: 'identitytoolkit#GetOobConfirmationCodeResponse', email: b.email || (u && u.email) });
     },
