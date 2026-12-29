@@ -1,7 +1,9 @@
-// A pretend GitHub for the browser checks (photo-check.js, cards-check.js, short-check.js, home-check.js, live-check.js, fold-check.js): the
-// players' data files as they are here, their versions, what was saved, and a switch for each way a save can fail.
-// again() makes a day at the range out of a real one, for a check of the week's challenge (ui-check.js too). ours() signs a browser
-// in as one of the family, for every check of their pages.
+// A pretend GitHub for the browser checks (photo-check.js, cards-check.js, short-check.js, home-check.js, live-check.js, fold-check.js,
+// account-check.js, friends-check.js): the players' data files as they are here, their versions, what was saved, and a switch for each
+// way a save can fail. again() makes a day at the range out of a real one, for a check of the week's challenge (ui-check.js too).
+// ours() signs a browser in as one of the family, for every check of their pages, and asking() knows what such a page asks Google as
+// it opens. firebase() puts the pretend Firebase (tests/cloud.js) behind a page, and person(), stranger() and together() make the
+// people who play together on it.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -40,16 +42,64 @@ function again(file, date, n) {
   return { id, date, device: 'Toptracer Range', shot_level_data: true, shots: s.shots.slice(0, n).map((x, i) => ({ ...x, id: `${id}-${String(i + 1).padStart(3, '0')}` })) };
 }
 // One of the family's phones, signed in as one of them (README, "Whose page opens"): the one the address names (?player=brother; the
-// site itself takes no notice of it), or whoever was before, or Dad. (A browser with nothing on it opens on the sign-in page.) Nothing
-// it does can reach Google's accounts, which are the real ones. open: that's seen to already.
+// site itself takes no notice of it), or whoever was before, or Dad. (A browser with nothing on it opens on the sign-in page.) The
+// accounts are the pretend Firebase's, because the real one has theirs. open: nothing's put in the way of its requests here.
 const GOOGLE = /\/\/(identitytoolkit|securetoken|firestore)\.googleapis\.com\//;
 async function ours(ctx, open) {
-  if (!open) await ctx.route(GOOGLE, (r) => r.abort());
-  await ctx.addInitScript(() => {
+  const g = require('../tests/cloud.js').cloud(), boxes = {};
+  for (const [id, name] of [['dad', 'Dad'], ['matthew', 'M2'], ['brother', 'M3']]) boxes[id] = (await person(g, { name, email: `${id}@example.com`, password: 'not-a-real-one', family: id })).box;
+  if (!open) await firebase(ctx, g, {});
+  await ctx.addInitScript(([all, config]) => {
     const at = 'golfTracker.v3.account', who = new URLSearchParams(window.location.search).get('player');
+    window.GOLF_ACCOUNTS = config;
     localStorage.setItem('golfTracker.v3.family', '1');
-    if (who || !localStorage.getItem(at)) localStorage.setItem(at, JSON.stringify({ uid: 'check-' + (who || 'dad'), email: `${who || 'dad'}@example.com`, name: { matthew: 'M2', brother: 'M3' }[who] || 'Dad', sure: true, weekly: false, family: who || 'dad', refresh: 'not-a-real-one' }));
-  });
+    if (who || !localStorage.getItem(at)) localStorage.setItem(at, JSON.stringify(all[who || 'dad']));
+  }, [boxes, CONFIG]);
+}
+// All that such a page asks Google as it opens: that his sign-in's still good, and for his own record (it says who he plays with).
+// Neither has anything else in it, so a check that nothing's sent anywhere lets these two by, and only these.
+function asking(q) {
+  const u = q.url(), body = q.postData() || '';
+  return /^https:\/\/securetoken\.googleapis\.com\/v1\/token\?key=[\w-]+$/.test(u) ? /^grant_type=refresh_token&refresh_token=[\w-]+$/.test(body)
+    : /^https:\/\/firestore\.googleapis\.com\/v1\/projects\/[\w-]+\/databases\/\(default\)\/documents:batchGet$/.test(u) && /^\{"documents":\["projects\/[\w-]+\/databases\/\(default\)\/documents\/people\/\w+"\]\}$/.test(body);
 }
 async function until(fn, ms = 6000) { for (const t0 = Date.now(); Date.now() - t0 < ms; await new Promise((r) => setTimeout(r, 50))) if (await fn()) return true; return false; }
-module.exports = { hub, until, again, ours, FILES, GOOGLE };
+// Google's addresses, answered by the pretend Firebase g (none: nothing answers). on: { offline (this phone has no signal), sent (what
+// it was asked, [method, address, body] each) }.
+const CONFIG = { apiKey: 'a-key-not-real', projectId: 'demo-golf' };
+async function firebase(ctx, g, on) {
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+  await ctx.route(GOOGLE, async (r) => {
+    const q = r.request();
+    if (!g || on.offline) return r.abort('internetdisconnected');
+    if (q.method() === 'OPTIONS') return r.fulfill({ status: 200, headers: cors });
+    if (on.sent) on.sent.push([q.method(), q.url(), q.postData() || '']);
+    try { const a = await g.fetch(q.url(), { headers: q.headers(), body: q.postData() }); await r.fulfill({ status: a.status, headers: { 'content-type': 'application/json', ...cors }, body: await a.text() }); } catch (e) { await r.abort('internetdisconnected').catch(() => {}); }
+  });
+}
+// Somebody with an account made without the page: what a phone he's signed in on keeps (box), and the engine (acc), to do things as him
+// from another one. who: { name, email, password, family }; file: his data, for somebody outside the family.
+async function person(g, who, file) {
+  const x = { box: null };
+  x.acc = require('../js/account.js').make({ config: CONFIG, fetch: g.fetch, keep: { get: () => x.box, set: (v) => { x.box = v; } } });
+  await x.acc.create(who);
+  if (file) await x.acc.putFile(JSON.stringify(file), null);
+  return Object.assign(x, { who, uid: x.box.uid });
+}
+// Data for somebody who isn't in the family: a day's shots of Dad's moved ten yards, with a goal and a note that nobody else should see.
+function stranger(h, name) {
+  const s = again(h.file('dad'), '2026-12-19', 30), clubs = {}, more = (y) => (y == null ? null : y + 10);
+  s.shots = s.shots.map((x) => ({ ...x, carry_yds: more(x.carry_yds), total_yds: more(x.total_yds) }));
+  s.shots.forEach((x) => { clubs[x.club] = require('../js/core.js').clubName(x.club); });
+  return { player: { name }, clubs, baseline_session_id: null, sessions: [s], personal_goals: [{ id: 'goal-2026-12-19-1', text: 'A secret goal', source: 'me', added: '2026-12-19', done: false }], coaching_notes: ['A secret note'] };
+}
+// These people ([who, file] each) in one group, made by the first of them: { gid, people }.
+async function together(g, h, list) {
+  const GROUP = require('../js/group.js'), people = [];
+  for (const [who, file] of list) people.push(await person(g, who, file));
+  const say = (x, file) => { const text = GROUP.copyOf({ clubs: file.clubs, hand: 'R', equipment: file.equipment || null, chart: file.yardage_chart || null, index: null, sessions: file.sessions }); return { name: x.who.name, family: x.who.family, stamp: GROUP.stampOf(text), text }; };
+  const files = list.map(([who, file]) => file || h.file(who.family)), gid = await people[0].acc.makeGroup(say(people[0], files[0]));
+  for (let i = 1; i < people.length; i++) await people[i].acc.joinGroup(gid, say(people[i], files[i]));
+  return { gid, people };
+}
+module.exports = { hub, until, again, ours, asking, firebase, person, stranger, together, FILES, GOOGLE, CONFIG };

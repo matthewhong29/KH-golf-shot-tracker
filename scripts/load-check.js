@@ -12,7 +12,7 @@ const path = require('path');
 const http = require('http');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
-const { until, ours } = require('./hub.js');
+const { until, ours, asking } = require('./hub.js');
 const ROOT = path.join(__dirname, '..');
 const FIX = path.join(ROOT, 'tests', 'fixtures');
 const HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
@@ -58,7 +58,7 @@ async function phone(b, ok, st, { worker = false, first = {}, three = false } = 
   p.on('dialog', (d) => d.accept());
   // (no route() here: it turns off the browser's own cache, which is part of what's checked. The browser is started so that it can't
   // find any other computer; the font and GitHub are the only ones the page may look for.)
-  ctx.on('request', (q) => { const u = new URL(q.url()); if (/^http/.test(u.protocol) && u.hostname !== 'localhost' && !/^(fonts\.(googleapis|gstatic)|api\.github)\.com$/.test(u.hostname)) out.push(q.url()); });
+  ctx.on('request', (q) => { const u = new URL(q.url()); if (!asking(q) && /^http/.test(u.protocol) && u.hostname !== 'localhost' && !/^(fonts\.(googleapis|gstatic)|api\.github)\.com$/.test(u.hostname)) out.push(q.url()); });
   await ours(ctx, true);
   await ctx.addInitScript(([kept, v]) => { if (v) window.GOLF_3D = 'software'; Object.keys(kept).forEach((k) => { if (!localStorage.getItem(k)) localStorage.setItem(k, JSON.stringify(kept[k])); }); }, [first, three]);
   return Object.assign(p, {

@@ -13,7 +13,7 @@ const http = require('http');
 const path = require('path');
 const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
-const S = require('../js/swing.js'), { ours } = require('./hub.js');
+const S = require('../js/swing.js'), { ours, asking } = require('./hub.js');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`;
 const OUT = process.argv[2] || '';
@@ -51,7 +51,7 @@ async function phone(browser, { player = 'dad', width = 390, height = 844, init 
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('console', (m) => { if (m.type() === 'error' && !/ERR_FAILED|ERR_ABORTED/.test(m.text())) errors.push(m.text()); });
   p.on('dialog', (d) => d.accept());
-  p.on('request', (r) => { if (r.method() !== 'GET' || r.postData() || !/^(blob:|data:)/.test(r.url()) && r.url().indexOf(BASE) !== 0 && !/fonts\.(googleapis|gstatic)\.com/.test(r.url())) sent.push(r.method() + ' ' + r.url().slice(0, 120)); });
+  p.on('request', (r) => { if (asking(r)) return; if (r.method() !== 'GET' || r.postData() || !/^(blob:|data:)/.test(r.url()) && r.url().indexOf(BASE) !== 0 && !/fonts\.(googleapis|gstatic)\.com/.test(r.url())) sent.push(r.method() + ' ' + r.url().slice(0, 120)); });
   if (!ctx) {
     await c.route(/fonts\.(googleapis|gstatic)\.com|ytimg/, (r) => r.abort());
     await c.route(new RegExp(`localhost:${PORT}/data/dad_golf_data\\.json`), (r) => {

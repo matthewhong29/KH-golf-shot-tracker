@@ -37,7 +37,9 @@ section('Accounts: what’s typed, and what goes wrong, in words');
   eq([A.cut(two).map((p) => p.length), A.cut(two).join('') === two], [[A.PIECE - 1, 3], true], 'and a picture character is never cut in two');
   const rules = fs.readFileSync(path.join(__dirname, '../firestore.rules'), 'utf8');
   eq([rules.includes(`d.text.size() <= ${A.PIECE}`), rules.includes(`d.name.size() <= ${A.LONGEST_NAME}`), A.PIECES, /matches\('\[0-9\]\|\[1-3\]\[0-9\]'\)/.test(rules)], [true, true, 40, true], 'the database’s rules have the same limits');
-  eq([(rules.match(/\ballow\b[^;]*;/g) || []).length, (rules.match(/if mine\(uid\)/g) || []).length, /allow (read|list|write)/.test(rules)], [4, 4, false], 'every line of them asks whose it is, and none lets anyone list');
+  const lines = (rules.replace(/\/\/.*/g, '').match(/\ballow\b[^;]*;/g) || []), people = lines.slice(0, 4), lists = lines.filter((l) => /\blist\b/.test(l));
+  eq([lines.length, people.every((l) => /if mine\(uid\)/.test(l)), lines.filter((l) => !/if (signed|mine|made|member)\(/.test(l)), lines.filter((l) => /\b(read|write)\b/.test(l)), lists.map((l) => /if (\w+\(\w*\));/.exec(l)[1])], [18, true, [], [], ['member(gid)', 'mine(uid)', 'member(gid)']],
+    'every line of them asks who it is, a person’s own are only theirs, and the only lists are of the people in your group, its games, and shots left for you');
   ok(A.claims('x.' + Buffer.from(JSON.stringify({ name: 'Zoë 🏌', email_verified: true })).toString('base64url') + '.y').name === 'Zoë 🏌' && JSON.stringify(A.claims('nonsense')) === '{}', 'a sign-in pass is read, whatever letters are in the name');
 }
 
@@ -104,7 +106,7 @@ async function run() {
   eq([(await a.acc.getFile()).text, a.acc.me().name], ['small again', 'Uncle Ray'], 'and theirs is as it was');
   // Things the rules turn away, in his own place: each is one change to a save that's allowed.
   const odd = async (edit, go) => { const p = phone((u, q) => (/:commit/.test(u) ? g.fetch(u, Object.assign({}, q, { body: JSON.stringify(edit(JSON.parse(q.body))) })) : g.fetch(u, q))); p.kept = c.kept; return fails(go(p.acc)); };
-  const field = (k, v) => (b) => { if (v) b.writes[0].update.fields[k] = v; else delete b.writes[0].update.fields[k]; return b; }, name = (n) => (b) => { b.writes[0].update.name = n(b.writes[0].update.name); delete b.writes[0].currentDocument; return b; };
+  const field = (k, v) => (b) => { const w = b.writes[0], m = w.updateMask && w.updateMask.fieldPaths; if (v) w.update.fields[k] = v; else delete w.update.fields[k]; if (m && m.indexOf(k) < 0) m.push(k); return b; }, name = (n) => (b) => { b.writes[0].update.name = n(b.writes[0].update.name); delete b.writes[0].currentDocument; return b; };
   const save = (acc) => acc.getFile().then((f) => acc.putFile('ok', f.sha)), who = (acc) => acc.change({ name: 'Cam' });
   eq([await odd((b) => b, save), await odd((b) => b, who)], ['it worked', 'it worked'], 'his own saves go through');
   eq([await odd(field('extra', { stringValue: 'x' }), save), await odd(field('text', { stringValue: 'x'.repeat(A.PIECE + 1) }), save), await odd(field('text', { integerValue: '5' }), save), await odd(field('stamp'), save), await odd(name((n) => n.replace(/\d+$/, '40')), save), await odd(name((n) => n.replace(/\d+$/, '1x')), save), await odd(name((n) => n.replace('/file/', '/other/')), save)],
@@ -211,4 +213,93 @@ async function run() {
   eq([a.kept, (await g.records()).filter((x) => x.includes(me.uid)), await fails(a.acc.signIn('ray@example.com', 'even-newer-1')) !== 'it worked'], [null, [], true], 'then every piece of it goes, and the account with it');
   eq((await g.records()).filter((x) => x.includes(c.kept.uid)).length, 2, 'and nobody else’s');
 }
-global.T.wait.push(run().catch((err) => ok(false, 'accounts: ' + (err && err.stack || err))));
+
+// People who play together (README, "Playing with other people"): the group, its copies, its games, and who can't.
+async function friends() {
+  section('Accounts: people who play together' + (REAL ? ' (on Google’s emulators)' : ''));
+  if (REAL) await g.wipe();
+  const NO = 'PERMISSION_DENIED', as = async (name) => { const p = phone(); await p.acc.create({ name, email: name.toLowerCase() + '@friends.example', password: 'play-golf-1' }); p.uid = p.kept.uid; return p; };
+  const [ray, cam, mo, eve] = [await as('Ray'), await as('Cam'), await as('Mo'), await as('Eve')], copy = (name, text, stamp) => ({ name, family: null, stamp: stamp || 's1', text });
+  const list = async (p) => (await p.acc.friends()).map((x) => [x.id, x.name, x.family, x.stamp]).sort((a, z) => (a[1] < z[1] ? -1 : 1));
+  eq([await fails(phone().acc.friends()), await fails(ray.acc.friends()), await fails(ray.acc.games(3)), await fails(ray.acc.share(copy('Ray', 'x')))], ['SIGNED_OUT', 'NO_GROUP', 'NO_GROUP', 'NO_GROUP'], 'nobody’s in a group to start with');
+  const gid = await ray.acc.makeGroup(Object.assign(copy('Ray', 'ray’s clubs'), { family: 'dad' }));
+  eq([/^[A-Za-z0-9]{24}$/.test(gid), ray.acc.me().group === gid, (await g.person(ray.uid)).group === gid, await list(ray)], [true, true, true, [[ray.uid, 'Ray', 'dad', 's1']]], 'one is made with him in it, and his own record says which');
+  eq([await cam.acc.seeGroup(gid), await cam.acc.seeGroup('x'.repeat(24))].map((x) => x && [x.by, x.from, x.out]), [[ray.uid, 'Ray', ''], null], 'someone with the link sees who it’s from, and a wrong one finds nothing');
+  // (not in it yet, but his phone says he is)
+  const early = phone(); early.kept = Object.assign({}, cam.kept, { group: gid });
+  const GAME = { setup: '{"course":"x"}', p0: ray.uid, n0: 'Ray', c0: '', p1: cam.uid, n1: 'Cam', c1: '' };
+  eq([await fails(early.acc.friends()), await fails(early.acc.copies([ray.uid])), await fails(early.acc.games(3)), await fails(early.acc.startGame(Object.assign({}, GAME, { p0: cam.uid }))), await fails(early.acc.give(ray.uid, 'x')), await fails(early.acc.takeOut(ray.uid, ''))], Array(6).fill(NO), 'but until he joins, nobody in it, nothing of theirs and none of their games');
+  await cam.acc.joinGroup(gid, copy('Cam', 'cam’s clubs'));
+  eq([await list(cam), await cam.acc.copies([ray.uid, mo.uid]), cam.acc.me().group === gid], [[[cam.uid, 'Cam', null, 's1'], [ray.uid, 'Ray', 'dad', 's1']], { [ray.uid]: { stamp: 's1', text: 'ray’s clubs' } }, true], 'once he has, he sees who’s in it and the copy of their clubs');
+  const cam2 = phone(); await cam2.acc.signIn('cam@friends.example', 'play-golf-1');
+  const cam3 = phone(); cam3.kept = Object.assign({}, cam2.kept, { group: null });
+  await cam3.acc.change({ weekly: true });
+  eq([cam2.acc.me().group === gid, (await g.person(cam.uid)).group === gid, (await cam3.acc.fresh()).group === gid], [true, true, true], 'his other phones know, and one that didn’t can’t take him out of it by changing something else');
+  await cam.acc.share(copy('Cam L', 'cam’s new clubs', 's2'));
+  eq([await list(ray), (await ray.acc.copies([cam.uid]))[cam.uid].text], [[[cam.uid, 'Cam L', null, 's2'], [ray.uid, 'Ray', 'dad', 's1']], 'cam’s new clubs'], 'a new copy of his clubs is there for the rest');
+  await mo.acc.joinGroup(gid, copy('Mo', 'mo’s clubs'));
+
+  section('Accounts: a game each on their own phone');
+  const beat = () => new Promise((r) => setTimeout(r, 5));   // so no two are made in the same instant
+  const id = await ray.acc.startGame(GAME), seen = await cam.acc.games(3), now = async () => ray.acc.game(id);
+  eq([/^[A-Za-z0-9]{20}$/.test(id), seen.length, seen[0].id === id, seen[0].by === ray.uid, seen[0].over, seen[0].n1, seen[0].setup, /^20/.test(seen[0].made), !!seen[0].at], [true, 1, true, true, false, 'Cam', GAME.setup, true, true], 'one started is there for the others');
+  await cam.acc.play(id, { c1: '[4]' }); await ray.acc.play(id, { c0: '[5]' }); await cam.acc.play(id, { c1: '[4,3]' });
+  eq([(await now()).c0, (await now()).c1, (await now()).setup], ['[5]', '[4,3]', GAME.setup], 'each writes his own card, and neither loses the other’s');
+  eq([await fails(cam.acc.play(id, { c0: '[1]' })), await fails(cam.acc.play(id, { over: true })), await fails(cam.acc.play(id, { x0: true })), await fails(cam.acc.play(id, { p0: cam.uid })), await fails(cam.acc.play(id, { setup: '{}' })), await fails(cam.acc.play(id, { by: cam.uid })), await fails(cam.acc.play(id, { c1: 5 })), await fails(cam.acc.play(id, { c1: 'x'.repeat(20001) })), await fails(cam.acc.play(id, { c1: '[1]', extra: 'x' }))], Array(9).fill(NO), 'nobody can write another’s card, end somebody else’s game, take a player out of it, change what it is, or fill it with something else');
+  eq([await fails(mo.acc.play(id, { c1: '[1]' })), await fails(mo.acc.play(id, { x1: true })), await fails(eve.acc.game(id)), await fails(ray.acc.play(id, { c1: '[9]' }))], [NO, NO, 'NO_GROUP', NO], 'nor can somebody who isn’t playing, and whoever started it can’t write the others’ cards either');
+  await cam.acc.play(id, { x1: true }); await ray.acc.play(id, { x1: false }); await ray.acc.play(id, { over: true });
+  eq([(await now()).x1, (await now()).over, (await now()).c1], [false, true, '[4,3]'], 'a player can stop, and whoever started it can end it');
+  eq([await fails(ray.acc.play('nosuchgame', { c0: '' })) !== 'it worked', (await g.records()).filter((n) => /nosuchgame/.test(n)), await fails(cam.acc.startGame({ setup: 'x'.repeat(4001), p0: cam.uid }))], [true, [], NO], 'a card for a game that’s been cleared away doesn’t make a new one, and there’s a limit to what a game holds');
+  await beat();
+  const id2 = await cam.acc.startGame(Object.assign({}, GAME, { p0: cam.uid, p1: mo.uid, n0: 'Cam', n1: 'Mo' }));
+  eq([await fails(cam.acc.startGame(GAME, [id])), (await cam.acc.games(5)).map((x) => x.id === id2 ? 2 : x.id === id ? 1 : 0), (await cam.acc.games(1)).length], [NO, [2, 1], 1], 'the newest come first, and nobody can clear away a game somebody else started');
+  await beat();
+  const id3 = await ray.acc.startGame(Object.assign({}, GAME, { p1: mo.uid, n1: 'Mo' }), [id]);
+  eq([(await cam.acc.games(5)).map((x) => [id, id2, id3].indexOf(x.id)), await cam.acc.game(id)], [[2, 1], null], 'his own old one goes as he starts the next');
+
+  section('Accounts: shots hit on somebody else’s phone');
+  await ray.acc.give(cam.uid, '{"shots":[1]}');
+  const got = await cam.acc.given(), peek = phone((u, q) => g.fetch(u.split('/people/' + ray.uid).join('/people/' + cam.uid), q)); peek.kept = ray.kept;
+  eq([got.map((x) => [x.from, x.text, x.by === ray.uid]), await ray.acc.given(), await fails(peek.acc.given())], [[['Ray', '{"shots":[1]}', true]], [], NO], 'they wait for him, and only he can see them');
+  await cam.acc.taken(got.map((x) => x.id));
+  eq(await cam.acc.given(), [], 'and once he’s taken them, they go');
+
+  section('Accounts: only ever your own place in a group');
+  // Eve and Cam, trying one change each to a save that’s allowed: another’s name on it, or another place.
+  const swap = async (p, from, to, go) => { const q = phone((u, x) => g.fetch(u, Object.assign({}, x, { body: String(x.body).split(from).join(to) }))); q.kept = p.kept; return fails(go(q.acc)); };
+  eq([await swap(cam, `people/${cam.uid}`, `people/${ray.uid}`, (a) => a.share(copy('Not Ray', 'x'))), await swap(eve, `people/${eve.uid}`, `people/${mo.uid}`, (a) => a.joinGroup(gid, copy('Eve', 'x'))), await swap(cam, `"stringValue":"${cam.uid}"`, `"stringValue":"${ray.uid}"`, (a) => a.give(mo.uid, 'x')), await swap(cam, `"stringValue":"${cam.uid}"`, `"stringValue":"${ray.uid}"`, (a) => a.startGame(GAME))],
+    Array(4).fill(NO), 'nobody can write somebody else’s copy, join as them, or say that shots or a game are from them');
+  eq([await fails(cam.acc.share(copy('', 'x'))), await fails(cam.acc.share(copy('Cam', 'x'.repeat(250001)))), await fails(cam.acc.share(copy('x'.repeat(41), 'x'))), await fails(cam.acc.takeOut(ray.uid, '')), await swap(cam, `"stringValue":"${cam.uid}"`, `"stringValue":"${ray.uid}"`, (a) => a.makeGroup(copy('Cam', 'x')))], Array(5).fill(NO), 'nor leave out his name, fill his copy past its limit, take out whoever made the group, or make one as somebody else');
+
+  section('Accounts: leaving a group, and being taken out');
+  await mo.acc.leaveGroup();
+  eq([mo.acc.me().group, (await g.person(mo.uid)).group, (await list(ray)).map((x) => x[1]), await fails(mo.acc.friends())], [null, null, ['Cam L', 'Ray'], 'NO_GROUP'], 'someone who leaves is gone from it, copy and all');
+  await mo.acc.joinGroup(gid, copy('Mo', 'back')); await eve.acc.joinGroup(gid, copy('Eve', 'eve’s clubs'));
+  await ray.acc.takeOut(eve.uid, (await ray.acc.seeGroup(gid)).out);
+  eq([(await list(ray)).map((x) => x[1]), await fails(eve.acc.friends()), await fails(eve.acc.joinGroup(gid, copy('Eve', 'x'))), (await eve.acc.seeGroup(gid)).out === eve.uid], [['Cam L', 'Mo', 'Ray'], NO, NO, true], 'and can come back with the link, but not somebody who’s been taken out');
+  const own = await eve.acc.makeGroup(copy('Eve', 'x'));
+  eq([own !== gid, eve.acc.me().group === own, (await eve.acc.friends()).length], [true, true, 1], 'who can make one of her own');
+  await cam.acc.joinGroup(own, copy('Cam', 'x'));
+  eq([(await list(ray)).map((x) => x[1]), (await list(eve)).map((x) => x[1])], [['Mo', 'Ray'], ['Cam', 'Eve']], 'joining another leaves the one before');
+
+  section('Accounts: deleting one that’s in a group');
+  await cam.acc.joinGroup(gid, copy('Cam', 'cam’s clubs'));
+  await ray.acc.give(mo.uid, 'x');
+  await mo.acc.play(id3, { c1: '[3]' });
+  const mine = await mo.acc.startGame(Object.assign({}, GAME, { p0: mo.uid, p1: ray.uid }));
+  await mo.acc.remove('play-golf-1');
+  const left = await ray.acc.game(id3), all = await g.records();
+  eq([left.n1, left.c1, left.x1, left.n0, all.filter((n) => n.includes(mo.uid)), all.filter((n) => n.includes(mine)), (await list(ray)).map((x) => x[1])], ['', '', true, 'Ray', [], [], ['Cam', 'Ray']], 'his copy, his games and shots waiting for him go, and his name and card come off the others’ games');
+  await ray.acc.remove('play-golf-1');
+  eq([(await cam.acc.seeGroup(gid)).from, (await list(cam)).map((x) => x[1])], ['', ['Cam']], 'when whoever made it goes, the rest carry on without his name on it');
+  await eve.acc.remove('play-golf-1');
+  eq((await g.records()).filter((n) => n.includes(own)), [], 'and a group with nobody else in it goes too');
+  if (!REAL) {
+    g.old = true;
+    eq([await fails(cam.acc.friends()), await fails(cam.acc.makeGroup(copy('Cam', 'x'))), await fails(cam.acc.seeGroup(gid))], [NO, NO, NO], 'before the new rules are published, none of it works');
+    const old = await as('Oli'); await old.acc.putFile('ok', null); await old.acc.change({ name: 'Oliver' });
+    eq([old.kept.due, (await g.person(old.uid)).name], [false, 'Oliver'], 'and everything else does');
+    g.old = false;
+  }
+}
+global.T.wait.push(run().then(friends).catch((err) => ok(false, 'accounts: ' + (err && err.stack || err))));

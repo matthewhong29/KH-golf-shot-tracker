@@ -183,16 +183,16 @@ section('Game: playing together (pass the phone, each player with their own club
   const app = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
   const inRound = app.slice(app.indexOf('  function gmClubs() {'), app.indexOf('  // ----- The round -----'));
   ok(!/\bdata\.(clubs|equipment|sessions|yardageChart)\b/.test(inRound) && /gmD\(\)\.equipment/.test(inRound), 'everything a hole does uses the golfer whose turn it is (gmD), never the page’s player');
-  ok(/function gmHand\(\) \{ if \(gm && gm\.who\) return gm\.who\.hand;/.test(app) && /saveJSON\(st && st\.tg \? TG_KEY : key\('game'\), st\)/.test(app), 'his hand is his own, and a game together is saved as the phone’s, not one player’s');
+  ok(/function gmHand\(\) \{ if \(gm && gm\.who\) return gm\.who\.hand;/.test(app) && /saveJSON\(st && st\.tg === 2 \? key\('online'\) : st && st\.tg \? TG_KEY : key\('game'\), st\)/.test(app), 'his hand is his own, and a game passing the phone round is saved as the phone’s, not one player’s (one on several phones is his)');
   const tgData = app.slice(app.indexOf('  function tgData(id) {'), app.indexOf('  function tgHand(id)'));
   ok(tgData.length > 100 && !/saveJSON|saveLocal|setItem/.test(tgData), 'another player’s data is read from this phone, never written');
   ok(/if \(gm\.who && gm\.card\.par === 3 && !gm\.card\.shots\.length\) stroke\.pinFt = /.test(app), 'a par 3’s tee shot keeps how far from the pin it finished, in a game together only');
   ok(/with: m\.players\.filter\(\(q\) => q !== p\)\.map\(\(q\) => q\.name\)/.test(app) && /' · with ' \+ andList\(w\)/.test(app), 'each player’s rounds say who they played with');
   // which game shows: the results after a reload, both under way, the course loading, a round alone after one together
   const act = (name) => app.slice(app.indexOf(`    '${name}'(`), app.indexOf('\n    },', app.indexOf(`    '${name}'(`)));
-  ok(/tgSave\(t, m\); m\.over = true; \}[\s\S]*?Object\.assign\(ui\.game, \{ card: false, tg: true \}\)/.test(act('tg-next')), 'the last hole’s results show even when the game started showing after a reload');
-  ok(/if \(ui\.game\.tg == null && going && together\) ui\.game\.setup = true;/.test(app) && /\(ui\.game\.tg === true \|\| \(ui\.game\.tg == null && together\)\)/.test(app),
-    'with a round alone and a game together both under way, the setup offers both, each with its Carry on');
+  ok(/tgSave\(t, m\); m\.over = true; \}[\s\S]*?Object\.assign\(ui\.game, \{ card: false, tg: tgTag\(t\) \}\)/.test(act('tg-next')), 'the last hole’s results show even when the game started showing after a reload');
+  ok(/if \(ui\.game\.tg == null && \(going \? 1 : 0\) \+ \(together \? 1 : 0\) \+ away\.length > 1\) ui\.game\.setup = true;/.test(app) && /\(ui\.game\.tg === true \|\| \(ui\.game\.tg == null && together\)\)/.test(app),
+    'with more than one under way (a round alone, a game passing the phone, a game on several), the setup offers them all, each with its Carry on');
   ok(/gmLoadCourse\(el, m\.course, 'tg-continue'\)/.test(app) && /data-action="\$\{again \|\| 'gm-continue'\}">Try again/.test(app), 'a game together’s course that didn’t load tries again in the game together');
   ok(/Object\.assign\(ui\.game, \{ setup: false, card: false, dir: null, tg: false \}\);\n    gmScrollOnLoad/.test(app) && /'gm-new'\(\) \{ Object\.assign\(ui\.game, \{ setup: true, tg: null \}\)/.test(app),
     'a round alone started after a game together shows the round, not the game');
@@ -208,7 +208,7 @@ section('Game: playing together (pass the phone, each player with their own club
   // from the handicap indexes: the difference in course handicaps on the tees picked, from their
   // rating and slope where the course list has the USGA's (BK.playedHcp; the sums are in the rounds tests)
   ok(/function tgHcp\(idx, set, course\) \{\n    return idx === null \? null : BK\.playedHcp\(idx, bkTeeRate\(course\.id, set\.tee\), course\.holes, gmHolesOf\(set, course\)\);/.test(app) &&
-    /ch = idx\.map\(\(v\) => tgHcp\(v, set, course\) \|\| 0\)/.test(app) && (app.match(/= tgStrokes\(t, ids, set, course\)/g) || []).length === 3 && !/tgStrokes\(t, ids, holes/.test(app),
+    /ch = idx\.map\(\(v\) => tgHcp\(v, set, course\) \|\| 0\)/.test(app) && (app.match(/= tgStrokes\(t, ids, set, course\)/g) || []).length === 4 && !/tgStrokes\(t, ids, holes/.test(app),
     'strokes from the indexes are the difference in course handicaps on the tees and holes picked, wherever they’re worked out');
   ok(/rated \? ` in course handicaps from the \$\{esc\(rated\.name\)\} tees \(the USGA’s rating \$\{rated\.rating\} and slope \$\{rated\.slope\}\)` : ''/.test(app),
     'and the setup says so where the tees have the USGA’s numbers');

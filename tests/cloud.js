@@ -17,6 +17,7 @@ function cloud(o) {
     down: false,       // no signal: nothing gets through
     full: false,       // the day's free use is spent
     unset: false,      // Email/Password isn't switched on in the console
+    old: false,        // the rules published are the ones from before people could play together
     byEmail: (email) => [...users.values()].find((u) => u.email === String(email).toLowerCase()) || null,
     inbox: async () => mail,
     person: async (uid) => { const d = [...docs.entries()].find(([n]) => n.endsWith('/people/' + uid)); return d ? Object.fromEntries(Object.entries(d[1].fields).map(([k, f]) => [k, val(f)])) : null; },
@@ -80,36 +81,80 @@ function cloud(o) {
     const n = pass(u);
     return answer({ access_token: n.idToken, id_token: n.idToken, refresh_token: n.refreshToken, expires_in: '3600', token_type: 'Bearer', user_id: u.uid, project_id: '1' });
   }
-  // firestore.rules, again in JavaScript: who may read, and what may be written.
-  const at = (name) => { const m = /^projects\/[\w-]+\/databases\/\(default\)\/documents\/people\/([^/]+)(?:\/file\/([^/]+))?$/.exec(name); return m ? { uid: m[1], piece: m[2] } : null; };
+  // firestore.rules, again in JavaScript: who may read, and what may be written. how: get, list, create, update
+  // or delete; d: the record as it would be; after(name): a record once the whole save is done.
+  const HOME = /^projects\/[\w-]+\/databases\/\(default\)\/documents\//;
   const kind = (f) => (f ? Object.keys(f)[0] : '');
   const only = (f, keys) => Object.keys(f).every((k) => keys.indexOf(k) >= 0), text = (f, most, least) => kind(f) === 'stringValue' && val(f).length <= most && val(f).length >= (least || 0);
-  function allowed(id, name, f) {
-    const a = at(name), u = whose(id);
-    if (!u || !a || a.uid !== u.uid) return false;
-    if (!f) return true;
-    if (a.piece == null) return only(f, ['v', 'name', 'email', 'sure', 'weekly', 'family', 'made']) && val(f.email) === u.email && val(f.sure) === claimOf(id).email_verified && text(f.name, 40, 1) && kind(f.weekly) === 'booleanValue' && (!f.family || kind(f.family) === 'nullValue' || text(f.family, 20)) && text(f.made, 40);
-    return /^([0-9]|[1-3][0-9])$/.test(a.piece) && only(f, ['n', 'stamp', 'text']) && text(f.stamp, 40) && text(f.text, 250000);
+  const maybe = (f, most) => !f || kind(f) === 'nullValue' || text(f, most), bool = (f) => kind(f) === 'booleanValue', name1 = (f) => text(f, 40, 1);
+  const SEAT = (k) => ['p' + k, 'n' + k, 'c' + k, 'x' + k], ALL = [0, 1, 2, 3];
+  function allowed(id, how, name, d, after) {
+    const u = whose(id), base = (HOME.exec(name) || [''])[0], p = name.slice(base.length).split('/'), was = (docs.get(name) || {}).fields || {};
+    if (!u || !base) return false;
+    const mine = (x) => x === u.uid, there = (path) => docs.get(base + path), made = () => val(was.by) === u.uid, reads = how === 'get' || how === 'list', puts = how === 'create' || how === 'update';
+    const changes = (keys) => Object.keys(Object.assign({}, was, d)).every((k) => keys.indexOf(k) >= 0 || JSON.stringify(was[k]) === JSON.stringify(d[k]));
+    const person = () => only(d, ['v', 'name', 'email', 'sure', 'weekly', 'family', 'made', 'group']) && val(d.email) === u.email && val(d.sure) === claimOf(id).email_verified && name1(d.name) && bool(d.weekly) && maybe(d.family, 20) && maybe(d.group, 40) && !(me.old && d.group) && text(d.made, 40);
+    const data = () => only(d, ['n', 'stamp', 'text']) && text(d.stamp, 40) && text(d.text, 250000);
+    if (p[0] === 'people') {
+      if (p.length === 2) return how !== 'list' && mine(p[1]) && (!puts || person());
+      return p.length === 4 && p[2] === 'file' && how !== 'list' && mine(p[1]) && (!puts || (/^([0-9]|[1-3][0-9])$/.test(p[3]) && data()));
+    }
+    if (p[0] !== 'groups' || p.length % 2 || me.old) return false;
+    const gid = p[1], member = !!there(`groups/${gid}/people/${u.uid}`), group = () => only(d, ['v', 'by', 'from', 'made', 'out']) && text(d.from, 40) && text(d.made, 40) && text(d.out, 4000);
+    if (p.length === 2) return how === 'get' || (how === 'create' && group() && val(d.by) === u.uid) || (how === 'update' && made() && group() && changes(['from', 'out'])) || (how === 'delete' && made());
+    if (p[2] === 'people' && p.length === 4) {
+      if (reads) return member;
+      if (how === 'delete') return mine(p[3]) || val(((there(`groups/${gid}`) || {}).fields || {}).by) === u.uid;
+      const g = after(base + `groups/${gid}`), friend = only(d, ['v', 'name', 'family', 'stamp', 'text']) && name1(d.name) && maybe(d.family, 20) && text(d.stamp, 40) && text(d.text, 250000);
+      return mine(p[3]) && friend && (how === 'update' || (!!g && val(g.fields.out).split(' ').indexOf(u.uid) < 0));
+    }
+    if (p[2] === 'people' && p.length === 6 && p[4] === 'shots') {
+      return how === 'create' ? member && only(d, ['v', 'by', 'from', 'made', 'text']) && val(d.by) === u.uid && text(d.from, 40) && text(d.made, 40) && text(d.text, 250000) : how !== 'update' && mine(p[3]);
+    }
+    if (p[2] !== 'games' || p.length !== 4) return false;
+    if (reads) return member;
+    if (how === 'delete') return made();
+    const game = only(d, ['v', 'by', 'made', 'over', 'setup'].concat(...ALL.map(SEAT))) && text(d.made, 40) && bool(d.over) && text(d.setup, 4000)
+      && ALL.every((k) => (!d['p' + k] || text(d['p' + k], 128)) && (!d['n' + k] || text(d['n' + k], 40)) && (!d['c' + k] || text(d['c' + k], 20000)) && (!d['x' + k] || bool(d['x' + k])));
+    return member && game && (how === 'create' ? val(d.by) === u.uid : (made() && changes(['over', 'x0', 'x1', 'x2', 'x3'])) || ALL.some((k) => val(was['p' + k]) === u.uid && changes(SEAT(k).slice(1))));
   }
   const stamp = () => new Date(1798000000000 + ++tick * 1000).toISOString().replace('Z', '123Z');
+  const none = (list) => { const e = { error: { code: 403, message: 'Missing or insufficient permissions.', status: 'PERMISSION_DENIED' } }; return list ? answer([e], 403) : answer(e, 403); };
+  const some = (f, keys) => (keys ? Object.fromEntries(Object.entries(f).filter(([k]) => keys.indexOf(k) >= 0)) : f);
   function batchGet(id, b) {
-    if (!b.documents.every((n) => allowed(id, n))) return answer([{ error: { code: 403, message: 'Missing or insufficient permissions.', status: 'PERMISSION_DENIED' } }], 403);
-    const mask = b.mask && b.mask.fieldPaths;
+    if (!b.documents.every((n) => allowed(id, 'get', n))) return none(true);
     return answer(b.documents.map((n) => {
       const d = docs.get(n);
-      return d ? { found: { name: n, fields: mask ? Object.fromEntries(Object.entries(d.fields).filter(([k]) => mask.indexOf(k) >= 0)) : d.fields, createTime: d.made, updateTime: d.at }, readTime: stamp() } : { missing: n, readTime: stamp() };
+      return d ? { found: { name: n, fields: some(d.fields, b.mask && b.mask.fieldPaths), createTime: d.made, updateTime: d.at }, readTime: stamp() } : { missing: n, readTime: stamp() };
     }));
   }
+  // Every record of a kind under another (js/account.js, list): the newest few by a field, or all of them by name.
+  function runQuery(id, under, b) {
+    const q = b.structuredQuery, dir = under + '/' + q.from[0].collectionId + '/', by = q.orderBy && q.orderBy[0].field.fieldPath;
+    if (!allowed(id, 'list', dir + 'any')) return none(true);
+    let found = [...docs.entries()].filter(([n]) => n.startsWith(dir) && n.slice(dir.length).indexOf('/') < 0).sort((a, z) => (a[0] < z[0] ? -1 : 1));
+    if (by) found = found.filter(([, d]) => d.fields[by]).sort((a, z) => (val(a[1].fields[by]) < val(z[1].fields[by]) ? 1 : -1));
+    const out = found.slice(0, q.limit || 1e9).map(([n, d]) => ({ document: { name: n, fields: some(d.fields, q.select && q.select.fields.map((x) => x.fieldPath)), createTime: d.made, updateTime: d.at }, readTime: stamp() }));
+    return answer(out.length ? out : [{ readTime: stamp() }]);
+  }
   function commit(id, b) {
-    if (!b.writes.every((w) => allowed(id, w.delete || w.update.name, w.update && w.update.fields))) return no(403, 'Missing or insufficient permissions.', 'PERMISSION_DENIED');
+    // (what each record would be: with a mask, only those fields of it change)
+    const next = new Map(), at = (n) => (next.has(n) ? next.get(n) : docs.get(n)) || null;
+    b.writes.forEach((w) => {
+      if (w.delete) { next.set(w.delete, null); return; }
+      const f = w.updateMask ? Object.assign({}, (docs.get(w.update.name) || {}).fields) : {};
+      if (w.updateMask) w.updateMask.fieldPaths.forEach((k) => { delete f[k]; });
+      next.set(w.update.name, { fields: Object.assign(f, some(w.update.fields, w.updateMask && w.updateMask.fieldPaths)) });
+    });
+    if (!b.writes.every((w) => { const n = w.delete || w.update.name; return allowed(id, w.delete ? 'delete' : docs.has(n) ? 'update' : 'create', n, w.delete ? null : next.get(n).fields, at); })) return none();
     for (const w of b.writes) {
       const c = w.currentDocument, d = docs.get(w.delete || w.update.name);
       if (c && c.exists === false && d) return no(409, `Document already exists: ${w.update.name}`, 'ALREADY_EXISTS');
-      if (c && c.updateTime && !d) return no(404, `No document to update: ${w.update.name}`, 'NOT_FOUND');
+      if (c && (c.updateTime || c.exists === true) && !d) return no(404, `No document to update: ${w.update.name}`, 'NOT_FOUND');
       if (c && c.updateTime && d.at !== c.updateTime) return no(400, `the stored version (${d.at}) does not match the required base version (${c.updateTime})`, 'FAILED_PRECONDITION');
     }
     const now = stamp();
-    b.writes.forEach((w) => { if (w.delete) docs.delete(w.delete); else docs.set(w.update.name, { fields: w.update.fields, at: now, made: (docs.get(w.update.name) || {}).made || now }); });
+    next.forEach((d, n) => { if (d) docs.set(n, { fields: d.fields, at: now, made: (docs.get(n) || {}).made || now }); else docs.delete(n); });
     return answer({ writeResults: b.writes.map((w) => (w.delete ? {} : { updateTime: now })), commitTime: now });
   }
   me.fetch = async function (url, q) {
@@ -120,7 +165,7 @@ function cloud(o) {
       if (me.full) return no(429, 'Quota exceeded.', 'RESOURCE_EXHAUSTED');
       const said = String((q.headers || {}).Authorization || (q.headers || {}).authorization || ''), id = said.replace('Bearer ', '');
       if (said && !whose(id)) return no(401, 'Missing or invalid authentication.', 'UNAUTHENTICATED');
-      return what === 'batchGet' ? batchGet(id, JSON.parse(q.body)) : what === 'commit' ? commit(id, JSON.parse(q.body)) : no(404, 'Not found', 'NOT_FOUND');
+      return what === 'batchGet' ? batchGet(id, JSON.parse(q.body)) : what === 'commit' ? commit(id, JSON.parse(q.body)) : what === 'runQuery' ? runQuery(id, u.pathname.slice('/v1/'.length).split(':')[0], JSON.parse(q.body)) : no(404, 'Not found', 'NOT_FOUND');
     }
     if (!u.searchParams.get('key')) return no(403, 'The request is missing a valid API key.', 'PERMISSION_DENIED');
     if (u.searchParams.get('key') === 'wrong') return no(400, 'API key not valid. Please pass a valid API key.');
@@ -147,11 +192,14 @@ function emulators() {
       return r.ok ? Object.fromEntries(Object.entries((await r.json()).fields).map(([k, f]) => [k, val(f)])) : null;
     },
     async records() {
-      const at = 'http://127.0.0.1:8085/v1/projects/demo-golf/databases/(default)/documents', owner = { headers: { Authorization: 'Bearer owner' } }, out = [];
-      for (const p of (await (await fetch(at + '/people?showMissing=true', owner)).json()).documents || []) {
-        if (p.fields) out.push(p.name);
-        ((await (await fetch(`http://127.0.0.1:8085/v1/${p.name}/file`, owner)).json()).documents || []).forEach((d) => out.push(d.name));
-      }
+      const owner = { headers: { Authorization: 'Bearer owner' } }, out = [], IN = { people: ['file', 'shots'], groups: ['people', 'games'] };
+      const walk = async (under, kind) => {
+        for (const p of (await (await fetch(`http://127.0.0.1:8085/v1/${under}/${kind}?showMissing=true&pageSize=300`, owner)).json()).documents || []) {
+          if (p.fields) out.push(p.name);
+          for (const k of IN[kind] || []) await walk(p.name, k);
+        }
+      };
+      for (const k of ['people', 'groups']) await walk('projects/demo-golf/databases/(default)/documents', k);
       return out.map((n) => n.split('/documents/')[1]).sort();
     },
     async wipe() { old = (await codes()).map((x) => x.oobCode); await fetch('http://127.0.0.1:9099/emulator/v1/projects/demo-golf/accounts', { method: 'DELETE' }); await fetch('http://127.0.0.1:8085/emulator/v1/projects/demo-golf/databases/(default)/documents', { method: 'DELETE' }); }

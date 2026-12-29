@@ -256,7 +256,7 @@ const CHECKS = {
   },
 
   async 'deleted for everyone'(b) {
-    const h = hub(), p = await phone(b, h);
+    const h = hub(), p = await phone(b, h), gone = () => (h.file('matthew').stat_book_deleted || []).length, had = gone();   // (he's really deleted some)
     await start(p, { who: ['matthew'] });
     await mark(p, 'dad', 5, 2); await mark(p, 'matthew', 4, 2);
     await p.click(A('bk-quit'));
@@ -264,7 +264,7 @@ const CHECKS = {
     await until(async () => /Saved for every phone/.test(await text(p, '#bkSync')));
     await p.click(A('bk-fam-del'));
     ok(/for Dad and M2\? It’s deleted on every phone/.test(p.says[p.says.length - 1]), 'it says whose cards go', p.says[p.says.length - 1]);
-    ok(await until(() => h.puts.length === 4) && !rounds(h, 'dad').length && !rounds(h, 'matthew').length && (h.file('matthew').stat_book_deleted || []).length === 1, 'and both files lose them', h.puts);
+    ok(await until(() => h.puts.length === 4) && !rounds(h, 'dad').length && !rounds(h, 'matthew').length && gone() === had + 1, 'and both files lose them', h.puts);
     const q = await phone(b, h, { player: 'matthew' });
     ok(await q.locator('.bk-row').count() === 0, 'gone on another phone');
     await q.close();

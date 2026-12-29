@@ -18,7 +18,7 @@ const http = require('http');
 const path = require('path');
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
 const ROOT = path.join(__dirname, '..');
-const G = require('../tests/golfer.js'), { ours } = require('./hub.js');
+const G = require('../tests/golfer.js'), { ours, asking } = require('./hub.js');
 const FPS = 30;
 
 // ----- The films: he walks out of the picture between swings, and it goes round and round -----
@@ -150,7 +150,7 @@ async function phone({ film: view, player = 'dad', width = 390, height = 844, op
   p.setDefaultTimeout(8000);
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('console', (m) => { if (m.type() === 'error' && !/ERR_FAILED|ERR_ABORTED/.test(m.text()) && !(phones[id].files && /404|ERR_|Failed to load/.test(m.text()))) errors.push(m.text()); });
-  c.on('request', (r) => { if (r.method() !== 'GET' || r.postData() || !/^(blob:|data:)/.test(r.url()) && r.url().indexOf(BASE) !== 0 && !/fonts\.(googleapis|gstatic)\.com|i\.ytimg\.com\/vi\/[\w-]+\/\w+\.jpg$/.test(r.url())) sent.push(r.method() + ' ' + r.url().slice(0, 120)); });
+  c.on('request', (r) => { if (asking(r)) return; if (r.method() !== 'GET' || r.postData() || !/^(blob:|data:)/.test(r.url()) && r.url().indexOf(BASE) !== 0 && !/fonts\.(googleapis|gstatic)\.com|i\.ytimg\.com\/vi\/[\w-]+\/\w+\.jpg$/.test(r.url())) sent.push(r.method() + ' ' + r.url().slice(0, 120)); });
   await c.route(/fonts\.(googleapis|gstatic)\.com|ytimg/, (r) => r.abort());
   await ours(c);
   await c.addInitScript(spy, { no, cams, iphone });

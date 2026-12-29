@@ -14,21 +14,105 @@ service cloud.firestore {
         allow create, update: if mine(uid) && piece.matches('[0-9]|[1-3][0-9]') && data(request.resource.data);
       }
     }
+    // People who play together (README, "Playing with other people"). Someone with a group's link can see
+    // who it's from and join it, unless they've been taken out: its name can't be guessed, and nobody can
+    // list them. The people in it see the copy of their clubs and shots that each of them puts there, and
+    // the games they play. Whoever made it can take somebody out.
+    match /groups/{gid} {
+      allow get: if signed();
+      allow create: if signed() && group(request.resource.data) && request.resource.data.by == request.auth.uid;
+      allow update: if made() && group(request.resource.data) && changes(['from', 'out']);
+      allow delete: if made();
+      match /people/{uid} {
+        allow get, list: if member(gid);
+        allow create: if mine(uid) && welcome(gid) && friend(request.resource.data);
+        allow update: if mine(uid) && friend(request.resource.data);
+        allow delete: if mine(uid) || runs(gid);
+        // Shots they hit on somebody else's phone, until they've taken them.
+        match /shots/{id} {
+          allow get, list, delete: if mine(uid);
+          allow create: if member(gid) && shots(request.resource.data);
+        }
+      }
+      // A game each plays on their own phone. Up to four places, each with that player's card, which nobody
+      // else writes; whoever started it can end it, or play on without somebody.
+      match /games/{id} {
+        allow get, list: if member(gid);
+        allow create: if member(gid) && game(request.resource.data) && request.resource.data.by == request.auth.uid;
+        allow update: if member(gid) && game(request.resource.data) && (made() && changes(['over', 'x0', 'x1', 'x2', 'x3'])
+          || plays('p0', ['n0', 'c0', 'x0']) || plays('p1', ['n1', 'c1', 'x1']) || plays('p2', ['n2', 'c2', 'x2']) || plays('p3', ['n3', 'c3', 'x3']));
+        allow delete: if made();
+      }
+    }
+    function signed() {
+      return request.auth != null;
+    }
     function mine(uid) {
-      return request.auth != null && request.auth.uid == uid;
+      return signed() && request.auth.uid == uid;
+    }
+    // (the group or the game this is about)
+    function made() {
+      return signed() && resource.data.by == request.auth.uid;
+    }
+    function changes(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+    function plays(place, keys) {
+      return resource.data.get(place, '') == request.auth.uid && changes(keys);
+    }
+    function member(gid) {
+      return signed() && exists(/databases/$(database)/documents/groups/$(gid)/people/$(request.auth.uid));
+    }
+    function runs(gid) {
+      return signed() && get(/databases/$(database)/documents/groups/$(gid)).data.by == request.auth.uid;
+    }
+    function welcome(gid) {
+      return !(request.auth.uid in getAfter(/databases/$(database)/documents/groups/$(gid)).data.out.split(' '));
     }
     function person(d) {
-      return d.keys().hasOnly(['v', 'name', 'email', 'sure', 'weekly', 'family', 'made'])
+      return d.keys().hasOnly(['v', 'name', 'email', 'sure', 'weekly', 'family', 'made', 'group'])
         && d.name is string && d.name.size() > 0 && d.name.size() <= 40
         && d.email == request.auth.token.email && d.sure == request.auth.token.email_verified
         && d.weekly is bool
         && (d.get('family', null) == null || (d.family is string && d.family.size() <= 20))
+        && (d.get('group', null) == null || (d.group is string && d.group.size() <= 40))
         && d.made is string && d.made.size() <= 40;
     }
     function data(d) {
       return d.keys().hasOnly(['n', 'stamp', 'text'])
         && d.stamp is string && d.stamp.size() <= 40
         && d.text is string && d.text.size() <= 250000;
+    }
+    function group(d) {
+      return d.keys().hasOnly(['v', 'by', 'from', 'made', 'out'])
+        && d.from is string && d.from.size() <= 40
+        && d.made is string && d.made.size() <= 40
+        && d.out is string && d.out.size() <= 4000;
+    }
+    function friend(d) {
+      return d.keys().hasOnly(['v', 'name', 'family', 'stamp', 'text'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 40
+        && (d.get('family', null) == null || (d.family is string && d.family.size() <= 20))
+        && d.stamp is string && d.stamp.size() <= 40
+        && d.text is string && d.text.size() <= 250000;
+    }
+    function shots(d) {
+      return d.keys().hasOnly(['v', 'by', 'from', 'made', 'text']) && d.by == request.auth.uid
+        && d.from is string && d.from.size() <= 40
+        && d.made is string && d.made.size() <= 40
+        && d.text is string && d.text.size() <= 250000;
+    }
+    function game(d) {
+      return d.keys().hasOnly(['v', 'by', 'made', 'over', 'setup', 'p0', 'n0', 'c0', 'x0', 'p1', 'n1', 'c1', 'x1', 'p2', 'n2', 'c2', 'x2', 'p3', 'n3', 'c3', 'x3'])
+        && d.made is string && d.made.size() <= 40 && d.over is bool
+        && d.setup is string && d.setup.size() <= 4000
+        && seat(d, 'p0', 'n0', 'c0', 'x0') && seat(d, 'p1', 'n1', 'c1', 'x1') && seat(d, 'p2', 'n2', 'c2', 'x2') && seat(d, 'p3', 'n3', 'c3', 'x3');
+    }
+    function seat(d, uid, name, card, out) {
+      return d.get(uid, '') is string && d.get(uid, '').size() <= 128
+        && d.get(name, '') is string && d.get(name, '').size() <= 40
+        && d.get(card, '') is string && d.get(card, '').size() <= 20000
+        && d.get(out, false) is bool;
     }
   }
 }

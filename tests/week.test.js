@@ -140,6 +140,6 @@ ok(Object.values(won).every((n) => n / N > 0.26 && n / N < 0.41) && Object.value
 section('the weekly challenge: on the page');
 const app = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8'), part = app.slice(app.indexOf('  // ----- Home: this week\'s challenge'), app.indexOf('  // ----- Parts that fold -----'));
 ok(part.length > 2000 && !/saveJSON|saveLocal|localStorage|syncSessions/.test(part), 'nothing about it is saved: it’s worked out from the data files');
-const share = app.slice(app.indexOf("    async 'wk-text'() {"), app.indexOf("    'sg-open'(b) {"));
-ok(/url = window\.location\.origin \+ window\.location\.pathname;/.test(share) && !/shareLink|location\.href|ghToken|hash/.test(share), 'a text about it has the site’s plain address, never a setup link’s key');
+const share = app.slice(app.indexOf("    'wk-text'() {"), app.indexOf("    'sg-open'(b) {"));
+ok(/, window\.location\.origin \+ window\.location\.pathname\);/.test(share) && !/shareLink|location\.href|ghToken|hash/.test(share), 'a text about it has the site’s plain address, never a setup link’s key');
 ok(/tests: SG \? SG\.merge\(file\.short_game_tests, lo\.tests, lo\.testsGone\) : \[\]/.test(app), 'the others’ putting and chipping tests come with their data');

@@ -125,17 +125,17 @@ ok(!/behavior: 'smooth'/.test(app) && (app.match(/behavior: REDUCED \? 'auto' : 
 // the goals bar is drawn again when only the goals changed, and a look that fails changes nothing.
 // (Checked in a browser too: a goal added in the served file shows after a focus, and so on.)
 {
-  ok(/document\.addEventListener\('visibilitychange', \(\) => \{ if \(!document\.hidden\) recheck\(RECHECK_SOON\); else hideShare\(\); \}\);/.test(app)
+  ok(/document\.addEventListener\('visibilitychange', \(\) => \{ if \(!document\.hidden\) \{ recheck\(RECHECK_SOON\); frTick\(\); \} else hideShare\(\); \}\);/.test(app)
     && /window\.addEventListener\('pageshow', \(e\) => \{ if \(e\.persisted\) recheck\(RECHECK_SOON\); \}\);/.test(app)
     && /window\.addEventListener\('focus', \(\) => recheck\(RECHECK_SOON\)\);/.test(app)
-    && /setInterval\(\(\) => \{ if \(!userBusy\(\)\) recheck\(RECHECK_EVERY\); \}, RECHECK_SOON\);/.test(app)
+    && /setInterval\(\(\) => \{ if \(!userBusy\(\)\) recheck\(RECHECK_EVERY\); frTick\(\); \}, RECHECK_SOON\);/.test(app)
     && /const RECHECK_SOON = 30000, RECHECK_EVERY = 120000;/.test(app)
     && /fetchBundle\(\); else recheck\(0\); syncGoals\(\); syncRounds\(false\); \}\);/.test(app),
     'the file is looked at again back on screen, on focus, restored, back online, and every 2 minutes while showing');
   ok(/if \(document\.hidden \|\| navigator\.onLine === false \|\| Date\.now\(\) - lastFetch < Math\.max\(age, fetching \? 60000 : 0\)\) return;/.test(app),
     'never while hidden or offline, nor within 30 s of the last look, nor while one is loading (unless it’s been stuck a minute)');
   ok(/ghRequest\('GET', `contents\/\$\{dir\}\?ref=\$\{encodeURIComponent\(github\.branch\)\}/.test(app) && /if \(f && f\.sha === sha && bundleSha === sha\) \{ syncGoals\(\); syncRounds\(false\); return; \}/.test(app)
-    && /bundleSha = sha;\s*bundleStatus = 'fresh';/.test(app) && /return \{ saved: next, sha: put && put\.content \? put\.content\.sha : null \};/.test(app),
+    && /bundleSha = sha;\s*bundleStatus = 'fresh';/.test(app) && /return up\(\{ saved: next, sha: put && put\.content \? put\.content\.sha : null \}\);/.test(app),
     'with a key, the folder list’s sha says whether the file changed (a save keeps the sha it made), and the whole file is read only then');
   ok(/goalsOnly = changed && onlyGoalsDiffer\(d, bundle\)/.test(app) && /refreshWhenFree\(goalsOnly && data\.sessions\.length > 0\)/.test(app)
     && /if \(all\) refresh\(\); else \{ refreshGoals\(\); renderBanner\(\); \}/.test(app) && /if \(!goalsOnly\) refreshAll = true;/.test(app),
@@ -202,7 +202,7 @@ ok(/if \(typeof j\.content !== 'string' \|\| !j\.content \|\| j\.encoding === 'n
     'the key is taken out of the address before anything else reads it');
   ok(/if \(setupKey !== null && mode !== 'door'\) Object\.assign\(ui, \{ tab: 'sessions', sessionsView: 'data' \}\);/.test(app) && /window\.addEventListener\('hashchange', \(\) => \{\s*const k = takeSetupKey\(\);/.test(app),
     'a setup link opens Data & backup (the sign-in page has a card of its own for it), also in a tab that was already open');
-  ok(/addEventListener\('popstate', \(\) => \{\s*if \(C\.setupKeyFrom\(window\.location\.hash\)\) return;/.test(app), 'the back-button handler leaves a setup link to the hashchange (it would rewrite the address first)');
+  ok(/addEventListener\('popstate', \(\) => \{\s*if \(C\.setupKeyFrom\(window\.location\.hash\) \|\| \(GROUP && GROUP\.joinFrom\(window\.location\.hash\)\)\) return;/.test(app), 'the back-button handler leaves a setup link, or an invitation, to the hashchange (it would rewrite the address first)');
   ok(/if \(box && setupKey\) box\.value = setupKey;/.test(app) && !/\$\{(esc\()?setupKey\)?\}/.test(app), 'the key goes into the box as its value, never into the page’s markup');
   ok(/'gh-setup-skip'\(\) \{ setupKey = null;/.test(app) && /if \(setupKey && setupKey === ghToken\(\)\) \{ setupKey = null; toast\('This phone already has this key\.'\); \}/.test(app),
     'saved only by tapping Save (Don’t save it drops it; the same key is just noted)');

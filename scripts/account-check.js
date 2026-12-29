@@ -15,10 +15,9 @@ const path = require('path');
 const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const ACC = require('../js/account.js'), SETUP = require('../js/setup.js');
-const { cloud } = require('../tests/cloud.js'), { audit } = require('./ui-check.js'), { hub, until, FILES, GOOGLE } = require('./hub.js');
+const { cloud } = require('../tests/cloud.js'), { audit } = require('./ui-check.js'), { hub, until, firebase, FILES, GOOGLE, CONFIG } = require('./hub.js');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`, OUT = process.argv[2] || '', LS = 'golfTracker.v3';
-const CONFIG = { apiKey: 'a-key-not-real', projectId: 'demo-golf' };
 const FONTS = /fonts\.(googleapis|gstatic)\.com|ytimg/;
 let bad = 0, good = 0;
 function ok(cond, msg, more) { if (cond) good++; else { bad++; console.error(`  ✗ ${msg}${more === undefined ? '' : `: ${JSON.stringify(more).slice(0, 600)}`}`); } }
@@ -38,12 +37,7 @@ async function phone(browser, g, h, { width = 390, height = 844, go = '', store 
   await ctx.route(FONTS, (r) => r.abort());
   await ctx.route(/api\.github\.com/, h.route);
   await ctx.route(new RegExp(`localhost:${PORT}/data/\\w+_golf_data\\.json`), h.site);
-  await ctx.route(GOOGLE, async (r) => {
-    const q = r.request(), cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
-    if (!g || p.offline) return r.abort('internetdisconnected');
-    if (q.method() === 'OPTIONS') return r.fulfill({ status: 200, headers: cors });
-    try { const a = await g.fetch(q.url(), { headers: q.headers(), body: q.postData() }); await r.fulfill({ status: a.status, headers: { 'content-type': 'application/json', ...cors }, body: await a.text() }); } catch (e) { await r.abort('internetdisconnected').catch(() => {}); }
-  });
+  await firebase(ctx, g, p);
   if (g && !own) await ctx.addInitScript((c) => { window.GOLF_ACCOUNTS = c; }, CONFIG);
   if (!g) await ctx.route(/\/js\/account\.js/, (r) => r.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(ROOT, 'js/account.js'), 'utf8').replace(/var CONFIG = .*/, 'var CONFIG = null;') }));
   await ctx.addInitScript((s) => { if (!localStorage.getItem('check.filled')) { localStorage.setItem('check.filled', '1'); Object.keys(s).forEach((k) => localStorage.setItem(k, s[k])); } }, store);
@@ -160,7 +154,9 @@ const CHECKS = {
     // what he plays with before the range has every club, and his courses first
     await tab(p, 'game');
     ok(/^Crystal Springs/.test(await text(p, '.gm-setup')) && (await all(p, '#crsChips-game .chip')).join() === 'Crystal Springs,Sharp Park' && await pressed(p, A('gm-set', { k: 'mode', v: 'swing' })) !== null, 'the Game opens on his own course, with a swing to play it with', [await all(p, '#crsChips-game .chip'), (await text(p, '.gm-setup')).slice(0, 80)]);
-    ok(!(await p.locator('#view-game input[data-change="gm-hand"], #view-game [data-k="hand"]').count()) && await p.locator('#fold-together').count() === 0, 'without asking which way round he plays, or for anybody to play with');
+    ok(!(await p.locator('#view-game input[data-change="gm-hand"], #view-game [data-k="hand"]').count()), 'without asking which way round he plays');
+    if (!(await shown(p, '#tgBox .tg-setup'))) await p.click('#fold-together > summary');
+    ok(await shown(p, '#tgBox [data-action="fr-make"]') && await p.locator('#tgBox .chip').count() === 0 && !/Dad|M2|M3/.test(await text(p, '#tgBox')), 'and with a link to make under Play together, as there’s nobody to pick yet', await text(p, '#tgBox'));
     await tab(p, 'rounds'); await p.click(A('bk-new'));
     ok((await all(p, '#crsChips-book .chip')).join() === 'Crystal Springs,Sharp Park,Another course', 'and so does a real round', await all(p, '#crsChips-book .chip'));
 

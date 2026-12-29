@@ -15,6 +15,11 @@
  * emails, whose page of the family's is theirs), and people/{uid}/file/0, 1, … is their data: the same JSON as
  * a player's data file in data/, cut into pieces, because one record holds at most 1 MB. A save names the
  * version it was made from (as a save to GitHub does), so two phones can't write over each other.
+ *
+ * People who play together are a group (README, "Playing with other people"): groups/{gid} says who made it and
+ * who's been taken out; groups/{gid}/people/{uid} is each person in it, with a copy of their clubs and recent
+ * shots for the others (what's in it is js/group.js's); …/people/{uid}/shots/{id} are shots they hit on somebody
+ * else's phone, until they've taken them; and groups/{gid}/games/{id} is a game they each play on their own.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -64,6 +69,7 @@
     OFFLINE: 'It couldn’t get through. Check the signal and try again.',
     SLOW: 'It took too long. Check the signal and try again.',
     SIGNED_OUT: 'You’ve been signed out here. Sign in again and everything on this phone goes up.',
+    NO_GROUP: 'You’re not in a group on this phone any more.',
     RESOURCE_EXHAUSTED: 'The site has used up what it can do in a day. It’s all safe on this phone, and goes up tomorrow.',
     TOO_BIG: 'There’s more here than an account can hold. Save a copy, then delete some old sessions.'
   };
@@ -123,6 +129,15 @@
     return out;
   }
   function stampOf(now) { return now.toString(36) + '-' + Math.floor(Math.random() * 2176782336).toString(36); }
+  // A name nobody could guess, for a group (its link is the way in) or a game.
+  function newId(n) {
+    var from = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789', out = '', buf = new Uint8Array(64);
+    while (out.length < n) {
+      crypto.getRandomValues(buf);
+      for (var i = 0; i < buf.length && out.length < n; i++) if (buf[i] < 248) out += from.charAt(buf[i] % 62);
+    }
+    return out;
+  }
 
   /*
    * The account this phone's signed in to. o: { config, fetch, keep: { get(), set(what or null) } (where it's
@@ -140,7 +155,7 @@
     // changed on another phone, say), so nothing saves until they sign in again.
     function me() {
       var s = kept();
-      return s ? { uid: s.uid, email: s.email || '', name: s.name || '', sure: !!s.sure, weekly: !!s.weekly, family: s.family || null, out: !s.refresh } : null;
+      return s ? { uid: s.uid, email: s.email || '', name: s.name || '', sure: !!s.sure, weekly: !!s.weekly, family: s.family || null, group: s.group || null, out: !s.refresh } : null;
     }
 
     function post(url, body, id) {
@@ -203,6 +218,9 @@
     // ----- Reading and writing records -----
     function personAt(uid) { return docs + '/people/' + uid; }
     function pieceAt(uid, i) { return personAt(uid) + '/file/' + i; }
+    function groupAt(gid) { return docs + '/groups/' + gid; }
+    function friendAt(gid, uid) { return groupAt(gid) + '/people/' + uid; }
+    function gameAt(gid, id) { return groupAt(gid) + '/games/' + id; }
     // { [its address]: record or null }. only: just these of its fields.
     function read(names, only) {
       return withPass(function (id) { return post(STORE + docs + ':batchGet', Object.assign({ documents: names }, only ? { mask: { fieldPaths: only } } : {}), id); }).then(function (list) {
@@ -214,14 +232,27 @@
     }
     // writes: what to write, made once the pass is in hand
     function write(writes) { return withPass(function (id) { return post(STORE + docs + ':commit', { writes: writes() }, id); }); }
+    // One of them: these fields of a record, and the rest of it as it was. (one that isn't there is made)
+    function set(name, d) { return { update: { name: name, fields: fields(d) }, updateMask: { fieldPaths: Object.keys(d) } }; }
+    // Every record of a kind under another, each with its name (id) and when it last changed (at). o: { only (just
+    // these of their fields), newest (the last few by this one) , most }.
+    function list(under, kind, o) {
+      var q = { from: [{ collectionId: kind }], limit: (o && o.most) || 50 };
+      if (o && o.only) q.select = { fields: o.only.map(function (k) { return { fieldPath: k }; }) };
+      if (o && o.newest) q.orderBy = [{ field: { fieldPath: o.newest }, direction: 'DESCENDING' }];
+      return withPass(function (id) { return post(STORE + under + ':runQuery', { structuredQuery: q }, id); }).then(function (r) {
+        return (Array.isArray(r) ? r : []).filter(function (x) { return x.document; }).map(function (x) { return named(x.document); });
+      });
+    }
+    function named(doc) { return Object.assign(plain(doc), { id: doc.name.split('/').pop(), at: doc.updateTime }); }
 
     // ----- The person -----
     function savePerson() {
       var s;
       // (the email, and whether it's confirmed, have to be what the pass says: firestore.rules)
       return write(function () {
-        s = kept();
-        return [{ update: { name: personAt(s.uid), fields: fields({ v: 1, name: s.name, email: s.email, sure: !!s.sure, weekly: !!s.weekly, family: s.family || null, made: s.made || new Date(clock()).toISOString() }) } }];
+        s = kept();   // (which group they're in is left as it is: a phone that's been away might not know)
+        return [set(personAt(s.uid), { v: 1, name: s.name, email: s.email, sure: !!s.sure, weekly: !!s.weekly, family: s.family || null, made: s.made || new Date(clock()).toISOString() })];
       }).then(function () {
         var now = kept();
         if (now && now.uid === s.uid && now.name === s.name && !!now.weekly === !!s.weekly && (now.family || null) === (s.family || null)) put({ due: false });
@@ -229,13 +260,39 @@
     }
     // The person as the database has them, unless this phone has a change of its own still to send.
     function tookPerson(doc) {
-      var s = kept();
+      var s = kept(), p = plain(doc);
       if (!s) return Promise.resolve();
+      if (doc) put({ group: p.group || null });
       if (s.due || !doc) return savePerson().catch(nothing);
-      var p = plain(doc);
       put({ name: p.name || s.name, weekly: !!p.weekly, family: p.family || null, made: p.made || s.made });
       // (the email's been confirmed since)
       return p.email !== s.email || !!p.sure !== !!s.sure ? savePerson().catch(nothing) : Promise.resolve();
+    }
+
+    // ----- The people they play with -----
+    // Which group they're in goes in their own record too, so their other phones know. (With the email, and
+    // whether it's confirmed, as the pass has them now: the rules look at the whole record.)
+    function inGroup(gid) { var s = kept(); return set(personAt(s.uid), { group: gid, email: s.email, sure: !!s.sure }); }
+    // Them, as the others see them. d: { name, family, stamp, text (the copy of their clubs and shots) }.
+    function friend(gid, d) { return set(friendAt(gid, kept().uid), { v: 1, name: d.name, family: d.family || null, stamp: d.stamp || '', text: d.text || '' }); }
+    // Their own record has to be there first (a new account's may not have got through yet).
+    function person() { return kept() && kept().due ? savePerson() : Promise.resolve(); }
+    function groupNow() { var s = kept(); if (!s) throw fault('SIGNED_OUT', 401); if (!s.group) throw fault('NO_GROUP'); return s.group; }
+    function withGroup(go) { return new Promise(function (yes) { yes(go(groupNow(), kept().uid)); }); }
+    // Everything of theirs in it, before the account goes: their games, their cards in other people's, and them.
+    function forget() {
+      var s = kept(), gid = s && s.group;
+      if (!gid) return Promise.resolve();
+      return Promise.all([list(groupAt(gid), 'games', { most: 100 }), read([groupAt(gid)]), list(friendAt(gid, s.uid), 'shots', { only: ['v'] }), list(groupAt(gid), 'people', { only: ['v'] })]).then(function (got) {
+        var gone = [], g = plain(got[1][groupAt(gid)]);
+        got[0].forEach(function (x) {
+          if (x.by === s.uid) { gone.push({ delete: gameAt(gid, x.id) }); return; }
+          [0, 1, 2, 3].forEach(function (k) { var d = {}; if (x['p' + k] === s.uid) { d['n' + k] = ''; d['c' + k] = ''; d['x' + k] = true; gone.push(set(gameAt(gid, x.id), d)); } });
+        });
+        got[2].forEach(function (x) { gone.push({ delete: friendAt(gid, s.uid) + '/shots/' + x.id }); });
+        if (g.by === s.uid) gone.push(got[3].length > 1 ? set(groupAt(gid), { from: '' }) : { delete: groupAt(gid) });
+        return write(function () { return gone.concat([{ delete: friendAt(gid, s.uid) }]); });
+      }).catch(function (e) { if (e.code !== 'PERMISSION_DENIED') throw e; });   // (they've been taken out, so there's nothing of theirs left in it)
     }
 
     var acc = {
@@ -306,13 +363,85 @@
         if (bad) return Promise.reject(fault(bad));
         return auth('signInWithPassword', { email: s.email, password: password, returnSecureToken: true }).then(function (r) {
           took(r.idToken, r.refreshToken, r.expiresIn);
-          return read([pieceAt(s.uid, 0)], ['n']).then(function (d) {
+          return read([personAt(s.uid)]).then(function (d) { put({ group: plain(d[personAt(s.uid)]).group || null }); return forget(); }).then(function () { return read([pieceAt(s.uid, 0)], ['n']); }).then(function (d) {
             var head = plain(d[pieceAt(s.uid, 0)]), gone = [];
             for (var i = 0; i < (head.n || 0); i++) gone.push({ delete: pieceAt(s.uid, i) });
             return write(function () { return gone.concat([{ delete: personAt(s.uid) }]); });
           }).then(function () { return auth('delete', { idToken: pass.id }); }).then(function () { acc.signOut(); });
         });
       },
+
+      // The person as the database has them now: a change made on another phone (a group they've joined, say).
+      fresh: function () {
+        var s = kept();
+        if (!s) return Promise.reject(fault('SIGNED_OUT', 401));
+        return read([personAt(s.uid)]).then(function (d) { return tookPerson(d[personAt(s.uid)]); }).then(me);
+      },
+
+      // ----- The people they play with (firestore.rules has who may do what) -----
+      // A new group, with them in it. Its name is what goes in the link.
+      makeGroup: function (d) {
+        return person().then(function () {
+          var gid = newId(24), s = kept();
+          return write(function () {
+            return [{ update: { name: groupAt(gid), fields: fields({ v: 1, by: s.uid, from: s.name, made: new Date(clock()).toISOString(), out: '' }) }, currentDocument: { exists: false } }, friend(gid, d), inGroup(gid)];
+          }).then(function () { put({ group: gid }); return gid; });
+        });
+      },
+      // What a link's to: { by, from (whose it is), out }, or null when there's no such group any more.
+      seeGroup: function (gid) { return read([groupAt(gid)]).then(function (d) { return d[groupAt(gid)] ? plain(d[groupAt(gid)]) : null; }); },
+      // Into it, and out of the one they were in.
+      joinGroup: function (gid, d) {
+        return person().then(function () {
+          var s = kept(), was = s.group;
+          return write(function () { return (was && was !== gid ? [{ delete: friendAt(was, s.uid) }] : []).concat([friend(gid, d), inGroup(gid)]); }).then(function () { put({ group: gid }); return gid; });
+        });
+      },
+      leaveGroup: function () {
+        return withGroup(function (gid, uid) { return write(function () { return [{ delete: friendAt(gid, uid) }, inGroup(null)]; }).then(function () { put({ group: null }); }); });
+      },
+      // Everyone in it, themselves too, without the copies: [{ id (their uid), name, family, stamp }].
+      friends: function () { return withGroup(function (gid) { return list(groupAt(gid), 'people', { only: ['v', 'name', 'family', 'stamp'] }); }); },
+      // The copies of these people's clubs and shots: { uid: { stamp, text } }.
+      copies: function (uids) {
+        return withGroup(function (gid) {
+          return read(uids.map(function (u) { return friendAt(gid, u); })).then(function (d) {
+            var out = {};
+            uids.forEach(function (u) { var x = d[friendAt(gid, u)]; if (x) { x = plain(x); out[u] = { stamp: x.stamp, text: x.text }; } });
+            return out;
+          });
+        });
+      },
+      // Their own copy, name and all, when it's changed.
+      share: function (d) { return withGroup(function (gid) { return write(function () { return [friend(gid, d)]; }); }); },
+      // Somebody taken out by whoever made it, who can't come back in with the same link. out: who has been before.
+      takeOut: function (uid, out) {
+        return withGroup(function (gid) { return write(function () { return [{ delete: friendAt(gid, uid) }, set(groupAt(gid), { out: ((out || '') + ' ' + uid).trim() })]; }); });
+      },
+
+      // ----- A game each plays on their own phone (js/group.js says what's in its record) -----
+      // The newest few.
+      games: function (most) { return withGroup(function (gid) { return list(groupAt(gid), 'games', { newest: 'made', most: most }); }); },
+      game: function (id) { return withGroup(function (gid) { return read([gameAt(gid, id)]).then(function (d) { var x = d[gameAt(gid, id)]; return x ? named(x) : null; }); }); },
+      // d: what's in the record. old: games of theirs to clear away.
+      startGame: function (d, old) {
+        return withGroup(function (gid, uid) {
+          var id = newId(20), made = new Date(clock()).toISOString();
+          return write(function () {
+            return [{ update: { name: gameAt(gid, id), fields: fields(Object.assign({ v: 1, by: uid, made: made, over: false }, d)) }, currentDocument: { exists: false } }].concat((old || []).map(function (x) { return { delete: gameAt(gid, x) }; }));
+          }).then(function () { return id; });
+        });
+      },
+      // Any of a game's fields that are theirs to change: their card and whether they've stopped, or, for whoever
+      // started it, that it's over and who's out of it.
+      play: function (id, d) { return withGroup(function (gid) { var w = set(gameAt(gid, id), d); w.currentDocument = { exists: true }; return write(function () { return [w]; }); }); },
+
+      // ----- Shots somebody hit on this phone, for them to add to their own -----
+      give: function (uid, text) {
+        return withGroup(function (gid, me) { return write(function () { return [{ update: { name: friendAt(gid, uid) + '/shots/' + newId(20), fields: fields({ v: 1, by: me, from: kept().name, made: new Date(clock()).toISOString(), text: text }) } }]; }); });
+      },
+      given: function () { return withGroup(function (gid, uid) { return list(friendAt(gid, uid), 'shots', { most: 20 }); }); },
+      taken: function (ids) { return withGroup(function (gid, uid) { return write(function () { return ids.map(function (x) { return { delete: friendAt(gid, uid) + '/shots/' + x }; }); }); }); },
 
       // ----- Their data, as a file -----
       // { text, sha }: sha names this version, for the save made from it. text is null when there's nothing yet.
