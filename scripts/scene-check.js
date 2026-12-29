@@ -114,7 +114,8 @@ async function hole(name, o) {
     // the swing, its clip, the shot
     await g.swing();
     await g.run(6, 50);
-    ok(await g.phase() === 'clip' && await g.strokes() === 1, name, 'a swing on the pad plays its close-up', await g.label());
+    const hit = await g.strokes();   // (his shot is one of his own, picked by chance: one that finds the water or goes out of bounds costs its penalty too)
+    ok(await g.phase() === 'clip' && hit >= 1 && hit <= 3, name, 'a swing on the pad plays its close-up', [await g.label(), hit]);
     ok(green(await g.patch(0.5, 0.85, 0.3)), name, 'in the grass', await g.patch(0.5, 0.85, 0.3));
     await g.shot('clip');
     await g.skip(); await g.run(2, 50);

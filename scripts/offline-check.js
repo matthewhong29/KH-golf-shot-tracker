@@ -91,7 +91,7 @@ function unserve() { return new Promise((res) => { if (!srv) return res(); srv.o
     let s = await state();
     const whole = (t) => /Last session[\s\S]*Solid\s+\d+%[\s\S]*See the whole session/.test(t);   // Home, with his numbers on it
     check(/Dad/.test(s.title) && whole(s.page) && /^No signal: showing Dad’s shots/.test(s.banner), `offline, a reload opens the page: “${s.title}”, “${s.banner}”`);
-    const go = async (id) => { await page.evaluate((x) => document.querySelector(`#players button[data-id="${x}"]`).click(), id); await page.waitForTimeout(1200); s = await state(); };
+    const go = async (id) => { await page.goto(BASE + '?player=' + id); await page.waitForTimeout(1200); s = await state(); }; // (another of them, signed in on it)
     await go('matthew');
     check(/M2/.test(s.title) && whole(s.page) && /^No signal: showing M2’s shots/.test(s.banner), `and so does the page of a player never opened here, whose shots Home fetched: “${s.title}”, “${s.banner}”`);
     await go('brother');

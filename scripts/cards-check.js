@@ -57,6 +57,7 @@ async function mark(p, id, score, putts) {
   if (putts !== undefined) await p.click(A('bk-sput', { id, v: putts }));
 }
 const next = (p) => p.click('.bk-nav .btn.primary');
+const famRow = (p, name) => text(p, `.bk-fam-r:has(.bk-fam-n:text-is("${name}"))`); // his line on everyone's card
 const block = (p, name) => text(p, `.bk-said[aria-label="${name}"] .bk-said-t`);
 const book = (p, id) => p.evaluate((k) => JSON.parse(localStorage.getItem(k) || '{"rounds":[]}'), `golfTracker.v3.${id}.book`);
 const rounds = (h, id) => h.file(id).stat_book_rounds || [];
@@ -67,7 +68,7 @@ const CHECKS = {
     const h = hub(), p = await phone(b, h);
     await p.click(A('bk-new'));
     await p.click(A('bk-pick', { v: 'dad' }));
-    ok(await pressed(p, A('bk-pick', { v: 'dad' })) === 'true' && /start it from another player/.test(await text(p, '#toast')), 'the page’s own player is always one of them', await text(p, '#toast'));
+    ok(await pressed(p, A('bk-pick', { v: 'dad' })) === 'true' && /you’re always in the round/.test(await text(p, '#toast')), 'whoever’s signed in is always one of them', await text(p, '#toast'));
     await p.click(A('bk-cancel'));
     await start(p, { who: ['matthew', 'brother'], tees: { brother: 'red' } });
     ok(/White 353 · Red 334 yds · Hcp 6/.test(await text(p, '.bk-ph')), 'everyone’s page: the yards from each set of tees, and the handicap', await text(p, '.bk-ph'));
@@ -114,11 +115,12 @@ const CHECKS = {
     ok(mine.every((x) => JSON.stringify(x.r.cards.map((c) => [BK.scoreOf(c), c.putts])) === JSON.stringify(want[x.id])), 'every score and putt as tapped', mine.map((x) => x.r.cards.map((c) => [BK.scoreOf(c), c.putts])));
     ok(mine.every((x) => !BK.check(x.r).length && !('done' in x.r) && !('idx' in x.r)) && mine.map((x) => x.r.teeName).join() === 'White,White,Red' && mine[2].r.cards[0].yds === SP.holes[0].yds.red, 'sound cards, each from its own tees', mine.map((x) => [x.r.teeName, BK.check(x.r)]));
     ok(await until(async () => /Saved for every phone/.test(await text(p, '#bkSync'))), 'the card with all of them says they’re saved', await text(p, '#bkSync'));
-    for (const id of Object.keys(want)) { const row = await text(p, A('bk-card-of', { id })); ok(row.includes(String(total(id))) && row.includes(`${putts(id)} putts`), `${NAMES[id]}’s total and putts on it`, [row, total(id), putts(id), total(id) - par]); }
+    for (const id of Object.keys(want)) { const row = await famRow(p, NAMES[id]); ok(row.includes(String(total(id))) && row.includes(`${putts(id)} putts`), `${NAMES[id]}’s total and putts on it`, [row, total(id), putts(id), total(id) - par]); }
     await picture(p, 'finished');
-    // another player's own card is on his pages
-    await p.click(A('bk-card-of', { id: 'brother' }));
-    ok(/brother/.test(p.url()) && /With Dad and M2/.test(await text(p, '.bk-with')) && (await text(p, '.bk-sum-score')) === String(total('brother')), 'a name opens that player’s own card, on that player’s pages', [p.url(), await text(p, '.bk-sum-top')]);
+    // his own name opens his own card; the others' are on their own pages, signed in as them
+    ok(await p.locator('.bk-fam-r').count() === 3 && await p.locator('.bk-fam ' + A('bk-card-of')).count() === 1, 'only his own opens from here', await p.locator('.bk-fam ' + A('bk-card-of')).count());
+    await p.click(A('bk-card-of', { id: 'dad' }));
+    ok(/With M2 and M3/.test(await text(p, '.bk-with')) && (await text(p, '.bk-sum-score')) === String(total('dad')), 'with where his strokes went', await text(p, '.bk-sum-top'));
     await p.click(A('bk-back'));
     ok((await text(p, '.bk-fam-l')).includes(String(total('matthew'))), 'and back to everyone’s');
     await p.close();
@@ -187,14 +189,12 @@ const CHECKS = {
     // and comes back: the same card goes on
     await p.click(A('bk-join', { v: 'matthew' }));
     ok(await pressed(p, A('bk-said', { id: 'matthew', v: 5 })) === 'true', 'back again, the card he left goes on');
-    // the page's player leaves: the others' round is still here, on their pages
+    // whoever's signed in stays: the others' cards couldn't be reached from his page without him
     await p.click(A('bk-join', { v: 'dad' }));
-    ok(/Also on this phone/i.test(await text(p, '.bk-cur')) && /M2 and M3 at Sharp Park/.test(await text(p, '.bk-cur')), 'without Dad, his page points to the others’ round', await text(p, '.bk-cur'));
-    await p.click(A('bk-theirs'));
-    ok(/matthew/.test(p.url()) && await p.locator('.bk-said').count() === 2 && await text(p, '.bk-hn') === '3', 'and goes to it');
-    await next(p); await mark(p, 'matthew', 4, 2); await mark(p, 'brother', 4, 1);
+    ok(/your card stays/.test(await text(p, '#toast')) && await p.locator('.bk-said').count() === 3 && await text(p, '.bk-hn') === '3', 'his own card stays', await text(p, '#toast'));
+    await next(p); await mark(p, 'dad', 5, 2); await mark(p, 'matthew', 4, 2); await mark(p, 'brother', 4, 1);
     await p.click(A('bk-quit'));
-    ok(/for everyone\? Holes marked, of 9: M2 2 and M3 2\./.test(p.says[p.says.length - 1]), 'ending it early says how much of each card is marked', p.says[p.says.length - 1]);
+    ok(/for everyone\? Holes marked, of 9: Dad 4, M2 2 and M3 2\./.test(p.says[p.says.length - 1]), 'ending it early says how much of each card is marked', p.says[p.says.length - 1]);
     ok(await until(() => rounds(h, 'brother').length === 1 && (rounds(h, 'matthew')[0] || { cards: [] }).cards.filter((c) => c.putts != null).length === 2), 'and both are saved', h.puts);
     ok(rounds(h, 'dad').length === 1 && rounds(h, 'matthew').length === 1 && rounds(h, 'dad')[0].group === rounds(h, 'brother')[0].group && rounds(h, 'brother')[0].tee === 'gold', 'one round each, together, no card twice', ['dad', 'matthew', 'brother'].map((id) => rounds(h, id).length));
     await p.close();

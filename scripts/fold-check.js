@@ -123,12 +123,12 @@ Object.assign(CHECKS, {
     await p.done();
   },
 
-  // Open parts stay open on this visit, whoever's page it is; a new visit starts short.
+  // Open parts stay open on this visit; a new visit starts short.
   async 'what stays open'(b) {
     const p = await page(b, '?player=dad#numbers');
     await p.click(row('shape'));
-    await p.click('header button:has-text("M3")');
-    ok(await until(async () => /M3/.test(await p.title()) && (await opened(p)).join() === 'shape'), 'M3’s shot shape is open too, after Dad’s', [await p.title(), await opened(p)]);
+    await p.click('nav.tabs [data-tab="rounds"]'); await p.click('nav.tabs [data-tab="stats"]');
+    ok(await until(async () => (await opened(p)).join() === 'shape'), 'shot shape is still open after another tab', await opened(p));
     await p.reload(); await p.waitForSelector('#fold-shape');
     ok((await opened(p)).join() === 'shape' && await p.locator('#shapeChart svg').count() === 1, 'and after a reload', await opened(p));
     const q = await page(b, '?player=dad#numbers', { ctx: p.ctx });

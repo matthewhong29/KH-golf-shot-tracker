@@ -156,22 +156,19 @@ const CHECKS = {
     await p.close();
   },
   async 'someone else’s photos'(b) {
-    const h = hub(), p = await phone(b, h);
+    const h = hub(), p = await phone(b, h, { player: 'brother' });
     await pick(p, PHOTOS);
     await answer(p);
-    await p.click('[data-action="pic-who"][data-id="brother"]');
-    await p.waitForSelector('.pic-row');
-    ok(/player=brother/.test(p.url()) && await p.locator('.pic-ask.done').count() === 2, 'M3’s photos opened on Dad’s page: the photos and answers move over to him');
+    ok(await p.locator('[data-action="pic-who"]').count() === 0, 'whoever’s signed in, the photos are his: it doesn’t ask');
     await p.fill('#picDate', DAY); await p.dispatchEvent('#picDate', 'change');
     await p.click('[data-action="pic-save"]');
-    ok(await until(() => h.puts.length === 1) && h.puts[0].file === FILES.brother && !h.session('dad') && !!h.session('brother'), 'and they’re saved as his', h.puts);
-    // the same photos for Dad: it notices whose they were
-    await p.click('[data-action="close-session"]');
-    await p.click('[data-action="player"][data-id="dad"], .players [data-id="dad"]');
-    await p.waitForSelector('.session-card');
-    await pick(p, PHOTOS);
-    ok(/M3’s Dec 20 session already has 1[45] of these 15 shots/.test(await text(p, '#view-sessions')), 'the same photos added for Dad: it says M3 has them');
+    ok(await until(() => h.puts.length === 1) && h.puts[0].file === FILES.brother && !h.session('dad') && !!h.session('brother'), 'and they’re saved as M3’s', h.puts);
     await p.close();
+    // the same photos on Dad's page: it notices whose they were
+    const q = await phone(b, h);
+    await pick(q, PHOTOS);
+    ok(await until(async () => /M3’s Dec 20 session already has 1[45] of these 15 shots/.test(await text(q, '#view-sessions'))), 'the same photos added on Dad’s page: it says M3 has them', (await text(q, '#view-sessions')).slice(0, 400));
+    await q.close();
   },
   // A range plan that fits the made-up photos, hit a step at a time by a pretend clock; then the photos.
   async 'a range plan, then its photos'(b) {

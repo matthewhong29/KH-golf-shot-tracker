@@ -106,12 +106,13 @@
   })();
 
   // ----- Whose pages these are -----
-  // With accounts on (js/account.js, CONFIG), everyone signs in with an email and a password, and someone
-  // new has a page of his own, kept in his account. The family's data are files in the repo, as they were
-  // before accounts, and their pages open on the family's phones signed in or not. So the site opens one of
-  // three ways, worked out as it loads (signing in or out loads it again):
-  //   'family'  the family's pages, as they've always been (always, while accounts are off)
-  //   'mine'    the page of whoever's signed in, and nobody else's
+  // With accounts on (js/account.js, CONFIG), everyone signs in with an email and a password, and has his own
+  // page and nobody else's. Someone new's is kept in his account. The family's data are files in the repo, as
+  // they were before accounts, so one of the family says which page is his when he makes his account. The site
+  // opens one of three ways, worked out as it loads (signing in or out loads it again):
+  //   'family'  the page of one of the family, whoever's signed in (while accounts are off, all their pages,
+  //             with a switch between them at the top)
+  //   'mine'    the page of somebody new
   //   'door'    the sign-in page and nothing else
   const acct = (() => {
     const set = ACC && (window.GOLF_ACCOUNTS || ACC.CONFIG);
@@ -120,9 +121,9 @@
   function dropKeys(which) { try { Object.keys(localStorage).filter(which).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* storage blocked */ } }
   function familyId(id) { return DEFAULT_PLAYERS.some((p) => p.id === id); }
   const signedIn = acct ? acct.me() : null;
-  // A phone the family uses: it has the GitHub key, or had their pages on it before there were accounts.
-  // (A link to one of their pages doesn't make it one: anybody can be sent a link. Nor does having them
-  // because one of them's signed in.)
+  // A phone the family uses, so whoever's making an account on it is asked which page is his: it has the
+  // GitHub key, or had their pages on it before there were accounts. (Having one because somebody's signed in
+  // to it doesn't make it one, and what it has goes when he signs out: acOut.)
   function familyPhone() {
     try {
       if (localStorage.getItem(FAMILY) || localStorage.getItem(GH_TOKEN)) return true;
@@ -131,15 +132,16 @@
       return true;
     } catch (e) { return false; }
   }
-  const mode = !acct || setupKey !== null || (signedIn ? familyId(signedIn.family) : familyPhone()) ? 'family' : signedIn ? 'mine' : 'door';
+  const mode = !acct || (signedIn && familyId(signedIn.family)) ? 'family' : signedIn ? 'mine' : 'door';
 
   let players = mode === 'mine' ? [{ id: 'u-' + signedIn.uid, name: signedIn.name, file: 'your account', account: true }]
     : mode === 'door' ? [{ id: 'nobody', name: '', file: '', account: true }] : validPlayers(loadJSON(LS + '.players')) || DEFAULT_PLAYERS;
   let github = validGithub(loadJSON(LS + '.github')) || DEFAULT_GITHUB;
   // The player the link asked for, kept until data/players.json has loaded: a player added since
   // this phone last saw the list isn't in it yet, and the address is rewritten below.
+  // (With accounts on it's whoever's signed in, whatever the link says.)
   let askedFor = urlPlayer();
-  let playerId = C.resolvePlayer(players, urlPlayer(), lastPlayer() || (signedIn && signedIn.family));
+  let playerId = acct && mode === 'family' ? signedIn.family : C.resolvePlayer(players, askedFor, lastPlayer());
   let bundle = null;            // this player's data file
   let bundleSha = null;         // its sha on GitHub, when it came from there (to see if it's changed)
   let bundleStatus = 'loading'; // loading | fresh | offline (an older copy) | missing (no copy)
@@ -194,7 +196,7 @@
     return !!n && Array.isArray(n.steps) && Date.now() - (Number(n.tapped) || 0) < TRIP_KEEP_MS;
   }
   const ui = freshUI();
-  if (setupKey !== null) Object.assign(ui, { tab: 'sessions', sessionsView: 'data' });
+  if (setupKey !== null && mode !== 'door') Object.assign(ui, { tab: 'sessions', sessionsView: 'data' });
 
   function freshUI() {
     const going = tripGoing();
@@ -285,13 +287,13 @@
     plTidy();
     gmApplyReset();
   }
-  // The address says whose page and which tab: ?player=dad#rounds. It's rewritten in place (the
+  // The address says which tab (#rounds), and with accounts off whose page (?player=dad). It's rewritten in place (the
   // history entry keeps its state, which says when a session's details are open, unless the
   // player changed), except on the way out of Home: that's an entry of its own, so Back (or a swipe
   // from the edge) comes back to Home rather than leaving the site. Tapping Home from there goes back
   // to it too (backHome, until popstate), so they don't pile up.
   let backHome = false;
-  function pageQ() { return mode === 'family' ? '?player=' + encodeURIComponent(playerId) : ''; }   // (one person's own page has no need to say whose)
+  function pageQ() { return acct ? '' : '?player=' + encodeURIComponent(playerId); }   // (one person's own page has no need to say whose)
   function setURL() {
     if (mode === 'door') return;   // (where he was going is still there once he's in)
     try {
@@ -1347,8 +1349,8 @@
     sessions: ['Sessions', 'Every range session, and the numbers behind it.'],
     account: ['Account', 'Your sign-in, your emails, and what’s kept for you.']
   };
-  // Whose goals: "Dad's" where the pages are a family's; "Your" on a page of one's own.
-  function goalsOf() { return players.length > 1 ? `${playerName()}’s goals` : 'Your goals'; }
+  // Whose goals: "Your" on a page of one's own; "Dad's" where all the family's pages are open.
+  function goalsOf() { return acct ? 'Your goals' : `${playerName()}’s goals`; }
   function pageHead() {
     const h = PAGE_HEADS[ui.tab], k = $('#phKicker'), t = $('#phTitle'), sub = $('#phSub');
     if (!h || !k || !t || !sub) return;
@@ -1371,8 +1373,8 @@
   }
   function renderHeader() {
     const box = $('#players');
-    box.innerHTML = players.map((p) => `<button type="button" data-action="player" data-id="${esc(p.id)}" aria-pressed="${p.id === playerId}">${esc(p.id === playerId ? playerName() : p.name)}</button>`).join('');
-    box.hidden = players.length < 2;
+    box.hidden = !!acct || players.length < 2;
+    if (!box.hidden) box.innerHTML = players.map((p) => `<button type="button" data-action="player" data-id="${esc(p.id)}" aria-pressed="${p.id === playerId}">${esc(p.id === playerId ? playerName() : p.name)}</button>`).join('');
     acBtnDraw();
     const pl = data.player || {};
     $('#who').innerHTML = [pl.level ? cap(pl.level) : '', C.isNum(pl.age) ? 'Age ' + pl.age : '', C.fmtHeight(pl.height_in)]
@@ -1735,9 +1737,43 @@
     return box.puts.length + box.dels.length > 0;
   }
   function syncOthers() {
-    if (!BK || !canSave() || ghBusy) return;
-    const p = players.find((x) => x.id !== playerId && !rkHeld(x.id) && bkWaiting(x.id));
-    if (p) syncRounds(false, p.id);
+    if (!canSave() || ghBusy) return;
+    const p = BK && players.find((x) => x.id !== playerId && !rkHeld(x.id) && bkWaiting(x.id));
+    if (p) syncRounds(false, p.id); else syncLeft();
+  }
+  // Goals, sessions, plans, tests, clubs and courses of the others' that this phone never got up, from when it
+  // showed all the family's pages: nobody opens those here now, so up they go into their files.
+  let leftAt = 0;
+  async function syncLeft() {
+    if (!acct || isAcct() || !ghReady() || ghBusy || Date.now() - leftAt < 60000) return;
+    leftAt = Date.now();
+    const p = players.find((x) => {
+      if (x.id === playerId || !loadJSON(LS + '.' + x.id + '.local')) return false;
+      const l = loadLocal(LS + '.' + x.id + '.local'), g = l.goals;
+      return g.added.length + Object.keys(g.edits).length + g.removed.length + l.plans.length + l.tests.length + l.testsGone.length + Object.keys(l.sets).length + Object.keys(l.outbox).length > 0;
+    });
+    if (!p) return;
+    // (a session the file can't take stays here)
+    const k = LS + '.' + p.id + '.local', l = loadLocal(k), sent = Object.keys(l.outbox).map((id) => {
+      const s = l.sessions.find((x) => x.id === id);
+      return s ? !C.fileTrouble(s) && { id, date: s.date, session: stripUI(s) } : l.edits[id] && { id, edit: l.edits[id] };
+    }).filter(Boolean);
+    ghBusy = true;
+    try {
+      const { saved } = await saveFile(p, (file) => {
+        let next = C.applyGoals(file, l.goals);
+        if (sent.length) next = C.putSessions(next || file, sent) || next;
+        if (PLAN && l.plans.length) next = PLAN.put(next || file, l.plans) || next;
+        if (SG && (l.tests.length || l.testsGone.length)) next = SG.put(next || file, l.tests, l.testsGone) || next;
+        if (Object.keys(l.sets).length) next = C.putParts(next || file, l.sets, []) || next;
+        return next;
+      }, () => `Update ${p.name}’s page from the tracker`);
+      sent.forEach((q) => { l.sessions = l.sessions.filter((x) => x.id !== q.id); delete l.edits[q.id]; });
+      saveJSON(k, Object.assign(l, { goals: emptyGoals(), outbox: {}, plans: [], tests: [], testsGone: [], sets: {} }));
+      saveJSON(LS + '.' + p.id + '.bundle', saved);
+      leftAt = 0;
+    } catch (e) { /* it goes next time */ } finally { ghBusy = false; }
+    if (!leftAt) syncOthers();
   }
   // Cards saved together say so once: when they're all up, or as soon as one can't go.
   let rkTell = null; // { ids, ok: what to say }
@@ -9819,7 +9855,7 @@
   function lvOverLine(m) {
     if (!m) { const l = lvLogLine(true); return l ? `<div class="gm-lv-over">${l}</div>` : ''; }
     const list = m.players.map((p) => ({ p, n: lvShots(p.id).filter((x) => !x.out).length })).filter((q) => q.n);
-    return list.length ? `<p class="hint">Shots read off the screen, ready to add from each player’s Home (After the range): ${esc(andList(list.map((q) => `${q.p.name} ${q.n}`)))}.</p>` : '';
+    return list.length ? `<div class="gm-lv-over"><p class="gm-lv-log"><span>Shots read off the screen, not in anyone’s sessions yet: ${esc(andList(list.map((q) => `${q.p.name} ${q.n}`)))}.</span> <button type="button" class="btn small ghost" data-action="lv-save-go">Add them</button></p></div>` : '';
   }
 
   // ----- The big screen: hands free -----
@@ -11358,6 +11394,7 @@
     Object.assign(pic, { open: null, fix: null, other: null, club: null });
     Object.assign(ui, { tab: 'sessions', sessionsView: 'photos', sessionId: null, newSession: false });
     if (!pic.busy) picRead();
+    players.forEach((p) => tgFetch(p.id, null, 60000)); // the others' newest shots, by the time they're read: are these somebody else's? (picTwins)
     render();
     window.scrollTo(0, 0);
   }
@@ -11708,9 +11745,9 @@
         ${warn}${notes.info.length ? listHtml(notes.info) : ''}
         <details class="more pic-more"${notes.warn.length ? ' open' : ''}><summary>The photos</summary>${thumbs}<div class="row-actions">${more}</div></details>
       </div>
-      <div class="card"><h3>Whose and when</h3>
-        <div class="chips" role="group" aria-label="Whose shots" style="margin:12px 0 16px">${players.map((p) => `<button type="button" class="chip" data-action="pic-who" data-id="${esc(p.id)}" aria-pressed="${p.id === playerId}">${esc(p.name)}</button>`).join('')}</div>
-        <div class="field"><label for="picDate">Day at the range</label><input id="picDate" type="date" max="${todayISO()}" value="${esc(pic.date)}" data-change="pic-date"></div>
+      <div class="card"><h3>${acct ? 'When' : 'Whose and when'}</h3>
+        ${acct ? '' : `<div class="chips" role="group" aria-label="Whose shots" style="margin:12px 0 16px">${players.map((p) => `<button type="button" class="chip" data-action="pic-who" data-id="${esc(p.id)}" aria-pressed="${p.id === playerId}">${esc(p.name)}</button>`).join('')}</div>`}
+        <div class="field"${acct ? ' style="margin-top:12px"' : ''}><label for="picDate">Day at the range</label><input id="picDate" type="date" max="${todayISO()}" value="${esc(pic.date)}" data-change="pic-date"></div>
         <p class="hint" style="margin:-6px 0 14px">${pic.byHand || (pic.date && pic.date === pic.hint && !picDay()) ? 'The screen shows times but no date, so make sure it’s right.' : pic.date ? 'From the photos.' : 'The screen shows no date and these photos don’t say either, so pick the day.'}</p>
         ${where}${twins.length ? `<ul class="plain pic-warn">${twins.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
         ${v.target ? '' : `<div class="grid2"><div class="field"><label for="picBay">Location or bay</label><input id="picBay" type="text" placeholder="optional" value="${esc(pic.bay)}" data-change="pic-bay"></div>
@@ -11792,51 +11829,80 @@
   }
 
   // ----- Shots read off the launch monitor's screen in the game (lvShots), ready to go in his sessions -----
-  // A day at a time, to look over (the club, a part swing, one to leave out) and add as that day's session.
-  function lvSaveHtml() {
-    const all = lvShots();
+  // A day at a time, to look over (the club, a part swing, one to leave out) and add as that day's session. His
+  // own, then anybody else's from a game together on this phone, which go in their own data files.
+  function lvSaveHtml() { return players.filter((p) => p.id === playerId).concat(players.filter((p) => p.id !== playerId)).map((p) => lvCardHtml(p.id)).join(''); }
+  function lvCardId(id) { return 'lvSave' + (id === playerId ? '' : '-' + id); }
+  let lvSending = null;   // whose are on their way to his file
+  function lvCardHtml(id) {
+    const all = lvShots(id), mine = id === playerId, nm = esc(tgName(id));
     if (!all.length) return '';
     const days = Array.from(new Set(all.map((x) => x.date))).sort().reverse(), dev = lvSettings().device || LV_DEVICES[0], other = LV_DEVICES.indexOf(dev) < 0;
-    return `<div class="card lv-save" id="lvSave">
-      <div class="card-head"><span class="head-ico">${icon('target')}</span><h3 class="card-title">Shots read off the screen</h3></div>
-      <p class="note">From the rounds you hit with real balls. Add them, and they count in your stats like any range session.</p>
-      <div class="field"><label for="lvDev">Launch monitor</label><select id="lvDev" data-change="lv-dev">${LV_DEVICES.concat(other ? [dev] : []).map((d) => `<option${d === dev ? ' selected' : ''}>${esc(d)}</option>`).join('')}<option value="other">Another one…</option></select></div>
+    return `<div class="card lv-save" id="${lvCardId(id)}">
+      <div class="card-head"><span class="head-ico">${icon('target')}</span><h3 class="card-title">${mine ? 'Shots read off the screen' : `${nm}’s shots, read off the screen`}</h3></div>
+      <p class="note">${mine ? 'From the rounds you hit with real balls. Add them, and they count in your stats like any range session.' : `From a game together on this phone. ${canSave(id) ? `Add them, and they count in ${nm}’s stats, on ${nm}’s own page.` : `To put them on ${nm}’s page, this phone needs the GitHub key (Data &amp; backup).`}`}</p>
+      <div class="field"><label for="lvDev-${esc(id)}">Launch monitor</label><select id="lvDev-${esc(id)}" data-change="lv-dev">${LV_DEVICES.concat(other ? [dev] : []).map((d) => `<option${d === dev ? ' selected' : ''}>${esc(d)}</option>`).join('')}<option value="other">Another one…</option></select></div>
       ${/toptracer/i.test(dev) ? '<p class="hint">If you’ll add a photo of the bay’s All shots list for that day, throw these away instead, so nothing counts twice.</p>' : ''}
-      ${days.map((d) => lvDayHtml(d, all.filter((x) => x.date === d))).join('')}</div>`;
+      ${days.map((d) => lvDayHtml(d, all.filter((x) => x.date === d), id)).join('')}</div>`;
   }
-  function lvDayHtml(day, list) {
-    const on = list.filter((x) => !x.out), open = ui.lvDay === day, clubs = C.sortClubs(Array.from(new Set(on.map((x) => x.r.club))));
+  function lvDayHtml(day, list, who) {
+    const mine = who === playerId, D = mine ? data : tgData(who) || BK_NONE, w = ` data-who="${esc(who)}"`, busy = lvSending === who;
+    const on = list.filter((x) => !x.out), open = ui.lvDay === who + day, clubs = C.sortClubs(Array.from(new Set(on.map((x) => x.r.club))));
     const row = (x) => {
       const r = x.r, side = C.isNum(r.offline_ft) ? (Math.round(Math.abs(r.offline_ft) / 3) ? `${Math.round(Math.abs(r.offline_ft) / 3 * 10) / 10} yds ${r.offline_ft < 0 ? 'left' : 'right'}` : 'straight') : '';
       const nums = [`${C.fmtRaw(r.carry_yds)} carry`, C.isNum(r.total_yds) ? `${C.fmtRaw(r.total_yds)} total` : '', side, C.isNum(r.ball_speed_mph) ? `${C.fmtRaw(r.ball_speed_mph)} mph` : ''].filter(Boolean).join(' · ');
-      const names = C.sortClubs(Array.from(new Set(Object.keys(data.clubs || {}).concat(r.club, Object.keys((data.equipment && data.equipment.bag) || {}))))).filter((c) => GM_CLUB_RE.test(c));
-      return `<li class="${x.out ? 'out' : ''}"><span class="lv-when">${esc(r.time || '')}</span><select data-change="lv-club" data-id="${esc(x.id)}" aria-label="Club for the ${esc(r.time || '')} shot">${names.map((c) => `<option value="${esc(c)}"${c === r.club ? ' selected' : ''}>${esc(C.clubName(c, data.clubs))}</option>`).join('')}</select>
+      const names = C.sortClubs(Array.from(new Set(Object.keys(D.clubs || {}).concat(r.club, Object.keys((D.equipment && D.equipment.bag) || {}))))).filter((c) => GM_CLUB_RE.test(c));
+      return `<li class="${x.out ? 'out' : ''}"><span class="lv-when">${esc(r.time || '')}</span><select data-change="lv-club" data-id="${esc(x.id)}"${w} aria-label="Club for the ${esc(r.time || '')} shot">${names.map((c) => `<option value="${esc(c)}"${c === r.club ? ' selected' : ''}>${esc(C.clubName(c, D.clubs))}</option>`).join('')}</select>
         <span class="lv-nums">${esc(nums)}${x.back ? ' <span class="badge">Taken back in the game</span>' : x.played ? '' : ' <span class="badge">Not played in the game</span>'}</span>
-        <span class="lv-tog"><button type="button" class="chip" data-action="lv-part" data-id="${esc(x.id)}" aria-pressed="${!!x.part}">Part swing</button><button type="button" class="chip" data-action="lv-out" data-id="${esc(x.id)}" aria-pressed="${!!x.out}">Leave out</button></span></li>`;
+        <span class="lv-tog"><button type="button" class="chip" data-action="lv-part" data-id="${esc(x.id)}"${w} aria-pressed="${!!x.part}">Part swing</button><button type="button" class="chip" data-action="lv-out" data-id="${esc(x.id)}"${w} aria-pressed="${!!x.out}">Leave out</button></span></li>`;
     };
     return `<section class="lv-day"><p class="lv-day-t"><strong>${esc(C.fmtDate(day))}</strong> · ${plural(on.length, 'shot')}${clubs.length ? ` · ${esc(clubs.join(', '))}` : ''}${list.length > on.length ? ` · ${list.length - on.length} left out` : ''}</p>
-      ${open ? `<p class="hint">Check the clubs: it goes by the club picked in the game. A part swing is kept out of your full-swing numbers. Leave one out only if it was read wrong, or wasn’t yours.</p><ul class="plain lv-list">${list.map(row).join('')}</ul>` : ''}
-      <div class="row-actions"><button type="button" class="btn small ghost" data-action="lv-day" data-d="${day}" aria-expanded="${open}">${open ? 'Hide the shots' : 'Look them over'}</button>
-        <button type="button" class="btn small" data-action="lv-save" data-d="${day}"${on.length ? '' : ' disabled'}>${on.length ? `Add ${on.length === 1 ? 'it' : `all ${on.length}`} to your sessions` : 'Nothing to add'}</button>
-        <button type="button" class="btn small ghost danger" data-action="lv-toss" data-d="${day}">Throw away</button></div></section>`;
+      ${open ? `<p class="hint">Check the clubs: it goes by the club picked in the game. A part swing is kept out of ${mine ? 'your' : 'the'} full-swing numbers. Leave one out only if it was read wrong, or wasn’t ${mine ? 'yours' : `${esc(tgName(who))}’s`}.</p><ul class="plain lv-list">${list.map(row).join('')}</ul>` : ''}
+      <div class="row-actions"><button type="button" class="btn small ghost" data-action="lv-day" data-d="${day}"${w} aria-expanded="${open}">${open ? 'Hide the shots' : 'Look them over'}</button>
+        <button type="button" class="btn small" data-action="lv-save" data-d="${day}"${w}${on.length && !busy && (mine || canSave(who)) ? '' : ' disabled'}>${busy ? 'Adding…' : on.length ? `Add ${on.length === 1 ? 'it' : `all ${on.length}`} to ${mine ? 'your' : `${esc(tgName(who))}’s`} sessions` : 'Nothing to add'}</button>
+        <button type="button" class="btn small ghost danger" data-action="lv-toss" data-d="${day}"${w}>Throw away</button></div></section>`;
   }
   // The numbers a launch monitor didn't show on any of these, as the data file lists them.
   function lvMissing(list) { return ['total_yds', 'ball_speed_mph', 'club_speed_mph', 'smash_factor', 'launch_deg', 'apex_ft', 'landing_deg', 'hang_time_s', 'curve_ft', 'offline_ft', 'spin_rpm'].filter((k) => !list.some((x) => C.isNum(x.r[k]))); }
+  // The day's session on the same launch monitor, among these, and a new one for it (taken: whether an id's in use).
+  function lvSame(sessions, day, dev) { return sessions.find((s) => s.date === day && C.shortDevice(s.device) === C.shortDevice(dev) && s.shot_level_data !== false); }
+  function lvSession(day, dev, list, src, taken) {
+    const base = `${day}-${slug(C.shortDevice(dev))}`;
+    let k = 2, id = base;
+    while (taken(id)) id = `${base}-${k++}`;
+    const s = { id, date: day, date_note: 'Read off the launch monitor’s screen as they were hit; times are this device’s local times.', device: dev, shot_level_data: true, metrics_not_available: lvMissing(list),
+      notes: ['The tracker read these off the screen by itself during rounds in the game, with the club picked there.'], coaching_notes: [], shots: [] };
+    src.forEach((x) => s.shots.push(finalizeShot(s, x)));
+    return s;
+  }
+  function lvSrc(list) { return list.map((x) => Object.assign({}, x.r, x.part ? { partial: true } : {})); }
+  // Somebody else's, into his own data file.
+  function lvSaveFor(who, day) {
+    const p = players.find((x) => x.id === who), his = lvShots(who).filter((x) => x.date === day && !x.out), dev = lvSettings().device || LV_DEVICES[0], src = lvSrc(his);
+    if (!p || !his.length || lvSending) return;
+    if (ghBusy) { toast('Still saving something else. Try again in a moment.'); return; }
+    ghBusy = true;
+    lvSending = who;
+    lvSaveDraw(who);
+    saveFile(p, (file) => {
+      const list = Array.isArray(file.sessions) ? file.sessions : [], same = lvSame(list, day, dev);
+      if (!same) { const s = lvSession(day, dev, his, src, (id) => list.some((x) => x.id === id)); return C.putSessions(file, [{ id: s.id, date: day, session: s }]); }
+      const cur = { id: same.id, shots: C.sessionShots(same).slice() }, added = src.map((x) => { const q = finalizeShot(cur, x); cur.shots.push(q); return q; });
+      return C.putSessions(file, [{ id: same.id, date: day, edit: { added } }]);
+    }, () => `Add ${plural(his.length, 'shot')} for ${p.name} from ${day} (${C.sortClubs(Array.from(new Set(his.map((x) => x.r.club)))).join(', ')}) from the tracker`).then(({ saved }) => {
+      saveJSON(LS + '.' + who + '.bundle', saved);
+      lvShotsKeep(who, lvShots(who).filter((x) => x.date !== day));
+      toast(`${plural(his.length, 'shot')} added to ${p.name}’s sessions`);
+    }, (e) => toast('Still on this phone. ' + saveErrorText(e, p), 5000)).then(() => { ghBusy = false; lvSending = null; lvSaveDraw(who); });
+  }
   function lvSave(day) {
     const all = lvShots(), mine = all.filter((x) => x.date === day && !x.out), dev = lvSettings().device || LV_DEVICES[0];
     if (!mine.length) return;
-    const src = mine.map((x) => Object.assign({}, x.r, x.part ? { partial: true } : {}));
-    // the day's session on the same launch monitor, or a new one
-    const same = data.sessions.find((s) => s.date === day && C.shortDevice(s.device) === C.shortDevice(dev) && s.shot_level_data !== false);
+    const src = lvSrc(mine), same = lvSame(data.sessions, day, dev);
     let id;
     if (same) { id = same.id; addShots(id, src); } else {
-      const base = `${day}-${slug(C.shortDevice(dev))}`;
-      let k = 2;
-      id = base;
-      while (getSession(id) || local.hidden.indexOf(id) >= 0 || fileSession(id)) id = `${base}-${k++}`;
-      const s = { id, date: day, date_note: 'Read off the launch monitor’s screen as they were hit; times are this device’s local times.', device: dev, shot_level_data: true, metrics_not_available: lvMissing(mine),
-        notes: ['The tracker read these off the screen by itself during rounds in the game, with the club picked there.'], coaching_notes: [], shots: [] };
-      src.forEach((x) => s.shots.push(finalizeShot(s, x)));
+      const s = lvSession(day, dev, mine, src, (x) => getSession(x) || local.hidden.indexOf(x) >= 0 || fileSession(x));
+      id = s.id;
       local.sessions.push(s);
     }
     lvShotsKeep(playerId, all.filter((x) => x.date !== day));
@@ -11853,7 +11919,7 @@
     syncSessions(true);
   }
   // The Sessions tab's card again, keeping the page where it is.
-  function lvSaveDraw() { const el = $('#lvSave'); if (!el) return; const spot = focusSpot(document.activeElement), tmp = document.createElement('div'); tmp.innerHTML = lvSaveHtml(); if (tmp.firstElementChild) el.replaceWith(tmp.firstElementChild); else el.remove(); keepFocus(spot); }
+  function lvSaveDraw(who) { const id = who || playerId, el = $('#' + lvCardId(id)); if (!el) return; const spot = focusSpot(document.activeElement), tmp = document.createElement('div'); tmp.innerHTML = lvCardHtml(id); if (tmp.firstElementChild) el.replaceWith(tmp.firstElementChild); else el.remove(); keepFocus(spot); }
 
   // ----- Data & backup (inside Sessions) -----
   function localCounts() {
@@ -11933,7 +11999,7 @@
         <ol class="gh-steps">
           <li>On the other phone, open the camera and point it at this code.</li>
           <li>Tap the link it shows. The tracker opens there with the key filled in.</li>
-          <li>Tap <strong>Save key on this phone</strong>.</li>
+          <li>Tap <strong>Save key on this phone</strong>.${acct ? ' Then whoever’s phone it is signs in.' : ''}</li>
         </ol>
         <p class="gh-setup warn">Anyone who scans or photographs this code can save to the repo, so show it only to your family’s phones. It hides by itself after 3 minutes.</p>
         <div class="row-actions"><button class="btn small" data-action="gh-share-hide">Hide the code</button>
@@ -11943,7 +12009,8 @@
   }
   function renderData(el) {
     if (setupKey && setupKey === ghToken()) { setupKey = null; toast('This phone already has this key.'); }
-    if (isAcct()) { renderMyData(el); return; }
+    if (isAcct() && !setupKey) { renderMyData(el); return; }
+    if (isAcct()) { el.innerHTML = `<h2>Set up this phone</h2><div class="card" id="ghCard">${ghCardHtml()}</div>`; ghCardFill(); return; }
     const c = localCounts();
     const file = playerInfo().file;
     const status = fileStatusWords();
@@ -12110,16 +12177,22 @@
   // ---------------------------------------------------------------------------
   // Accounts: the sign-in page, and the page of whoever's signed in (js/account.js)
   // ---------------------------------------------------------------------------
-  // On a phone nobody's signed in on, the sign-in page is all there is ('door'). On one of the family's it's
-  // the Account page, a tap from the top of every page, and it comes up once by itself, with a way past it.
-  const HAD = LS + '.hadAccount', ASKED = LS + '.askedAccount';   // someone's signed in on this phone before; the family's been asked
+  // On a phone nobody's signed in on, the sign-in page is all there is ('door'), the family's phones too.
+  const HAD = LS + '.hadAccount';   // someone's signed in on this phone before
   function flag(k) { try { return !!localStorage.getItem(k); } catch (e) { return false; } }
   function setFlag(k) { try { localStorage.setItem(k, '1'); } catch (e) { /* storage blocked */ } }
   // view: new (making one), in, forgot, or sent (the link's on its way). whose: which of the family he says he is.
   const door = { view: flag(HAD) ? 'in' : 'new', email: '', name: '', whose: null, weekly: false, say: '', busy: false };
+  // Whether to ask whose page is his: on the family's phones, and from a link to one of their pages.
+  function doorAsks() { return familyPhone() || familyId(urlPlayer()); }
   const DOOR_GO = { new: ['Make my account', 'Making your account…'], in: ['Sign in', 'Signing in…'], again: ['Sign in', 'Signing in…'], forgot: ['Send me a link', 'Sending it…'] };
   function doorPass(fresh) {
     return `<div class="field"><label for="acPass">Password</label><div class="ac-pass"><input id="acPass" name="password" type="password" autocomplete="${fresh ? 'new-password' : 'current-password'}" autocapitalize="off" spellcheck="false"${fresh ? ' aria-describedby="acPassH"' : ''}><button type="button" data-action="ac-show" aria-controls="acPass" aria-pressed="false" aria-label="Show the password">Show</button></div>${fresh ? `<p class="hint" id="acPassH">At least ${ACC.SHORTEST} characters.</p>` : ''}</div>`;
+  }
+  // Who can see what. One of the family's shots stay in the data files; everybody else's go in their accounts.
+  function doorKept(asks) {
+    return `${familyId(door.whose) ? 'Your shots and rounds stay in the tracker’s own files, where they’ve always been. Your account is only your name and email, and the person who runs this site can see them. '
+      : asks && !door.whose ? '' : 'Your shots and rounds are kept in your account. You can see them, and so can the person who runs this site. Nobody else can. '}You need to be 13 or older.`;
   }
   function doorCard() {
     const me = (signedIn && acct.me()) || {}, v = me.out ? 'again' : door.view, fresh = v === 'new';   // (out: since the page opened, perhaps)
@@ -12142,14 +12215,15 @@
         ${form(`<input type="hidden" name="email" value="${esc(me.email)}"><p class="ac-as">${esc(me.email)}</p>${doorPass(false)}`)}
         <button type="button" class="link-btn ac-alt" data-action="ac-forgot">Forgot your password?</button></div>`;
     }
-    const pick = mode === 'family' && fresh ? `<div class="field"><span class="label" id="acWhoL">Whose page is yours?</span>
-        <div class="chips" role="group" aria-labelledby="acWhoL">${DEFAULT_PLAYERS.map((p) => [p.id, tgName(p.id)]).concat([['none', 'I’m new here']]).map(([id, n]) => `<button type="button" class="chip" data-action="ac-whose" data-v="${esc(id)}" aria-pressed="${door.whose === id}">${esc(n)}</button>`).join('')}</div></div>` : '';
+    const asks = fresh && doorAsks(), pick = asks ? `<div class="field"><span class="label" id="acWhoL">Whose page is yours?</span>
+        <div class="chips" role="group" aria-labelledby="acWhoL">${DEFAULT_PLAYERS.map((p) => [p.id, p.name]).concat([['none', 'I’m new here']]).map(([id, n]) => `<button type="button" class="chip" data-action="ac-whose" data-v="${esc(id)}" aria-pressed="${door.whose === id}">${esc(n)}</button>`).join('')}</div></div>` : '';
     return `<div class="card door-card">
       <div class="seg door-seg" role="group" aria-label="New here, or signing in"><button type="button" data-action="ac-view" data-v="new" aria-pressed="${fresh}">I’m new</button><button type="button" data-action="ac-view" data-v="in" aria-pressed="${!fresh}">Sign in</button></div>
       <h2 class="door-h">${fresh ? 'Make your account' : 'Welcome back'}</h2>
+      ${asks ? '<p class="note">Everyone has a page of their own now. Make your account once, and the site opens on yours from then on. All your shots and rounds are still there.</p>' : ''}
       ${form(fresh ? `<div class="field"><label for="acName">Your name</label><input id="acName" name="name" type="text" autocomplete="name" maxlength="${ACC.LONGEST_NAME}" value="${esc(door.name)}"></div>${email}${doorPass(true)}${pick}
         <label class="gm-check ac-mail"><input type="checkbox" name="weekly"${door.weekly ? ' checked' : ''}><span>Email me about my golf<small>Like how my week went. You can stop it any time.</small></span></label>` : email + doorPass(false))}
-      ${fresh ? '<p class="hint">Your shots and rounds are kept in your account. You can see them, and so can the person who runs this site. Nobody else can. You need to be 13 or older.</p>'
+      ${fresh ? `<p class="hint" id="acKept">${doorKept(asks)}</p>`
         : '<button type="button" class="link-btn ac-alt" data-action="ac-view" data-v="forgot">Forgot your password?</button>'}
     </div>`;
   }
@@ -12164,8 +12238,11 @@
   }
   function renderDoor() {
     const el = $('#view-door');
+    // (a phone being set up from another one's code: the key first, then he signs in)
+    if (setupKey === '') { setupKey = null; door.say = 'That setup code was cut short, so there’s no key in it. Make a new one on the other phone and scan it again.'; }
     el.hidden = false;
-    el.innerHTML = `<div class="door-in">${doorCard()}${doorAbout()}</div>`;
+    el.innerHTML = `<div class="door-in">${setupKey ? `<div class="card door-card"><h2 class="door-h">Set up this phone</h2><div id="ghCard">${ghCardHtml()}</div></div>` : doorCard()}${doorAbout()}</div>`;
+    ghCardFill();
     document.title = 'Sign in · The H Golf';
   }
   // The card alone, with what's typed in it kept.
@@ -12194,7 +12271,7 @@
   function doorGo(form) {
     if (door.busy) return;
     const password = doorRead(form), now = signedIn && acct.me(), v = now && now.out ? 'again' : door.view, b = $('#acGo'), go = DOOR_GO[v];
-    if (v === 'new' && mode === 'family' && !door.whose) {
+    if (v === 'new' && !door.whose && doorAsks()) {
       const bad = ACC.trouble({ name: door.name, email: door.email, fresh: password });
       doorSay(bad ? ACC.says({ code: bad }) : 'Say whose page is yours, or “I’m new here”.', DOOR_FIELD[bad]);
       return;
@@ -12214,9 +12291,7 @@
   function openAgain() { window.scrollTo(0, 0); window.location.reload(); }
   // He's in: the site opens again, on his own page (one of the family's, for one of the family).
   function doorIn(how) {
-    const fam = acct.me().family;
-    setFlag(HAD); setFlag(ASKED);
-    if (familyId(fam)) { try { localStorage.setItem(LS + '.lastPlayer', fam); } catch (e) { /* storage blocked */ } }
+    setFlag(HAD);
     try { sessionStorage.setItem(LS + '.justIn', how); if (ui.tab === 'account' || how === 'new') { history.replaceState(null, '', window.location.pathname + '#home'); saveTab('home'); } } catch (e) { /* private mode */ }
     openAgain();
   }
@@ -12224,7 +12299,8 @@
   function doorHello() {
     let how = null;
     try { how = sessionStorage.getItem(LS + '.justIn'); sessionStorage.removeItem(LS + '.justIn'); } catch (e) { /* private mode */ }
-    if (how && signedIn) toast(how === 'new' ? `You’re in, ${signedIn.name}. Look for an email to confirm your address.` : `Welcome back, ${signedIn.name}`, 5000);
+    if (how === 'key') toast(signedIn ? 'Key saved. Now open Account and say whose page is yours.' : 'Key saved. Now sign in, or make your account.', 6000);
+    else if (how && signedIn) toast(how === 'new' ? `You’re in, ${signedIn.name}. Look for an email to confirm your address.` : `Welcome back, ${signedIn.name}`, 5000);
   }
 
   // The way to it, at the top of every page: his initial, or Sign in.
@@ -12242,9 +12318,8 @@
   }
   function renderAccount() {
     const el = $('#view-account'), m = signedIn && acct.me();
-    if (!m || m.out) {
-      el.innerHTML = `<h2 class="ac-title">${m ? 'Account' : 'Sign in'}</h2>${m ? '' : `<p class="lead">Everyone can have a sign-in of their own now. The pages on this phone stay as they are, signed in or not.</p>`}
-        ${doorCard()}${m ? '<div class="row-actions"><button type="button" class="btn small danger" data-action="ac-out">Sign out</button></div>' : flag(ASKED) ? '' : '<div class="row-actions"><button type="button" class="btn small ghost" data-action="ac-later">Not now</button></div>'}`;
+    if (m.out) {
+      el.innerHTML = `<h2 class="ac-title">Account</h2>${doorCard()}<div class="row-actions"><button type="button" class="btn small danger" data-action="ac-out">Sign out</button></div>`;
       return;
     }
     const parts = acParts(m);
@@ -12263,8 +12338,8 @@
   // The page's parts, each a row.
   function acParts(m) {
     return [
-      familyPhone() && { id: 'ac-whose', ico: 'people', title: 'Whose page is yours', say: familyId(m.family) ? tgName(m.family) : 'A page of your own', html: () => `<p class="note">The family’s pages open for anyone in the family. Someone new gets a page of their own.</p>
-        <div class="chips" role="group" aria-label="Whose page is yours" style="margin-top:12px">${DEFAULT_PLAYERS.map((p) => [p.id, tgName(p.id)]).concat([['none', 'A page of my own']]).map(([id, n]) => `<button type="button" class="chip" data-action="ac-mine" data-v="${esc(id)}" aria-pressed="${(familyId(m.family) ? m.family : 'none') === id}">${esc(n)}</button>`).join('')}</div>` },
+      (mode === 'family' || familyPhone() || familyId(askedFor)) && { id: 'ac-whose', ico: 'people', title: 'Whose page is yours', say: familyId(m.family) ? tgName(m.family) : 'A page of your own', html: () => `<p class="note">The site opens on this page and nobody else’s. Change it only if it isn’t yours.</p>
+        <div class="chips" role="group" aria-label="Whose page is yours" style="margin-top:12px">${DEFAULT_PLAYERS.map((p) => [p.id, p.name]).concat([['none', 'A page of my own']]).map(([id, n]) => `<button type="button" class="chip" data-action="ac-mine" data-v="${esc(id)}" aria-pressed="${(familyId(m.family) ? m.family : 'none') === id}">${esc(n)}</button>`).join('')}</div>` },
       { id: 'ac-pass', ico: 'lock', title: 'Change your password', say: 'You’ll need your old one', html: () => `<form class="ac-form" data-form="pass" novalidate><input type="hidden" name="email" autocomplete="username" value="${esc(m.email)}">
         <div class="field"><label for="acOld">The one you have now</label><input id="acOld" name="old" type="password" autocomplete="current-password"></div>
         <div class="field"><label for="acNew">The new one</label><input id="acNew" name="fresh" type="password" autocomplete="new-password" aria-describedby="acNewH"><p class="hint" id="acNewH">At least ${ACC.SHORTEST} characters. Your other phones will ask you to sign in again.</p></div>
@@ -12571,8 +12646,9 @@
     return `${bkToPar(done.reduce((t, x) => t + BK.scoreOf(x) - x.par, 0))} after ${plural(done.length, 'hole')}`;
   }
   // A round the others are playing on this phone, without the page's player: the way back to it.
+  // (with accounts on there's none: this phone only opens his own page)
   function bkTheirsHtml() {
-    const live = bkPlaying().filter((x) => x.id !== playerId);
+    const live = acct ? [] : bkPlaying().filter((x) => x.id !== playerId);
     if (!live.length) return '';
     const x = live[0], team = x.r.group ? live.filter((q) => q.r.group === x.r.group) : [x];
     return `<div class="card bk-cur">
@@ -13191,6 +13267,7 @@
     if (!cur) return;
     if (x) {
       if (team.length < 2) { toast('To stop, tap “End the round here”'); return; }
+      if (acct && id === playerId) { toast('It’s your stat book, so your card stays. To stop for everyone, tap “End the round here”.'); return; }
       const n = bkPlayed(x.r), who = x.name;
       if (x.r.cards.some(bkTouched) && !window.confirm(n ? `Stop keeping ${who}’s card? The ${plural(n, 'hole')} marked ${n === 1 ? 'is' : 'are'} kept in ${who}’s stat book.` : `Stop keeping ${who}’s card? No hole on it is finished, so it’s deleted.`)) return;
       bkEnd(x.s, x.r);
@@ -13722,11 +13799,11 @@
       <div class="card bk-sum bk-fam">
         <p class="bk-kick">${esc(bkDate(F.date))}</p>
         <h3 class="bk-sum-t">${esc(F.name)}</h3>
-        <div class="bk-fam-l">${cards.map((x) => `<button type="button" class="bk-fam-r" data-action="bk-card-of" data-id="${esc(x.id)}">
+        <div class="bk-fam-l">${cards.map((x) => [x, live || !acct || x.id === playerId]).map(([x, opens]) => `<${opens ? `button type="button" class="bk-fam-r" data-action="bk-card-of" data-id="${esc(x.id)}"` : 'div class="bk-fam-r"'}>
           <span class="bk-fam-b"><span class="bk-fam-n">${esc(x.name)}</span>
             <span class="bk-fam-m">${esc([x.round.teeName ? x.round.teeName + ' tees' : '', x.holes < all ? `${x.holes} of ${all} holes` : plural(all, 'hole')].filter(Boolean).join(' · '))}</span>
             ${x.holes ? `<span class="bk-fam-m">${esc(`${plural(x.putts, 'putt')} · ${plural(x.greens, 'green')} hit`)}</span>` : ''}</span>
-          <span class="bk-row-score"><span class="bk-row-v">${x.holes ? x.score : '–'}</span><span class="bk-row-p">${x.holes ? bkToPar(x.over) : ''}</span></span>${icon('chevron')}</button>`).join('')}</div>
+          <span class="bk-row-score"><span class="bk-row-v">${x.holes ? x.score : '–'}</span><span class="bk-row-p">${x.holes ? bkToPar(x.over) : ''}</span></span>${opens ? icon('chevron') : ''}</${opens ? 'button' : 'div'}>`).join('')}</div>
         ${bkFamCardHtml(F, cards)}
         ${live ? '' : `<div class="row-actions"><button class="btn small danger" data-action="bk-fam-del" data-id="${esc(group)}">Delete ${cards.length > 1 ? 'everyone’s cards' : 'the card'}</button></div>`}
         <p class="hint bk-keep" id="bkSync">${bkFamSyncHtml(group)}</p>
@@ -14018,7 +14095,7 @@
     // who's playing: picked in the setup, or once the round's going
     'bk-pick'(b) {
       const id = b.dataset.v, set = ui.book.set || (ui.book.set = { date: todayISO() }), who = new Set(bkWho(set));
-      if (id === playerId) { toast(`These are ${playerName()}’s pages. For a round without ${playerName()}, start it from another player’s.`); return; }
+      if (id === playerId) { toast(acct ? 'It’s your stat book, so you’re always in the round' : `These are ${playerName()}’s pages. For a round without ${playerName()}, start it from another player’s.`); return; }
       if (who.has(id)) who.delete(id); else who.add(id);
       set.who = [...who];
       bkFetchAll();
@@ -14517,21 +14594,21 @@
     'lv-first'() { const rd = lv && lv.first; if (!rd || !gm || gm.busy || gm.phase !== 'aim') return; lv.first = null; lvPlay(rd); },
     'lv-save-go'() {
       const d = lvShots().filter((x) => !x.out).map((x) => x.date).sort().pop();
-      Object.assign(ui, { tab: 'sessions', sessionsView: 'list', sessionId: null, newSession: false, lvDay: d || null });
+      Object.assign(ui, { tab: 'sessions', sessionsView: 'list', sessionId: null, newSession: false, lvDay: d ? playerId + d : null });
       hideTip();
       render();
-      const el = $('#lvSave');
+      const el = $('.lv-save');
       if (el) el.scrollIntoView({ block: 'start' });
     },
-    'lv-day'(b) { ui.lvDay = ui.lvDay === b.dataset.d ? null : b.dataset.d; lvSaveDraw(); },
-    'lv-part'(b) { const x = lvShots().find((q) => q.id === b.dataset.id); if (x) { lvLogSet(playerId, x.id, { part: !x.part }); lvSaveDraw(); } },
-    'lv-out'(b) { const x = lvShots().find((q) => q.id === b.dataset.id); if (x) { lvLogSet(playerId, x.id, { out: !x.out }); lvSaveDraw(); } },
-    'lv-save'(b) { lvSave(b.dataset.d); },
+    'lv-day'(b) { const k = b.dataset.who + b.dataset.d; ui.lvDay = ui.lvDay === k ? null : k; lvSaveDraw(b.dataset.who); },
+    'lv-part'(b) { const w = b.dataset.who, x = lvShots(w).find((q) => q.id === b.dataset.id); if (x) { lvLogSet(w, x.id, { part: !x.part }); lvSaveDraw(w); } },
+    'lv-out'(b) { const w = b.dataset.who, x = lvShots(w).find((q) => q.id === b.dataset.id); if (x) { lvLogSet(w, x.id, { out: !x.out }); lvSaveDraw(w); } },
+    'lv-save'(b) { if (b.dataset.who === playerId) lvSave(b.dataset.d); else lvSaveFor(b.dataset.who, b.dataset.d); },
     'lv-toss'(b) {
-      const all = lvShots(), n = all.filter((x) => x.date === b.dataset.d).length;
-      if (!n || !window.confirm(`Throw away ${n === 1 ? 'this shot' : `these ${n} shots`}? ${n === 1 ? 'It hasn’t' : 'They haven’t'} been added to your sessions.`)) return;
-      lvShotsKeep(playerId, all.filter((x) => x.date !== b.dataset.d));
-      lvSaveDraw();
+      const w = b.dataset.who, all = lvShots(w), n = all.filter((x) => x.date === b.dataset.d).length;
+      if (!n || !window.confirm(`Throw away ${n === 1 ? 'this shot' : `these ${n} shots`}? ${n === 1 ? 'It hasn’t' : 'They haven’t'} been added to ${w === playerId ? 'your' : `${tgName(w)}’s`} sessions.`)) return;
+      lvShotsKeep(w, all.filter((x) => x.date !== b.dataset.d));
+      lvSaveDraw(w);
     },
     'sm-open'() { smOpen(); },
     'sm-close'() { smClose(); },
@@ -14724,7 +14801,7 @@
       say('');
       b.disabled = true; b.textContent = 'Checking the key…';
       try {
-        await ghGetFile(playerInfo().file, token); // it can read the file,
+        await ghGetFile((mode === 'family' ? playerInfo() : DEFAULT_PLAYERS[0]).file, token); // it can read the file,
         await ghCanWrite(token);                   // and save to the repo (without making a commit)
         try { localStorage.setItem(GH_TOKEN, token); } catch (e) { throw new Error('storage'); }
         keepStorage();
@@ -14733,6 +14810,8 @@
         // so the card says how to give it the key too.
         ui.ghCopyHint = !!setupKey && navigator.standalone === false && navigator.maxTouchPoints > 0;
         setupKey = null;
+        // (nobody of the family's is signed in: that's next)
+        if (mode !== 'family') { try { sessionStorage.setItem(LS + '.justIn', 'key'); } catch (e) { /* private mode */ } openAgain(); return; }
         toast('Key saved. Goals and rounds on this phone now save to GitHub.');
         renderSessions(); renderGoals();
         syncGoals();
@@ -14766,7 +14845,7 @@
     async 'gh-copy-key'() {
       try { await navigator.clipboard.writeText(ghToken()); toast('Key copied. Open the tracker from your home screen and paste it in Data & backup.'); } catch (e) { toast('This browser won’t copy it.'); }
     },
-    'gh-setup-skip'() { setupKey = null; renderGhCard(); toast('The key from the setup code wasn’t saved.'); },
+    'gh-setup-skip'() { setupKey = null; if (mode === 'family') renderGhCard(); else render(); toast('The key from the setup code wasn’t saved.'); },
     'goal-done'(b) { setGoalDone(b.dataset.id); },
     'goal-open'(b) { openGoal(b.dataset.id); },
     // an idea fills in the box, so he can change its number before adding it
@@ -15124,8 +15203,7 @@
       b.setAttribute('aria-label', on ? 'Hide the password' : 'Show the password');
       box.focus();
     },
-    'ac-whose'(b) { door.whose = b.dataset.v; $$('[data-action="ac-whose"]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); if (door.say) doorSay(''); },
-    'ac-later'() { setFlag(ASKED); actions.tab({ dataset: { tab: 'home' } }); },
+    'ac-whose'(b) { door.whose = b.dataset.v; $$('[data-action="ac-whose"]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); $('#acKept').textContent = doorKept(true); if (door.say) doorSay(''); },
     'ac-out': acOut,
     'ac-confirm'(b) {
       b.disabled = true;
@@ -15140,7 +15218,6 @@
       const to = b.dataset.v === 'none' ? null : b.dataset.v;
       if (to === (signedIn.family || null)) return;
       acct.change({ family: to }).catch(() => { /* it goes up later (js/account.js, change) */ }).then(() => {
-        if (to) { try { localStorage.setItem(LS + '.lastPlayer', to); } catch (e) { /* storage blocked */ } }
         try { history.replaceState(null, '', window.location.pathname + '#home'); saveTab('home'); } catch (e) { /* sandboxed */ }
         openAgain();
       });
@@ -15310,9 +15387,9 @@
       let d = el.value;
       if (d === 'other') d = (window.prompt('Which launch monitor is it?') || '').trim().slice(0, 40);
       if (d) lvKeep({ device: d });
-      lvSaveDraw();
+      players.forEach((p) => lvSaveDraw(p.id));
     },
-    'lv-club'(el) { const x = lvShots().find((q) => q.id === el.dataset.id); if (x) { x.r.club = el.value; lvLogSet(playerId, x.id, { r: x.r }); lvSaveDraw(); } },
+    'lv-club'(el) { const w = el.dataset.who, x = lvShots(w).find((q) => q.id === el.dataset.id); if (x) { x.r.club = el.value; lvLogSet(w, x.id, { r: x.r }); lvSaveDraw(w); } },
     'gm-simple'(el) { if (el.checked) saveJSON(GFX_KEY, 'simple'); else { try { localStorage.removeItem(GFX_KEY); } catch (e) { /* no storage */ } } renderGame(); },
     'gm-easy'(el) { const st = gmState(); st.last = Object.assign(gmSettings(st, gmPools()), { easy: el.checked }); gmStore(st); },
     'gm-hand'(el) { const st = gmState(); st.last = Object.assign(gmSettings(st, gmPools()), { hand: el.checked ? 'L' : 'R' }); gmStore(st); renderGame(); },
@@ -15592,7 +15669,7 @@
     if (fvOn()) { fvBack(); return; } // a swing video or the live tracker's open: Back closes it
     if (sm) smDrop();
     const want = urlPlayer();
-    if (want && want !== playerId && players.some((p) => p.id === want)) { switchPlayer(want); return; }
+    if (!acct && want && want !== playerId && players.some((p) => p.id === want)) { switchPlayer(want); return; }
     const tab = hashTab() || ui.tab, sid = pushedSession();
     const open = sid && getSession(sid) ? sid : null;
     if (tab === ui.tab && (tab !== 'sessions' || open === ui.sessionId)) return;
@@ -15736,9 +15813,9 @@
     const k = takeSetupKey();
     if (k === null) return;
     setupKey = k;
-    Object.assign(ui, { tab: 'sessions', sessionsView: 'data', sessionId: null, goalsEdit: false });
+    if (mode !== 'door') Object.assign(ui, { tab: 'sessions', sessionsView: 'data', sessionId: null, goalsEdit: false });
     render();
-    const c = $('#ghCard'); if (c) c.scrollIntoView({ block: 'start' });
+    const c = mode !== 'door' && $('#ghCard'); if (c) c.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0);
   });
   window.addEventListener('pageshow', (e) => { if (e.persisted) recheck(RECHECK_SOON); });
   window.addEventListener('focus', () => recheck(RECHECK_SOON));
@@ -15753,7 +15830,7 @@
         saveJSON(LS + '.players', list);
         const gh = validGithub(d.github);
         if (gh) { github = gh; saveJSON(LS + '.github', gh); }
-        const want = C.resolvePlayer(players, askedFor || urlPlayer(), lastPlayer());
+        const want = acct ? playerId : C.resolvePlayer(players, askedFor || urlPlayer(), lastPlayer());
         askedFor = null;
         if (want !== playerId) switchPlayer(want); else renderHeader();
       })
@@ -15771,18 +15848,16 @@
   loadPlayerState();
   setURL();
   try { if (history.state && history.state.swing) history.replaceState(null, ''); } catch (e) { /* sandboxed */ } // reloaded with a swing video open
-  if (mode === 'family') { try { localStorage.setItem(LS + '.lastPlayer', playerId); } catch (e) { /* ignore */ } }
-  if (mode === 'mine' || unsavedHere()) keepStorage();
+  if (!acct) { try { localStorage.setItem(LS + '.lastPlayer', playerId); } catch (e) { /* ignore */ } }
+  if (signedIn || unsavedHere()) keepStorage();
   // The service worker (sw.js) keeps the page, its scripts and the last data files, so the page
   // opens with no signal; when online it always gets the newest page from the site.
   if ('serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) {
     window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* private mode, or blocked */ }); });
   }
-  // A family phone's first look at accounts: the Account page, with a way past it (not in the middle of a range plan).
-  if (acct && mode === 'family' && !signedIn && setupKey === null && !flag(ASKED) && ui.tab === 'home') ui.tab = 'account';
   render();
   doorHello();
-  if (setupKey !== null) { const c = $('#ghCard'); if (c) c.scrollIntoView({ block: 'start' }); }
+  if (setupKey !== null && mode !== 'door') { const c = $('#ghCard'); if (c) c.scrollIntoView({ block: 'start' }); }
   if (mode !== 'door') {
     fetchBundle();
     setTimeout(gmPrefetch, 1500);

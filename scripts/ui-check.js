@@ -258,7 +258,7 @@ if (require.main !== module) return;
             await page.waitForTimeout(300);
             const at = await here() === 'progress' ? await page.evaluate(() => { const e = document.querySelector('#progAllCard'); return e ? Math.round(e.getBoundingClientRect().top) : null; }) : null;
             if (at == null || at < -4 || at > 200) bad(`a goal’s line doesn’t open the clubs’ trends (${at})`);
-            const line = (await has('#goalsBar .gs .gs-t')).replace(/^.*?’s goals: (Reached: )?/, '');
+            const line = (await has('#goalsBar .gs .gs-t')).replace(/^(?:Your|.*?’s) goals: (Reached: )?/, '');
             await click('[data-action="goals-go"]');
             await page.waitForTimeout(200);
             const goals = await page.evaluate(() => Array.from(document.querySelectorAll('#goalsBar .gb-item'), (e) => e.textContent));

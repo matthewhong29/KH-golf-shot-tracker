@@ -92,12 +92,8 @@ const CHECKS = {
     await p.click(A('open-session'));
     await tab(p, 'home');
     ok(await until(() => isAt(p, 'home', '#home')) && await inView(p, '.hm-tiles'), 'Home from a session’s page', await at(p));
-    // another player, from Home: his Home, and Back from there stays on the site
-    await p.click(A('player', { id: 'brother' }));
-    ok(await until(async () => /^M3’s |M3/.test(await p.title())) && await isAt(p, 'home', '#home') && /player=brother/.test(p.url()), 'M3’s Home', p.url());
-    await until(async () => await p.locator('.hm-last').count() === 1);
-    await p.click(A('hm-course'));
-    ok(await back(p) && /player=brother/.test(p.url()), 'and Back to it, still M3', p.url());
+    // his page and nobody else's
+    ok(!(await p.locator('#players').isVisible()) && !/player=/.test(p.url()), 'no names across the top, and none in the address', p.url());
     await p.close();
   },
 
@@ -196,7 +192,7 @@ const CHECKS = {
     ok(await p.evaluate(() => { const y = (q) => document.querySelector(q).getBoundingClientRect().top; return y('.hm-tiles') < y('.hm-last') && y('.hm-work') < y('#goalsBar') && y('#goalsBar') < y('#homeMore'); }), 'after his last session and what to work on');
     for (const t of ['stats', 'tips', 'rounds', 'game']) {
       await tab(p, t);
-      ok(await text(p, '#goalsBar .gs') === 'Dad’s goals: Reached: Hit it 60 yards+1 more' && !(await p.locator('#goalsBar .gb').isVisible()) && await p.evaluate(() => document.querySelector('#goalsBar').getBoundingClientRect().height < 90), `one line on ${t}: the one he’s reached first`, await text(p, '#goalsBar .gs'));
+      ok(await text(p, '#goalsBar .gs') === 'Your goals: Reached: Hit it 60 yards+1 more' && !(await p.locator('#goalsBar .gb').isVisible()) && await p.evaluate(() => document.querySelector('#goalsBar').getBoundingClientRect().height < 90), `one line on ${t}: the one he’s reached first`, await text(p, '#goalsBar .gs'));
     }
     await p.click(A('goals-go'));
     ok(await until(() => isAt(p, 'home', '#home')) && await inView(p, '#goalsBar .gb'), 'which opens them all', await at(p));

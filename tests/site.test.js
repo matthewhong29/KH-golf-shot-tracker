@@ -158,7 +158,7 @@ ok(/if \(typeof j\.content !== 'string' \|\| !j\.content \|\| j\.encoding === 'n
 // (Contents: write; no commit, no branch changes) and says what to change on GitHub when it can't.
 {
   const connect = (app.match(/async 'gh-connect'\(b\) \{[\s\S]*?\n {4}\},/) || [''])[0];
-  ok(/await ghGetFile\(playerInfo\(\)\.file, token\);[^\n]*\n\s*await ghCanWrite\(token\);[^\n]*\n\s*try \{ localStorage\.setItem\(GH_TOKEN, token\);/.test(connect), 'gh-connect reads the file, then checks it can write, before saving the key');
+  ok(/await ghGetFile\(\(mode === 'family' \? playerInfo\(\) : DEFAULT_PLAYERS\[0\]\)\.file, token\);[^\n]*\n\s*await ghCanWrite\(token\);[^\n]*\n\s*try \{ localStorage\.setItem\(GH_TOKEN, token\);/.test(connect), 'gh-connect reads the file, then checks it can write, before saving the key');
   ok(/ghRequest\('POST', 'git\/blobs', \{ content: [^}]*encoding: 'utf-8' \}, token\)/.test(app) && /can read the repo but can’t save to it/.test(app) && /id="ghKeyMsg" role="alert"/.test(app), 'the write check is a blob (no commit), and a read-only key gets a clear note in the card');
 }
 
@@ -200,8 +200,8 @@ ok(/if \(typeof j\.content !== 'string' \|\| !j\.content \|\| j\.encoding === 'n
   ok(app.indexOf('let setupKey = takeSetupKey();') >= 0 && app.indexOf('let setupKey = takeSetupKey();') < app.indexOf('const ui = freshUI();')
     && /history\.replaceState\(history\.state, '', window\.location\.pathname \+ window\.location\.search \+ \(got\.rest \? '#' \+ got\.rest : ''\)\)/.test(app),
     'the key is taken out of the address before anything else reads it');
-  ok(/if \(setupKey !== null\) Object\.assign\(ui, \{ tab: 'sessions', sessionsView: 'data' \}\);/.test(app) && /window\.addEventListener\('hashchange', \(\) => \{\s*const k = takeSetupKey\(\);/.test(app),
-    'a setup link opens Data & backup, also in a tab that was already open');
+  ok(/if \(setupKey !== null && mode !== 'door'\) Object\.assign\(ui, \{ tab: 'sessions', sessionsView: 'data' \}\);/.test(app) && /window\.addEventListener\('hashchange', \(\) => \{\s*const k = takeSetupKey\(\);/.test(app),
+    'a setup link opens Data & backup (the sign-in page has a card of its own for it), also in a tab that was already open');
   ok(/addEventListener\('popstate', \(\) => \{\s*if \(C\.setupKeyFrom\(window\.location\.hash\)\) return;/.test(app), 'the back-button handler leaves a setup link to the hashchange (it would rewrite the address first)');
   ok(/if \(box && setupKey\) box\.value = setupKey;/.test(app) && !/\$\{(esc\()?setupKey\)?\}/.test(app), 'the key goes into the box as its value, never into the page’s markup');
   ok(/'gh-setup-skip'\(\) \{ setupKey = null;/.test(app) && /if \(setupKey && setupKey === ghToken\(\)\) \{ setupKey = null; toast\('This phone already has this key\.'\); \}/.test(app),
@@ -240,9 +240,9 @@ ok(/if \(typeof j\.content !== 'string' \|\| !j\.content \|\| j\.encoding === 'n
 }
 
 // Persistent storage (a Safari tab can lose a site's data after 7 days without a visit): asked for
-// when a key is saved, and at start when this phone holds goals, rounds or sessions saved nowhere else.
-ok(/localStorage\.setItem\(GH_TOKEN, token\); \} catch \(e\) \{ throw new Error\('storage'\); \}\s*keepStorage\(\);/.test(app) && /if \(mode === 'mine' \|\| unsavedHere\(\)\) keepStorage\(\);/.test(app) && /st\.persisted\(\)\.then\(\(yes\) => yes \|\| st\.persist\(\)\)/.test(app),
-  'navigator.storage.persist() is asked for when a key is saved and when there are unsaved changes at start');
+// when a key is saved, and at start for somebody signed in, or when this phone holds goals, rounds or sessions saved nowhere else.
+ok(/localStorage\.setItem\(GH_TOKEN, token\); \} catch \(e\) \{ throw new Error\('storage'\); \}\s*keepStorage\(\);/.test(app) && /if \(signedIn \|\| unsavedHere\(\)\) keepStorage\(\);/.test(app) && /st\.persisted\(\)\.then\(\(yes\) => yes \|\| st\.persist\(\)\)/.test(app),
+  'navigator.storage.persist() is asked for when a key is saved, and at start for somebody signed in or with unsaved changes');
 
 // The service worker: stamp.js keeps its list (index.html and each stamped script) and version in
 // step with index.html, so a deploy that changes a script installs a new worker. Its rules: the page

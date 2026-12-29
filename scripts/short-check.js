@@ -228,7 +228,7 @@ const CHECKS = {
     const goal = () => p.locator('.gb-item', { hasText: 'Hole 15 of 20' }).first().textContent().then((t) => t.replace(/\s+/g, ' ').trim());
     ok(/No putting test/.test(await goal()), 'with no test since, it says so', await goal());
     // Home's "At home" is where the tests are; a goal reached there shows on Practice's pinned line at once
-    const pinned = () => text(p, '#goalsBar .gs').then((t) => t.replace(/^Dad’s goals: /, ''));   // (said to a screen reader)
+    const pinned = () => text(p, '#goalsBar .gs').then((t) => t.replace(/^Your goals: /, ''));   // (said to a screen reader)
     await p.click(A('hm-home'));
     ok(await until(async () => await p.locator('#sg-putt').count() === 1), 'Home’s “At home” opens the tests');
     await doTest(p, 'putt', PUTTS);

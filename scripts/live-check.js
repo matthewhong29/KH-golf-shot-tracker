@@ -337,7 +337,7 @@ const CHECKS = {
   },
 
   'a game together': async (browser) => {
-    const g = await open(browser, { step: true, last: { one: 3 } });
+    const git = hub(), g = await open(browser, { step: true, last: { one: 3 }, git });
     const pressed = (who) => g.p.evaluate((v) => document.querySelector(`[data-action="tg-who"][data-v="${v}"]`).getAttribute('aria-pressed') === 'true', who);
     await g.click('#fold-together:not([open])>summary');
     await g.p.waitForFunction(() => { const b = document.querySelector('[data-action="tg-who"][data-v="matthew"]'); return b && !b.disabled; });
@@ -360,7 +360,18 @@ const CHECKS = {
     ok(await g.until(async () => /See the results/.test(await g.foot()), 15000), 'and the hole’s result, for both', await g.foot());
     ok(await g.until(async () => !(await g.big()) && /Play again/.test(await g.text('#view-game')), 14000) && free(await g.itself()), 'then the results, out of the big screen', await g.itself());
     const a = await g.log('dad'), b = await g.log('matthew');
-    ok(a.length && b.length && a.concat(b).every((x) => x.played || x.back) && /ready to add from each player’s Home/.test(await g.text('#view-game')), 'each player’s shots are his own, and the results say where they are', [a.length, b.length]);
+    ok(a.length && b.length && a.concat(b).every((x) => x.played || x.back) && new RegExp(`not in anyone’s sessions yet: Dad ${a.length} and M2 ${b.length}\\.`).test(await g.text('#view-game')), 'each player’s shots are his own, and the results say whose are waiting', [a.length, b.length, await g.text('.gm-lv-over')]);
+    // onto each player's own page, from this phone
+    await g.act('lv-save-go');
+    await g.p.waitForSelector('#lvSave-matthew');
+    ok(await g.p.evaluate(() => !document.querySelector('#view-sessions').hidden && document.querySelectorAll('.lv-save').length === 2) && /M2’s shots, read off the screen/.test(await g.text('#lvSave-matthew')), 'they’re on Sessions, a card each', await g.text('#lvSave-matthew'));
+    await g.click('#lvSave-matthew [data-action="lv-save"]');
+    ok(await g.until(() => git.puts.length === 1, 15000) && git.puts[0].file === 'data/matthew_golf_data.json' && new RegExp(`^Add ${b.length} shots? for M2 from [\\d-]+ \\(.+\\) from the tracker$`).test(git.puts[0].message), 'M2’s go into his file', git.puts);
+    const s = git.file('matthew').sessions.find((x) => x.device === 'Rapsodo MLM2PRO' && x.date === b[0].date), why = s ? require('../js/core.js').fileTrouble(s) : 'no session';
+    ok(!why && s.shots.length === b.length && s.shots.every((x, i) => x.carry_yds === b[i].r.carry_yds && x.club === b[i].r.club), 'every one, with its own numbers', [why, s && s.shots.length]);
+    ok(await g.until(async () => !(await g.has('#lvSave-matthew')), 9000) && (await g.has('#lvSave')) && !(await g.log('matthew')).length && (await g.log('dad')).length === a.length, 'and off this phone; Dad’s are still here', [await g.log('matthew'), (await g.log('dad')).length]);
+    await g.click('#lvSave [data-action="lv-save"]');
+    ok(await g.until(() => git.puts.length === 2, 15000) && git.puts[1].file === 'data/dad_golf_data.json', 'then Dad’s into his', git.puts);
     await g.done();
   },
 
