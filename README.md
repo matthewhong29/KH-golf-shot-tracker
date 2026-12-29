@@ -933,6 +933,8 @@ Start them there with `npx firebase-tools emulators:start --project demo-golf --
 
 On Monday evenings, everyone who's asked for it gets an email with how last week's golf went, Monday to Sunday. Matthew asked for it on Dec 28, 2026: "things like trends and things that maybe didn't go as good just some basic data about how they played that week". It comes from his own Gmail and costs nothing. It starts once he's done [Setting it up](#setting-it-up): until then the job runs, says that it isn't set up yet, and stops.
 
+**It's on hold.** On Dec 29, 2026, before setting it up, he put the sending off for later. So nothing's sent, and the box that asks for it says "Not started yet. Tick it to be on the list." (`WEEKLY` in `js/account.js`). Whoever ticks it now gets them once they start.
+
 ### What it says
 
 A week with no golf in it sends nothing. Otherwise, in this order:
@@ -981,6 +983,8 @@ Only Matthew can do this, because it takes his Google account and this repositor
 
    Then delete the file, from the bin too.
 5. **Send a test:** [Actions → Weekly email](https://github.com/matthewhong29/KH-golf-shot-tracker/actions/workflows/weekly.yml) → **Run workflow** → "Just me, as a test" → **Run workflow**. Soon after, an email comes to that Gmail and to nobody else: the family's latest week with golf in it, with a note saying whose week it is and who's asked for the emails so far.
+
+6. **Say that it's started,** once the test has come: `WEEKLY` in `js/account.js` goes to `true`, with `node scripts/stamp.js` after it and a push (or tell Claude the test came). Then the box says when the emails come.
 
 To get the real ones himself he does what everyone does: confirms his address and ticks the box on Account. **Everyone who asked for it**, the other choice in step 5, sends last week's now, if they haven't gone.
 

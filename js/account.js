@@ -27,6 +27,8 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
   var CONFIG = { apiKey: 'AIzaSyD9DIaZqhmGEiPmcsNKXecNYQ8V4UfvnqM', projectId: 'h-golf-tracker' };
+  // Whether the weekly email's being sent (README, "The weekly email"). Until it is, the box that asks for it says so.
+  var WEEKLY = false;
 
   var AUTH = 'https://identitytoolkit.googleapis.com/v1/accounts:';
   var TOKEN = 'https://securetoken.googleapis.com/v1/token';
@@ -501,5 +503,5 @@
     return acc;
   }
 
-  return { CONFIG: CONFIG, make: make, says: says, trouble: trouble, cut: cut, joined: joined, plain: plain, claims: claims, STORE: STORE, PIECE: PIECE, PIECES: PIECES, SHORTEST: SHORTEST, LONGEST_NAME: LONGEST_NAME };
+  return { CONFIG: CONFIG, WEEKLY: WEEKLY, make: make, says: says, trouble: trouble, cut: cut, joined: joined, plain: plain, claims: claims, STORE: STORE, PIECE: PIECE, PIECES: PIECES, SHORTEST: SHORTEST, LONGEST_NAME: LONGEST_NAME };
 });

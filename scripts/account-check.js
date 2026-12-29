@@ -316,7 +316,17 @@ const CHECKS = {
     await p.click(A('ac-sure'));
     ok(await until(async () => await text(p, '#toast') === 'Your email’s confirmed') && !(await shown(p, A('ac-confirm'))) && await until(async () => (await g.person(g.byEmail(RAY.email).uid)).sure === true), 'then it is, on his record too', await g.person(g.byEmail(RAY.email).uid));
     ok(await had(p) === 'acMe,none', 'with no ring round the whole card', await had(p));
-    // emails, on and off
+    // emails, on and off: while they aren't being sent (WEEKLY in js/account.js) it says that they haven't started, and once
+    // they are, when they come
+    const sends = async (on) => { await p.evaluate((v) => { window.GolfAccount.WEEKLY = v; }, on); await tab(p, 'home'); await p.click('#acBtn'); };
+    await sends(false);
+    ok(await text(p, '#acMe .ac-mail small') === 'Not started yet. Tick it to be on the list.', 'the box says the emails haven’t started', await text(p, '#acMe .ac-mail small'));
+    await p.click('input[data-change="ac-weekly"]');
+    ok(await until(async () => (await g.person(g.byEmail(RAY.email).uid)).weekly === true) && await until(async () => await text(p, '#toast') === 'You’ll get it once it starts'), 'ticked, he’s on the list', await text(p, '#toast'));
+    await p.click('input[data-change="ac-weekly"]');
+    ok(await until(async () => (await g.person(g.byEmail(RAY.email).uid)).weekly === false) && await until(async () => await text(p, '#toast') === 'No more weekly emails'), 'and off it again', await text(p, '#toast'));
+    await sends(true);
+    ok(await text(p, '#acMe .ac-mail small') === 'On Mondays, after a week with golf in it. Untick it to stop.', 'once they’re being sent, it says when they come', await text(p, '#acMe .ac-mail small'));
     await p.click('input[data-change="ac-weekly"]');
     ok(await until(async () => (await g.person(g.byEmail(RAY.email).uid)).weekly === true) && await until(async () => await text(p, '#toast') === 'You’ll get it on Mondays, after a week with golf in it'), 'emails on, and when they come', await text(p, '#toast'));
     await p.click('input[data-change="ac-weekly"]');
@@ -328,8 +338,12 @@ const CHECKS = {
     ok(await text(p, '#toast') === 'You’re in, Sue.' && !g.mail.length, 'with no email sent, it doesn’t say there is one', await text(p, '#toast'));
     await p.click('#acBtn');
     ok(await text(p, A('ac-confirm')) === 'Send me the link', 'and Account offers it', await asks(p));
-    await p.click('input[data-change="ac-weekly"]');
-    ok(await until(async () => await text(p, '#toast') === 'You’ll get it on Mondays, once you’ve confirmed your email'), 'emails on before that: it says what they’re waiting for', await text(p, '#toast'));
+    for (const [on, say] of [[true, 'You’ll get it on Mondays, once you’ve confirmed your email'], [false, 'You’ll get it once it starts and you’ve confirmed your email']]) {
+      await sends(on);
+      await p.click('input[data-change="ac-weekly"]');
+      ok(await until(async () => await text(p, '#toast') === say), 'emails on before that: it says what they’re waiting for', await text(p, '#toast'));
+      await p.click('input[data-change="ac-weekly"]');
+    }
     await p.close();
   },
   async 'the link that stops the weekly email'(b) {

@@ -12844,7 +12844,7 @@
       ${joinNow() ? `<p class="note door-join">${icon('people')}<span>You’ve been invited to play golf together. ${fresh ? 'Make your account, and you can join' : 'Sign in, and you can join'}.</span></p>` : ''}${fresh ? '' : stops}
       ${asks ? '<p class="note">Make your account once, and the site opens on your page from then on. All your shots and rounds are still there.</p>' : ''}
       ${form(fresh ? `<div class="field"><label for="acName">Your name</label><input id="acName" name="name" type="text" autocomplete="name" maxlength="${ACC.LONGEST_NAME}" value="${esc(door.name)}"></div>${email}${doorPass(true)}${pick}
-        <label class="gm-check ac-mail"><input type="checkbox" name="weekly"${door.weekly ? ' checked' : ''}><span>Email me how my week went<small>On Mondays, after a week with golf in it. Stop it any time.</small></span></label>` : email + doorPass(false))}
+        ${acMailHtml('name="weekly"', door.weekly, 'Stop it any time.')}` : email + doorPass(false))}
       ${fresh ? `<p class="hint" id="acKept">${doorKept(asks)}</p>`
         : '<button type="button" class="link-btn ac-alt" data-action="ac-view" data-v="forgot">Forgot your password?</button>'}
     </div>`;
@@ -12956,8 +12956,12 @@
     return `<div class="card" id="acMe"><div class="card-head"><span class="ac-av big" aria-hidden="true">${esc(acName(m).charAt(0).toUpperCase())}</span><div class="ac-who"><h3 class="card-title">${esc(acName(m))}</h3><p class="ac-mailto">${esc(m.email)}</p></div></div>
       ${m.sure ? '' : acSureHtml()}
       <div class="field ac-name"><label for="acMyName">Your name</label><input id="acMyName" type="text" autocomplete="name" maxlength="${ACC.LONGEST_NAME}" data-change="ac-name" value="${esc(acName(m))}"></div>
-      <label class="gm-check ac-mail"><input type="checkbox" data-change="ac-weekly"${m.weekly ? ' checked' : ''}><span>Email me how my week went<small>On Mondays, after a week with golf in it. Untick it to stop.</small></span></label>
+      ${acMailHtml('data-change="ac-weekly"', m.weekly, 'Untick it to stop.')}
       ${ui.acStop ? `<p class="note door-join ac-stopped" role="status">${icon('mail')}<span>${esc(ui.acStop)}</span></p>` : ''}</div>`;
+  }
+  // The box that asks for the weekly email, and when it comes: while it isn't being sent (ACC.WEEKLY), that it hasn't started.
+  function acMailHtml(attrs, on, stop) {
+    return `<label class="gm-check ac-mail"><input type="checkbox" ${attrs}${on ? ' checked' : ''}><span>Email me how my week went<small>${ACC.WEEKLY ? `On Mondays, after a week with golf in it. ${stop}` : 'Not started yet. Tick it to be on the list.'}</small></span></label>`;
   }
   // Until his email's confirmed: the link that does it, and where to look for it. Nothing on the site waits for it.
   function acSureHtml() {
@@ -16271,7 +16275,7 @@
       const on = el.checked, line = $('.ac-stopped');
       ui.acStop = '';
       if (line) line.remove();
-      acct.change({ weekly: on }).then(() => toast(!on ? 'No more weekly emails' : acct.me().sure ? 'You’ll get it on Mondays, after a week with golf in it' : 'You’ll get it on Mondays, once you’ve confirmed your email', 5000), (e) => toast('Saved on this phone. ' + ACC.says(e), 5000));
+      acct.change({ weekly: on }).then(() => toast(!on ? 'No more weekly emails' : ACC.WEEKLY ? (acct.me().sure ? 'You’ll get it on Mondays, after a week with golf in it' : 'You’ll get it on Mondays, once you’ve confirmed your email') : 'You’ll get it once it starts' + (acct.me().sure ? '' : ' and you’ve confirmed your email'), 5000), (e) => toast('Saved on this phone. ' + ACC.says(e), 5000));
     },
     'ac-name'(el) {
       const name = el.value.replace(/\s+/g, ' ').trim(), bad = ACC.trouble({ name });
