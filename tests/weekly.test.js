@@ -248,7 +248,8 @@ function gmail(o) {
   return new Promise((yes) => server.listen(0, '127.0.0.1', () => { me.port = server.address().port; me.stop = () => { socks.forEach((s) => s.destroy()); server.close(); }; me.connect = () => net.connect(me.port, '127.0.0.1'); yes(me); }));
 }
 async function gmailTests() {
-  const FAST = [1, 1, 1], G = async (o, more) => { const g = await gmail(o); return [g, POST.mailer(Object.assign({ user: 'site@example.com', pass: 'abcdefghijklmnop', connect: g.connect, waits: FAST, slow: 2000, slower: 2000 }, more))]; };
+  // (it waits as long as the real one does for an answer, but for the two tests with none: the other tests can keep this computer busy for seconds)
+  const FAST = [1, 1, 1], G = async (o, more) => { const g = await gmail(o); return [g, POST.mailer(Object.assign({ user: 'site@example.com', pass: 'abcdefghijklmnop', connect: g.connect, waits: FAST }, more))]; };
   const how = (p) => p.then(() => 'sent', (e) => `${e.code} ${e.said}`);
   section('the weekly email: handing it to Gmail (a pretend one)');
   {
