@@ -683,3 +683,12 @@ section('Rounds: strokes nobody marked, in the stats');
   const near = B.stats([rnd([hole({ tee: { to: 'left', pen: 'ob', re: 1 }, pen: 1, extra: 1, app: { to: 'green' }, putts: 2 })].concat(bare([[4, 6, 2]]).cards))]);
   eq([near.parts.tee, near.unsaid, B.weakness(near).clear], [2, 2, false], 'two off the tee don’t, with two more unexplained');
 }
+
+section('Rounds: how he’s been playing lately');
+{
+  const on = (date, n) => Object.assign(rnd(Array.from({ length: n }, () => hole({ putts: 2, app: { to: 'green' } }))), { id: 'r-' + date, date }), dates = (list) => B.lately(list).map((x) => x.date);
+  const six = ['2026-05-01', '2026-06-01', '2026-07-01', '2026-08-01', '2026-09-01', '2026-10-01'].map((d) => on(d, 9));
+  eq(dates([six[2], six[0], six[5], six[1], six[4], six[3]]), ['2026-10-01', '2026-09-01', '2026-08-01', '2026-07-01', '2026-06-01'], 'the last five, newest first');
+  eq(dates(six.slice(0, 2).concat(on('2026-11-01', 3))), ['2026-06-01', '2026-05-01'], 'one he gave up after three holes doesn’t count while there are longer ones');
+  eq([dates([on('2026-11-01', 3), on('2026-11-08', 4)]), dates([on('2026-11-08', 0)]), dates([]), dates(null)], [['2026-11-08'], [], [], []], 'with none that long, just the newest; with nothing on a card, nothing');
+}

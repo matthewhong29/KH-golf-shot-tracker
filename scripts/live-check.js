@@ -197,8 +197,7 @@ async function sizes(g, name) {
   for (const [w, h] of [[320, 640], [844, 390], [1280, 800], [390, 844]]) {
     await g.p.setViewportSize({ width: w, height: h });
     await g.p.waitForTimeout(260);
-    const a = await g.p.evaluate(audit, w), here = (l) => l.filter((x) => !/^(nav|header|main|aside)/.test(x[0]));
-    const parts = await g.p.evaluate(() => {
+    const look = () => g.p.evaluate(() => {
       const b = document.querySelector('#lvMark:not([hidden])') || document.querySelector('.card.game.sim'), f = b.getBoundingClientRect(), hits = [];
       const q = (s) => { const e = b.querySelector(s); if (!e || !e.getClientRects().length || getComputedStyle(e).visibility === 'hidden') return null; const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, s }; };
       const l = ['.gm-status', '.gm-msg', '.sm-top', '.gm-look', '.sm-foot', '.gm-src'].map(q).filter(Boolean);
@@ -207,6 +206,10 @@ async function sizes(g, name) {
       const wide = Array.from(b.querySelectorAll('.sm-nums dd'), (e) => e.scrollWidth - e.clientWidth).filter((x) => x > 11);
       return { full: f.left <= 0 && f.top <= 0 && f.right >= innerWidth && f.bottom >= innerHeight, hits, wide, cut: l.filter((x) => x.b > innerHeight + 1 || x.t < 0).map((x) => x.s) };
     });
+    // (the page lays itself out again a moment after its window changes, and later than that on a busy computer)
+    let parts = await look();
+    for (let i = 0; i < 30 && (!parts.full || parts.hits.length || parts.wide.length || parts.cut.length); i++) { await g.p.waitForTimeout(100); parts = await look(); }
+    const a = await g.p.evaluate(audit, w), here = (l) => l.filter((x) => !/^(nav|header|main|aside)/.test(x[0]));
     ok(a.scroll <= 1 && !here(a.small).length && !here(a.taps).length && !here(a.contrast).length && parts.full && !parts.hits.length && !parts.wide.length && !parts.cut.length, `${name} at ${w}×${h}: everything fits, is big enough to read and tap, and stands out`, { scroll: a.scroll, small: here(a.small), taps: here(a.taps), contrast: here(a.contrast), parts });
     await g.snap(`${name.replace(/\W+/g, '-')}-${w}`);
   }
@@ -470,8 +473,14 @@ const CHECKS = {
     ok(await g.until(async () => !(await g.big()) && /Everyone here’s finished/.test(await g.text('#view-game')) && /Still playing: Uncle Ray/.test(await g.text('#view-game')), 14000) && free(await g.itself()), 'then who’s still playing, out of the big screen', [await g.text('#view-game'), await g.itself()]);
     const all = (await g.log('matthew')).concat(await g.log('brother'));
     ok(await g.until(() => card('M2').d === 1 && card('M3').d === 1, 9000), 'both of their cards go up', [seats, f('c0'), f('c1'), f('c2')]);
-    // (a shot's numbers together, each on its own: one of them alone can turn up in a time or a game's letters)
-    const has = (body, v) => new RegExp(`(^|[^\\d.])${String(v).replace('.', '\\.')}(?![\\d.])`).test(body), told = g.up.filter(([, , body]) => /data:image|speed|launch|smash/i.test(body) || all.some((x) => has(body, x.r.ball_speed_mph) && has(body, x.r.launch_deg)));
+    // (a shot's numbers together, each on its own: one of them alone can turn up in a time or a game's letters. The copy of his clubs
+    // and past range shots, which the others are meant to have, is gone through a shot at a time for one of today's: with hundreds of
+    // numbers in it, two of a ball's could be there by luck, and his chart's own fields have "speed" in their names)
+    const has = (body, v) => new RegExp(`(^|[^\\d.])${String(v).replace('.', '\\.')}(?![\\d.])`).test(body), copied = (body) => /\\"sessions\\":/.test(body);
+    const told = g.up.filter(([, , body]) => /data:image/i.test(body) || (copied(body)
+      ? (body.match(/\[[^[\]]*\]/g) || []).some((row) => all.some((x) => ['carry_yds', 'ball_speed_mph', 'launch_deg'].every((k) => has(row, x.r[k]))))
+      : /speed|launch|smash/i.test(body) || all.some((x) => has(body, x.r.ball_speed_mph) && has(body, x.r.launch_deg))));
+    ok(g.up.some(([, , body]) => copied(body)), 'the copy of his clubs and shots went up once his newest data were in', g.up.map((x) => x[2].length));
     ok(g.up.length > 0 && all.length > 1 && all.every((x) => x.r.ball_speed_mph > 0 && x.r.launch_deg > 0) && !told.length, 'with only the strokes: no picture, and none of the launch monitor’s other numbers', [all.length, told.map((x) => x[2].slice(0, 300))]);
     await ray.acc.play(id, { ['c' + seats.indexOf('Uncle Ray')]: JSON.stringify({ t: Date.now(), on: 3, h: [{ n: 3, s: 2, d: 1, p: 1, pin: 6 }] }) });
     ok(await g.until(async () => { await g.p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); return /Uncle Ray wins/.test(await g.text('#view-game')); }, 9000), 'and who won, once he’s done', await g.text('#view-game'));

@@ -2,7 +2,8 @@
 // Checks signing in (README, "Accounts") end to end in a browser, with a pretend Firebase (tests/cloud.js)
 // and a pretend GitHub (hub.js): someone new from the sign-in page to his first session, his clubs and his
 // courses; the sign-in page on a computer, from a small laptop to a big monitor; the same person on two phones, and
-// two people on one; a forgotten password and a changed one; the email that confirms an address; no signal; the
+// two people on one; a forgotten password and a changed one; the email that confirms an address, the link that stops
+// the weekly one, and how that one looks (its words and its sending are tests/weekly.test.js's); no signal; the
 // family's phones, with the key and without; one of the family with a sign-in of his own; an account deleted; the
 // site's own settings, and with accounts switched off; and that nothing goes anywhere but Google's three addresses and
 // GitHub, with no password kept. Then every page as someone new has it, at three sizes, against ui-check.js's rules.
@@ -317,9 +318,9 @@ const CHECKS = {
     ok(await had(p) === 'acMe,none', 'with no ring round the whole card', await had(p));
     // emails, on and off
     await p.click('input[data-change="ac-weekly"]');
-    ok(await until(async () => (await g.person(g.byEmail(RAY.email).uid)).weekly === true), 'emails on');
+    ok(await until(async () => (await g.person(g.byEmail(RAY.email).uid)).weekly === true) && await until(async () => await text(p, '#toast') === 'You’ll get it on Mondays, after a week with golf in it'), 'emails on, and when they come', await text(p, '#toast'));
     await p.click('input[data-change="ac-weekly"]');
-    ok(await until(async () => (await g.person(g.byEmail(RAY.email).uid)).weekly === false), 'and off again');
+    ok(await until(async () => (await g.person(g.byEmail(RAY.email).uid)).weekly === false) && await until(async () => await text(p, '#toast') === 'No more weekly emails'), 'and off again', await text(p, '#toast'));
     // someone whose email won't go: her account's made all the same, and nothing says that it went
     await leave(p); await p.click(A('ac-view', { v: 'new' }));
     g.soon = true; g.mail.length = 0;
@@ -327,7 +328,74 @@ const CHECKS = {
     ok(await text(p, '#toast') === 'You’re in, Sue.' && !g.mail.length, 'with no email sent, it doesn’t say there is one', await text(p, '#toast'));
     await p.click('#acBtn');
     ok(await text(p, A('ac-confirm')) === 'Send me the link', 'and Account offers it', await asks(p));
+    await p.click('input[data-change="ac-weekly"]');
+    ok(await until(async () => await text(p, '#toast') === 'You’ll get it on Mondays, once you’ve confirmed your email'), 'emails on before that: it says what they’re waiting for', await text(p, '#toast'));
     await p.close();
+  },
+  async 'the link that stops the weekly email'(b) {
+    const g = cloud(), h = hub(), p = await phone(b, g, h);
+    await join(p, RAY, { weekly: true });
+    const uid = g.byEmail(RAY.email).uid, wants = async () => (await g.person(uid)).weekly, box = (x) => x.locator('input[data-change="ac-weekly"]'), code = uid.slice(0, 8), line = (x) => text(x, '.ac-stopped');
+    // tapped in his mail, it opens the site in a new tab, signed in as he is
+    await p.goto(BASE + 'favicon.svg'); await p.goto(BASE + '#stop=' + code);
+    ok(await until(async () => await wants() === false) && await shown(p, '#view-account') && !(await box(p).isChecked()) && await line(p) === 'The weekly email has stopped. Tick the box if you’d like it back.', 'it stops at once, and Account says so', [await wants(), await line(p)]);
+    ok(await p.evaluate(() => { const l = document.querySelector('.ac-stopped').getBoundingClientRect(), n = document.querySelector('nav.tabs').getBoundingClientRect(); return l.top > 60 && l.bottom < n.top; }), 'where he’ll see it, clear of the bars');
+    ok(!/stop/.test(await p.evaluate(() => window.location.href)) && !/\.stop"/.test(await kept(p)), 'with the link gone from the address and nothing left waiting', await p.evaluate(() => window.location.href));
+    await picture(p, 'stopped');
+    await tab(p, 'home'); await p.click('#acBtn');
+    ok(!(await shown(p, '.ac-stopped')) && !(await box(p).isChecked()), 'said once');
+    await box(p).click();
+    ok(await until(async () => await wants() === true), 'a tick starts it again');
+    // a second email's link, with the site open in that tab already
+    await p.evaluate((c) => { window.location.hash = 'stop=' + c; }, code);
+    ok(await until(async () => await wants() === false) && await until(async () => /has stopped/.test(await line(p))), 'and tapped with the site open, it works the same', await line(p));
+    await box(p).click(); await until(async () => await wants() === true);
+    ok(!(await shown(p, '.ac-stopped')), 'the line goes when he ticks it');
+    // somebody else's, and a test's: nothing changes
+    for (const [c, want] of [['uid00000', 0], ['', 0], ['test', 1]]) {
+      await p.evaluate((x) => { window.location.hash = 'stop=' + x; }, c === 'uid00000' ? 'someones' : c);
+      ok(await until(async () => (want ? /^That was a test email/ : /^That link came from somebody else’s email/).test(await line(p))) && await wants() === true && await box(p).isChecked(), `somebody else’s, or a test’s, changes nothing (${c || 'cut short'})`, await line(p));
+    }
+    // with no signal it's off here, and goes up when there is some
+    p.offline = true;
+    await p.evaluate((c) => { window.location.hash = 'stop=' + c; }, code);
+    ok(await until(async () => /no signal/.test(await text(p, '#toast'))) && !(await box(p).isChecked()) && await wants() === true, 'no signal: it says it’ll wait', await text(p, '#toast'));
+    p.offline = false;
+    await p.reload();
+    ok(await until(async () => await wants() === false), 'and it goes up');
+    // signed out, it asks him in first; nobody's asked to make an account
+    await p.click('#acBtn'); await box(p).click(); await until(async () => await wants() === true);
+    await p.close();
+    const q = await phone(b, g, h, { go: '#stop=' + code });
+    ok(await text(q, '.door-h') === 'Welcome back' && await text(q, '.door-join') === 'Sign in, and the weekly email stops.' && !/stop/.test(await q.evaluate(() => window.location.href)), 'on a phone nobody’s signed in on, it asks him to', [await text(q, '.door-h'), await text(q, '.door-join')]);
+    await picture(q, 'stop-door');
+    ok(!(await q.evaluate(audit, 390)).small.length, 'in words big enough to read');
+    await q.fill('#acEmail', RAY.email); await q.fill('#acPass', RAY.password);
+    await Promise.all([q.waitForEvent('load'), q.click('#acGo')]);
+    ok(await until(async () => await wants() === false) && await shown(q, '#view-account') && /has stopped/.test(await line(q)), 'and then it’s done', await line(q));
+    await q.close();
+    // signed out by Google (his password was changed on another phone, say): the same, once he's back in
+    g.byEmail(RAY.email).since = 1e9;
+    const r = await phone(b, g, h, { go: '#stop=' + code, store: { [LS + '.account']: JSON.stringify({ uid, email: RAY.email, name: RAY.name, sure: true, weekly: true, refresh: '' }) } });
+    ok(await until(async () => await text(r, '.door-h') === 'Sign in again') && await text(r, '.door-join') === 'Sign in, and the weekly email stops.', 'signed out by Google: it says why he’s there', [await text(r, '.door-h'), await text(r, '.door-join')]);
+    await r.close();
+  },
+  async 'the weekly email on a phone and a computer'(b) {
+    const LETTER = require('./weekly/letter.js'), family = Object.keys(FILES).map((id) => { const f = JSON.parse(fs.readFileSync(path.join(ROOT, FILES[id]), 'utf8')); return { id, name: id, file: f, sessions: f.sessions, tests: f.short_game_tests || [] }; }), today = new Date().toISOString().slice(0, 10);
+    const ctx = await b.newContext({ deviceScaleFactor: 1 }), p = await ctx.newPage(), asked = [];
+    ctx.on('request', (r) => { if (/^https?:/.test(r.url())) asked.push(r.url()); });
+    for (const x of family) {
+      const week = LETTER.lastWeek(x.file, today), mail = LETTER.letter({ id: x.id, file: x.file, family }, week, today, { stop: 'abcd1234', note: 'A test, with a note over it.' });
+      for (const w of [320, 390, 800]) {
+        await p.setViewportSize({ width: w, height: 900 });
+        await p.setContent(mail.html);
+        const r = await p.evaluate(audit, w);
+        ok(r.scroll <= 0 && !r.overflow.length && !r.small.length && !r.taps.length && !r.contrast.length, `${x.name}’s, at ${w} px`, r);
+        await picture(p, `weekly-${x.id}-${w}`);
+      }
+    }
+    ok(!asked.length, 'and it fetches nothing', asked);
+    await ctx.close();
   },
   async 'no signal'(b) {
     const g = cloud(), h = hub(), p = await phone(b, g, h);

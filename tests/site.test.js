@@ -202,7 +202,7 @@ ok(/if \(typeof j\.content !== 'string' \|\| !j\.content \|\| j\.encoding === 'n
     'the key is taken out of the address before anything else reads it');
   ok(/if \(setupKey !== null && mode !== 'door'\) Object\.assign\(ui, \{ tab: 'sessions', sessionsView: 'data' \}\);/.test(app) && /window\.addEventListener\('hashchange', \(\) => \{\s*const k = takeSetupKey\(\);/.test(app),
     'a setup link opens Data & backup (the sign-in page has a card of its own for it), also in a tab that was already open');
-  ok(/addEventListener\('popstate', \(\) => \{\s*if \(C\.setupKeyFrom\(window\.location\.hash\) \|\| \(GROUP && GROUP\.joinFrom\(window\.location\.hash\)\)\) return;/.test(app), 'the back-button handler leaves a setup link, or an invitation, to the hashchange (it would rewrite the address first)');
+  ok(/addEventListener\('popstate', \(\) => \{\s*if \(C\.setupKeyFrom\(window\.location\.hash\) \|\| \(GROUP && GROUP\.joinFrom\(window\.location\.hash\)\) \|\| STOP_LINK\.test\(window\.location\.hash\)\) return;/.test(app), 'the back-button handler leaves a setup link, an invitation, or the link that stops the weekly email, to the hashchange (it would rewrite the address first)');
   ok(/if \(box && setupKey\) box\.value = setupKey;/.test(app) && !/\$\{(esc\()?setupKey\)?\}/.test(app), 'the key goes into the box as its value, never into the page’s markup');
   ok(/'gh-setup-skip'\(\) \{ setupKey = null;/.test(app) && /if \(setupKey && setupKey === ghToken\(\)\) \{ setupKey = null; toast\('This phone already has this key\.'\); \}/.test(app),
     'saved only by tapping Save (Don’t save it drops it; the same key is just noted)');

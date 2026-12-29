@@ -135,6 +135,10 @@
     }
     return out;
   }
+  // The text again from its pieces, or null when they aren't all of one save (another phone's was going up as they came).
+  function joined(list) {
+    return list.every(function (p) { return p.stamp === list[0].stamp && typeof p.text === 'string'; }) ? list.map(function (p) { return p.text; }).join('') : null;
+  }
   function stampOf(now) { return now.toString(36) + '-' + Math.floor(Math.random() * 2176782336).toString(36); }
   // A name nobody could guess, for a group (its link is the way in) or a game.
   function newId(n) {
@@ -465,13 +469,10 @@
           if (!head) return done.then(function () { return { text: null, sha: null }; });
           for (i = 0; i < h.n; i++) if (!d[pieceAt(uid, i)]) rest.push(pieceAt(uid, i));
           return done.then(function () { return rest.length ? read(rest) : {}; }).then(function (more) {
-            var text = '', same = true;
-            for (var k = 0; k < h.n; k++) {
-              var p = plain(d[pieceAt(uid, k)] || more[pieceAt(uid, k)]);
-              if (p.stamp !== h.stamp || typeof p.text !== 'string') same = false; else text += p.text;
-            }
-            // (another phone saved while the pieces were coming)
-            if (!same) { if ((again || 0) >= 3) throw fault('CONFLICT', 409); return acc.getFile((again || 0) + 1); }
+            var got = [];
+            for (var k = 0; k < h.n; k++) got.push(plain(d[pieceAt(uid, k)] || more[pieceAt(uid, k)]));
+            var text = joined(got);
+            if (text === null) { if ((again || 0) >= 3) throw fault('CONFLICT', 409); return acc.getFile((again || 0) + 1); }
             if (kept() && kept().uid === uid) put({ n: h.n });
             return { text: text, sha: head.updateTime + '/' + h.n };
           });
@@ -500,5 +501,5 @@
     return acc;
   }
 
-  return { CONFIG: CONFIG, make: make, says: says, trouble: trouble, cut: cut, claims: claims, PIECE: PIECE, PIECES: PIECES, SHORTEST: SHORTEST, LONGEST_NAME: LONGEST_NAME };
+  return { CONFIG: CONFIG, make: make, says: says, trouble: trouble, cut: cut, joined: joined, plain: plain, claims: claims, STORE: STORE, PIECE: PIECE, PIECES: PIECES, SHORTEST: SHORTEST, LONGEST_NAME: LONGEST_NAME };
 });

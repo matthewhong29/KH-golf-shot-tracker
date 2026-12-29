@@ -58,6 +58,22 @@
     return need.focus.kind ? { kind: 'club', club: need.club, focus: need.focus, date: need.date } : { kind: 'ok' };
   }
 
+  // It in words, for Home's card and the weekly email: { title, text, sub }. club(c): a club's name in the middle of
+  // a sentence; day(iso): "Dec 6".
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function says(w, club, day) {
+    if (w.kind === 'course') {
+      var many = w.rounds > 1, n = Math.round(10 * (many ? w.w.per18 : w.w.strokes)) / 10;
+      return { title: 'Work on your ' + (w.w.key === 'putting' ? 'putting' : 'short game'), text: 'It cost you the most on the course: ' + n + ' strokes ' + (many ? 'a round over your last ' + w.rounds : 'in your last round') + '.', sub: '' };
+    }
+    if (w.kind === 'fresh') {
+      var m = /^\d{4}-(\d{2})/.exec(w.last), when = m ? MONTHS[+m[1] - 1] : '';
+      return { title: 'Get fresh numbers', text: (w.clubs.length === w.of ? 'None of your clubs has' : w.clubs.length + ' of your ' + w.of + ' clubs don’t have') + ' range numbers from the last 6 weeks' + (when ? ': the newest are from ' + when : '') + '. The plan for your next trip starts with them.', sub: '' };
+    }
+    if (w.kind === 'ok') return { title: 'Every club’s on target', text: 'Every club with enough shots to judge is hitting its goals. The range plan keeps them all going.', sub: '' };
+    return { title: 'Work on your ' + club(w.club), text: w.focus.text, sub: w.focus.why ? (w.date ? day(w.date) + ': ' : '') + w.focus.why : '' };
+  }
+
   // ----- Something to try -----
   // What's on the site that he hasn't used yet, one a day in turn, so it's never the same nudge twice
   // running. used: { id: true }; at: { month: 1 to 12, year }, for the ones with a season.
@@ -83,5 +99,5 @@
     return list.length ? list[((d % list.length) + list.length) % list.length] : null;
   }
 
-  return { ago: ago, news: news, work: work, tries: tries, tryFor: tryFor, TRIES: TRIES };
+  return { ago: ago, news: news, work: work, says: says, tries: tries, tryFor: tryFor, TRIES: TRIES };
 });

@@ -1284,6 +1284,36 @@
     return null;
   }
 
+  // His clubs as they've been lately: what says how far each goes and which one to work on (Practice, Home, the
+  // range plan and the weekly email). Each club: its most recent session with enough carries to judge
+  // (GOALS.minShots, 3), or else its most recent with shots, in `session` and `entry` (clubData's); and its last
+  // LATELY (3) with a solid carry, in `sessions` and `pooled`, for its yardages, so they move as he improves but
+  // one bad day doesn't move them, and a session with no carry (a ball-speed-only screen) doesn't push out one
+  // that has them. Mis-hits and outliers are judged within each session. typical: the middle of those carries, or
+  // null; carries: how many solid shots it comes from (some screens give no carry); last: the day he last hit it.
+  var LATELY = 3;
+  function clubsLately(sessions) {
+    var out = {}, newest = {}, recent = {}, any = {};
+    var keep = function (o, c, s) { var r = o[c] || (o[c] = []); if (r.length < LATELY) r.push(s); };
+    (sessions || []).slice().sort(compareSessions).reverse().forEach(function (s) {
+      if (!sessionShots(s).length) return;
+      var e = clubData([s]);
+      Object.keys(e).forEach(function (c) {
+        if (!e[c].shots.length) return;
+        if (!newest[c]) newest[c] = { entry: e[c], session: s };
+        if (!out[c] && e[c].shots.filter(function (x) { return isNum(x.carry_yds); }).length >= GOALS.minShots) out[c] = { entry: e[c], session: s };
+        if (e[c].solid.some(function (x) { return isNum(x.carry_yds); })) keep(recent, c, s);
+        keep(any, c, s);
+      });
+    });
+    Object.keys(newest).forEach(function (c) { if (!out[c]) out[c] = newest[c]; if (!recent[c]) recent[c] = any[c]; });
+    Object.keys(out).forEach(function (c) {
+      var pooled = clubData(recent[c])[c], carries = pooled.solid.map(function (x) { return x.carry_yds; }).filter(isNum);
+      Object.assign(out[c], { pooled: pooled, sessions: recent[c], typical: carries.length ? roundHalfEven(median(carries), 0) : null, carries: carries.length, last: newest[c].session.date || '' });
+    });
+    return out;
+  }
+
   // The drill that trains each kind of focus, best first, as 'section:drill' keys into js/tips.js:
   // the page takes the first one the player has. Long clubs get the long-club drills: sweeping it
   // off a low tee for contact, and for the start line a fairway game off the tee, else the gate. The
@@ -2375,7 +2405,7 @@
     sessionMishits: sessionMishits, outliers: outliers, sessionOutliers: sessionOutliers, OUTLIER: OUTLIER,
     practiceSwings: practiceSwings, fullSwings: fullSwings, SWING_LENGTHS: SWING_LENGTHS, WEDGES: WEDGES, wedgeMatrix: wedgeMatrix, swingFor: swingFor, COMBINE: COMBINE, combinePoints: combinePoints, combineScore: combineScore, combines: combines, combinePlan: combinePlan, combineText: combineText, combineChange: combineChange, combineShared: combineShared, TEMP: TEMP, tempEffect: tempEffect, tempText: tempText, tempGap: tempGap, bestRun: bestRun, runText: runText, RUN_MIN: RUN_MIN, weekStreak: weekStreak, dateApprox: dateApprox, sessionPractice: sessionPractice, practiceText: practiceText, WARMUP: WARMUP,
     solidCount: solidCount, solidPct: solidPct, judgeable: judgeable, judged: judged, SOLID_METRIC: SOLID_METRIC, latestShotSession: latestShotSession, mainSession: mainSession, sessionNumbers: sessionNumbers,
-    needsWork: needsWork, NEEDS_WORK: NEEDS_WORK, clubGoals: clubGoals, focusDrills: focusDrills, GOALS: GOALS, LAUNCH_WINDOWS: LAUNCH_WINDOWS,
+    needsWork: needsWork, NEEDS_WORK: NEEDS_WORK, clubGoals: clubGoals, clubsLately: clubsLately, LATELY: LATELY, focusDrills: focusDrills, GOALS: GOALS, LAUNCH_WINDOWS: LAUNCH_WINDOWS,
     mergeGoals: mergeGoals, applyGoals: applyGoals, setupLink: setupLink, setupKeyFrom: setupKeyFrom, qrPath: qrPath, SETUP_KEY: SETUP_KEY,
     sameShot: sameShot, nextShotId: nextShotId, applyEdits: applyEdits, sessionDiff: sessionDiff, emptyEdit: emptyEdit, reconcileLocal: reconcileLocal, mergeLocalSessions: mergeLocalSessions,
     clockTime: clockTime, sameRow: sameRow, newRows: newRows, inTimeOrder: inTimeOrder, fileTrouble: fileTrouble, putSessions: putSessions, putParts: putParts, twinSessions: twinSessions,

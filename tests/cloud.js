@@ -1,8 +1,9 @@
 // A pretend Firebase, for testing accounts without one: Google's Authentication and Cloud Firestore as far as
-// js/account.js uses them, in memory, with firestore.rules's rules. tests/account.test.js uses it, and
-// scripts/account-check.js puts it behind the page in a browser. (The same tests pass against Google's own
-// emulators, with the real rules: `EMULATORS=1 node tests/core.test.js`, README, "Accounts".)
+// js/account.js uses them, in memory, with firestore.rules's rules. tests/account.test.js uses it (and tests/weekly.test.js,
+// for the weekly email's job), and scripts/account-check.js puts it behind the page in a browser. (The same tests pass
+// against Google's own emulators, with the real rules: `EMULATORS=1 node tests/core.test.js`, README, "Accounts".)
 'use strict';
+const crypto = require('crypto');
 const answer = (j, status) => new Response(JSON.stringify(j, null, 2), { status: status || 200, headers: { 'content-type': 'application/json; charset=UTF-8' } });
 const no = (code, message, status) => answer({ error: Object.assign({ code, message }, status ? { status } : { errors: [{ message, domain: 'global', reason: 'invalid' }] }) }, code);
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -19,6 +20,7 @@ function cloud(o) {
     unset: false,      // Email/Password isn't switched on in the console
     old: false,        // the rules published are the ones from before people could play together
     soon: false,       // an email's only just gone out: it won't send another yet (the real one waits about a minute)
+    service: null,     // a service account that can read everything, as the weekly email's job has: { email, key (its public half), role }
     byEmail: (email) => [...users.values()].find((u) => u.email === String(email).toLowerCase()) || null,
     inbox: async () => mail,
     person: async (uid) => { const d = [...docs.entries()].find(([n]) => n.endsWith('/people/' + uid)); return d ? Object.fromEntries(Object.entries(d[1].fields).map(([k, f]) => [k, val(f)])) : null; },
@@ -83,6 +85,14 @@ function cloud(o) {
     const n = pass(u);
     return answer({ access_token: n.idToken, id_token: n.idToken, refresh_token: n.refreshToken, expires_in: '3600', token_type: 'Bearer', user_id: u.uid, project_id: '1' });
   }
+  // A service account's note, signed with its key, swapped for a pass (scripts/weekly/people.js).
+  const SERVICE = 'the-service-accounts-pass';
+  function swap(form) {
+    const [a, b, sig] = String(form.get('assertion')).split('.'), c = claimOf(`${a}.${b}`), now = clock() / 1000;
+    const good = me.service && form.get('grant_type') === 'urn:ietf:params:oauth:grant-type:jwt-bearer' && c.iss === me.service.email && c.aud === 'https://oauth2.googleapis.com/token' && c.scope === 'https://www.googleapis.com/auth/datastore'
+      && c.iat <= now + 1 && c.exp > now && c.exp - c.iat <= 3600 && crypto.verify('RSA-SHA256', Buffer.from(`${a}.${b}`), me.service.key, Buffer.from(String(sig), 'base64url'));
+    return good ? answer({ access_token: SERVICE, expires_in: 3599, token_type: 'Bearer' }) : answer({ error: 'invalid_grant', error_description: 'Invalid JWT Signature.' }, 400);
+  }
   // firestore.rules, again in JavaScript: who may read, and what may be written. how: get, list, create, update
   // or delete; d: the record as it would be; after(name): a record once the whole save is done.
   const HOME = /^projects\/[\w-]+\/databases\/\(default\)\/documents\//;
@@ -91,6 +101,7 @@ function cloud(o) {
   const maybe = (f, most) => !f || kind(f) === 'nullValue' || text(f, most), bool = (f) => kind(f) === 'booleanValue', name1 = (f) => text(f, 40, 1);
   const SEAT = (k) => ['p' + k, 'n' + k, 'c' + k, 'x' + k], ALL = [0, 1, 2, 3];
   function allowed(id, how, name, d, after) {
+    if (id === SERVICE) return me.service.role !== false && (how === 'get' || how === 'list');   // (its role decides, not the rules)
     const u = whose(id), base = (HOME.exec(name) || [''])[0], p = name.slice(base.length).split('/'), was = (docs.get(name) || {}).fields || {};
     if (!u || !base) return false;
     const mine = (x) => x === u.uid, there = (path) => docs.get(base + path), made = () => val(was.by) === u.uid, reads = how === 'get' || how === 'list', puts = how === 'create' || how === 'update';
@@ -135,6 +146,8 @@ function cloud(o) {
     const q = b.structuredQuery, dir = under + '/' + q.from[0].collectionId + '/', by = q.orderBy && q.orderBy[0].field.fieldPath;
     if (!allowed(id, 'list', dir + 'any')) return none(true);
     let found = [...docs.entries()].filter(([n]) => n.startsWith(dir) && n.slice(dir.length).indexOf('/') < 0).sort((a, z) => (a[0] < z[0] ? -1 : 1));
+    const w = q.where && q.where.fieldFilter;   // (only "this field is that")
+    if (w) found = found.filter(([, d]) => w.op === 'EQUAL' && JSON.stringify(d.fields[w.field.fieldPath]) === JSON.stringify(w.value));
     if (by) found = found.filter(([, d]) => d.fields[by]).sort((a, z) => (val(a[1].fields[by]) < val(z[1].fields[by]) ? 1 : -1));
     const out = found.slice(0, q.limit || 1e9).map(([n, d]) => ({ document: { name: n, fields: some(d.fields, q.select && q.select.fields.map((x) => x.fieldPath)), createTime: d.made, updateTime: d.at }, readTime: stamp() }));
     return answer(out.length ? out : [{ readTime: stamp() }]);
@@ -163,10 +176,11 @@ function cloud(o) {
     const u = new URL(url), what = u.pathname.split(':')[1] || u.pathname.split('/').pop();
     asked.push(what);
     if (me.down) throw new TypeError('Failed to fetch');
+    if (u.hostname === 'oauth2.googleapis.com') return swap(new URLSearchParams(q.body));
     if (u.hostname === 'firestore.googleapis.com') {
       if (me.full) return no(429, 'Quota exceeded.', 'RESOURCE_EXHAUSTED');
       const said = String((q.headers || {}).Authorization || (q.headers || {}).authorization || ''), id = said.replace('Bearer ', '');
-      if (said && !whose(id)) return no(401, 'Missing or invalid authentication.', 'UNAUTHENTICATED');
+      if (said && id !== SERVICE && !whose(id)) return no(401, 'Missing or invalid authentication.', 'UNAUTHENTICATED');
       return what === 'batchGet' ? batchGet(id, JSON.parse(q.body)) : what === 'commit' ? commit(id, JSON.parse(q.body)) : what === 'runQuery' ? runQuery(id, u.pathname.slice('/v1/'.length).split(':')[0], JSON.parse(q.body)) : no(404, 'Not found', 'NOT_FOUND');
     }
     if (!u.searchParams.get('key')) return no(403, 'The request is missing a valid API key.', 'PERMISSION_DENIED');

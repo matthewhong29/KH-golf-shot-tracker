@@ -52,6 +52,21 @@
     const j = loadJSON(JOIN);
     return j && typeof j === 'object' && typeof j.gid === 'string' && Date.now() - j.at < JOIN_KEEP_MS ? j : null;
   }
+  // And so does the link that stops the weekly email (scripts/weekly/letter.js, stopAt), kept until whoever it went
+  // to is signed in here: { who (how their uid starts, or 'test'), at }.
+  const STOP = LS + '.stop', STOP_LINK = /^#stop=([\w-]*)/;
+  takeStop();
+  function takeStop() {
+    const m = STOP_LINK.exec(window.location.hash);
+    if (!m) return false;
+    try { history.replaceState(history.state, '', window.location.pathname + window.location.search); } catch (e) { /* sandboxed */ }
+    saveJSON(STOP, { who: m[1], at: Date.now() });
+    return true;
+  }
+  function stopNow() {
+    const s = loadJSON(STOP);
+    return s && typeof s === 'object' && typeof s.who === 'string' && Date.now() - s.at < JOIN_KEEP_MS ? s : null;
+  }
 
   // ---------------------------------------------------------------------------
   // The big parts: the 3D course, the swing clip, the photo reader, the launch monitor's reader and the
@@ -214,7 +229,7 @@
   }
   const ui = freshUI();
   if (setupKey !== null && mode !== 'door') Object.assign(ui, { tab: 'sessions', sessionsView: 'data' });
-  else jnOpen();
+  else if (!stOpen()) jnOpen();
   // Come from a link to play with somebody (or just signed in, with one waiting): the Game tab, where the
   // invitation's at the top. Once only; after that it waits there, and on Home, for his answer.
   function jnOpen() {
@@ -225,6 +240,20 @@
     ui.game.setup = true;
     return true;
   }
+  // Come from the link that stops the weekly email (or just signed in, with one waiting): the Account page, with the
+  // box unticked and a line under it that says so. Signed out by Google, he's asked to sign in again there first.
+  function stOpen() {
+    const s = signedIn && acct ? stopNow() : null, m = s && acct.me();
+    if (!s) return false;
+    ui.tab = 'account';
+    if (m.out) return true;
+    dropKeys((k) => k === STOP);
+    const his = s.who.length > 7 && signedIn.uid.indexOf(s.who) === 0;
+    ui.acStop = his ? 'The weekly email has stopped. Tick the box if you’d like it back.' : s.who === 'test' ? 'That was a test email, so there was nothing to stop.' : 'That link came from somebody else’s email. To stop theirs, sign in as them.';
+    if (his && m.weekly) acct.change({ weekly: false }).catch(() => toast('There’s no signal just now. It’ll stop once there is.', 6000));
+    return true;
+  }
+  function stShow() { const l = $('.ac-stopped'); if (l) l.scrollIntoView({ block: 'center' }); }
 
   function freshUI() {
     const going = tripGoing();
@@ -545,6 +574,7 @@
     stepback: '<path d="M17 5.5 10 12l7 6.5"/><path d="M6.5 5.5v13"/>',
     stepon: '<path d="M7 5.5l7 6.5-7 6.5"/><path d="M17.5 5.5v13"/>',
     undo: '<path d="M4.5 8.5h10a5 5 0 0 1 0 10H8"/><path d="M8.5 4.5l-4 4 4 4"/>',
+    mail: '<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M4.5 7.7 12 13l7.5-5.3"/>',
     bin: '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5"/><path d="M10.3 10.8v5.2M13.7 10.8v5.2"/>',
     stroke: '<path d="M5.5 18.5l13-13"/><circle cx="4.6" cy="19.4" r="1.6" fill="currentColor"/><circle cx="19.4" cy="4.6" r="1.6" fill="currentColor"/>',
     ring: '<circle cx="12" cy="12" r="8"/>',
@@ -1349,6 +1379,7 @@
     if (gmMo && ui.tab !== 'game') gmMotionStop();
     if (ui.tab !== 'rounds') bkGpsStop();
     if (ui.tab !== 'sessions') leaveData();
+    if (ui.tab !== 'account') ui.acStop = '';
     renderHeader();
     goalsPlace();
     renderGoals();
@@ -2215,23 +2246,18 @@
   function hmWorkHtml(pc) {
     const w = PLAN ? HOME.work(plInfo(pc), hmCourse()) : null;
     if (!w) return '';
-    const card = (ico, title, text, sub, buttons) => `<div class="card hm-work"><div class="card-head"><span class="head-ico">${icon(ico)}</span><h3 class="card-title">${esc(title)}</h3></div>
-      <p class="note">${esc(text)}</p>${sub ? `<p class="hint">${keepDates(sub)}</p>` : ''}
+    const W = HOME.says(w, plClub, (d) => C.fmtDate(d, { short: true })), plan = '<button type="button" class="btn small ghost" data-action="hm-range">See the range plan</button>';
+    const card = (ico, buttons) => `<div class="card hm-work"><div class="card-head"><span class="head-ico">${icon(ico)}</span><h3 class="card-title">${esc(W.title)}</h3></div>
+      <p class="note">${esc(W.text)}</p>${W.sub ? `<p class="hint">${keepDates(W.sub)}</p>` : ''}
       <div class="row-actions">${buttons}</div></div>`;
-    const plan = '<button type="button" class="btn small ghost" data-action="hm-range">See the range plan</button>';
     if (w.kind === 'course') {
-      const kind = SG ? { putting: 'putt', short: 'chip' }[w.w.key] : '', many = w.rounds > 1, n = Math.round(10 * (many ? w.w.per18 : w.w.strokes)) / 10, name = w.w.key === 'putting' ? 'putting' : 'short game';
-      return card('flag', `Work on your ${name}`, `It cost you the most on the course: ${n} strokes ${many ? `a round over your last ${w.rounds}` : 'in your last round'}.`, '',
-        `${kind ? `<button type="button" class="btn small ghost" data-action="sg-open" data-test="${kind}">Take the ${kind === 'putt' ? 'putting' : 'chipping'} test</button>` : ''}<button type="button" class="btn small ghost" data-action="goto-tip" data-goto="short">See the drills</button>`);
+      const kind = SG ? { putting: 'putt', short: 'chip' }[w.w.key] : '';
+      return card('flag', `${kind ? `<button type="button" class="btn small ghost" data-action="sg-open" data-test="${kind}">Take the ${kind === 'putt' ? 'putting' : 'chipping'} test</button>` : ''}<button type="button" class="btn small ghost" data-action="goto-tip" data-goto="short">See the drills</button>`);
     }
-    if (w.kind === 'fresh') {
-      const m = /^\d{4}-(\d{2})/.exec(w.last), when = m ? new Date(2026, +m[1] - 1, 1).toLocaleDateString('en-US', { month: 'long' }) : '';
-      return card('target', 'Get fresh numbers', `${w.clubs.length === w.of ? 'None of your clubs has' : `${w.clubs.length} of your ${w.of} clubs don’t have`} range numbers from the last 6 weeks${when ? `: the newest are from ${when}` : ''}. The plan for your next trip starts with them.`, '', plan);
-    }
-    if (w.kind === 'ok') return card('check', 'Every club’s on target', 'Every club with enough shots to judge is hitting its goals. The range plan keeps them all going.', '', plan);
+    if (w.kind === 'fresh') return card('target', plan);
+    if (w.kind === 'ok') return card('check', plan);
     const dk = focusDrillKey(w.focus, w.club), d = dk ? drillFor(dk) : null;
-    return card('target', `Work on your ${plClub(w.club)}`, w.focus.text, w.focus.why ? `${w.date ? C.fmtDate(w.date, { short: true }) + ': ' : ''}${w.focus.why}` : '',
-      `${d ? `<button type="button" class="btn small ghost" data-action="goto-tip" data-goto="${esc(dk.split(':')[0])}" data-drill="${esc(dk)}">Drill: ${esc(fillText(d.name))}</button>` : plan}`);
+    return card('target', d ? `<button type="button" class="btn small ghost" data-action="goto-tip" data-goto="${esc(dk.split(':')[0])}" data-drill="${esc(dk)}">Drill: ${esc(fillText(d.name))}</button>` : plan);
   }
   // Someone new: three things that make the site theirs, ticked off as they're done, until their first
   // session's in or they put it away. (The family's pages have sessions already.)
@@ -4083,38 +4109,15 @@
   }
 
   // ----- Practice (the "tips" tab): numbers to aim for at the range, a live shot check, then tips -----
-  // Each club: its most recent session with enough carries to judge (GOALS.minShots, 3), or else its
-  // most recent with shots (what to work on now), and its last 3 (PRACTICE_POOL) with a solid carry
-  // pooled for its yardages, so they move as he improves but one bad day doesn't move them, and a
-  // session with no carry (a ball-speed-only screen) doesn't push out one that has them. Mis-hits
-  // and outliers are judged within each session.
-  const PRACTICE_POOL = 3;
+  // Each club lately (C.clubsLately: its latest session to judge, and its last 3 pooled for its yardages), with
+  // the number to play on the course: play, its typical carry, or its chart's while that stands in for it.
+  const PRACTICE_POOL = C.LATELY;
   // sessions: data.sessions, or the ones before a day (the combine's targets as they were then).
   // who: another player's data (tgData's), for everyone's yardages on the Rounds tab.
   function practiceClubs(sessions, who) {
     sessions = sessions || (who || data).sessions;
-    const out = {}, newest = {}, recent = {}, recentAny = {};
-    const keep = (o, c, s) => { const r = o[c] || (o[c] = []); if (r.length < PRACTICE_POOL) r.push(s); };
-    sessions.slice().sort(C.compareSessions).reverse().forEach((s) => {
-      if (!C.sessionShots(s).length) return;
-      const e = C.clubData([s]);
-      Object.keys(e).forEach((c) => {
-        if (!e[c].shots.length) return;
-        if (!newest[c]) newest[c] = { entry: e[c], session: s };
-        if (!out[c] && e[c].shots.filter((x) => C.isNum(x.carry_yds)).length >= C.GOALS.minShots) out[c] = { entry: e[c], session: s };
-        if (e[c].solid.some((x) => C.isNum(x.carry_yds))) keep(recent, c, s);
-        keep(recentAny, c, s);
-      });
-    });
-    Object.keys(newest).forEach((c) => { if (!out[c]) out[c] = newest[c]; if (!recent[c]) recent[c] = recentAny[c]; });
-    const stand = chartStandIns(sessions, who);
-    Object.keys(out).forEach((c) => {
-      const pooled = C.clubData(recent[c])[c], carries = pooled.solid.map((x) => x.carry_yds).filter(C.isNum);
-      const typical = carries.length ? C.roundHalfEven(C.median(carries), 0) : null, chart = stand[c] || null;
-      // play: the number to play on the course (the chart's while it stands in for the club);
-      // carries: how many solid shots the typical carry comes from (some screens give no carry)
-      Object.assign(out[c], { pooled, sessions: recent[c], typical, carries: carries.length, chart, play: chart ? C.chartMid(chart.carry_yds) : typical, last: newest[c].session.date || '' });
-    });
+    const out = C.clubsLately(sessions), stand = chartStandIns(sessions, who);
+    Object.keys(out).forEach((c) => { const chart = stand[c] || null; Object.assign(out[c], { chart, play: chart ? C.chartMid(chart.carry_yds) : out[c].typical }); });
     return out;
   }
   // The clubs a yardage chart (M2's) stands in for, as the Game plays it (GolfGame.playPools): each
@@ -12798,7 +12801,7 @@
   function flag(k) { try { return !!localStorage.getItem(k); } catch (e) { return false; } }
   function setFlag(k) { try { localStorage.setItem(k, '1'); } catch (e) { /* storage blocked */ } }
   // view: new (making one), in, forgot, or sent (the link's on its way). whose: which of the family he says he is.
-  const door = { view: flag(HAD) ? 'in' : 'new', email: '', name: '', whose: null, weekly: false, say: '', busy: false };
+  const door = { view: flag(HAD) || stopNow() ? 'in' : 'new', email: '', name: '', whose: null, weekly: false, say: '', busy: false };
   // Whether to ask whose page is his: on the family's phones, and from a link to one of their pages.
   function doorAsks() { return familyPhone() || familyId(urlPlayer()); }
   const DOOR_GO = { new: ['Make my account', 'Making your account…'], in: ['Sign in', 'Signing in…'], again: ['Sign in', 'Signing in…'], forgot: ['Send me a link', 'Sending it…'] };
@@ -12816,6 +12819,7 @@
     const say = `<p class="gh-msg ac-say" id="acSay" role="alert"${door.say ? '' : ' hidden'}>${esc(door.say)}</p>`, go = DOOR_GO[v];
     const button = go ? `<button type="submit" class="btn block primary" id="acGo"${door.busy ? ' disabled' : ''}>${door.busy ? go[1] : go[0]}</button>` : '';
     const form = (inner) => `<form class="ac-form" data-form="door" novalidate>${inner}${say}${button}</form>`;
+    const stops = stopNow() ? `<p class="note door-join">${icon('mail')}<span>Sign in, and the weekly email stops.</span></p>` : '';
     if (v === 'sent') {
       return `<div class="card door-card"><h2 class="door-h" tabindex="-1">Check your email</h2>
         <p class="note">If there’s an account for <strong>${esc(door.email)}</strong>, a link to set a new password is on its way. It can take a minute or two.</p>
@@ -12829,7 +12833,7 @@
     }
     if (v === 'again') {
       return `<div class="card door-card"><h2 class="door-h">Sign in again</h2><p class="note">You’ve been signed out. Everything you’ve added here is safe, and goes up once you’re back in.</p>
-        ${form(`<input type="hidden" name="email" value="${esc(me.email)}"><p class="ac-as">${esc(me.email)}</p>${doorPass(false)}`)}
+        ${stops}${form(`<input type="hidden" name="email" value="${esc(me.email)}"><p class="ac-as">${esc(me.email)}</p>${doorPass(false)}`)}
         <button type="button" class="link-btn ac-alt" data-action="ac-forgot">Forgot your password?</button></div>`;
     }
     const asks = fresh && doorAsks(), pick = asks ? `<div class="field"><span class="label" id="acWhoL">Whose page is yours?</span>
@@ -12837,10 +12841,10 @@
     return `<div class="card door-card">
       <div class="seg door-seg" role="group" aria-label="New here, or signing in"><button type="button" data-action="ac-view" data-v="new" aria-pressed="${fresh}">I’m new</button><button type="button" data-action="ac-view" data-v="in" aria-pressed="${!fresh}">Sign in</button></div>
       <h2 class="door-h">${fresh ? 'Make your account' : 'Welcome back'}</h2>
-      ${joinNow() ? `<p class="note door-join">${icon('people')}<span>You’ve been invited to play golf together. ${fresh ? 'Make your account, and you can join' : 'Sign in, and you can join'}.</span></p>` : ''}
+      ${joinNow() ? `<p class="note door-join">${icon('people')}<span>You’ve been invited to play golf together. ${fresh ? 'Make your account, and you can join' : 'Sign in, and you can join'}.</span></p>` : ''}${fresh ? '' : stops}
       ${asks ? '<p class="note">Make your account once, and the site opens on your page from then on. All your shots and rounds are still there.</p>' : ''}
       ${form(fresh ? `<div class="field"><label for="acName">Your name</label><input id="acName" name="name" type="text" autocomplete="name" maxlength="${ACC.LONGEST_NAME}" value="${esc(door.name)}"></div>${email}${doorPass(true)}${pick}
-        <label class="gm-check ac-mail"><input type="checkbox" name="weekly"${door.weekly ? ' checked' : ''}><span>Email me about my golf<small>Like how my week went. Stop it any time.</small></span></label>` : email + doorPass(false))}
+        <label class="gm-check ac-mail"><input type="checkbox" name="weekly"${door.weekly ? ' checked' : ''}><span>Email me how my week went<small>On Mondays, after a week with golf in it. Stop it any time.</small></span></label>` : email + doorPass(false))}
       ${fresh ? `<p class="hint" id="acKept">${doorKept(asks)}</p>`
         : '<button type="button" class="link-btn ac-alt" data-action="ac-view" data-v="forgot">Forgot your password?</button>'}
     </div>`;
@@ -12952,13 +12956,14 @@
     return `<div class="card" id="acMe"><div class="card-head"><span class="ac-av big" aria-hidden="true">${esc(acName(m).charAt(0).toUpperCase())}</span><div class="ac-who"><h3 class="card-title">${esc(acName(m))}</h3><p class="ac-mailto">${esc(m.email)}</p></div></div>
       ${m.sure ? '' : acSureHtml()}
       <div class="field ac-name"><label for="acMyName">Your name</label><input id="acMyName" type="text" autocomplete="name" maxlength="${ACC.LONGEST_NAME}" data-change="ac-name" value="${esc(acName(m))}"></div>
-      <label class="gm-check ac-mail"><input type="checkbox" data-change="ac-weekly"${m.weekly ? ' checked' : ''}><span>Email me about my golf<small>Like how my week went. Untick it to stop.</small></span></label></div>`;
+      <label class="gm-check ac-mail"><input type="checkbox" data-change="ac-weekly"${m.weekly ? ' checked' : ''}><span>Email me how my week went<small>On Mondays, after a week with golf in it. Untick it to stop.</small></span></label>
+      ${ui.acStop ? `<p class="note door-join ac-stopped" role="status">${icon('mail')}<span>${esc(ui.acStop)}</span></p>` : ''}</div>`;
   }
   // Until his email's confirmed: the link that does it, and where to look for it. Nothing on the site waits for it.
   function acSureHtml() {
     const at = acct.mailed(), d = new Date(at), day = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
     return `<div class="gh-setup ac-sure"><p><strong>Is that your email?</strong> ${at ? `We sent it a link ${day === todayISO() ? 'today' : `on ${C.fmtDate(day, { short: true })}`}. Tap the link to confirm it’s yours.` : 'We’ll send it a link, and you tap the link to confirm it’s yours.'}</p>
-        <p class="hint">${acFrom()} Everything on the site works without it: only emails about your golf wait for it.</p>
+        <p class="hint">${acFrom()} Everything on the site works without it: only the weekly email waits for it.</p>
         <div class="row-actions"><button type="button" class="btn small ghost" data-action="ac-confirm">${at ? 'Send it again' : 'Send me the link'}</button><button type="button" class="btn small ghost" data-action="ac-sure">I’ve tapped it</button></div></div>`;
   }
   // The page's parts, each a row.
@@ -12977,7 +12982,7 @@
   function acDataHtml(m) {
     return `${mode === 'mine' ? `<p class="note">Your shots, rounds, goals, clubs and tests are kept in your account, so they’re on every phone and computer you sign in on. You can see them, and so can the person who runs this site. Nobody else can, except for what you share to play with people (below).</p>
         <p class="note">Swing videos, what the live swing tracker sees and rounds in the Game stay on the phone they were made on. Where you’re standing on a course is never saved.</p>`
-      : `<p class="note">Your name, your email and whether you want emails. ${esc(tgName(m.family))}’s shots and rounds are where they’ve always been, in the tracker’s own files.</p>`}
+      : `<p class="note">Your name, your email and whether you want the weekly email. ${esc(tgName(m.family))}’s shots and rounds are where they’ve always been, in the tracker’s own files.</p>`}
       <p class="note">The people you play with can see your name, clubs, range shots, handicap index and the games you play with them, and nothing else. Until you’ve joined somebody, nobody can.</p>
       <p class="note">Your email and password are looked after by Google (Firebase). This site never keeps your password.</p>
       ${mode === 'mine' ? '<div class="row-actions"><button type="button" class="btn small ghost" data-action="open-data">Save a copy, or bring one in</button></div>' : ''}
@@ -13167,7 +13172,7 @@
   function frBegin() {
     if (frBegun || !GROUP || !signedIn) return;
     frBegun = true;
-    (mode === 'mine' ? Promise.resolve() : acct.fresh()).catch(() => { /* no signal */ }).then(() => { if (jnMine()) jnDraw(); frLook(true); if (ui.tab === 'home' || ui.tab === 'sessions') frTake(); });
+    (mode === 'mine' ? Promise.resolve() : acct.fresh()).catch(() => { /* no signal */ }).then(() => { if (jnMine()) jnDraw(); frShare(); frLook(true); if (ui.tab === 'home' || ui.tab === 'sessions') frTake(); });
   }
   // What went wrong, in words. (Not his fault, and nothing he can do about it: the first of them.)
   function frSays(e) {
@@ -13527,10 +13532,10 @@
       .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1));
   }
   // Rounds of 9 holes or more make the averages (a round given up after a hole or two would
-  // pull them down); the latest round stands in when there's no such round yet.
-  const BK_MIN_HOLES = 9;
+  // pull them down); the latest round stands in when there's no such round yet (BK.lately).
+  const BK_MIN_HOLES = BK ? BK.LONG : 9;
   function bkFull(done) { return done.filter((r) => bkPlayed(r) >= BK_MIN_HOLES); }
-  function bkRecent(done) { const full = bkFull(done); return full.length ? full.slice(0, 5) : done.slice(0, 1); }
+  function bkRecent(done) { return BK.lately(done); }
   function bkMainHtml(s) {
     const cur = bkCur(s), done = bkDone(s), full = bkFull(done), recent = bkRecent(done), S = BK.stats(recent);
     const hero = `<div class="card bk-hero">
@@ -16262,7 +16267,12 @@
   };
   const changes = {
     'bag-guess'(el) { ui.bag.bag.guess = el.checked; bagGuesses(); },
-    'ac-weekly'(el) { const on = el.checked; acct.change({ weekly: on }).then(() => toast(on ? 'You’ll get emails about your golf' : 'No more emails'), (e) => toast('Saved on this phone. ' + ACC.says(e), 5000)); },
+    'ac-weekly'(el) {
+      const on = el.checked, line = $('.ac-stopped');
+      ui.acStop = '';
+      if (line) line.remove();
+      acct.change({ weekly: on }).then(() => toast(!on ? 'No more weekly emails' : acct.me().sure ? 'You’ll get it on Mondays, after a week with golf in it' : 'You’ll get it on Mondays, once you’ve confirmed your email', 5000), (e) => toast('Saved on this phone. ' + ACC.says(e), 5000));
+    },
     'ac-name'(el) {
       const name = el.value.replace(/\s+/g, ' ').trim(), bad = ACC.trouble({ name });
       if (bad) { toast(ACC.says({ code: bad })); el.value = acct.me().name; return; }
@@ -16597,7 +16607,7 @@
   // Back and Forward (and a typed #tab): the address says whose page and which tab, and the
   // entry's state which session's details are open.
   window.addEventListener('popstate', () => {
-    if (C.setupKeyFrom(window.location.hash) || (GROUP && GROUP.joinFrom(window.location.hash))) return; // a setup link, or one to play with somebody: the hashchange below takes it
+    if (C.setupKeyFrom(window.location.hash) || (GROUP && GROUP.joinFrom(window.location.hash)) || STOP_LINK.test(window.location.hash)) return; // a setup link, one to play with somebody, or one that stops the emails: the hashchange below takes it
     if (backHome) { backHome = false; setURL(); return; } // he tapped Home, and it's drawn already
     if (fvOn()) { fvBack(); return; } // a swing video or the live tracker's open: Back closes it
     if (sm) smDrop();
@@ -16752,6 +16762,13 @@
       window.scrollTo(0, 0);
       return;
     }
+    if (takeStop()) {
+      if (mode === 'door') door.view = 'in'; else stOpen();
+      render();
+      window.scrollTo(0, 0);
+      stShow();
+      return;
+    }
     if (k === null) return;
     setupKey = k;
     if (mode !== 'door') Object.assign(ui, { tab: 'sessions', sessionsView: 'data', sessionId: null, goalsEdit: false });
@@ -16797,6 +16814,7 @@
     window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* private mode, or blocked */ }); });
   }
   render();
+  stShow();
   doorHello();
   if (setupKey !== null && mode !== 'door') { const c = $('#ghCard'); if (c) c.scrollIntoView({ block: 'start' }); }
   if (mode !== 'door') {

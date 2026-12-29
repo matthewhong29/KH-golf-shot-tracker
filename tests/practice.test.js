@@ -307,3 +307,22 @@ section('Practice: a combine keeps its targets while it’s hit, and combines co
   const check = require('fs').readFileSync(require('path').join(__dirname, '..', 'scripts', 'check-data.js'), 'utf8');
   ok(/GolfCore\.combinePlan\(\{\}, data\.sessions/.test(check), 'the data check scores against the page’s plan (the drive from the first combine with one)');
 }
+
+section('Practice: each club as it’s been lately');
+{
+  let k = 0;
+  const ball = (club, carry, o) => Object.assign({ id: 'l-' + (++k), time: null, club, carry_yds: carry, total_yds: carry == null ? null : carry + 5, ball_speed_mph: 100, launch_deg: 20, offline_ft: 0 }, o);
+  const day = (date, list) => ({ id: date + '-toptracer', date, device: 'Toptracer', shots: list }), three = (club, carry) => [-1, 0, 1].map((d) => ball(club, carry + d));
+  const days = [day('2026-06-01', three('7i', 100)), day('2026-06-08', three('7i', 110)), day('2026-06-15', three('7i', 120)), day('2026-06-22', three('7i', 140)), day('2026-06-29', [ball('7i', 132), ball('PW', 90)])];
+  const L = C.clubsLately([days[3], days[0], days[4], days[1], days[2]]);
+  eq([Object.keys(L).sort(), L['7i'].session.date, L['7i'].last, L['7i'].sessions.map((x) => x.date)], [['7i', 'PW'], '2026-06-22', '2026-06-29', ['2026-06-29', '2026-06-22', '2026-06-15']],
+    'judged on its latest day with three carries, its yardages from its last three days, whatever order they come in');
+  eq([L['7i'].typical, L['7i'].carries, L['7i'].entry.shots.length, L['7i'].pooled.shots.length], [132, 7, 3, 7], 'the middle of those seven carries, and the day it’s judged on by itself');
+  eq([L.PW.session.date, L.PW.typical, L.PW.carries], ['2026-06-29', 90, 1], 'a club with one ball: that one, until there’s more');
+  // a screen that only shows ball speed has no carry to give, so it doesn't push out a day that has
+  const M = C.clubsLately(days.slice(0, 3).concat(day('2026-07-06', [ball('7i', null), ball('7i', null), ball('7i', null)])));
+  eq([M['7i'].sessions.map((x) => x.date), M['7i'].typical, M['7i'].last], [['2026-06-15', '2026-06-08', '2026-06-01'], 110, '2026-07-06'], 'a day with no carries doesn’t push out one that has them');
+  const N = C.clubsLately([day('2026-07-06', [ball('7i', null)])]);
+  eq([N['7i'].typical, N['7i'].carries, N['7i'].last], [null, 0, '2026-07-06'], 'and with none at all there’s no number to play');
+  eq([C.clubsLately([]), C.clubsLately(null), C.clubsLately([{ id: 'r', date: '2026-07-01', summary: {} }])], [{}, {}, {}], 'nothing hit: no clubs');
+}

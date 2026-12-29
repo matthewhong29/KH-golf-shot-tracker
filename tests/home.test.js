@@ -105,3 +105,16 @@ section('Home');
   ok(/C\.mainSession\(data\.sessions\)/.test((app.match(/function scopeInfo\(\) \{[\s\S]*?\n {2}\}/) || [''])[0]) && /N = C\.sessionNumbers\(sc\.sessions\)[\s\S]*sessionSummary\(sc, hl, work, N\)/.test((app.match(/function renderStats\([\s\S]*?\n {2}\}/) || [''])[0]),
     'Stats opens on the same session and shows the same numbers');
 }
+
+// ----- The one thing to work on, in words (Home's card, and the weekly email) -----
+{
+  const say = (w) => { const s = H.says(w, (c) => C.clubName(c, { '7i': '7 iron' }), (iso) => C.fmtDate(iso, { short: true })); return [s.title, s.text, s.sub]; };
+  eq(say({ kind: 'course', w: { key: 'putting', strokes: 12.78, per18: 4.26 }, rounds: 3 }), ['Work on your putting', 'It cost you the most on the course: 4.3 strokes a round over your last 3.', ''], 'putting, over three rounds');
+  eq(say({ kind: 'course', w: { key: 'short', strokes: 5, per18: 10 }, rounds: 1 }), ['Work on your short game', 'It cost you the most on the course: 5 strokes in your last round.', ''], 'the short game, in one');
+  eq(say({ kind: 'fresh', clubs: ['7i', 'PW', 'SW'], of: 5, last: '2026-08-05' }), ['Get fresh numbers', '3 of your 5 clubs don’t have range numbers from the last 6 weeks: the newest are from August. The plan for your next trip starts with them.', ''], 'most of the bag with nothing recent');
+  eq(say({ kind: 'fresh', clubs: ['7i', 'PW'], of: 2, last: '' })[1], 'None of your clubs has range numbers from the last 6 weeks. The plan for your next trip starts with them.', 'or all of it');
+  eq(say({ kind: 'ok' })[0], 'Every club’s on target', 'nothing to work on: it says so');
+  eq([say({ kind: 'club', club: '7i', date: '2026-12-06', focus: { text: 'Start it on line.', why: '6 of 10 went right' } }), say({ kind: 'club', club: '7i', date: '', focus: { text: 'Start it on line.', why: '' } })],
+    [['Work on your 7 iron', 'Start it on line.', 'Dec 6: 6 of 10 went right'], ['Work on your 7 iron', 'Start it on line.', '']], 'a club, what to do with it and why');
+  ok(/const W = HOME\.says\(w, plClub, /.test((app.match(/function hmWorkHtml\(pc\) \{[\s\S]*?\n {2}\}/) || [''])[0]), 'Home’s card says it in these words, so it and the weekly email can’t differ');
+}

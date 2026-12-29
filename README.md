@@ -1,6 +1,6 @@
 # The H Golf Shot Tracker
 
-A phone-friendly tracker for the family's range sessions: Dad, Matthew (M2) and his brother M3. It reads each player's data file and shows, club by club, how far and where the ball goes, how that changes over time, and what to practise next. Anyone else can have a page of their own, with an email and a password (see [Accounts](#accounts)), and people who know each other can play the same game, on one phone or each on their own (see [Playing with other people](#playing-with-other-people)).
+A phone-friendly tracker for the family's range sessions: Dad, Matthew (M2) and his brother M3. It reads each player's data file and shows, club by club, how far and where the ball goes, how that changes over time, and what to practise next. Anyone else can have a page of their own, with an email and a password (see [Accounts](#accounts)), and people who know each other can play the same game, on one phone or each on their own (see [Playing with other people](#playing-with-other-people)). Whoever asks for it gets an email on Mondays with how their week went (see [The weekly email](#the-weekly-email)).
 
 **Live site:** https://matthewhong29.github.io/KH-golf-shot-tracker/ (on an iPhone, open it in Safari and use Share → Add to Home Screen)
 
@@ -160,7 +160,12 @@ sw.js                        the service worker: keeps the page, its scripts, th
 scripts/ui-check.js          checks every player and tab at 320, 390 and 1280 px in a browser, as each page opens and with every part of it open: console errors, sideways scroll, text under 16 px, small tap targets, contrast
 scripts/offline-check.js     checks the service worker in a browser: opening with no signal, and a new deploy taking over
 .github/workflows/check.yml  runs the data check and the tests on every push and pull request to main
-tests/*.test.js              each part's tests (stats, shape, practice, plan, home, short, week, goals, year, day, rounds, wind, game, scene, courses, setup, account, group, photo, live, swing, track, site, worker), loaded by tests/core.test.js
+.github/workflows/weekly.yml  sends the weekly email on Monday evenings, or a test when it's run by hand
+scripts/weekly-email.js      the weekly email's job: who gets one, whether this week's have gone, and what the log says; --look DIR writes one of the family's weeks to look at, and sends nothing
+scripts/weekly/letter.js     what it says and how it looks: a week worked out by the pages' own rules, then in words
+scripts/weekly/people.js     who's asked for it, and their golf, read out of the site's database
+scripts/weekly/post.js       the email as mail servers take it, and handing it to Gmail
+tests/*.test.js              each part's tests (stats, shape, practice, plan, home, short, week, goals, year, day, rounds, wind, game, scene, courses, setup, account, group, weekly, photo, live, swing, track, site, worker), loaded by tests/core.test.js
 tests/cloud.js               a pretend Firebase, for the account tests and the browser checks that sign somebody in, and the way to put the same questions to Google's own emulators
 tests/golfer.js              a golfer made by numbers, and drawn by a program, for testing the live swing tracker: his joints at every moment of a swing, seen by a camera anywhere
 tests/fixtures/              two made-up photos of a range screen (drawn by a program, with invented shots) and the shots in them, and a made-up video of two swings
@@ -807,6 +812,7 @@ The tests check:
 - the tips callouts and content;
 - accounts, with a pretend Firebase: signing up, signing in and out, a forgotten and a changed password, an email confirmed, and one that wouldn't go; each person's data in pieces and back the same, whatever's in it; two phones saving at once, a pass that's run out, a phone signed out by Google, a weak signal and none; what the rules allow, and that nobody can read, change or list anybody else's; and what's said when anything goes wrong;
 - playing with other people: a link made and read, and one cut short; a copy of each of the family's clubs and shots that the game plays the same as the real ones, with nothing else of theirs in it; the same game on three phones, with cards that come late, twice, out of order, from two devices of one player, or after no signal, always ending with the same card on all of them; somebody stopping, the game ended; records that aren't what they should be; and the database's rules, line by line;
+- the weekly email: a good week, a bad one, a first one, one with only a round or a putting test and one with a handful of balls, each number in it against the page's; every week the family has had, with nothing said twice and no name where there shouldn't be one; both copies saying the same; the email as a mail server takes it, back to the letter; a pretend Gmail that's busy, says no, hangs up half way or won't take the password; a pretend Firebase with only the people who've asked in the answer; nobody written to who hasn't ticked the box and confirmed the address, nobody twice, and nothing about anyone in the log;
 - someone's own clubs and courses: the guesses, never a longer club shorter, against what Dad and M3 really hit; the bag as the page shows it and as it's saved, with M2's chart kept as it was; the guesses moving with his swing; the courses found by name, town or area; and the first steps;
 - the player registry and data files;
 - the paste parser, against the Toptracer screenshot rows (both whitespace and tab-separated) and a Rapsodo CSV;
@@ -852,7 +858,7 @@ The key is stored only in that phone's browser (`localStorage`), never in the si
 
 ## Accounts
 
-Everyone can have a sign-in: an email, a password and a page of their own. Matthew asked for it on Dec 28, 2026, to share the site with people outside the family, and to have their emails, for sending them things about their golf (nothing sends any yet).
+Everyone can have a sign-in: an email, a password and a page of their own. Matthew asked for it on Dec 28, 2026, to share the site with people outside the family, and to have their emails, for sending them things about their golf ([the weekly email](#the-weekly-email)).
 
 **It's been on since Dec 28, 2026.** `CONFIG` in `js/account.js` has the settings of Matthew's Firebase project ([Switching it on](#switching-it-on)). With `null` there instead, accounts are off, and the site is only the family's, as it was before them, with a button for each player at the top.
 
@@ -876,16 +882,16 @@ The page of whoever's signed in, and nobody else's: there are no names across th
 
 - **Each person** can read, change and delete what's theirs. Nobody else who uses the site can, and nobody can list who has an account. That's down to the database's rules (`firestore.rules`), not to the page.
 - **People who've joined each other to play** see a copy of each other's name, clubs, range shots and handicap index, and their games, and nothing more ([Playing with other people](#playing-with-other-people)). Nobody's in that until he taps Join, or makes a link himself.
-- **Whoever runs the Firebase project** (Matthew) can see all of it in its console: everyone's emails under Authentication, and each person's name, email, whether they've confirmed it and whether they want emails under Firestore → `people`. The sign-up page and the Account page both say so.
+- **Whoever runs the Firebase project** (Matthew) can see all of it in its console: everyone's emails under Authentication, and each person's name, email, whether they've confirmed it and whether they want the weekly email under Firestore → `people`. The sign-up page and the Account page both say so.
 - **Passwords** are Google's to look after. The site never keeps one, and nobody can read one, Matthew included.
 - **What stays on the phone** for everyone still does: swing videos, what the live swing tracker sees, rounds in the Game. Where someone's standing on a course is never saved.
 
 ### What's on the pages
 
-- **Making an account** takes a name, an email, a password of 8 characters or more, and a box to tick for emails, which starts unticked. It says you need to be 13 or older. On a computer the form sits beside what the site does, with its button in the window without scrolling, on a laptop or a big monitor.
-- **An email comes with a link to confirm the address.** That one, and the one that sets a new password, are sent by Google from `noreply@h-golf-tracker.firebaseapp.com`, so they can land in spam, and a school's or an office's mail may not let them in at all ([people have had that with Microsoft 365](https://techcommunity.microsoft.com/t5/microsoft-365/firebase-authentication-emails-are-blocked-by-office-365/m-p/3750188)). The page says who they're from and to look in spam. Until he's tapped the link, Account asks **Is that your email?**, with **Send me the link** (**Send it again** once one's gone out: Google won't send a second within about a minute, and the page says so). It never says that one's been sent unless Google took it. Nothing on the site waits for it, only emails about his golf.
+- **Making an account** takes a name, an email, a password of 8 characters or more, and a box to tick for [the weekly email](#the-weekly-email) (**Email me how my week went**), which starts unticked. It says you need to be 13 or older. On a computer the form sits beside what the site does, with its button in the window without scrolling, on a laptop or a big monitor.
+- **An email comes with a link to confirm the address.** That one, and the one that sets a new password, are sent by Google from `noreply@h-golf-tracker.firebaseapp.com`, so they can land in spam, and a school's or an office's mail may not let them in at all ([people have had that with Microsoft 365](https://techcommunity.microsoft.com/t5/microsoft-365/firebase-authentication-emails-are-blocked-by-office-365/m-p/3750188)). The page says who they're from and to look in spam. Until he's tapped the link, Account asks **Is that your email?**, with **Send me the link** (**Send it again** once one's gone out: Google won't send a second within about a minute, and the page says so). It never says that one's been sent unless Google took it. Nothing on the site waits for it, only the weekly email.
 - **Forgot your password?** sends a link to set a new one. It says the same whether or not there's an account with that email, so nobody can find out who has one.
-- **Account** (his initial, at the top of every page) has his name, the box for emails, a new password, what's kept and who can see it, a copy of it all to save (or one to bring in), and **Delete my account**, which asks for the password and then deletes everything of his.
+- **Account** (his initial, at the top of every page) has his name, the box for the weekly email, a new password, what's kept and who can see it, a copy of it all to save (or one to bring in), and **Delete my account**, which asks for the password and then deletes everything of his.
 - **Signing out** takes his data off that phone. It loses nothing: anything that hasn't gone up yet waits there for him to sign in on it again. Two people can take turns on one phone, and neither sees the other's.
 - **With no signal** everything works as it does for the family, and goes up later. If Google has signed him out (a password changed on another phone, say), the page keeps everything he adds on the phone and asks him to sign in again.
 
@@ -893,7 +899,7 @@ The page of whoever's signed in, and nobody else's: there are no names across th
 
 `js/account.js` asks Google's own web addresses (Firebase Authentication for the emails and passwords, Cloud Firestore for the data), so none of their code is on the page, and the page's security policy lets it talk to those three addresses and no others of theirs.
 
-- `people/{uid}` is the person: `name`, `email`, `sure` (they've confirmed it), `weekly` (they want emails), `family` (whose of the family's pages is theirs, or null), `group` (who they play with, once they've joined) and `made`.
+- `people/{uid}` is the person: `name`, `email`, `sure` (they've confirmed it), `weekly` (they want the weekly email), `family` (whose of the family's pages is theirs, or null), `group` (who they play with, once they've joined) and `made`.
 - `people/{uid}/file/0`, `1`, … is their data: the same JSON as a file in `data/`, cut into pieces of 250,000 characters, because one record holds 1 MB at most. In the page a person is a player whose id is `u-{uid}`, and everything reads and writes that file the way it does a family member's (`fileGet` and `saveFile` in `js/app.js`).
 - **Two phones at once:** a save names the version it was made from, so when another phone has saved since, it's made again on top of the newer one. Nothing's lost, as with GitHub. An open page looks for a newer version every two minutes.
 - Changes made one after another go up together, 3 seconds after the last.
@@ -907,7 +913,7 @@ Matthew did his part on Dec 28, 2026, at [console.firebase.google.com](https://c
 2. **Security → Authentication → Get started → Email/Password:** the first switch on, the second (**Email link**, which the site doesn't use) off, and save. After the first time it's under the **Sign-in method** tab.
 3. **Databases & Storage → Firestore → Create database:** Standard edition, the database's ID left as `(default)`, because that's the one the page asks for, a US West location, production mode.
 4. **Firestore → Rules:** put the whole of [`firestore.rules`](firestore.rules) in the box in place of what's there, and [**Publish**](https://firebase.google.com/docs/firestore/security/get-started). Until that's done nobody can save anything. (The ones for playing together are longer than the first day's. Matthew has published those too, and they work: `scripts/account-real.js`, Dec 29, 2026. With the old ones, everything else works and a link says that playing together isn't switched on yet.)
-5. **Project Overview → Add app → the web one (`</>`):** give it a name, **Register app**, and send Claude the settings block it shows. [It isn't a secret](https://firebase.google.com/docs/projects/api-keys): every visitor's browser needs it. A *service account key* is a secret, and isn't needed for this: never put one in the repo or a chat.
+5. **Project Overview → Add app → the web one (`</>`):** give it a name, **Register app**, and send Claude the settings block it shows. [It isn't a secret](https://firebase.google.com/docs/projects/api-keys): every visitor's browser needs it. A *service account key* is a secret, and isn't needed for this: never put one in the repo or a chat. (The weekly email has one, which can only read and stays in GitHub's secrets: [Setting it up](#setting-it-up).)
 
 Then its `apiKey` and `projectId` go in `CONFIG` in `js/account.js`, with `node scripts/stamp.js` after it and a push. Taking them out again switches accounts off: nobody's data is lost, but only the family's pages open. When `firestore.rules` changes, it has to be pasted and published again.
 
@@ -922,6 +928,74 @@ Then its `apiKey` and `projectId` go in `CONFIG` in `js/account.js`, with `node 
 ```
 
 Start them there with `npx firebase-tools emulators:start --project demo-golf --only auth,firestore`, then run `EMULATORS=1 node tests/core.test.js` in the repo. After changing `js/account.js` or the rules, run the tests both ways.
+
+## The weekly email
+
+On Monday evenings, everyone who's asked for it gets an email with how last week's golf went, Monday to Sunday. Matthew asked for it on Dec 28, 2026: "things like trends and things that maybe didn't go as good just some basic data about how they played that week". It comes from his own Gmail and costs nothing. It starts once he's done [Setting it up](#setting-it-up): until then the job runs, says that it isn't set up yet, and stops.
+
+### What it says
+
+A week with no golf in it sends nothing. Otherwise, in this order:
+
+- **Your week:** what he did, then three numbers: how solid he was, how much was on line, and his longest shot. The first two are beside his usual (his latest sessions before that week, once they hold 20 shots). Each round and each short-game test has a line of its own.
+- **What went well** and **What didn’t go as well,** up to three of each: goals reached, personal bests, more or less solid or on line than usual, a club that's gained or lost distance, the clubs that need work, his best round yet, where the strokes went, and a putting or chipping test that went up or down.
+- **Your trends:** how solid and how on line each of his last 6 range days was, how far the week's clubs carried (up to 6 of them) and whether that's changed, his last 5 rounds, and his handicap index.
+- **Next time out:** the one thing Home says to work on, with a drill for it.
+- **The family challenge:** who won it, and what this week's is. Only the family's emails have this.
+
+It's worked out by the same code as the pages, so it never says anything the site doesn't, and a change is only mentioned when it's more than luck. The words and the look are in `scripts/weekly/letter.js`. Every email has a plain copy inside it too, for a mail app that would rather show one.
+
+To see one without sending it, `node scripts/weekly-email.js --look DIR` writes each of the family's latest weeks to DIR as a page to open in a browser (`--player dad` for one of them, `--monday 2026-11-30` for another week).
+
+### Who gets it
+
+- **Whoever has ticked Email me how my week went** (when making an account, or on Account) and has confirmed that the address is theirs. The box starts unticked.
+- **Each one goes to one person, about that person.** Someone outside the family has nothing in theirs that names the family. One of the family's is made from his data file, so it has what's been saved to GitHub, whichever phone it came from. Gmail keeps a copy of each in Matthew's Sent mail, which shows him nothing he can't see already ([Who can see what](#who-can-see-what)).
+- **To stop it,** he unticks the box, or taps **Stop these emails** at the bottom of any of them. That opens the site on Account with the box unticked (after he's signed in, where he isn't). The link says only which account it went to, by the first 8 characters of its id, so one from an email somebody passed on stops nothing of anybody else's.
+
+### How it goes out
+
+GitHub runs `.github/workflows/weekly.yml` at 5:41 on Monday evenings in California (6:41 in the summer; GitHub can be a while late), and again two hours later, for when the first try couldn't get through. `scripts/weekly-email.js` is the job:
+
+1. It asks GitHub whether this week's have gone already, so nobody gets two. (The workflow has a step called "This week’s emails have gone", which only runs once they have.)
+2. It asks the site's database who wants one, with a key that can only read (`scripts/weekly/people.js`).
+3. It gets each one's golf, the family's from `data/` and everyone else's from their account, and writes the email.
+4. It hands each one to Gmail over an encrypted line (`scripts/weekly/post.js`), and tries again when Gmail's busy. It stops at 100 people, because a Gmail address isn't for more.
+
+**This repository is public, and so is the log of every run.** So the job only ever prints one of a few fixed sentences: no names, no addresses, nobody's numbers, not even how many went out.
+
+### Setting it up
+
+Only Matthew can do this, because it takes his Google account and this repository's settings, and he only has to do it once. Nothing here goes in a chat or in the repo: the password and the key go straight into GitHub, which never shows them again.
+
+1. **Turn on 2-Step Verification** for the Gmail the emails should come from, at [myaccount.google.com/security](https://myaccount.google.com/security), if it isn't on. Google asks for it before it'll make an app password.
+2. **Make an app password** at [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords): call it "H Golf weekly email", and copy the 16 letters. [Google shows them once](https://support.google.com/accounts/answer/185833).
+3. **Make a key that can only read the database,** on the [service accounts page](https://console.cloud.google.com/iam-admin/serviceaccounts?project=h-golf-tracker) of the Firebase project, with the Google account that made it. **Create service account**, call it "weekly-email", **Create and continue**, pick the role **Cloud Datastore Viewer** ([read access to the database](https://firebase.google.com/docs/firestore/security/iam) and nothing more), and **Done**. Then click its email in the list → **Keys** → **Add key** → **Create new key** → **JSON** → **Create**. A file downloads.
+4. **Put three secrets in this repository:** [Settings → Secrets and variables → Actions](https://github.com/matthewhong29/KH-golf-shot-tracker/settings/secrets/actions) → **New repository secret**, once for each:
+
+   | Name | Secret |
+   |---|---|
+   | `GMAIL_ADDRESS` | the Gmail address |
+   | `GMAIL_APP_PASSWORD` | the 16 letters (the spaces don't matter) |
+   | `FIREBASE_KEY` | everything in the file (open it in Notepad and copy the lot, from the first `{` to the last `}`) |
+
+   Then delete the file, from the bin too.
+5. **Send a test:** [Actions → Weekly email](https://github.com/matthewhong29/KH-golf-shot-tracker/actions/workflows/weekly.yml) → **Run workflow** → "Just me, as a test" → **Run workflow**. Soon after, an email comes to that Gmail and to nobody else: the family's latest week with golf in it, with a note saying whose week it is and who's asked for the emails so far.
+
+To get the real ones himself he does what everyone does: confirms his address and ticks the box on Account. **Everyone who asked for it**, the other choice in step 5, sends last week's now, if they haven't gone.
+
+### When it doesn't come
+
+Each run says what happened in a sentence, on its page under [Actions → Weekly email](https://github.com/matthewhong29/KH-golf-shot-tracker/actions/workflows/weekly.yml). A run that needs looking at shows as failed, and GitHub emails [whoever set the job up, or last switched it back on](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs).
+
+| What's up | What to do |
+|---|---|
+| Gmail wouldn't take the address and the app password | Make a new app password (step 2) and put it in. A new Google password cancels the old ones. |
+| Google wouldn't take the key, or it can't read the database | Make a new one (step 3), with the role, and put it in. |
+| There was no run at all on Monday | GitHub [switches a public repository's timed jobs off](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows) after 60 days with nothing new in it. **Enable workflow** on the same page puts it back. |
+| It went, but not to somebody who wanted one | They had no golf that week, haven't ticked the box or haven't confirmed the address (the test's note says who has), or it's in their spam. |
+
+To stop the whole thing, **Disable workflow** on that page, or take the secrets out.
 
 ## Publish with GitHub Pages
 

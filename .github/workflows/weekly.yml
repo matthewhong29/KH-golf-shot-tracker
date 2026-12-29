@@ -1,0 +1,45 @@
+# The weekly email (README, "The weekly email"): how last week went, to everyone who's asked for it on the site.
+# It goes on Monday evenings in California. The second time is for when the first couldn't get through: it stops at once
+# if this week's have gone. It needs three secrets, which Matthew puts in this repository's settings himself; until
+# they're all there it does nothing. Run it by hand (Actions, Weekly email, Run workflow) for a test that only goes to him.
+name: Weekly email
+run-name: "Weekly email: ${{ inputs.who || 'everyone who asked for it' }}"
+on:
+  schedule:
+    - cron: '41 1 * * 2'   # Monday 5:41 pm in California (6:41 pm in the summer)
+    - cron: '41 3 * * 2'   # and two hours later
+  workflow_dispatch:
+    inputs:
+      who:
+        description: Who should it go to?
+        type: choice
+        options:
+          - Just me, as a test
+          - Everyone who asked for it
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: weekly-email
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Write them and send them
+        id: post
+        run: node scripts/weekly-email.js --send
+        env:
+          WHO: ${{ inputs.who }}
+          FIREBASE_KEY: ${{ secrets.FIREBASE_KEY }}
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          GITHUB_TOKEN: ${{ github.token }}
+      # (scripts/weekly-email.js looks for this step by its name, to know that this week's have gone)
+      - name: This week’s emails have gone
+        if: always() && steps.post.outputs.gone == 'yes'
+        run: 'true'

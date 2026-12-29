@@ -414,6 +414,16 @@
     return S;
   }
 
+  // Which rounds say how he's playing lately, newest first: the last 5 of 9 holes or more (one given up after a
+  // hole or two would pull the averages down), or just the newest while there's none that long.
+  var LONG = 9, LATELY = 5;
+  function lately(rounds) {
+    var held = function (r) { return ((r && r.cards) || []).filter(function (c) { return holeParts(c).done; }).length; };
+    var list = (rounds || []).filter(held).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1; });
+    var long = list.filter(function (r) { return held(r) >= LONG; });
+    return long.length ? long.slice(0, LATELY) : list.slice(0, 1);
+  }
+
   // The part of his game that cost the most, in plain words, or null when nothing stands out.
   var PART_NAMES = { tee: 'Off the tee', approach: 'Approach shots', short: 'Around the green', putting: 'Putting' };
   function weakness(S) {
@@ -905,7 +915,7 @@
 
   return { FAIRWAY: FAIRWAY, MISS: MISS, SIDE_AT: SIDE_AT, PART_NAMES: PART_NAMES, driveZone: driveZone, greenZone: greenZone, missParts: missParts, newRound: newRound, fixHole: fixHole, courseHoles: courseHoles,
     autoScore: autoScore, scoreOf: scoreOf, ownExtra: ownExtra, againShot: againShot, unsaid: unsaid, leastScore: leastScore, settle: settle, setScore: setScore, setPutts: setPutts, clearScore: clearScore, stepScore: stepScore, setGreen: setGreen,
-    newGroup: newGroup, okGroup: okGroup, together: together, setTees: setTees, appYds: appYds, teePen: teePen, setTeePen: setTeePen, setSec: setSec, setPar: setPar, holeParts: holeParts, stats: stats, weakness: weakness, callouts: callouts, check: check, pct: pct,
+    newGroup: newGroup, okGroup: okGroup, together: together, setTees: setTees, appYds: appYds, teePen: teePen, setTeePen: setTeePen, setSec: setSec, setPar: setPar, holeParts: holeParts, stats: stats, lately: lately, LONG: LONG, weakness: weakness, callouts: callouts, check: check, pct: pct,
     cleanRound: cleanRound, okRound: okRound, mergeRounds: mergeRounds, applyRounds: applyRounds,
     HCP: HCP, HCP_TABLE: HCP_TABLE, okRating: okRating, okSlope: okSlope, okHcp: okHcp, okNine: okNine, ninesAddUp: ninesAddUp, teeRate: teeRate, nineRate: nineRate,
     courseHandicap: courseHandicap, playedHcp: playedHcp, strokesOn: strokesOn, adjustedScore: adjustedScore,
