@@ -259,6 +259,13 @@ const CHECKS = {
     // the second: his hips stay behind
     ok(await swing(p, 2, 30000), 'his second swing is seen', await p.spy('heard'));
     r = await result(p);
+    // (the film goes round and round: on a busy computer that one can go by while his sheet's open, and this is his first
+    // again. It's left out, and the next is his second)
+    if (r.back > (him[0].back + him[1].back) / 2) {
+      await act(p, 'lt-more'); await act(p, 'lt-drop');
+      await until(async () => +(await result(p)).n > 1, 30000);
+      r = await result(p);
+    }
     const true2 = him[1].back / him[1].down;
     ok(near(r.ratio, true2, 0.25 * true2), `his tempo is about ${true2.toFixed(1)} to 1`, r);
     ok(r.says === 'Hips hung back' && (r.of['Hips at impact'] || [])[0] === 'fix' && (r.of.Head || [])[0] !== 'fix', 'and it says his hips hung back', r);
