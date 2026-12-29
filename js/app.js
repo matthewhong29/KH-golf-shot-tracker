@@ -73,14 +73,15 @@
   // swing tools. They're a third of the code and most visits use none of them, so index.html only names
   // them (<script type="later">) and part() brings one in the first time it's wanted, or a little before:
   // the Game tab and Practice's Swing page ask for theirs as they open, and the photo reader comes while
-  // he's picking his photos. (sw.js keeps them all, so after a visit with signal they're here without any.)
+  // he's picking his photos (the file reader, his file). (sw.js keeps them all, so after a visit with signal they're here without any.)
   // Until a part's in, its names here are null.
   // ---------------------------------------------------------------------------
-  let SC = null, GC = null, PHOTO = null, LIVE = null, SWING = null, TRACK = null, BODY = null, DAY = null;
+  let SC = null, GC = null, PHOTO = null, FILES = null, LIVE = null, SWING = null, TRACK = null, BODY = null, DAY = null;
   const PARTS = {
     scene: [['scene'], () => { SC = window.GolfScene; return SC; }],
     club: [['club'], () => { GC = window.GolfClub; return GC; }],
     photo: [['photo-net', 'photo'], () => { PHOTO = window.GolfPhoto; return PHOTO; }],
+    files: [['files'], () => { FILES = window.GolfFiles; return FILES; }],
     screen: [['photo-net', 'photo', 'live-net', 'live'], () => { LIVE = window.GolfLive; return LIVE; }],
     day: [['day'], () => { DAY = window.GolfDay; return DAY; }],
     swing: [['swing', 'track', 'tracker'], () => { SWING = window.GolfSwing; TRACK = window.GolfTrack; BODY = window.GolfTracker; return SWING && TRACK && BODY; }]
@@ -374,16 +375,16 @@
     if (gmMo) gmMotionStop();
     bkGpsStop();
     bkG.mark = null;
-    const tab = ui.tab, yards = ui.book.yards;
+    const tab = ui.tab, yards = ui.book.yards, view = fil && (ui.sessionsView === 'file' || !pic) ? 'file' : pic ? 'photos' : 'list';
     playerId = id;
     try { localStorage.setItem(LS + '.lastPlayer', id); } catch (e) { /* ignore */ }
     setURL();
     loadPlayerState();
-    Object.assign(ui, freshUI(), { tab }, pic ? { sessionsView: 'photos' } : {});
+    Object.assign(ui, freshUI(), { tab, sessionsView: view });
     ui.book.yards = yards;
-    if (pic) Object.assign(pic, { club: null, plan: null });
+    [pic, fil].forEach((x) => { if (x) Object.assign(x, { club: null, plan: null }); });
     render();
-    if (!pic || tab !== 'sessions') window.scrollTo(0, 0);
+    if (view === 'list' || tab !== 'sessions') window.scrollTo(0, 0);
     fetchBundle();
     setTimeout(gmPrefetch, 1500);
   }
@@ -653,7 +654,8 @@
     return { value: m[1], unit: unit + (m[2] ? (m[2] === 'L' ? ' left' : ' right') : '') };
   }
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
-  function todayISO() { const d = new Date(); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+  function dayISO(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+  function todayISO() { return dayISO(new Date()); }
   function nowHHMM() { const d = new Date(); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
   function slug(s) { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'session'; }
   function cap(s) { s = String(s || ''); return s.charAt(0).toUpperCase() + s.slice(1); }
@@ -1968,7 +1970,10 @@
     }
     if (!sent.length) return `Add ${who}’s range plan${plans.length > 1 ? 's' : ''} from ${andList(plans.map((p) => p.date))} from the tracker`;
     const one = sent.length === 1 ? sent[0] : null, shots = one ? (one.session ? one.session.shots : one.edit.added || []) : [];
-    if (!one) return `Update ${who}’s sessions from the tracker`;
+    if (!one) {
+      const lists = sent.map((q) => (q.session ? q.session.shots : q.edit.added || [])), days = sent.map((q) => q.date || '').sort(), n = lists.reduce((t, l) => t + l.length, 0);
+      return lists.every((l) => l.length) && days[0] ? `Add ${C.plural(n, 'shot')} for ${who} from ${sent.length} sessions (${days[0]}${days[days.length - 1] === days[0] ? '' : ` to ${days[days.length - 1]}`}) from the tracker` : `Update ${who}’s sessions from the tracker`;
+    }
     const clubs = C.sortClubs(Array.from(new Set(shots.map((x) => x.club)))).join(', ');
     return shots.length ? `Add ${C.plural(shots.length, 'shot')} for ${who} from ${one.date}${clubs ? ` (${clubs})` : ''} from the tracker` : `Update ${who}’s ${one.date} session from the tracker`;
   }
@@ -2159,7 +2164,7 @@
     const photos = on === 'sessions' ? 'tap “Add shots from photos” above' : `tap “After the range” ${on === 'home' ? 'above' : 'on Home'}`;
     return `<div class="card empty-card">${EMPTY_ART}<h3>No sessions yet</h3>
       <p>After a range session, ${photos} to add your photos of the screen${isAcct() ? '. The numbers are read off them for you' : `, or ${sendTo('photos')}`}.</p>
-      <p class="hint">${on === 'sessions' ? 'You can also tap “+ New session” and type the shots in.' : 'You can type shots in too, under Stats → Sessions.'}</p></div>`;
+      <p class="hint">${on === 'sessions' ? 'If your launch monitor’s app can save a file, add that instead. Or tap “+ New session” and type the shots in.' : 'A file from a launch monitor’s app works too, or you can type the shots in.'}</p></div>`;
   }
 
   // ----- The courses he plays (README, "Your courses") -----
@@ -2254,16 +2259,19 @@
       clubs: !SETUP || fresh || (bagListed() && Object.keys(bag).every((c) => C.isNum(bag[c].loft_deg)) && Object.keys(practiceClubs()).every((c) => bag[c])), courses: !SETUP || fresh || data.myCourses.length > 0 };
   }
   // The four places. One with something half done, or waiting for him, says so in green.
+  // How his shots get here: from a 'file', when his last ones did, or 'photos'; '' before there are any, so he's shown both.
+  function shotsBy() { const s = C.mainSession(data.sessions); return !s ? '' : (s.notes || []).indexOf(C.FROM_FILE) >= 0 ? 'file' : 'photos'; }
   function hmTiles(pc) {
     const tile = (action, ico, title, sub, on) => `<button type="button" class="hm-tile${on ? ' on' : ''}" data-action="${action}"><span class="head-ico">${icon(ico)}</span><span class="hm-t">${title}</span><span class="hm-s">${esc(sub)}</span></button>`;
     const st = PLAN ? plState() : null, now = st && st.now, balls = st && !now ? plBuild(st, pc).balls : 0, wait = st && !now ? plWaiting() : null, read = lvShots().filter((x) => !x.out).length;
-    const round = BK ? bkGoing(bkState()) : null, sg = SG ? sgState() : {}, test = SG ? SG.KINDS.find((k) => sg[k]) : null;
+    const round = BK ? bkGoing(bkState()) : null, sg = SG ? sgState() : {}, test = SG ? SG.KINDS.find((k) => sg[k]) : null, how = shotsBy();
     return `<div class="hm-tiles" role="group" aria-labelledby="hmWhere">
       ${tile('hm-range', now ? 'run' : 'target', 'At the range', now ? `Step ${now.at + 1} of ${now.steps.length}` : balls ? `${balls}-ball plan` : 'What to aim for', !!now)}
       ${pic ? tile('hm-after', 'camera', 'After the range', pic.busy ? 'Reading photos' : 'Photos to check', true)
-        : read ? tile('hm-after', 'camera', 'After the range', `${plural(read, 'shot')} to save`, true)
-          : wait ? tile('hm-after', 'camera', 'After the range', `Photos from ${C.fmtDate(wait.date, { short: true })}`, true)
-            : tile('hm-after', 'camera', 'After the range', 'Add your photos')}
+        : fil ? tile('hm-after', 'camera', 'After the range', fil.busy ? 'Reading a file' : 'A file to check', true)
+          : read ? tile('hm-after', 'camera', 'After the range', `${plural(read, 'shot')} to save`, true)
+            : wait ? tile('hm-after', 'camera', 'After the range', `${how === 'photos' ? 'Photos' : 'Shots'} from ${C.fmtDate(wait.date, { short: true })}`, true)
+              : tile('hm-after', 'camera', 'After the range', how ? `Add your ${how}` : 'Add your shots')}
       ${round ? tile('hm-course', 'book', 'On the course', `Back to hole ${round.cards[bkClamp(round.idx | 0, 0, round.cards.length - 1)].n}`, true) : tile('hm-course', 'book', 'On the course', 'Keep your score')}
       ${tile('hm-home', 'flag', 'At home', test ? `${test === 'putt' ? 'Putting' : 'Chipping'} test going` : SG ? 'Putting tests' : 'Your swing', !!test)}
     </div>`;
@@ -4637,7 +4645,8 @@
     const st = plState(), wait = st.now ? null : plWaiting(), row = (action, ico, title, desc, more) => `<button type="button" class="setting-row pl-row${more || ''}" data-action="${action}"><span class="head-ico">${icon(ico)}</span><span class="set-text"><span class="set-title">${esc(title)}</span><span class="set-desc">${desc}</span></span>${icon('chevron', 'chev')}</button>`;
     if (st.now) return row('pl-open', 'run', 'Carry on with your range plan', esc(`Step ${st.now.at + 1} of ${st.now.steps.length}: ${plName(st.now.steps[st.now.at])}`), ' on');
     const plan = plBuild(st, pc);
-    return (wait ? row('pl-photos', 'camera', `Add your shots from ${C.fmtDate(wait.date, { short: true })}`, 'Photos of the All shots list: your plan marks which balls were which') : '')
+    const file = shotsBy() === 'file';
+    return (wait ? row(file ? 'fil-pick' : 'pl-photos', file ? 'data' : 'camera', `Add your shots from ${C.fmtDate(wait.date, { short: true })}`, `${file ? 'The file from your launch monitor’s app' : 'Photos of the All shots list'}: your plan marks which balls were which`) : '')
       + (plan.blocks.length ? row('pl-open', 'target', 'Range plan', plan.balls ? `${plural(plan.balls, 'ball')} for your next trip<span class="pl-in">: ${esc(plSummary(plan))}</span>` : 'Pick what goes in it') : '');
   }
 
@@ -4771,11 +4780,13 @@
   }
   function plDoneHtml(p) {
     const mins = Math.round(PLAN.minutes(p.steps[p.steps.length - 1].to) - PLAN.minutes(p.steps[0].from));
+    const how = shotsBy(), file = (first) => `<div class="row-actions"><button class="btn ${first ? 'primary ' : 'ghost '}block" data-action="fil-pick">${icon('data')}Add shots from a file</button></div>`;
     return `<button class="back" data-action="pl-close">${icon('chevron')}Practice</button>
       <h2 id="plTitle" tabindex="-1">Plan finished</h2>
       <div class="card"><h3>Now add your shots</h3>
-        <p class="note">Before you leave, take photos of the range’s All shots list: straight on, every column showing, and a few of the same rows in each photo as in the one before. Then add them here, now or later, and each ball is marked from the plan.</p>
-        <div class="row-actions"><button class="btn primary block" data-action="pl-photos">${icon('camera')}Add shots from photos</button></div>
+        ${how === 'file' ? `<p class="note">Save the session as a file from your launch monitor’s app. Then add it here, now or later, and each ball is marked from the plan.</p>${file(true)}`
+          : `<p class="note">Before you leave, take photos of the range’s All shots list: straight on, every column showing, and a few of the same rows in each photo as in the one before. Then add them here, now or later, and each ball is marked from the plan.</p>
+        <div class="row-actions"><button class="btn primary block" data-action="pl-photos">${icon('camera')}Add shots from photos</button></div>${how ? '' : file(false)}`}
         <p class="se-sync" id="plSync">${plSyncHtml(p.id)}</p></div>
       <div class="card"><h3>${plural(plBalls(p.steps), 'ball')}${mins > 1 ? ` in ${mins} minutes` : ''}</h3>${plListHtml(p.steps, null)}</div>`;
   }
@@ -10040,7 +10051,7 @@
   // back (he took it back in the game), out (he's left it out), part (not a full swing) }] }. One that
   // couldn't be played is kept as well: he hit it, so it counts.
   const LV_MOST = 600;
-  const LV_DEVICES = ['Rapsodo MLM2PRO', 'Toptracer Range', 'Garmin Approach R10', 'TrackMan'];
+  const LV_DEVICES = ['Rapsodo MLM2PRO'].concat(C.DEVICES.filter((d) => d !== 'Rapsodo MLM2PRO'));
   // (somebody's who's joined him, from a game on this phone, are kept apart from any of their own on it)
   function lvLogKey(id) { return id !== playerId && frUid(id) ? key('guest.' + frUid(id)) : LS + '.' + id + '.live'; }
   function lvGuests() { return frKept('guest'); }
@@ -11632,6 +11643,7 @@
     if (ui.sessionsView === 'data') { renderData(el); return; }
     leaveData();
     if (ui.sessionsView === 'photos') { renderPhotos(el); return; }
+    if (ui.sessionsView === 'file') { renderFile(el); return; }
     if (ui.sessionId) {
       const s = getSession(ui.sessionId);
       if (s) { renderSessionDetail(el, s); return; }
@@ -11641,6 +11653,7 @@
     el.innerHTML = `
       <div class="row-between"><h2>Sessions</h2>${ui.newSession ? '' : '<button class="btn small ghost" data-action="new-session">+ New session</button>'}</div>
       <button class="setting-row pic-start" data-action="${pic ? 'pic-back' : 'pic-pick'}"><span class="head-ico">${icon('camera')}</span><span class="set-text"><span class="set-title">${pic ? 'Back to your photos' : 'Add shots from photos'}</span><span class="set-desc">${pic ? (pic.busy ? 'Still reading them' : 'Their shots aren’t saved yet') : 'Of Toptracer’s All shots list, read on this device'}</span></span>${icon('chevron', 'chev')}</button>
+      <button class="setting-row pic-start" data-action="${fil ? 'fil-back' : 'fil-pick'}"><span class="head-ico">${icon('data')}</span><span class="set-text"><span class="set-title">${fil ? 'Back to your file' : 'Add shots from a file'}</span><span class="set-desc">${fil ? (fil.busy ? 'Still reading it' : 'Its shots aren’t saved yet') : 'A CSV or Excel file from a launch monitor’s app'}</span></span>${icon('chevron', 'chev')}</button>
       ${lvSaveHtml()}
       <button class="setting-row data-link" data-action="open-data"><span class="head-ico">${icon('data')}</span><span class="set-text"><span class="set-title">Data &amp; backup</span><span class="set-desc">${!isAcct() ? 'Player, baseline, GitHub key and backups' : data.sessions.length ? 'The baseline, and a copy to keep' : 'A copy to keep'}</span></span>${icon('chevron', 'chev')}</button>
       ${ui.newSession ? newSessionForm() : ''}
@@ -11674,7 +11687,7 @@
       <h3 class="card-title">New session</h3>
       <div class="field"><label for="nsDate">Date</label><input id="nsDate" type="date" value="${todayISO()}"></div>
       <div class="field"><label for="nsDevice">Device</label><select id="nsDevice" data-change="ns-device">
-        <option>Toptracer Range</option><option>Rapsodo</option><option>TrackMan</option><option value="other">Other…</option></select></div>
+        ${C.DEVICES.map((d) => `<option>${esc(d)}</option>`).join('')}<option value="other">Other…</option></select></div>
       <div class="field" id="nsOtherWrap" hidden><label for="nsOther">Device name</label><input id="nsOther" type="text"></div>
       <div class="field"><label for="nsLoc">Location or bay</label><input id="nsLoc" type="text" placeholder="e.g. Bay 7"></div>
       <div class="field" style="max-width:14em"><label for="nsTemp">Temperature (°F)</label><input id="nsTemp" type="number" inputmode="numeric" min="-20" max="120" step="1" placeholder="optional"></div>
@@ -11981,15 +11994,24 @@
       <div id="impPreview" aria-live="polite"></div>`;
   }
   function fieldOptions(sel) {
-    const opts = [['ignore', 'Ignore'], ['club', 'Club'], ['time', 'Time']].concat(C.METRICS.map((m) => [m.key, m.label + (m.unit ? ` (${m.dir ? 'ft' : m.unit})` : '')]));
+    const D = C.METRIC.launch_dir_deg, opts = [['ignore', 'Ignore'], ['club', 'Club'], ['time', 'Time']].concat(C.METRICS.map((m) => [m.key, m.label + (m.unit ? ` (${m.dir ? 'ft' : m.unit})` : '')]), [[D.key, `${D.label} (${D.unit})`]]);
     return opts.map(([v, l]) => `<option value="${v}"${v === sel ? ' selected' : ''}>${esc(l)}</option>`).join('');
   }
   function setImportParsed(parsed) {
     const imp = ui.imp;
     imp.parsed = parsed;
     const sig = parsed ? (parsed.hasHeader ? 'h' : 'n') + parsed.nCols + '|' + parsed.columns.join(',') : '';
-    if (sig !== imp.sig || !imp.columns) { imp.columns = parsed ? parsed.columns.slice() : null; imp.sig = sig; }
+    if (sig !== imp.sig || !imp.columns) {
+      imp.columns = parsed ? parsed.columns.slice() : null;
+      imp.sig = sig;
+      // Toptracer's sides are in feet, but a table that names its columns is a launch monitor's, and they give yards
+      if (!imp.unitBy) impUnit('lateralUnit', parsed && parsed.hasHeader && parsed.columns.some((f, j) => /^(?:curve|offline)_ft$/.test(f) && !parsed.units[j]) ? 'yd' : 'ft');
+    }
     renderImportPreview();
+  }
+  function impUnit(k, v) {
+    ui.imp[k] = v;
+    $$(`[data-action="imp-unit"][data-k="${k}"]`).forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === v)));
   }
   function importRows() {
     const imp = ui.imp, p = imp.parsed;
@@ -11999,7 +12021,7 @@
     // is marked "already here" and starts unticked.
     const have = C.sessionShots(getSession(ui.sessionId));
     built.forEach((b, i) => {
-      ['curve_ft', 'offline_ft'].forEach((f) => { if (imp.flips[i + ':' + f] && C.isNum(b.shot[f]) && b.shot[f] !== 0) b.shot[f] = -b.shot[f]; });
+      ['launch_dir_deg', 'curve_ft', 'offline_ft'].forEach((f) => { if (imp.flips[i + ':' + f] && C.isNum(b.shot[f]) && b.shot[f] !== 0) b.shot[f] = -b.shot[f]; });
       b.dup = have.some((x) => C.sameShot(x, b.shot));
       if (b.dup) { b.warn.unshift('Already here'); b.include = false; }
       if (imp.include[i] !== undefined) b.include = imp.include[i] && !!b.shot.club;
@@ -12068,8 +12090,9 @@
     picPick.date = date || '';
     $('#picFile').click();
   }
+  function isPhoto(f) { return /^image\//.test(f.type) || /\.(jpe?g|png|heic|heif|webp)$/i.test(f.name || ''); }
   function picAdd(files) {
-    const ok = files.filter((f) => /^image\//.test(f.type) || /\.(jpe?g|png|heic|heif|webp)$/i.test(f.name || '')).slice(0, PIC_MAX);
+    const ok = files.filter(isPhoto).slice(0, PIC_MAX);
     if (!ok.length) { toast('Pick photos of the range’s screen'); return; }
     if (!pic) pic = { pages: [], busy: false, list: null, date: '', byHand: false, hint: picPick.date || '', bay: '', temp: '', open: null, all: false, fix: null, other: null, club: null, plan: null, fit: null, clubOk: {} };
     ok.forEach((f) => pic.pages.push({ n: pic.pages.length + 1, file: f, state: 'wait', rows: [] }));
@@ -12192,23 +12215,24 @@
     keep.forEach((r, i) => { r.shot = shots[keep.length - 1 - i]; r.tag = r.from.map((x) => x.tag).find(Boolean) || ''; });
     const target = pic.date ? data.sessions.find((s) => s.date === pic.date && C.shortDevice(s.device) === 'Toptracer' && s.shots) || null : null;
     const fresh = target ? C.newRows(C.sessionShots(target), shots) : shots;
-    const v = { list, keep, asks, open: asks.filter((a) => !a.done).length, shots, target, fresh };
+    const v = { st: pic, date: pic.date, list, keep, asks, open: asks.filter((a) => !a.done).length, shots, target, fresh };
     v.plan = picPlan(v);
     return v;
   }
   // Which step of his range plan that day each ball was hit in (PLAN.marks, from its minute and
-  // club), for the new shots' marks. null when he had no plan that day. pic.plan: true or false once
-  // he's ticked it or unticked it (null: it's used when it fits); pic.fit: the last match, kept
-  // while the shots and the steps are the same; pic.clubOk: the clubs he's said are right.
+  // club), for the new shots' marks. null when he had no plan that day. v.st is the review they're in, the
+  // photos' (pic) or a file's (fil): its plan is true or false once he's ticked it or unticked it (null: it's
+  // used when it fits); fit, the last match, kept while the shots and the steps are the same; clubOk, the
+  // clubs he's said are right.
   function picPlan(v) {
-    if (!PLAN || !pic.date || !v.fresh.length) return null;
-    const now = plState().now, steps = PLAN.onDay(data.plans.concat(now && now.date === pic.date ? [plSoFar(now)] : []), pic.date);
+    if (!PLAN || !v.date || !v.fresh.length) return null;
+    const st = v.st, now = plState().now, steps = PLAN.onDay(data.plans.concat(now && now.date === v.date ? [plSoFar(now)] : []), v.date);
     if (!steps.length) return null;
     const all = C.inTimeOrder((v.target ? C.sessionShots(v.target) : []).concat(v.fresh)), sig = JSON.stringify([steps, all.map((x) => [x.time, x.club])]);
-    if (!pic.fit || pic.fit.sig !== sig) pic.fit = { sig, m: PLAN.marks(steps, all) };
+    if (!st.fit || st.fit.sig !== sig) st.fit = { sig, m: PLAN.marks(steps, all) };
     const step = new Map();
-    all.forEach((x, i) => step.set(x, pic.fit.m.at[i]));
-    return { steps, m: pic.fit.m, on: pic.plan == null ? pic.fit.m.fits : pic.plan, step };
+    all.forEach((x, i) => step.set(x, st.fit.m.at[i]));
+    return { steps, m: st.fit.m, on: st.plan == null ? st.fit.m.fits : st.plan, step };
   }
   // What a ball is marked with: what he said it was (r.tag), or else its step in the plan.
   function picBall(v, r) {
@@ -12228,7 +12252,7 @@
       if (!s.club || s.kind === 'target' || s.kind === 'warm') return;
       const by = {};
       v.keep.forEach((r) => { if (v.plan.step.get(r.shot) === j && r.shot.club !== s.club && v.fresh.indexOf(r.shot) >= 0) (by[r.shot.club] = by[r.shot.club] || []).push(r.key); });
-      Object.keys(by).forEach((c) => { const id = s.from + ' ' + c; if (by[c].length >= 2 && !pic.clubOk[id]) out.push({ id, s, club: c, keys: by[c] }); });
+      Object.keys(by).forEach((c) => { const id = s.from + ' ' + c; if (by[c].length >= 2 && !v.st.clubOk[id]) out.push({ id, s, club: c, keys: by[c] }); });
     });
     return out;
   }
@@ -12251,12 +12275,12 @@
       ${p.m.fits ? '' : '<ul class="plain pic-warn"><li>These shots don’t fit the plan’s steps well, so look through them below before you use it.</li></ul>'}
       <label class="gm-check pic-use"><input type="checkbox" id="picUse" data-change="pl-use"${p.on ? ' checked' : ''}>Mark the balls from the plan</label>
       ${p.on ? `<ul class="plain pic-counts">${rows.map((x) => `<li><strong>${x[0]}</strong><span>${x[1]}</span></li>`).join('')}</ul>` : ''}
-      ${asks.map((a) => `<div class="pic-ask"><p class="note">The screen has ${plural(a.keys.length, 'ball')} as ${esc(plClub(a.club))} during “${esc(plName(a.s))}”. Were they hit with the ${esc(plClub(a.s.club))}?</p>
+      ${asks.map((a) => `<div class="pic-ask"><p class="note">The ${v.st === fil ? 'file' : 'screen'} has ${plural(a.keys.length, 'ball')} as ${esc(plClub(a.club))} during “${esc(plName(a.s))}”. Were they hit with the ${esc(plClub(a.s.club))}?</p>
         <div class="row-actions"><button type="button" class="btn small" data-action="pic-plclub" data-id="${esc(a.id)}" data-yes="1">Yes, ${esc(plClub(a.s.club))}</button><button type="button" class="btn small ghost" data-action="pic-plclub" data-id="${esc(a.id)}">No, ${esc(plClub(a.club))}</button></div></div>`).join('')}
       <details class="more"${p.m.fits ? '' : ' open'}><summary>Step by step</summary>
         <ol class="pl-list">${p.steps.map((s, i) => `<li class="${got[i] ? 'done' : ''}"><span class="pl-n" aria-hidden="true">${i + 1}</span><span class="pl-lt">${esc(plName(s))}<span>${plural(got[i], 'ball')}${got[i] === s.balls ? '' : ` (the plan had ${s.balls})`} · ${plWhen(s)}</span></span></li>`).join('')}</ol>
         ${extra ? `<p class="hint">${plural(extra, 'ball')} ${extra === 1 ? 'wasn’t' : 'weren’t'} in any step, so ${extra === 1 ? 'it counts as a full swing' : 'they count as full swings'}.</p>` : ''}
-        ${clock ? `<p class="hint">The range’s clock looks ${plural(Math.abs(clock), 'minute')} ${clock > 0 ? 'ahead of' : 'behind'} the phone’s, and that’s allowed for.</p>` : ''}
+        ${clock ? `<p class="hint">The ${v.st === fil ? 'launch monitor' : 'range'}’s clock looks ${plural(Math.abs(clock), 'minute')} ${clock > 0 ? 'ahead of' : 'behind'} the phone’s, and that’s allowed for.</p>` : ''}
         <p class="hint">Is one of them wrong? Tap it in Every shot and pick what it was.</p></details></div>`;
   }
   // The choice in Every shot for what a ball was.
@@ -12270,13 +12294,14 @@
     const id = 'pb_' + r.key.replace(':', '_');
     return `<div class="field pic-ball"><label for="${id}">This ball was</label><select id="${id}" data-change="pic-ball" data-key="${r.key}">${opt.map((o) => `<option value="${esc(o[0])}"${o[0] === said ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select></div>`;
   }
-  // The same shots already saved, under another day or for someone else.
-  function picTwins(v) {
+  // The same shots already saved, under another day or for someone else. q: the ones going in one session
+  // ({ date, target, shots }).
+  function picTwins(q) {
     const out = [];
     players.forEach((p) => {
       const b = p.id === playerId ? data : loadJSON(LS + '.' + p.id + '.bundle');
-      const list = (b && Array.isArray(b.sessions) ? b.sessions : []).filter((s) => s && !(p.id === playerId && v.target && s.id === v.target.id));
-      C.twinSessions(list, v.shots).slice(0, 1).forEach((t) => out.push(`${p.id === playerId ? (t.s.date === pic.date ? 'Another session' : `The ${C.fmtDate(t.s.date, { short: true })} session`) : `${p.name}’s ${C.fmtDate(t.s.date, { short: true })} session`} already has ${t.same} of these ${v.shots.length} shots, so check ${p.id === playerId ? 'the day' : 'whose they are'}.`));
+      const list = (b && Array.isArray(b.sessions) ? b.sessions : []).filter((s) => s && !(p.id === playerId && q.target && s.id === q.target.id));
+      C.twinSessions(list, q.shots).slice(0, 1).forEach((t) => out.push(`${p.id === playerId ? (t.s.date === q.date ? 'Another session' : `The ${C.fmtDate(t.s.date, { short: true })} session`) : `${p.name}’s ${C.fmtDate(t.s.date, { short: true })} session`} already has ${t.same} of these ${q.shots.length} shots, so check ${p.id === playerId ? 'the day' : 'whose they are'}.`));
     });
     return out;
   }
@@ -12408,7 +12433,7 @@
     const warn = notes.warn.length ? `<ul class="plain pic-warn">${notes.warn.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
     if (!v.list.rows.length) {
       el.innerHTML = `${back}<div class="card"><h3>No shots found</h3>${warn}${thumbs}
-        <p class="note" style="margin-top:14px">Take the photo straight on, close enough that the list fills it, with every column from Time to Offline showing. Or ${isAcct() ? '' : `${sendTo('photos')}, or `}type the shots in with “+ New session”.</p>
+        <p class="note" style="margin-top:14px">Take the photo straight on, close enough that the list fills it, with every column from Time to Offline showing. If it’s another launch monitor’s and its app can save a file, add that instead. Or ${isAcct() ? '' : `${sendTo('photos')}, or `}type the shots in with “+ New session”.</p>
         <div class="row-actions">${more}</div></div>`;
       return;
     }
@@ -12510,6 +12535,261 @@
     syncSessions(true);
   }
 
+  // ----- Shots from a file: js/files.js reads the CSV or Excel file a launch monitor's app saves, here on the
+  // phone, and they're looked over the way a photo's are. The file isn't uploaded or kept, and neither is its name or
+  // anybody's in it: only its shots, once he adds them. -----
+  // fil: what's being looked over, until it's saved. files: [{ id, name, at (when the file was last changed), rows or
+  // cant (FILES.open) }]; wait: the ones still to open; fix: what he's put right (FILES.read's), said: what he's been
+  // asked ('club:…', 'unit:…'); got: what's in them with that, worked out again after each change; date, byHand,
+  // device, bay, temp: the session's; off: the days he's unticked; clubs, tags, out: by a shot's key, the club he
+  // says it was, what sort of swing, and whether it's left out; club: the club being changed; open: the shot that is;
+  // most: how many are listed after the first few; plan, fit, clubOk: the range plan's part (picPlan).
+  const FIL_MORE = 100, FIL_DAYS = 8, FIL_FILES = 50;
+  let fil = null, filRun = 0, filN = 0;
+  function filOn() { return !!fil && ui.tab === 'sessions' && ui.sessionsView === 'file'; }
+  function filPick() { part('files').catch(() => { /* asked for again once he's picked one */ }); $('#filFile').click(); }
+  function filAdd(list) {
+    if (list.every(isPhoto)) { picPick.date = ''; picAdd(list); return; }   // (photos of a screen: the photo reader's)
+    if (!fil) fil = { files: [], wait: [], busy: false, none: false, fix: {}, said: {}, got: null, pid: '', date: '', byHand: false, device: '', bay: '', temp: '', off: {}, allDays: false, clubs: {}, tags: {}, out: {}, club: null, open: null, most: 0, plan: null, fit: null, clubOk: {} };
+    fil.wait = fil.wait.concat(list.slice(0, FIL_FILES));
+    Object.assign(fil, { open: null, club: null });
+    Object.assign(ui, { tab: 'sessions', sessionsView: 'file', sessionId: null, newSession: false });
+    if (!fil.busy) filRead();
+    players.forEach((p) => tgFetch(p.id, filTold, 60000)); // (as for photos: are these somebody else's?)
+    render();
+    window.scrollTo(0, 0);
+  }
+  async function filRead() {
+    const run = ++filRun, me = fil, draw = () => { if (filOn()) { renderSessions(); window.scrollTo(0, 0); } };
+    Object.assign(me, { busy: true, none: false });
+    try { await part('files'); } catch (e) { if (run === filRun) { Object.assign(me, { busy: false, none: true }); draw(); } return; }
+    while (run === filRun && me.wait.length) {
+      const f = me.wait.shift();
+      let x;
+      try { x = f.size > FILES.BIG ? { cant: 'big' } : await FILES.open(new Uint8Array(await f.arrayBuffer()), f.name); } catch (e) { x = { cant: 'shut' }; }
+      if (run === filRun) me.files.push(Object.assign({ id: ++filN, name: f.name || 'The file', at: f.lastModified || 0 }, x));
+    }
+    if (run !== filRun) return;
+    Object.assign(me, { busy: false, got: null });
+    draw();
+  }
+  function filStop() { filRun++; fil = null; }
+  // The others' newest shots have come in, which can be after the file's been read: if these are somebody else's, it says so.
+  function filTold() { if (filOn() && !fil.busy && !fil.none && filLook().on.some((s) => picTwins(s).length)) renderSessions(); }
+  // Something he's put right about how it's read.
+  function filFix(more) { Object.assign(fil.fix, more); fil.got = null; renderSessions(); }
+  // The launch monitor he had last, for a file that doesn't say (Toptracer's screens save none).
+  function filUsual() { const s = data.sessions.slice().reverse().find((x) => x.device && C.shortDevice(x.device) !== 'Toptracer'); return (s && C.DEVICES.find((d) => C.shortDevice(d) === C.shortDevice(s.device))) || lvSettings().device; }
+  function filDay(s) { return `${s.date}|${C.shortDevice(s.device)}`; }   // which session a shot goes in, for fil.off
+  // What's in it, with everything he's said. rows: [{ key, shot, words (its club in the file), tag, out }], as they were
+  // hit; keep: the ones that aren't left out; sess: a session for each day on each launch monitor, [{ id, date, device,
+  // shots, target (the one it has already), fresh (the shots that's missing), on (ticked) }]; one: it's all from one
+  // day, so he can change it; asks: what he has to say first, done or not; fresh: what would be added; stop: why it can't be yet.
+  function filLook() {
+    if (!fil.got || fil.pid !== playerId) Object.assign(fil, { pid: playerId, got: FILES.read(fil.files, { bag: (data.equipment && data.equipment.bag) || {}, today: todayISO(), fix: fil.fix }) });
+    const got = fil.got, all = (k) => Array.from(new Set(got.shots.map((x) => x[k]))), dates = all('date'), devs = all('device'), one = dates.length < 2;
+    const day = one && dates[0] && !fil.byHand ? dates[0] : fil.date, dev = fil.device || (devs.length === 1 && devs[0]) || filUsual();
+    const rows = got.shots.map((x) => ({ key: x.key, words: x.words, tag: fil.tags[x.key] || '', out: !!fil.out[x.key],
+      shot: Object.assign({}, x, { club: fil.clubs[x.key] || x.club, date: one ? day : x.date || day, device: (devs.length > 1 && x.device) || dev }) }));
+    const keep = rows.filter((r) => !r.out), sess = FILES.sessions(keep.map((r) => r.shot)).map((s) => {
+      const id = filDay(s), target = (s.date && s.device && lvSame(data.sessions, s.date, s.device)) || null;
+      return Object.assign(s, { id, target, fresh: target ? C.newRows(C.sessionShots(target), s.shots) : s.shots, on: one || !fil.off[id] });
+    });
+    const asks = got.who.length ? [{ kind: 'who', done: !!fil.fix.who }] : [];
+    got.clubs.forEach((c) => { const n = c.club ? 0 : keep.filter((r) => !r.shot.club && r.words === c.words).length; if (n) asks.push({ kind: 'club', id: c.words, n }); });
+    got.asks.forEach((f) => asks.push({ kind: 'unit', id: f }));
+    Object.keys(fil.said).forEach((k) => { const i = k.indexOf(':'); asks.push({ kind: k.slice(0, i), id: k.slice(i + 1), done: true }); });
+    const on = sess.filter((s) => s.on), todo = asks.filter((a) => !a.done), v = { st: fil, got, one, dates, devs, dev, rows, keep, sess, on, asks, todo, date: on.length === 1 ? on[0].date : '', target: on.length === 1 ? on[0].target : null, fresh: [].concat(...on.map((s) => s.fresh)), plan: null };
+    v.stop = todo.length ? `Check ${plural(todo.length, 'thing')} first` : on.some((s) => !s.date) ? 'Pick the day first' : on.some((s) => !s.device) ? 'Pick the launch monitor first' : '';
+    if (on.length === 1 && v.fresh.some((x) => x.time)) v.plan = picPlan(v);
+    return v;
+  }
+  // A shot's numbers in words, the way launch monitors say them: a side in yards.
+  function filNums(x) {
+    const n = (k, after) => (C.isNum(x[k]) ? `${C.fmtRaw(x[k])}${after}` : ''), side = (k, said) => (!C.isNum(x[k]) ? '' : x[k] ? `${said}${C.fmtRaw(C.roundHalfEven(Math.abs(x[k]) / 3, 1))} yds ${x[k] < 0 ? 'left' : 'right'}` : `${said || 'on '}${said ? '0' : 'line'}`);
+    return [n('carry_yds', ' carry'), n('total_yds', ' total'), side('offline_ft', ''), n('ball_speed_mph', ' mph ball'), n('club_speed_mph', ' mph club'), n('launch_deg', '° launch'), n('apex_ft', ' ft apex'), n('landing_deg', '° land'), side('curve_ft', 'curve '), n('spin_rpm', ' rpm')].filter(Boolean);
+  }
+  function filClubs(now, out) {
+    const own = Object.keys(data.clubs || {}).concat(Object.keys((data.equipment && data.equipment.bag) || {})).filter((c) => !C.fileTrouble({ date: '2026-01-01', shots: [{ club: c }] }));
+    return `${now ? '' : '<option value="" selected>Pick the club</option>'}${C.sortClubs(Array.from(new Set(C.STANDARD_CLUBS.concat(own, now || [])))).map((c) => `<option value="${esc(c)}"${c === now ? ' selected' : ''}>${esc(C.clubName(c))} (${esc(c)})</option>`).join('')}${out ? '<option value="out">None of them: leave them out</option>' : ''}`;
+  }
+  // One thing to check: whose shots they are, a club the file calls something else, or a unit it doesn't give.
+  function filAsk(v, a, i) {
+    if (a.done) {
+      const c = a.kind === 'club' ? (fil.fix.clubs || {})[a.id] : '';
+      const say = a.kind === 'who' ? `Only ${fil.fix.who}’s shots` : a.kind === 'club' ? `${a.id ? `“${a.id}”` : 'Shots with no club'}: ${c === 'out' ? 'left out' : plClub(c)}` : `${C.METRIC[a.id].label}: in ${FILES.unitName((fil.fix.units || {})[a.id])}`;
+      return `<div class="pic-ask done">${icon('check')}<span>${esc(say)}</span><button type="button" class="link-btn" data-action="${a.kind === 'who' ? 'fil-who' : 'fil-again'}" ${a.kind === 'who' ? `data-name="${esc(fil.fix.who)}"` : `data-id="${esc(a.kind + ':' + a.id)}"`}>Change</button></div>`;
+    }
+    if (a.kind === 'who') {
+      return `<div class="pic-ask"><p class="note">There are ${v.got.who.length} people’s shots in it. Which are ${isAcct() ? 'yours' : `${esc(playerName())}’s`}?</p>
+        <div class="chips" role="group" aria-label="Whose shots to add">${v.got.who.map((w) => `<button type="button" class="chip" data-action="fil-who" data-name="${esc(w.name)}">${esc(w.name)} <span class="pic-ct">${w.n}</span></button>`).join('')}</div></div>`;
+    }
+    if (a.kind === 'club') {
+      return `<div class="pic-ask"><div class="field" style="margin:0"><label for="filIs${i}">${a.id ? `Which club is “${esc(a.id)}”?` : 'The file doesn’t say the club. Which was it?'} (${plural(a.n, 'shot')})</label><select id="filIs${i}" data-change="fil-isclub" data-words="${esc(a.id)}">${filClubs('', true)}</select></div>
+        ${a.id ? '' : '<p class="hint">If there was more than one, pick the one you hit most, then change the others in Every shot.</p>'}</div>`;
+    }
+    const q = FILES.ask(a.id, v.got.eg[a.id]);
+    return `<div class="pic-ask"><p class="note">${esc(q.say)}</p><div class="chips" role="group" aria-label="${esc(C.METRIC[a.id].label)} is in">${q.opts.map((o) => `<button type="button" class="chip" data-action="fil-unit" data-f="${a.id}" data-u="${o.unit}">${esc(o.name)}${o.is ? ` <span class="pic-ct">(${esc(o.is)})</span>` : ''}</button>`).join('')}</div></div>`;
+  }
+  function filMany(n, word) { return `${n.toLocaleString('en-US')} ${n === 1 ? word : word + 's'}`; }
+  // What to know about it: files that couldn't be read, rows that look like averages, and what was left out.
+  function filNotes(v) {
+    const g = v.got, L = g.left, warn = g.bad.map((b) => `${b.name}: ${FILES.CANT[b.why].replace(/^./, (c) => c.toLowerCase())}`), info = [], were = (n) => (n === 1 ? 'was' : 'were');
+    if (g.averages) warn.push('There’s one row for each club, so these look like averages. The tracker needs the shots themselves: look for the app’s list of shots.');
+    if (g.sides === 'none') warn.push('It doesn’t say which side its sideways numbers are to, left or right, so they’re left blank.');
+    if (L.sums) info.push(`${plural(L.sums, 'row')} of averages and totals ${were(L.sums)} left out.`);
+    if (L.putts) info.push(`${plural(L.putts, 'putt')} ${were(L.putts)} left out.`);
+    if (L.carry) info.push(`${plural(L.carry, 'shot')} with no carry ${were(L.carry)} left out.`);
+    if (L.others) info.push(`${plural(L.others, 'shot')} by somebody else ${were(L.others)} left out.`);
+    if (L.odd) info.push(`${plural(L.odd, 'number')} couldn’t be right, so ${L.odd === 1 ? 'it’s' : 'they’re'} left blank.`);
+    if (L.twice) info.push(`${plural(L.twice, 'shot')} in two of the files ${were(L.twice)} counted once.`);
+    if (L.over) info.push(`These are the newest ${FILES.MOST.toLocaleString('en-US')}: ${filMany(L.over, 'older shot')} ${were(L.over)} left out.`);
+    return { warn, info };
+  }
+  // The files, and which of their columns each number came from, for when it's read one wrong.
+  function filHow(v, open, miss) {
+    const cols = v.got.cols.filter((c) => c.raw), from = (k) => cols.find((c) => c.field === k), n = (f) => v.got.shots.filter((x) => x.key.split(':')[0] === String(f.id)).length, own = [['club', 'Club'], ['date', 'Day'], ['time', 'Time']];
+    const fields = own.concat(C.METRICS.reduce((l, m) => l.concat([[m.key, m.label]], m.key === 'launch_deg' ? [['launch_dir_deg', C.METRIC.launch_dir_deg.label]] : []), []));
+    const row = ([k, label]) => {
+      const c = from(k), units = c && FILES.UNITS[k] ? FILES.UNITS[k].concat(FILES.UNITS[k].indexOf(c.unit) < 0 && c.unit ? [c.unit] : []) : null;
+      return `<div class="fil-col${units ? ' two' : ''}"><label for="fc_${k}">${esc(label)}</label><select id="fc_${k}" data-change="fil-col" data-f="${k}"><option value="">Not in it</option>${cols.map((x, i) => `<option value="${i}"${x === c ? ' selected' : ''}>${esc(x.raw)}</option>`).join('')}</select>${units ? `<select data-change="fil-colunit" data-f="${k}" aria-label="${esc(label)} is in">${units.map((u) => `<option value="${u}"${u === c.unit ? ' selected' : ''}>${esc(FILES.unitName(u))}</option>`).join('')}</select>` : ''}</div>`;
+    };
+    const found = fields.filter((f) => from(f[0])), none = fields.filter((f) => !from(f[0]));
+    return `<details class="more pic-more fil-how"${open ? ' open' : ''}><summary>The file, and how it was read</summary>
+      <ul class="plain fil-files">${fil.files.map((f) => `<li><span class="fil-name">${esc(f.name)}</span><span class="fil-n">${n(f) ? plural(n(f), 'shot') : 'Not read'}</span><button type="button" class="link-btn" data-action="fil-drop" data-id="${f.id}" aria-label="Take out ${esc(f.name)}">Take out</button></li>`).join('')}</ul>
+      <div class="row-actions"><button type="button" class="btn small ghost" data-action="fil-pick">Add another file</button></div>
+      ${cols.length ? `<p class="hint">Which of its columns each number came from. If one’s wrong, pick the right one.</p><div class="fil-cols">${found.map(row).join('')}</div>
+        ${none.length ? `<details class="more fil-miss"${miss ? ' open' : ''}><summary>What it didn’t find (${none.length})</summary><div class="fil-cols">${none.map(row).join('')}</div></details>` : ''}
+        ${v.got.sides === 'signs' || v.got.sides === 'letters' ? `<label class="gm-check pic-use"><input type="checkbox" id="filFlip" data-change="fil-flip"${fil.fix.flip ? ' checked' : ''}>Swap left and right${v.got.sides === 'signs' ? ' (a minus is left)' : ''}</label>` : ''}` : ''}</details>`;
+  }
+  // Which column a number comes from (i: its place among them, '' for none).
+  function filCol(field, i) {
+    const cols = filLook().got.cols.filter((c) => c.raw), to = Object.assign({}, fil.fix.cols), c = i === '' ? null : cols[+i];
+    cols.forEach((x) => { if (x !== c && x.field === field) to[x.raw] = 'ignore'; });
+    if (c) to[c.raw] = field;
+    filFix({ cols: to });
+  }
+  // When they were hit: the day, for him to change, or a list of days to tick.
+  function filWhen(v, name) {
+    const at = fil.files.filter((f) => !f.cant && f.at).map((f) => dayISO(new Date(f.at))).sort().pop() || '', none = v.sess.some((s) => !s.date) || (v.one && !v.dates[0]);
+    const box = (label, value) => `<div class="field"><label for="filDate">${label}</label><input id="filDate" type="date" max="${todayISO()}" value="${esc(value)}" data-change="fil-date"></div>`;
+    const saved = none && at && at <= todayISO() ? `<div class="chips" style="margin:-4px 0 14px"><button type="button" class="chip" data-action="fil-saved" data-d="${at}">${at === todayISO() ? 'Today' : esc(C.fmtDate(at, { short: true }))}, when the file was saved</button></div>` : '';
+    if (v.one) {
+      const day = v.sess.length ? v.sess[0].date : fil.date, s = v.sess[0], had = s ? s.shots.length - s.fresh.length : 0;
+      return `${box('Day at the range', day)}<p class="hint" style="margin:-6px 0 14px">${!v.dates[0] ? (day ? 'The file doesn’t say, so make sure it’s right.' : 'The file doesn’t say which day, so pick it.') : fil.byHand && fil.date !== v.dates[0] ? `The file says ${esc(C.fmtDate(v.dates[0]))}.` : 'From the file.'}</p>${day ? '' : saved}
+        ${s && s.target ? `<p class="note">${name} has a session that day already (${plural(shotCount(s.target), 'shot')}), so these go into it.${had ? ` ${had === s.shots.length ? 'All' : had} of them ${had === 1 ? 'is' : 'are'} there already.` : ''}</p>` : ''}`;
+    }
+    const list = v.sess.slice().reverse(), few = fil.allDays || list.length <= FIL_DAYS + 2 ? list : list.slice(0, FIL_DAYS), off = list.filter((s) => !s.on).length;
+    return `<p class="note">It has ${v.dates.filter(Boolean).length > 1 ? `${v.dates.filter(Boolean).length} days` : 'some shots with no day'}. Untick any you don’t want.</p>
+      <div class="fil-days">${few.map((s) => {
+        const had = s.shots.length - s.fresh.length, clubs = C.sortClubs(Array.from(new Set(s.shots.map((x) => x.club).filter(Boolean))));
+        return `<label class="gm-check fil-day"><input type="checkbox" data-change="fil-day" data-d="${esc(s.id)}"${s.on ? ' checked' : ''}><span><strong>${s.date ? esc(C.fmtDate(s.date)) : 'No day'}</strong>${v.devs.length > 1 && s.device ? ` · ${esc(C.shortDevice(s.device))}` : ''} · ${plural(s.shots.length, 'shot')}<span class="fil-sub">${esc(clubs.join(', '))}${had ? `${clubs.length ? ' · ' : ''}${had === s.shots.length ? 'all here already' : `${had} here already`}` : ''}</span></span></label>`;
+      }).join('')}</div>
+      <div class="row-actions">${few.length < list.length ? `<button type="button" class="btn small ghost" data-action="fil-alldays">Show all ${list.length}</button>` : ''}<button type="button" class="btn small ghost" data-action="fil-days" data-on="${off ? 1 : 0}">${off ? 'Tick them all' : 'Untick them all'}</button></div>
+      ${none || (fil.date && v.dates.indexOf('') >= 0) ? `${box('Day for the shots with none', fil.date)}${saved}` : ''}`;
+  }
+  function renderFile(el) {
+    if (!fil) { ui.sessionsView = 'list'; renderSessions(); return; }
+    const back = `<button class="back" data-action="fil-close">${icon('chevron')}All sessions</button><h2>Shots from a file</h2>`;
+    if (fil.busy) {
+      el.innerHTML = `${back}<div class="card"><h3 role="status">${FILES ? 'Reading the file…' : 'Getting the file reader…'}</h3>
+        <p class="note">It’s all done on this device: the file isn’t uploaded or kept, only its shots.</p>
+        <div class="row-actions"><button class="btn small ghost" data-action="fil-close">Cancel</button></div></div>`;
+      return;
+    }
+    if (fil.none) {
+      el.innerHTML = `${back}<div class="card"><h3>Not read yet</h3><p class="note">${esc(partGone('the file reader'))} (After a reload, pick your file again.)</p>
+        <div class="row-actions"><button class="btn" data-action="fil-reread">Try again</button><button class="btn ghost" data-action="fil-close">Cancel</button></div></div>`;
+      return;
+    }
+    const v = filLook(), g = v.got, notes = filNotes(v), n = v.keep.length, name = esc(playerName()), how = ['.fil-how', '.fil-miss'].map((q) => !!el.querySelector(q + '[open]'));   // (they stay open while he's putting it right)
+    const warn = notes.warn.length ? `<ul class="plain pic-warn">${notes.warn.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+    if (!g.ok && !g.who.length && !g.clubs.length) {
+      el.innerHTML = `${back}<div class="card"><h3>No shots found</h3>${warn}
+        <p class="note" style="margin-top:14px">The file to pick is the one the launch monitor’s app saves: open the session there and look for Export, Share or CSV. If yours can’t save one, tap “+ New session” and type the shots in, or paste them.</p>
+        ${g.cols.length ? filHow(v, true, true) : '<div class="row-actions"><button class="btn small ghost" data-action="fil-pick">Pick another file</button></div>'}</div>`;
+      return;
+    }
+    const by = {}, times = v.keep.map((r) => r.shot.time).filter(Boolean);
+    v.keep.forEach((r) => { if (r.shot.club) by[r.shot.club] = (by[r.shot.club] || 0) + 1; });
+    const clubs = C.sortClubs(Object.keys(by)), ok = fil.files.filter((f) => !f.cant).length - g.bad.filter((b) => b.why === 'nohead' || b.why === 'noshots').length;
+    const said = v.devs.length === 1 && v.devs[0] ? v.devs[0] : '', own = fil.club ? g.clubs.filter((c) => c.club === fil.club && c.words && C.normClub(c.words) !== fil.club).map((c) => `“${c.words}”`) : [];
+    const twins = [].concat(...v.on.map(picTwins)).slice(0, 4), fresh = v.fresh.length, done = v.asks.filter((a) => a.done), isNew = v.on.length === 1 && !v.on[0].target;
+    el.innerHTML = `${back}
+      <div class="card"><h3>${n ? `${filMany(n, 'shot')} read` : 'Every shot is left out'}</h3>
+        <p class="note">From ${ok > 1 ? `${ok} files` : said ? `a ${esc(said)} file` : 'your file'}${v.one && times.length ? `, <span class="nb">${C.clockTime(times[0])}</span> to <span class="nb">${C.clockTime(times[times.length - 1])}</span>` : ''}.${clubs.length ? ' Tap a club to change it for all its shots.' : ''}</p>
+        ${clubs.length ? `<div class="chips pic-clubs">${clubs.map((c) => `<button type="button" class="chip" data-action="fil-club" data-club="${esc(c)}" aria-expanded="${fil.club === c}">${esc(c)} <span class="pic-ct">${by[c]}</span></button>`).join('')}</div>` : ''}
+        ${fil.club && by[fil.club] ? `<div class="field pic-reclub"><label for="filReclub">The ${plural(by[fil.club], `${esc(fil.club)} shot`)}${own.length ? ` (${esc(joinAnd(own))} in the file)` : ''} ${by[fil.club] === 1 ? 'was' : 'were'} hit with</label><select id="filReclub" data-change="fil-reclub">${filClubs(fil.club, true)}</select></div>` : ''}
+        ${warn}${notes.info.length ? listHtml(notes.info) : ''}
+        ${filHow(v, how[0], how[1])}
+      </div>
+      <div class="card"><h3>${acct ? 'When' : 'Whose and when'}</h3>
+        ${acct ? '' : `<div class="chips" role="group" aria-label="Whose shots" style="margin:12px 0 16px">${players.map((p) => `<button type="button" class="chip" data-action="pic-who" data-id="${esc(p.id)}" aria-pressed="${p.id === playerId}">${esc(p.name)}</button>`).join('')}</div>`}
+        <div${acct ? ' style="margin-top:12px"' : ''}>${filWhen(v, name)}</div>
+        ${twins.length ? `<ul class="plain pic-warn">${twins.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+        ${v.devs.length > 1 && v.devs.indexOf('') < 0 ? '' : `<div class="field"><label for="filDev">Launch monitor</label><select id="filDev" data-change="fil-dev">${v.dev ? '' : '<option value="" selected>Pick the one you hit on</option>'}${C.DEVICES.concat(v.dev && C.DEVICES.indexOf(v.dev) < 0 ? [v.dev] : []).map((d) => `<option${d === v.dev ? ' selected' : ''}>${esc(d)}</option>`).join('')}<option value="other">Another one…</option></select></div>${v.dev && !fil.device && !said ? '<p class="hint" style="margin:-6px 0 14px">The file doesn’t say, so make sure it’s right.</p>' : ''}`}
+        ${isNew ? `<div class="grid2"><div class="field"><label for="filBay">Location or bay</label><input id="filBay" type="text" placeholder="optional" value="${esc(fil.bay)}" data-change="fil-bay"></div>
+        <div class="field"><label for="filTemp">Temp (°F)</label><input id="filTemp" type="number" inputmode="numeric" min="-20" max="120" step="1" placeholder="optional" value="${esc(fil.temp)}" data-change="fil-temp"></div></div>` : ''}
+      </div>
+      ${v.asks.length ? `<div class="card" id="filAsks"><h3>${v.todo.length ? `Check ${plural(v.todo.length, 'thing')}` : 'All checked'}</h3>${v.todo.length ? '<p class="note">The file doesn’t say, so the tracker needs you to.</p>' : ''}${v.todo.concat(done).map((a, i) => filAsk(v, a, i)).join('')}</div>` : ''}
+      ${picPlanCard(v)}
+      <div class="card pic-save">${fresh ? `<button class="btn primary block" data-action="fil-save"${v.stop ? ' disabled' : ''}>${v.stop || `Add ${filMany(fresh, 'shot')} to ${name}’s`}</button>
+        <p class="hint">${isAcct() ? canSave() ? 'They go in your account.' : 'You’ve been signed out, so they’re kept on this phone until you sign in again.' : ghReady() ? 'They’ll show on every phone.' : 'They’ll be saved on this phone only. To save them for every phone, add the GitHub key in Data &amp; backup.'}</p>` : `<p class="note">${!n ? 'There’s nothing to add.' : !v.on.length ? 'Tick a day to add its shots.' : `${name}’s sessions already have every one of these shots, so there’s nothing to add.`}</p>`}</div>
+      ${v.rows.length && (v.one || v.on.length) ? `<div class="card"><h3>Every shot</h3><p class="note">In the order they were hit. Tap one to change its club, say what sort of swing it was, or leave it out.</p>${filRows(v)}</div>` : ''}`;
+  }
+  // The first few shots of the days he wants, then a hundred more at a time, with the day over each day's.
+  function filRows(v) {
+    const rows = v.rows.filter((r) => v.one || !fil.off[filDay(r.shot)]), most = rows.length <= PIC_FEW + 3 ? rows.length : fil.most || PIC_FEW, list = rows.slice(0, most), left = rows.length - list.length, at = {};
+    let day = null;
+    return `${list.map((r) => {
+      const d = r.shot.date, over = !v.one && d !== day ? `<h4 class="fil-dayh">${d ? esc(C.fmtDate(d)) : 'No day'}</h4>` : '';
+      day = d;
+      at[d] = (at[d] || 0) + 1;
+      return over + filRowHtml(v, r, at[d]);
+    }).join('')}${left ? `<button type="button" class="btn small ghost block pic-rest" data-action="fil-more">Show ${left > FIL_MORE ? `${FIL_MORE} more` : fil.most ? 'the rest' : `all ${rows.length} shots`}</button>` : ''}`;
+  }
+  function filRowHtml(v, r, i) {
+    const open = fil.open === r.key, x = r.shot, nums = filNums(x), ball = r.out || !x.club ? '' : picBallWords(v, r), id = r.key.replace(':', '_');
+    return `<div class="pic-row${r.out ? ' out' : ''}" id="fr_${id}"><button type="button" class="pic-rowbtn" data-action="fil-open" data-key="${r.key}" aria-expanded="${open}"><span class="pic-main">${x.time ? C.clockTime(x.time) : `Shot ${i}`} · ${esc(x.club || (r.words ? `“${r.words}”` : 'no club yet'))}<span>${esc(nums.slice(0, 2).join(' · '))}</span>${ball ? `<span class="pic-mark">${esc(ball)}</span>` : ''}</span><span class="pic-sub">${r.out ? '<span class="pic-tag">Left out</span>' : nums.slice(2).map((t, j, a) => `<span class="nowrap">${esc(t)}${j < a.length - 1 ? ' ·' : ''}</span>`).join(' ')}</span>${icon('chevron', 'chev')}</button>
+      ${open ? `${r.out ? '' : `<div class="field"><label for="fs_${id}">Club</label><select id="fs_${id}" data-change="fil-shotclub" data-key="${r.key}">${filClubs(x.club)}</select></div>${x.club ? picBallField(v, r) : ''}`}<div class="row-actions"><button type="button" class="btn small" data-action="fil-open" data-key="${r.key}">Done</button><button type="button" class="btn small ghost" data-action="${r.out ? 'fil-in' : 'fil-out'}" data-key="${r.key}">${r.out ? 'Put this shot back' : 'Leave this shot out'}</button></div>` : ''}</div>`;
+  }
+  // The session for a day's new shots.
+  function filSession(v, q) {
+    const base = `${q.date}-${slug(C.shortDevice(q.device))}`, from = v.dates.indexOf(q.date) >= 0 && !(v.one && fil.byHand);
+    let k = 2, id = base;
+    while (getSession(id) || local.hidden.indexOf(id) >= 0 || fileSession(id) || ownSession(id)) id = `${base}-${k++}`;
+    const s = { id, date: q.date, date_note: `${from ? 'Date from the file' : 'Date picked on the phone'}${q.fresh.some((x) => x.time) ? '; times are the launch monitor’s.' : '.'}`, device: q.device };
+    if (v.on.length === 1) sessionPlace(s, fil.bay, fil.temp);
+    Object.assign(s, { shot_level_data: true, metrics_not_available: C.notGiven(q.fresh),
+      notes: FILES.sessionNotes(v.got, q.fresh).concat(v.plan && v.plan.on ? 'Which balls were the warm-up, half swings, wedge swings and combine balls comes from the range plan hit that day.' : []), coaching_notes: [], shots: [] });
+    q.fresh.forEach((x) => s.shots.push(finalizeShot(s, x)));
+    return s;
+  }
+  function filSave() {
+    const v = filLook();
+    if (v.stop || !v.fresh.length) { renderSessions(); return; }
+    const row = new Map(v.keep.map((r) => [r.shot, r])), ids = [], n = v.fresh.length;
+    v.fresh.forEach((x) => Object.assign(x, picBall(v, row.get(x))));
+    ui.sessionsView = 'list';   // (adding to a session draws the page again)
+    v.on.filter((q) => q.fresh.length).forEach((q) => {
+      let id;
+      if (q.target) { id = q.target.id; addShots(id, q.fresh); } else { const s = filSession(v, q); id = s.id; local.sessions.push(s); }
+      if (ghReady()) local.outbox[id] = true;
+      ids.push(id);
+    });
+    filStop();
+    if (!plRunning()) Object.assign(ui.trip, { open: false, done: null });
+    Object.assign(ui, { sessionsView: 'list', sessionId: ids.length === 1 ? ids[0] : null, editNotes: false, addMode: 'enter' });
+    freshEntry();
+    resetImport();
+    saveLocal();
+    refresh();
+    if (ids.length === 1) pushSession(ids[0]);
+    window.scrollTo(0, 0);
+    toast(addedSay(n));
+    syncSessions(true);
+  }
+
   // ----- Shots read off the launch monitor's screen in the game (lvShots), ready to go in his sessions -----
   // A day at a time, to look over (the club, a part swing, one to leave out) and add as that day's session. His
   // own, then anybody else's from a game together on this phone, which go in their own data files, or to them.
@@ -12550,14 +12830,13 @@
         <button type="button" class="btn small ghost danger" data-action="lv-toss" data-d="${day}"${w}>Throw away</button></div></section>`;
   }
   // The numbers a launch monitor didn't show on any of these, as the data file lists them.
-  function lvMissing(list) { return ['total_yds', 'ball_speed_mph', 'club_speed_mph', 'smash_factor', 'launch_deg', 'apex_ft', 'landing_deg', 'hang_time_s', 'curve_ft', 'offline_ft', 'spin_rpm'].filter((k) => !list.some((x) => C.isNum(x.r[k]))); }
   // The day's session on the same launch monitor, among these, and a new one for it (taken: whether an id's in use).
   function lvSame(sessions, day, dev) { return sessions.find((s) => s.date === day && C.shortDevice(s.device) === C.shortDevice(dev) && s.shot_level_data !== false); }
   function lvSession(day, dev, list, src, taken) {
     const base = `${day}-${slug(C.shortDevice(dev))}`;
     let k = 2, id = base;
     while (taken(id)) id = `${base}-${k++}`;
-    const s = { id, date: day, date_note: 'Read off the launch monitor’s screen as they were hit; times are this device’s local times.', device: dev, shot_level_data: true, metrics_not_available: lvMissing(list),
+    const s = { id, date: day, date_note: 'Read off the launch monitor’s screen as they were hit; times are this device’s local times.', device: dev, shot_level_data: true, metrics_not_available: C.notGiven(list.map((x) => x.r)),
       notes: ['The tracker read these off the screen by itself during rounds in the game, with the club picked there.'], coaching_notes: [], shots: [] };
     src.forEach((x) => s.shots.push(finalizeShot(s, x)));
     return s;
@@ -15089,10 +15368,13 @@
       window.scrollTo(0, 0);
       const h = $('#plTitle'); if (h) h.focus({ preventScroll: true });
     },
-    // photos he's in the middle of checking, shots read off the launch monitor's screen, or new photos
+    // photos or a file he's in the middle of checking, shots read off the launch monitor's screen, or new ones
     'hm-after'() {
-      if (pic) { Object.assign(ui, { tab: 'sessions', sessionsView: 'photos', sessionId: null }); render(); window.scrollTo(0, 0); return; }
+      const how = shotsBy();
+      if (pic || fil) { Object.assign(ui, { tab: 'sessions', sessionsView: pic ? 'photos' : 'file', sessionId: null }); render(); window.scrollTo(0, 0); return; }
       if (lvShots().some((x) => !x.out)) { actions['lv-save-go'](); return; }
+      if (how === 'file') { filPick(); return; }
+      if (!how) { Object.assign(ui, { sessionsView: 'list', sessionId: null, newSession: false }); actions.tab({ dataset: { tab: 'sessions' } }); return; }
       const p = PLAN && !plState().now ? plWaiting() : null;
       picPick(p ? p.date : '');
     },
@@ -16263,9 +16545,9 @@
     'sg-del'(b) { sgDelete(b.dataset.id); },
     'sg-sync'() { seError = ''; syncSessions(true); },
     'pic-plclub'(b) {
-      const a = picClubAsks(picLook()).find((x) => x.id === b.dataset.id);
-      if (a && b.dataset.yes) a.keys.forEach((k) => picSet(k, 1, a.s.club));
-      else if (a) pic.clubOk[a.id] = true;
+      const file = filOn(), v = file ? filLook() : picLook(), a = picClubAsks(v).find((x) => x.id === b.dataset.id);
+      if (a && b.dataset.yes) a.keys.forEach((k) => { if (file) fil.clubs[k] = a.s.club; else picSet(k, 1, a.s.club); });
+      else if (a) v.st.clubOk[a.id] = true;
       renderSessions();
       if (a && b.dataset.yes) toast(`${plural(a.keys.length, 'ball')} changed to ${plClub(a.s.club)}`);
     },
@@ -16329,6 +16611,38 @@
       if (v !== undefined) picSet(b.dataset.key, +b.dataset.col, v);
     },
     'pic-save'() { picSave(); },
+    'fil-pick'() { filPick(); },
+    'fil-reread'() { if (fil && !fil.busy) filRead(); renderSessions(); },
+    'fil-back'() { ui.sessionsView = 'file'; ui.sessionId = null; renderSessions(); window.scrollTo(0, 0); },
+    'fil-close'() {
+      if (fil && !fil.busy && fil.got && fil.got.ok && !confirm('Leave without adding these shots?')) return;
+      filStop();
+      ui.sessionsView = 'list'; renderSessions(); window.scrollTo(0, 0);
+    },
+    'fil-drop'(b) {
+      fil.files = fil.files.filter((f) => String(f.id) !== b.dataset.id);
+      Object.assign(fil, { got: null, open: null, club: null });
+      if (!fil.files.length) { filStop(); ui.sessionsView = 'list'; }
+      renderSessions();
+    },
+    'fil-who'(b) { filFix({ who: fil.fix.who === b.dataset.name ? '' : b.dataset.name }); },
+    'fil-club'(b) { fil.club = fil.club === b.dataset.club ? null : b.dataset.club; renderSessions(); },
+    'fil-unit'(b) { fil.said['unit:' + b.dataset.f] = true; filFix({ units: Object.assign({}, fil.fix.units, { [b.dataset.f]: b.dataset.u }) }); },
+    // an answer taken back: it's asked again
+    'fil-again'(b) {
+      const k = b.dataset.id, i = k.indexOf(':'), of = k.slice(0, i) === 'unit' ? 'units' : 'clubs', was = Object.assign({}, fil.fix[of]);
+      delete was[k.slice(i + 1)];
+      delete fil.said[k];
+      filFix({ [of]: was });
+    },
+    'fil-saved'(b) { Object.assign(fil, { byHand: true, date: b.dataset.d, plan: null }); renderSessions(); },
+    'fil-days'(b) { filLook().sess.forEach((s) => { fil.off[s.id] = b.dataset.on !== '1'; }); renderSessions(); },
+    'fil-alldays'() { fil.allDays = true; renderSessions(); },
+    'fil-more'() { fil.most = fil.most ? fil.most + FIL_MORE : FIL_MORE; renderSessions(); },
+    'fil-open'(b) { fil.open = fil.open === b.dataset.key ? null : b.dataset.key; renderSessions(); },
+    'fil-out'(b) { fil.out[b.dataset.key] = true; fil.open = null; renderSessions(); toast('Left out. It’s still in Every shot.'); },
+    'fil-in'(b) { delete fil.out[b.dataset.key]; renderSessions(); },
+    'fil-save'() { filSave(); },
     // Accounts
     'ac-open'() { actions.tab({ dataset: { tab: 'account' } }); },
     'ac-view'(b) { const f = $('.ac-form'); if (f) doorRead(f); door.view = b.dataset.v; door.say = ''; doorDraw(); },
@@ -16482,8 +16796,8 @@
       toast('Shot deleted');
     },
     'imp-unit'(b) {
-      ui.imp[b.dataset.k] = b.dataset.v;
-      $$(`[data-action="imp-unit"][data-k="${b.dataset.k}"]`).forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === b.dataset.v)));
+      impUnit(b.dataset.k, b.dataset.v);
+      if (b.dataset.k === 'lateralUnit') ui.imp.unitBy = true;   // (he's said, so what's pasted next doesn't change it)
       renderImportPreview();
     },
     'imp-flip'(b) { const k = b.dataset.i + ':' + b.dataset.f; ui.imp.flips[k] = !ui.imp.flips[k]; renderImportPreview(); },
@@ -16577,8 +16891,8 @@
     'pl-block'(el) { plPick((st) => { st.off = Object.assign({}, st.off, { [el.dataset.id]: !el.checked }); }); },
     'pl-club'(el) { plPick((st) => { st.club = el.value; }); },
     'pl-wedge'(el) { plPick((st) => { st.wedge = el.value; }); },
-    'pl-use'(el) { pic.plan = el.checked; renderSessions(); },
-    'pic-ball'(el) { picMark(el.dataset.key, { tag: el.value }); },
+    'pl-use'(el) { (filOn() ? fil : pic).plan = el.checked; renderSessions(); },
+    'pic-ball'(el) { if (filOn()) { fil.tags[el.dataset.key] = el.value; renderSessions(); } else picMark(el.dataset.key, { tag: el.value }); },
     'pic-date'(el) { pic.byHand = !!el.value; pic.date = el.value; pic.hint = ''; pic.plan = null; renderSessions(); },
     'pic-bay'(el) { pic.bay = el.value.trim(); },
     'pic-temp'(el) { pic.temp = el.value.trim(); },
@@ -16596,6 +16910,31 @@
       if (v === undefined) { toast(PHOTO.COLS[+el.dataset.col].kind === 'side' && el.value ? 'Tap L or R too' : 'That number can’t be right'); return; }
       picSet(el.dataset.key, +el.dataset.col, v);
     },
+    'fil-date'(el) { Object.assign(fil, { byHand: !!el.value, date: el.value, plan: null }); renderSessions(); },
+    'fil-dev'(el) {
+      let d = el.value;
+      if (d === 'other') d = (window.prompt('Which launch monitor is it?') || '').trim().slice(0, 40);
+      if (d) fil.device = d;
+      renderSessions();
+    },
+    'fil-bay'(el) { fil.bay = el.value.trim(); },
+    'fil-temp'(el) { fil.temp = el.value.trim(); },
+    'fil-day'(el) { fil.off[el.dataset.d] = !el.checked; renderSessions(); },
+    // a club for everything the file calls one thing: one it doesn't know, or one he's changing
+    'fil-isclub'(el) { if (!el.value) return; fil.said['club:' + el.dataset.words] = true; filFix({ clubs: Object.assign({}, fil.fix.clubs, { [el.dataset.words]: el.value }) }); },
+    'fil-reclub'(el) {
+      const was = fil.club, now = el.value, v = filLook(), to = Object.assign({}, fil.fix.clubs);
+      if (now === was) return;
+      v.got.clubs.forEach((c) => { if (c.club === was) { to[c.words] = now; if (now === 'out') fil.said['club:' + c.words] = true; } });
+      Object.keys(fil.clubs).forEach((k) => { if (fil.clubs[k] === was) { if (now === 'out') { delete fil.clubs[k]; fil.out[k] = true; } else fil.clubs[k] = now; } });
+      fil.club = null;
+      filFix({ clubs: to });
+      toast(now === 'out' ? `${was} left out` : `${was} changed to ${now}`);
+    },
+    'fil-shotclub'(el) { fil.clubs[el.dataset.key] = el.value; renderSessions(); },
+    'fil-col'(el) { filCol(el.dataset.f, el.value); },
+    'fil-colunit'(el) { filFix({ units: Object.assign({}, fil.fix.units, { [el.dataset.f]: el.value }) }); },
+    'fil-flip'(el) { filFix({ flip: el.checked }); },
     'ns-device'(el) { $('#nsOtherWrap').hidden = el.value !== 'other'; },
     'entry-other-club'(el) {
       ui.entry.club = el.value || null;
@@ -16808,6 +17147,11 @@
     const files = Array.from(e.target.files || []);
     e.target.value = '';
     if (files.length) picAdd(files);
+  });
+  $('#filFile').addEventListener('change', (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length) filAdd(files);
   });
   $('#fvFile').addEventListener('change', (e) => {
     const file = e.target.files && e.target.files[0];

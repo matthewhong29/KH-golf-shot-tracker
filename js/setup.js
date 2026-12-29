@@ -148,7 +148,7 @@
     return [
       { id: 'clubs', title: 'Your clubs', text: 'Pick the ones you carry, and how far they go.' },
       { id: 'courses', title: 'Your courses', text: 'Pick the ones you play, so they’re always first.' },
-      { id: 'session', title: 'Your first range session', text: 'Add photos of a Toptracer screen, or type shots in.' }
+      { id: 'session', title: 'Your first range session', text: 'Toptracer photos, a launch monitor’s file, or typed in.' }
     ].map(function (s) { return Object.assign({ done: !!(x || {})[s.id] }, s); });
   }
 

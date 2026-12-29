@@ -30,6 +30,8 @@
   ];
   var METRIC = {};
   METRICS.forEach(function (m) { METRIC[m.key] = m; });
+  // Where it starts, from the launch monitors that show it: kept with the shot, and in none of the stats.
+  METRIC.launch_dir_deg = { key: 'launch_dir_deg', label: 'Launch direction', unit: '°', dec: 1, dir: true, optional: true };
   // Keys written on every new shot (null when missing), matching the data file.
   var CORE_KEYS = METRICS.filter(function (m) { return !m.optional; }).map(function (m) { return m.key; });
 
@@ -37,7 +39,7 @@
   var SANE = {
     carry_yds: [1, 400], total_yds: [1, 450], ball_speed_mph: [10, 220], club_speed_mph: [10, 160],
     smash_factor: [0.5, 1.7], launch_deg: [-15, 80], apex_ft: [0, 250], landing_deg: [0, 90],
-    hang_time_s: [0, 12], spin_rpm: [0, 15000], curve_ft: [-400, 400], offline_ft: [-600, 600]
+    hang_time_s: [0, 12], spin_rpm: [0, 15000], curve_ft: [-400, 400], offline_ft: [-600, 600], launch_dir_deg: [-60, 60]
   };
 
   function isNum(v) { return typeof v === 'number' && isFinite(v); }
@@ -130,6 +132,15 @@
     if (/trackman/i.test(d)) return 'TrackMan';
     if (/garmin/i.test(d)) return 'Garmin';
     return String(d);
+  }
+  // The launch monitors, for every list of them: the ones most people hit on, then the rest by name.
+  var DEVICES = ['Toptracer Range', 'Rapsodo MLM2PRO', 'TrackMan', 'Garmin Approach R10', 'Awesome Golf', 'Bushnell Launch Pro', 'FlightScope Mevo', 'Foresight', 'Full Swing KIT', 'GSPro', 'Inrange',
+    'PRGR', 'Shot Scope LM1', 'SkyTrak', 'Square Golf', 'Swing Caddie', 'Uneekor'];
+  // How a session whose shots came from a launch monitor's file says so, first in its notes.
+  var FROM_FILE = 'From a file the launch monitor’s app saved.';
+  // The numbers that none of some shots have, for their session's metrics_not_available.
+  function notGiven(shots) {
+    return ['total_yds', 'ball_speed_mph', 'club_speed_mph', 'smash_factor', 'launch_deg', 'apex_ft', 'landing_deg', 'hang_time_s', 'curve_ft', 'offline_ft', 'spin_rpm'].filter(function (k) { return !shots.some(function (x) { return isNum(x[k]); }); });
   }
   function plural(n, word, many) { return n + ' ' + (n === 1 ? word : many || word + 's'); }
 
@@ -1960,34 +1971,47 @@
   // ---------------------------------------------------------------------------
   var TOPTRACER_ORDER = ['carry_yds', 'total_yds', 'ball_speed_mph', 'launch_deg', 'apex_ft', 'landing_deg', 'hang_time_s', 'curve_ft', 'offline_ft'];
 
-  // [field, priority, aliases...]; priority breaks ties when two columns map to one field.
+  // [field, priority, aliases...]; priority breaks ties when two columns map to one field. They're the names launch
+  // monitors' apps give their columns, spelled any way: "Ball Speed (mph)", "BallSpeed" and "ball_speed" are one. A
+  // date and a shot's number (nth) only matter in a whole file (js/files.js), not in rows pasted into a session.
   var ALIAS_TABLE = [
-    ['club', 1, 'club', 'club type', 'club name', 'clubs', 'club used'],
-    ['time', 1, 'time', 'shot time', 'timestamp', 'time stamp', 'date', 'date time', 'datetime'],
-    ['carry_yds', 1, 'carry', 'carry distance', 'carry dist', 'flat carry', 'carry flat'],
-    ['total_yds', 1, 'total', 'total distance', 'total dist', 'distance'],
-    ['ball_speed_mph', 1, 'ball speed', 'ball spd', 'ballspeed', 'ball velocity'],
-    ['club_speed_mph', 1, 'club speed', 'clubhead speed', 'club head speed', 'swing speed', 'club spd', 'chs'],
-    ['smash_factor', 1, 'smash', 'smash factor'],
-    ['launch_deg', 1, 'launch', 'launch angle', 'launch ang', 'vla', 'vertical launch', 'vertical launch angle'],
-    ['apex_ft', 1, 'apex', 'height', 'max height', 'peak height', 'apex height'],
-    ['landing_deg', 1, 'landing', 'landing angle', 'land angle', 'descent', 'descent angle', 'angle of descent'],
-    ['hang_time_s', 1, 'hang time', 'hang', 'hangtime', 'flight time', 'air time', 'airtime'],
-    ['spin_rpm', 1, 'spin', 'spin rate', 'total spin', 'backspin', 'back spin'],
-    ['curve_ft', 1, 'curve', 'curvature', 'curve distance'],
-    ['offline_ft', 3, 'side total', 'total side', 'side total distance'],
+    ['club', 2, 'club', 'club name', 'clubs', 'club used', 'club id'],
+    ['club', 1, 'club type', 'club description', 'club category', 'club label'],
+    ['time', 1, 'time', 'shot time', 'time of shot', 'local time', 'timestamp', 'time stamp', 'date time', 'datetime', 'date and time', 'created', 'created at', 'created on', 'recorded at'],
+    ['date', 1, 'date', 'shot date', 'session date', 'day'],
+    ['nth', 1, 'shot', 'shot number', 'shot no', 'shot nr', 'shot num', 'shot id', 'shot index', '#', 'shot #', 'no', 'nr', 'index'],
+    ['carry_yds', 2, 'flat carry', 'carry flat', 'flat carry distance', 'carry flat length'],
+    ['carry_yds', 1, 'carry', 'carry distance', 'carry dist', 'carry length', 'est carry', 'estimated carry', 'carry yardage'],
+    ['total_yds', 2, 'total', 'total distance', 'total dist', 'total length', 'est total', 'estimated total', 'est total distance', 'est total flat', 'est total flat length', 'total flat', 'total flat length'],
+    ['total_yds', 1, 'distance'],
+    ['ball_speed_mph', 1, 'ball speed', 'ball spd', 'ball velocity', 'initial ball speed', 'initial speed', 'launch speed'],
+    ['club_speed_mph', 1, 'club speed', 'clubhead speed', 'club head speed', 'swing speed', 'club spd', 'clubhead spd', 'chs', 'head speed', 'club velocity', 'clubhead velocity'],
+    ['smash_factor', 1, 'smash', 'smash factor', 'smash fac', 'efficiency'],
+    ['launch_deg', 1, 'launch', 'launch angle', 'launch ang', 'vla', 'vertical launch', 'vertical launch angle', 'launch v', 'launch vertical', 'launch angle v', 'launch angle vertical', 'vertical angle'],
+    ['launch_dir_deg', 1, 'launch direction', 'launch dir', 'hla', 'horizontal launch', 'horizontal launch angle', 'launch h', 'launch horizontal', 'launch angle h', 'launch angle horizontal',
+      'horizontal angle', 'azimuth', 'azimuth angle', 'side angle', 'direction', 'start direction', 'initial direction', 'start line'],
+    ['apex_ft', 1, 'apex', 'height', 'max height', 'maximum height', 'peak height', 'apex height', 'peak', 'max height height', 'ball height'],
+    ['landing_deg', 1, 'landing', 'landing angle', 'land angle', 'land ang', 'landing ang', 'descent', 'descent angle', 'decent angle', 'angle of descent', 'carry flat land angle'],
+    ['hang_time_s', 1, 'hang time', 'hang', 'hangtime', 'flight time', 'time of flight', 'air time', 'airtime', 'carry flat time'],
+    ['spin_rpm', 2, 'spin', 'spin rate', 'total spin', 'spin total', 'ball spin'],
+    ['spin_rpm', 1, 'backspin', 'back spin', 'backspin rate', 'back spin rate'],
+    ['curve_ft', 2, 'curve', 'curvature', 'curve distance'],
+    ['curve_ft', 1, 'carry curve', 'carry curve distance', 'total curve distance'],
+    ['offline_ft', 3, 'side total', 'total side', 'side total distance', 'total side distance', 'total offline', 'offline total', 'total deviation distance', 'total lateral', 'total lateral distance', 'est total flat side', 'total flat side'],
     ['offline_ft', 2, 'offline', 'offline distance', 'off line'],
-    ['offline_ft', 1, 'side', 'side carry', 'carry side', 'side distance', 'lateral', 'lateral distance', 'deviation', 'dispersion'],
-    ['ignore', 0, 'launch direction', 'hla', 'horizontal launch', 'horizontal launch angle', 'attack angle', 'angle of attack',
-      'aoa', 'club path', 'path', 'face angle', 'face to path', 'spin axis', 'axis', 'side spin', 'sidespin', 'club brand',
-      'club model', 'brand', 'model', 'shot', 'shot number', 'shot no', '#', 'consistency', 'dynamic loft', 'low point',
-      'roll', 'run', 'notes', 'note', 'tag', 'club data est type', 'player', 'session']
+    ['offline_ft', 1, 'side', 'side carry', 'carry side', 'side distance', 'carry side distance', 'lateral', 'lateral distance', 'lateral deviation', 'carry lateral', 'carry lateral distance', 'lateral carry', 'deviation', 'deviation distance',
+      'carry deviation', 'carry deviation distance', 'dispersion', 'carry offline', 'offline carry', 'carry flat side', 'distance offline', 'distance off line'],
+    ['ignore', 0, 'attack angle', 'angle of attack', 'aoa', 'club path', 'path', 'club face', 'face', 'face angle', 'face to path', 'face to target', 'face path', 'face target', 'ftp', 'ftt', 'spin axis', 'axis', 'tilt angle', 'side spin', 'sidespin',
+      'carry deviation angle', 'total deviation angle', 'spin rate type', 'spin reading', 'spin loft', 'club brand', 'club model', 'brand', 'model', 'ball', 'ball type', 'consistency', 'dynamic loft', 'dynamic lie', 'low point',
+      'roll', 'roll distance', 'run', 'notes', 'note', 'tag', 'club data est type', 'player', 'player name', 'session', 'session id', 'hand', 'shot score', 'expected dist', 'shot type', 'shot classification', 'swing direction', 'swing plane',
+      'impact height', 'impact offset', 'altitude', 'air density', 'air pressure', 'temperature', 'relative humidity', 'device']
   ];
   var ALIAS_MAP = {};
   var ALIASES_BY_LEN = [];
+  function squash(name) { return name.replace(/[^a-z0-9#]+/g, ''); }
   ALIAS_TABLE.forEach(function (row) {
     for (var i = 2; i < row.length; i++) {
-      ALIAS_MAP[row[i]] = { field: row[0], prio: row[1] };
+      ALIAS_MAP[squash(row[i])] = { field: row[0], prio: row[1] };
       ALIASES_BY_LEN.push({ alias: row[i], field: row[0], prio: row[1] });
     }
   });
@@ -2030,6 +2054,12 @@
     if (m[4]) h = (h % 12) + (m[4].toLowerCase() === 'p' ? 12 : 0);
     if (h > 23 || +m[2] > 59) return null;
     return (h < 10 ? '0' : '') + h + ':' + m[2] + (m[3] ? ':' + m[3] : '');
+  }
+
+  // The time in some words, which can have the day too ("11/15/2026 2:47 PM" -> "14:47"); null when there's none.
+  function timeIn(t) {
+    var m = /(?:^|[^\d:])(\d{1,2}:\d{2}(?::\d{2})?(?:\s?[ap]\.?\s?m\b\.?)?)(?![\d:])/i.exec(String(t == null ? '' : t));
+    return m ? normTime(m[1]) : null;
   }
 
   // Toptracer shows direction as arrows: ◀ before a number (left), ▶ after it (right).
@@ -2099,39 +2129,61 @@
     return 'ws';
   }
 
+  // A column's name as { name, unit (a distance's or a speed's), said (the unit in the file's own words) }.
   function normHeader(cell) {
-    var s = String(cell || '').toLowerCase().trim();
-    var unit = null;
-    s = s.replace(/[(\[]([^)\]]*)[)\]]/g, function (_, u) { unit = unit || unitOf(u); return ' '; });
+    var s = String(cell || '').trim(), unit = null, said = '';
+    if (!/\s/.test(s)) s = s.replace(/([a-z])([A-Z])/g, '$1 $2');   // (BallSpeed)
+    s = s.toLowerCase().replace(/[(\[]([^)\]]*)[)\]]/g, function (_, u) { said = said || u.trim(); unit = unit || unitOf(u); return ' '; });
     s = s.replace(/[^a-z0-9#°\/ ]+/g, ' ').replace(/\s+/g, ' ').trim();
-    var m = /\s(yds?|yards?|ft|feet|m|meters?|metres?|mph|kmh|km\/h|kph|m\/s|deg|degrees?|°|rpm|sec|secs|seconds?)$/.exec(s);
-    if (m) { unit = unit || unitOf(m[1]); s = s.slice(0, m.index).trim(); }
-    return { name: s, unit: unit };
+    var m = /\s(yds?|yards?|ft|feet|m|meters?|metres?|mph|kmh|km\/h|kph|m\/s|deg|degrees?|°|rpm|s|sec|secs|seconds?)$/.exec(s);
+    if (m) { said = said || m[1]; unit = unit || unitOf(m[1]); s = s.slice(0, m.index).trim(); }
+    return { name: s, unit: unit, said: said };
+  }
+  // Which number a name means: { field, prio }, or null. "Club (mph)" is a speed and "Time (s)" the flight's.
+  function aliasOf(h) {
+    if (/^(?:mph|km\/h|m\/s)$/.test(h.unit || '') && (h.name === 'club' || h.name === 'ball')) return { field: h.name + '_speed_mph', prio: 1 };
+    if (h.name === 'time' && /^s(?:ecs?|econds?)?$/.test(h.said)) return { field: 'hang_time_s', prio: 1 };
+    return ALIAS_MAP[squash(h.name)] || null;
   }
 
-  function resolveDuplicates(cols) {
+  // One column for each number, the one with the best name; `keep` is what there can be several of.
+  function resolveDuplicates(cols, keep) {
     var best = {};
     cols.forEach(function (c, i) {
-      if (!c.field || c.field === 'ignore') return;
+      if (!c.field || c.field === 'ignore' || (keep && keep.test(c.field))) return;
       if (!(c.field in best) || c.prio > cols[best[c.field]].prio) best[c.field] = i;
     });
     cols.forEach(function (c, i) {
-      if (c.field && c.field !== 'ignore' && best[c.field] !== i) c.field = 'ignore';
+      if (c.field && c.field !== 'ignore' && !(keep && keep.test(c.field)) && best[c.field] !== i) c.field = 'ignore';
     });
   }
 
-  function headerFromCells(cells) {
+  // A row of names as columns, [{ field (null when it isn't one we know), prio, unit, raw }], or null when it isn't
+  // one. Several can say the club, the time or the day; any other number has one, and the rest are 'ignore'.
+  function columnsOf(cells) {
     if (cells.length < 2) return null;
     var cols = cells.map(function (c) {
-      var h = normHeader(c);
-      var f = ALIAS_MAP[h.name] || ALIAS_MAP[h.name.replace(/ /g, '')] || null;
+      var h = normHeader(c), f = aliasOf(h);
       return { field: f ? f.field : null, prio: f ? f.prio : 0, unit: h.unit, raw: c };
     });
     var known = cols.filter(function (c) { return c.field && c.field !== 'ignore'; }).length;
     var numeric = cells.filter(function (c) { return /^\s*-?\d+(?:[.,]\d+)?\s*$/.test(c); }).length;
     if (known < 2 || numeric > cells.length / 2) return null;
+    resolveDuplicates(cols, /^(?:club|time|date)$/);
+    return cols;
+  }
+  // A row under the names with nothing in it but units ("[mph]", "yds", "°"), as some apps have.
+  var UNIT_CELL = /^[\[(]?\s*(?:mph|km\/?h|kph|m\/s|mps|yds?|yards?|ft|feet|m|meters?|metres?|in|inch(?:es)?|mm|cm|deg|degs|degrees?|°|º|rpm|s|secs?|seconds?|ms|%|-|kg\/m\^?[3³]|g\/cm\^?[3³]|°?\s?[cf]|[kh]?pa|m?bar)?\s*[\])]?$/i;
+  function unitsRow(cells) { return cells.filter(function (c) { return c; }).length > 1 && cells.every(function (c) { return UNIT_CELL.test(c) || /^\[[^\]\d]{0,12}\]$/.test(c); }); }
+  // The names again with the units from that row.
+  function withUnits(cells, units) { return cells.map(function (c, i) { var u = String(units[i] || '').replace(/[\[\]()]/g, '').trim(); return u && !/[(\[]/.test(c) ? c + ' (' + u + ')' : c; }); }
+  // For pasted rows. They go in a session that has its day, so a date is only good for a time beside it.
+  function headerFromCells(cells) {
+    var cols = columnsOf(cells);
+    if (!cols) return null;
+    if (!cols.some(function (c) { return c.field === 'time'; })) cols.forEach(function (c) { if (c.field === 'date') c.field = 'time'; });
     resolveDuplicates(cols);
-    cols.forEach(function (c) { if (!c.field) c.field = 'ignore'; });
+    cols.forEach(function (c) { if (!c.field || c.field === 'date' || c.field === 'nth') c.field = 'ignore'; });
     return { columns: cols };
   }
 
@@ -2142,7 +2194,7 @@
     ALIASES_BY_LEN.forEach(function (a) {
       a.re.lastIndex = 0;
       s = s.replace(a.re, function (m, pre, word, off) {
-        found.push({ idx: off + pre.length, len: word.length, field: a.field, prio: a.prio });
+        found.push({ idx: off + pre.length, len: word.length, field: a.field === 'nth' ? 'ignore' : a.field, prio: a.prio });
         return pre + new Array(word.length + 1).join(' ');
       });
     });
@@ -2155,7 +2207,7 @@
       f.unit = um ? unitOf(um[1]) : null;
       f.raw = line.substr(f.idx - 1, f.len);
     });
-    var cols = found.filter(function (f) { return f.field !== 'club' && f.field !== 'time'; });
+    var cols = found.filter(function (f) { return f.field !== 'club' && f.field !== 'time' && f.field !== 'date'; });
     resolveDuplicates(cols);
     return { columns: cols, ws: true };
   }
@@ -2265,12 +2317,16 @@
   function parsePaste(text) {
     var lines = String(text || '').replace(/\r\n?/g, '\n').split('\n')
       .map(function (l) { return l.replace(/\u00a0/g, ' ').trim(); })
-      .filter(function (l) { return l.length; });
+      .filter(function (l) { return l.length && !/^sep=.$/i.test(l); });
     var delim = detectDelimiter(lines);
     var header = null, headerIdx = -1;
     for (var i = 0; i < Math.min(lines.length, 15); i++) {
       header = delim === 'ws' ? scanHeaderWS(lines[i]) : headerFromCells(splitCells(lines[i], delim));
       if (header) { headerIdx = i; break; }
+    }
+    if (header && delim !== 'ws' && lines[headerIdx + 1] && unitsRow(splitCells(lines[headerIdx + 1], delim))) {
+      header = headerFromCells(withUnits(splitCells(lines[headerIdx], delim), splitCells(lines[headerIdx + 1], delim))) || header;
+      headerIdx++;
     }
     var style = delim === 'ws' ? detectDirStyle(lines.slice(headerIdx + 1)) : 'suffix';
     var rows = [];
@@ -2321,7 +2377,7 @@
     var nCols = header ? header.columns.length : modeOf(rows.map(function (r) { return r.cells.length; }));
     var columns = header ? header.columns.map(function (c) { return c.field; }) : defaultColumns(nCols);
     var timeIdx = columns.indexOf('time');
-    function timeOf(r) { return r.time || (timeIdx >= 0 ? normTime(r.cells[timeIdx]) : null); }
+    function timeOf(r) { return r.time || (timeIdx >= 0 ? timeIn(r.cells[timeIdx]) : null); }
     var reversed = false;
     if (rows.length >= 2) {
       var first = timeOf(rows[0]), last = timeOf(rows[rows.length - 1]);
@@ -2368,7 +2424,7 @@
           }
           return;
         }
-        if (field === 'time') { if (cell && String(cell).trim()) shot.time = normTime(cell) || String(cell).trim(); return; }
+        if (field === 'time') { if (cell && String(cell).trim()) shot.time = timeIn(cell); return; }
         if (cell == null || String(cell).trim() === '') { if (!(field in shot)) shot[field] = null; return; }
         var hint = parsed.units && parsed.units[j];
         if (!hint) {
@@ -2397,7 +2453,7 @@
     TOPTRACER_ORDER: TOPTRACER_ORDER,
     isNum: isNum, metricValue: metricValue, roundHalfEven: roundHalfEven,
     fmtNum: fmtNum, fmtDir: fmtDir, fmtRaw: fmtRaw, fmtRawDir: fmtRawDir, fmtRange: fmtRange,
-    fmtAvg: fmtAvg, fmtSigned: fmtSigned, fmtDate: fmtDate, shortDevice: shortDevice, plural: plural,
+    fmtAvg: fmtAvg, fmtSigned: fmtSigned, fmtDate: fmtDate, shortDevice: shortDevice, DEVICES: DEVICES, FROM_FILE: FROM_FILE, notGiven: notGiven, plural: plural,
     summarize: summarize, median: median,
     normClub: normClub, clubRank: clubRank, sortClubs: sortClubs, clubName: clubName, launchFloor: launchFloor, misKind: misKind, rateChange: rateChange, rateShots: rateShots, prevSession: prevSession,
     sessionShots: sessionShots, hasSummary: hasSummary, isSummaryOnly: isSummaryOnly, compareSessions: compareSessions, recentSessions: recentSessions, RECENT_SHOTS: RECENT_SHOTS, yardageChart: yardageChart, chartFrom: chartFrom, chartMid: chartMid,
@@ -2413,6 +2469,6 @@
     launchWindow: launchWindow, launchFocus: launchFocus, clubLoft: clubLoft, clubSpec: clubSpec, clubKind: clubKind, LAUNCH_PER_LOFT: LAUNCH_PER_LOFT,
     sessionCallout: sessionCallout, resolvePlayer: resolvePlayer, fmtHeight: fmtHeight, youtubeSearchUrl: youtubeSearchUrl,
     buildHighlights: buildHighlights, progressFor: progressFor, PROGRESS_MIN: PROGRESS_MIN, compareStats: compareStats, trend: trend, TREND: TREND, trendOver: trendOver, TREND_SPAN: TREND_SPAN, dayOf: dayOf, landingArea: landingArea, landingChange: landingChange, LANDING_K: LANDING_K, LANDING_MIN: LANDING_MIN,
-    parsePaste: parsePaste, parsedFromRows: parsedFromRows, buildShots: buildShots, normTime: normTime, quantile: quantile, parseCell: parseCell, defaultColumns: defaultColumns, unitOf: unitOf
+    columnsOf: columnsOf, unitsRow: unitsRow, withUnits: withUnits, parsePaste: parsePaste, parsedFromRows: parsedFromRows, buildShots: buildShots, normTime: normTime, quantile: quantile, parseCell: parseCell, defaultColumns: defaultColumns, unitOf: unitOf
   };
 });
