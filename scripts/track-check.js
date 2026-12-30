@@ -5,7 +5,8 @@
 // It checks what the page tells him before he swings, that each swing is seen and timed about right, that his
 // numbers wait for his club to be found, and go up without it on a slow phone, what's said of his head, hips and
 // back, his club's lines (up his shaft, its way back and down) and his swing plane, the replay, the sheets, the
-// picture and what's kept; a camera that's refused, taken away or left running with nobody there; no signal; a
+// picture and what's kept; that ten seconds after he's been told a swing it's back to the camera with nobody touching it,
+// and that somebody who has come to look at one can; a camera that's refused, taken away or left running with nobody there; no signal; a
 // phone whose workers can't draw; every screen at four sizes, for errors, text under 16px, small tap targets,
 // contrast and anything off the edge; and that no picture ever leaves the phone.
 // The film plays in real time and the tracker runs on this computer's CPU, so times are looser here than in
@@ -113,11 +114,11 @@ const snap = async (p, name) => { if (OUT) await p.screenshot({ path: path.join(
 // refused; the page can be put out of sight; and its clock can jump.
 function spy(o) {
   if (o.iphone) Object.defineProperty(navigator, 'standalone', { value: o.iphone === 'home', configurable: true }); // (only Safari has it)
-  const w = window, h = w.spy = { beeps: [], said: [], heard: [], tags: [], streams: [], asks: [], no: o.no || [], skip: 0, hidden: false, awake: 0 };
+  const w = window, h = w.spy = { beeps: [], said: [], heard: [], tags: [], tops: [], streams: [], asks: [], no: o.no || [], skip: 0, rate: 1, talk: o.talk || 0, hidden: false, awake: 0 };
   const now = () => performance.now() / 1000;
   const osc = AudioContext.prototype.createOscillator;
   AudioContext.prototype.createOscillator = function () { h.beeps.push(now()); return osc.call(this); };
-  if (w.speechSynthesis) w.speechSynthesis.speak = (u) => h.said.push(u.text);
+  if (w.speechSynthesis) w.speechSynthesis.speak = (u) => { h.said.push(u.text); if (h.talk) setTimeout(() => u.onend && u.onend(), h.talk); };
   const md = navigator.mediaDevices, get = md.getUserMedia.bind(md);
   md.getUserMedia = (c) => {
     h.asks.push(c);
@@ -126,21 +127,25 @@ function spy(o) {
   };
   if (o.cams) md.enumerateDevices = () => Promise.resolve(Array.from({ length: o.cams }, (_, i) => ({ kind: 'videoinput', deviceId: String(i) })));
   const rv = HTMLVideoElement.prototype.requestVideoFrameCallback;
-  HTMLVideoElement.prototype.requestVideoFrameCallback = function (fn) { return rv.call(this, (t, m) => fn(t + h.skip, Object.assign({}, { presentationTime: m.presentationTime + h.skip, mediaTime: m.mediaTime, captureTime: m.captureTime }))); };
+  let last = 0, from = 0;
+  const by = () => h.skip + (last - from) * (h.rate - 1);
+  h.run = (k) => { h.skip = by(); from = last; h.rate = k; };
+  HTMLVideoElement.prototype.requestVideoFrameCallback = function (fn) { return rv.call(this, (t, m) => { last = m.presentationTime; fn(t + by(), Object.assign({}, { presentationTime: last + by(), mediaTime: m.mediaTime, captureTime: m.captureTime })); }); };
   Object.defineProperty(document, 'hidden', { get: () => h.hidden });
   h.hide = (v) => { h.hidden = v; if (v && h.lock) h.lock.release(); document.dispatchEvent(new Event('visibilitychange')); };
   if (navigator.wakeLock) navigator.wakeLock.request = () => { h.awake++; const w = { released: false, release: () => { if (!w.released) h.awake--; w.released = true; return Promise.resolve(); } }; h.lock = w; return Promise.resolve(w); };
-  // every change of what's under the picture, and of the label on it
+  // every change of what's under the picture, of the label on it, and of the window's title
   new MutationObserver(() => {
-    const p = document.querySelector('#ltPanel'), t = document.querySelector('#ltTag');
+    const p = document.querySelector('#ltPanel'), t = document.querySelector('#ltTag'), top = document.querySelector('#ltTitle');
     if (!p) return;
+    if (!h.tops.length || h.tops[h.tops.length - 1].words !== top.textContent) h.tops.push({ t: now(), words: top.textContent });
     const big = p.querySelector('.lt-cue strong, .lt-num strong'), words = big ? big.textContent : '', tag = t.hidden ? '' : t.textContent;
     if (words && (!h.heard.length || h.heard[h.heard.length - 1].words !== words)) h.heard.push({ t: now(), words });
     if (!h.tags.length || h.tags[h.tags.length - 1].tag !== tag) h.tags.push({ t: now(), tag });
   }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
 }
 let many = 0;
-async function phone({ film: view, player = 'dad', width = 390, height = 844, open = true, motion = 'no-preference', no, cams, iphone, files = '', noDraw = false } = {}) {
+async function phone({ film: view, player = 'dad', width = 390, height = 844, open = true, motion = 'no-preference', no, cams, iphone, talk, files = '', noDraw = false } = {}) {
   const { chromium } = require('playwright'), id = 'p' + ++many, touch = width < 1000;
   phones[id] = { files, noDraw };
   // (a browser of its own, so that the film starts when his camera does)
@@ -154,7 +159,7 @@ async function phone({ film: view, player = 'dad', width = 390, height = 844, op
   c.on('request', (r) => { if (asking(r)) return; if (r.method() !== 'GET' || r.postData() || !/^(blob:|data:)/.test(r.url()) && r.url().indexOf(BASE) !== 0 && !/fonts\.(googleapis|gstatic)\.com|i\.ytimg\.com\/vi\/[\w-]+\/\w+\.jpg$/.test(r.url())) sent.push(r.method() + ' ' + r.url().slice(0, 120)); });
   await c.route(/fonts\.(googleapis|gstatic)\.com|ytimg/, (r) => r.abort());
   await ours(c);
-  await c.addInitScript(spy, { no, cams, iphone });
+  await c.addInitScript(spy, { no, cams, iphone, talk });
   await p.goto(`${BASE}?player=${player}#tips`);
   await p.click('[data-action="practice-view"][data-view="swing"]');
   await p.waitForSelector('#ltCard');
@@ -197,6 +202,24 @@ const inks = (p, q, n = 0) => p.evaluate(([s, i]) => {
 // about to walk in.
 const hold = (p) => p.evaluate(() => document.querySelector('#ltVideo').pause());
 const letGo = async (p, view, up) => { const round = reel(view).length / FPS * 1000; await p.waitForTimeout(round - (Date.now() - up) % round); await p.evaluate(() => document.querySelector('#ltVideo').play()); };
+// A picture that stays as it is in place of the camera's: him, as he was when `take` took him, or the place with nobody there.
+const take = (p) => p.evaluate(() => { const v = document.querySelector('#ltVideo'), c = window.spy.him = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0); });
+const show = (p, who) => p.evaluate((w) => {
+  const v = document.querySelector('#ltVideo'), h = window.spy;
+  h.cam = h.cam || v.srcObject;
+  clearInterval(h.draws);
+  if (w === 'camera') v.srcObject = h.cam;
+  else {
+    const c = document.createElement('canvas'), x = c.getContext('2d');
+    let n = 0;
+    c.width = v.videoWidth; c.height = v.videoHeight;
+    const draw = () => { x.fillStyle = '#4f7d46'; x.fillRect(0, 0, c.width, c.height); if (w === 'him') x.drawImage(h.him, 0, 0); x.fillStyle = n++ % 2 ? '#000' : '#fff'; x.fillRect(0, 0, 1, 1); };
+    draw();
+    h.draws = setInterval(draw, 33);
+    v.srcObject = c.captureStream(30);
+  }
+  return v.play();
+}, who);
 // The swing on the screen once its numbers are up, which wait for his club to be found.
 const timed = async (p) => { let r = null; await until(async () => { r = await result(p); return r.says && r.says !== 'One second'; }, 12000); return r; };
 // Down the line, once his swing plane's up as well.
@@ -308,7 +331,7 @@ const CHECKS = {
     ok((await result(p)).says === 'All good' && await until(() => moves(120), 3000), 'and a swing’s number shows it again');
     // one that shouldn't count
     await act(p, 'lt-more'); await act(p, 'lt-drop');
-    ok(await p.locator('.lt-strip button').count() === 2 && (await saved(p)).sessions[0].n === 1, 'one left out is gone from the strip and the numbers', await saved(p));
+    ok(await p.locator('.lt-strip button').count() === 1 && (await saved(p)).sessions[0].n === 1, 'one left out is gone from the strip and the numbers', await saved(p));
     // Back: what the session came to, then out
     await p.goBack();
     ok(await until(async () => /^Your session/.test(await text(p, '.fv-sheet'))) && /One swing/.test(await text(p, '.fv-sheet')), 'Back says what the session came to', await text(p, '.fv-sheet'));
@@ -369,11 +392,13 @@ const CHECKS = {
       await hold(p);
       r = await timed(p);
     }
-    const second = +r.n;
+    // (on a slow computer his club can take longer than the six seconds they wait for it: then his body's go up first)
+    const second = +r.n, late = r.of['Swing plane'][0] === 'wait';
+    if (late) { console.log('  (his club took over six seconds to find here, so its numbers came after the rest)'); r = await planeIn(p); }
     ok((r.of['Back angle'] || [])[0] === 'fix' && /^Up 1\d°$/.test(r.of['Back angle'][1]) && (r.of['Hips to the ball'] || [])[0] === 'fix', 'he stood up, about 15°, and moved in', r);
     ok(r.of['Swing plane'].join() === 'fix,Over the top' && r.says === 'Came over the top', 'and came over the top, which is the worst of it', r);
     said = (await p.spy('said')).filter((x) => / to 1\. /.test(x));
-    ok(said.length === second && said[second - 1] === `${r.ratio.toFixed(1)} to 1. Came over the top.`, 'so that’s what it says out loud, once', said);
+    ok(said.length === second && (late ? /^\d\.\d to 1\. Stood up/.test(said[second - 1]) : said[second - 1] === `${r.ratio.toFixed(1)} to 1. Came over the top.`), 'so that’s what it says out loud, once', said);
     await sizes(p, 'his swing plane');
     const tags = (await p.spy('tags')).map((x) => x.tag);
     ok(!tags.some((t) => /^(Head|Hips|Standing)/.test(t)) || (await p.spy('tags')).filter((x) => /^(Head|Hips|Standing)/.test(x.tag)).length < 4, 'no warning hangs about once the ball’s gone', tags);
@@ -387,6 +412,65 @@ const CHECKS = {
     await drill.click();
     ok(await until(async () => !(await p.locator('#fv').count())) && await until(() => p.locator(`#drill-${at.replace(':', '-')}`).isVisible()) && (await text(p, `#drill-${at.replace(':', '-')} h4`)) === name, 'its button closes the tracker and opens the drill', [name, at]);
     ok((await saved(p)).sessions[0].n === second && (await saved(p)).sessions[0].rows.some((x) => x.id === 'plane' && x.good < x.of), 'and the session’s kept, his swing plane with the rest', await saved(p));
+    await p.done();
+  },
+  async 'back to the camera by itself, and a look at the last swing'() {
+    const p = await phone({ film: 'face', cams: 2, talk: 2000 }), up = () => p.locator('#ltShow').isVisible(), top = () => text(p, '#ltTitle'), counts = (ms) => until(async () => /^Live in \d+Tap to stay$/.test(await top()), ms), run = (k) => p.evaluate((x) => window.spy.run(x), k);
+    await act(p, 'lt-sound', 'voice');
+    await act(p, 'lt-go');
+    ok(await says(p, 'Swing', 9000), 'he’s set up', await p.spy('heard'));
+    await take(p);
+    ok(await swing(p, 1), 'his first swing is seen', await p.spy('heard'));
+    // he walks off without touching anything, and there's nobody in the picture
+    await show(p, 'nobody');
+    await timed(p);
+    ok((await top()) === 'Swing tracker' && await counts(5000), 'once it’s been read out, it says how long until it’s back to the camera', await p.spy('tops'));
+    await sizes(p, 'counting down');
+    ok(await until(async () => !(await up()), 12000) && await says(p, 'Step in', 1500), 'then it’s the camera again, though nobody’s there to be seen', [await top(), await p.spy('heard')]);
+    const tops = await p.spy('tops'), told = (await p.spy('heard')).find((x) => /^\d\.\d$/.test(x.words)), one = tops.findIndex((x) => /^Live/.test(x.words)), count = tops.slice(one, one + 11);
+    ok(near(count[0].t - told.t, 2, 0.6) && near(count[10].t - count[0].t, 10, 0.6), 'ten seconds, from when the voice is done', tops);
+    ok(count.map((x) => parseInt(x.words.slice(8), 10) || x.words).join() === '10,9,8,7,6,5,4,3,2,1,Swing tracker', 'a second at a time', count);
+    // somebody goes to the phone to look at it
+    ok(/^Last swing: \d\.\d to 1$/.test(await text(p, '.lt-strip button')) && await p.locator('.lt-strip button').count() === 1, 'his last swing is there to look at, by its tempo', await text(p, '.lt-strip'));
+    await sizes(p, 'after a swing');
+    await p.click('.lt-tab.last');
+    ok(await up() && (await result(p)).n === '1' && (await top()) === 'Swing tracker', 'a tap shows it', [await result(p), await top()]);
+    await run(20);
+    await p.waitForTimeout(2000);
+    ok(await up() && (await top()) === 'Swing tracker', 'and it stays, a long way past ten seconds', await p.spy('tops'));
+    ok(await counts(4000), 'until it’s been left alone for a minute');
+    await run(1);
+    await p.click('#ltShow');
+    ok((await top()) === 'Swing tracker' && await up(), 'and a tap stops that too', await top());
+    await act(p, 'lt-more');
+    await run(25);
+    await p.waitForTimeout(3300);
+    ok(await p.locator('.fv-sheet').count() === 1, 'reading about it, there’s longer', await p.spy('tops'));
+    ok(await until(async () => !(await p.locator('.fv-sheet').count()), 5000) && await until(async () => !(await up()), 3000), 'but it’s never left there for good', [await top(), await up()]);
+    await run(1);
+    // it doesn't go while he's looking, though somebody's set up in front of the camera
+    await show(p, 'him');
+    ok(await says(p, 'Swing', 6000), 'his brother, say, is set up for the next one', await p.spy('heard'));
+    await p.click('.lt-tab.last');
+    await run(2);
+    await p.waitForTimeout(3500);
+    ok(await up(), 'and whoever’s looking at the last one can go on looking', await p.spy('heard'));
+    await run(1);
+    // his next swing takes over, whatever's on the screen (and on this phone, the voice never says when it's done)
+    await show(p, 'camera');
+    await p.evaluate(() => { window.spy.talk = 0; });
+    ok(await swing(p, 2, 30000), 'the next swing goes up in its place', (await p.spy('heard')).slice(-6));
+    await show(p, 'nobody');
+    await timed(p);
+    const from = Date.now();
+    ok((await p.spy('said')).filter((x) => / to 1\. /.test(x)).length === 2 && await counts(9000) && near(Date.now() - from, 4700, 1500), 'it’s read out, and a phone that never says it’s finished doesn’t hold it up', [Date.now() - from, await p.spy('said')]);
+    await act(p, 'fv-close');
+    await until(() => p.locator('.fv-sheet').isVisible());
+    await run(25);
+    await p.waitForTimeout(700);
+    ok(/^Your session/.test(await text(p, '.fv-sheet')) && await up(), 'and it leaves what the session came to where it is', await text(p, '.fv-sheet'));
+    await act(p, 'lt-done');
+    await until(async () => !(await p.locator('#fv').count()));
     await p.done();
   },
   async 'a computer’s camera, a left-hander, on a phone whose workers can’t draw'() {
@@ -478,7 +562,7 @@ const CHECKS = {
   }
 };
 
-const films = {};
+const films = {}, LONG = 'back to the camera by itself, and a look at the last swing'; // (goes first)
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'track-check-')), only = process.env.ONLY, names = Object.keys(CHECKS).filter((n) => !only || n.includes(only)), took = {};
   if (OUT) fs.mkdirSync(OUT, { recursive: true });
@@ -489,8 +573,8 @@ const films = {};
     let last = Promise.resolve();
     ['face', 'line', 'wide'].forEach((v) => { films[v] = last = last.then(() => film(v, dir)); });
     await last;
-    const queue = names.slice();
-    // two phones at a time: each keeps a CPU and a half busy following him
+    const queue = names.filter((n) => n === LONG).concat(names.filter((n) => n !== LONG));
+    // two phones at a time: each keeps a CPU and a half busy following him (with three, finding his club takes too long)
     await Promise.all([1, 2].map(async () => { for (let n; (n = queue.shift());) await run(n); }));
   } finally {
     site.close();

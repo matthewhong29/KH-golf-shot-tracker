@@ -172,6 +172,8 @@ In a round **From the range**, the page reads each shot off the launch monitor's
 
 ## The live swing tracker
 
+After each swing it goes back to the camera by itself, ten seconds after he's been told his numbers (`ltTurn` in `js/app.js`; README, "Live swing tracking"). Matthew asked for that on 2026-12-30, so that nobody has to walk to the phone to get the next shot ready, and whoever wants to look at the last one can. So never make it wait for a tap or until it can see him, and never leave a swing or a sheet up for good; somebody touching the screen is looking at one, and that keeps it up for a while.
+
 His body: `vendor/mediapipe/` is @mediapipe/tasks-vision **0.10.35** (Google, Apache 2.0) from npm: `vision_bundle.js` is its `vision_bundle.cjs`, `vision_wasm_internal.js` its own, and `vision_wasm_internal.wasm.gz` its `.wasm` zipped (`gzip -9n`), with Google's full pose model, `pose_landmarker_full.task`. Don't edit them: a test checks each one's sha256.
 
 - **Don't update it to 1.0.0 or later.** From there on it sends usage reports to Google (`odml.pa.googleapis.com`), and Matthew was told nothing leaves the phone. If a newer one is ever needed, read its code for web addresses first, and tell Matthew what you found.
@@ -186,7 +188,7 @@ His club (README, "The swing plane"; Matthew asked for it on 2026-12-29: "lines 
 - **The swing's start and strike are the club's when it can tell them** (`left`, `ball` and `passed`, put in by `timed`), because hands show them late from down the line. That changes his tempo and what his body was doing at impact, so his numbers wait for the club, go up all at once, and are said once (`s.wait`, `LT_WAIT` and `ltTold` in `js/app.js`). Never put them up early: they'd change under him.
 - **Under is never a fault,** and how far the club is from the white line gets no inches, because that hangs on where the phone stands; only the way down against the way back does.
 - `WHY.top` and the Swing plane check's words are in `js/track.js` with the rest of what it says.
-- After changing `js/track.js`, `js/shaft.js`, `js/tracker.js` or the `lt…` part of `js/app.js`: `node scripts/stamp.js`, `node tests/core.test.js`, `node scripts/track-check.js` (about a minute, and by itself: its camera films in real time, so a busy computer makes it miss swings) and `ONLY=Club node scripts/swing-check.js` (half a minute: the same on opened videos, with the real tracker, against where the club really was).
+- After changing `js/track.js`, `js/shaft.js`, `js/tracker.js` or the `lt…` part of `js/app.js`: `node scripts/stamp.js`, `node tests/core.test.js`, `node scripts/track-check.js` (a minute and a half, and by itself: its camera films in real time, so a busy computer makes it miss swings) and `ONLY=Club node scripts/swing-check.js` (half a minute: the same on opened videos, with the real tracker, against where the club really was).
 
 ## Setting up another phone with the GitHub key
 

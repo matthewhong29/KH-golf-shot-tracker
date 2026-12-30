@@ -6623,7 +6623,7 @@
     const back = focusSpot(document.activeElement), saved = ltSaved();
     const el = fvShell('Track your swing live', `<div class="fv-top">
         <button type="button" class="fv-x" data-action="fv-close" aria-label="Close the tracker">${icon('close')}</button>
-        <h2>Swing tracker</h2>
+        <h2 id="ltTitle">Swing tracker</h2>
         <button type="button" class="lt-snd lt-only" id="ltSnd" data-action="lt-sound"></button>
         <button type="button" class="fv-x lt-only" id="ltFlip" data-action="lt-flip" aria-label="Use the other camera" hidden>${icon('flip')}</button></div>
       <div class="lt-setup" id="ltSetup"></div>
@@ -6634,8 +6634,9 @@
     el.classList.add('lt', 'setup', 'ready');
     lt = { el, back, id: Date.now(), sheet: null, pic: null, gone: false, next: null, v: $('#ltVideo'), tall: ltTall(), sound: LT_SOUNDS.some((x) => x[0] === saved.sound) ? saved.sound : 'beeps', cam: saved.cam === 'environment' ? 'environment' : 'user',
       on: false, turn: 0, stream: null, flip: true, camBad: '', eng: null, club: null, got: 0, bad: '', ring: [], pool: [], live: [], vw: 0, vh: 0, w: 0, h: 0, px: null, hold: false, asking: false, asked: 0, after: 0,
-      words: null, nextIs: '', nextAt: 0, set: null, offAt: 0, beeped: -9, to: 0, swings: [], count: 0, show: null, shownAt: 0, rep: null, ac: null, lock: null };
+      words: null, nextIs: '', nextAt: 0, set: null, offAt: 0, beeped: -9, to: 0, swings: [], count: 0, show: null, shownAt: 0, rep: null, ac: null, lock: null, turned: 0, up: 0, left: 0, still: null, talk: 0 };
     lt.v.muted = true;
+    ['pointerdown', 'pointerup', 'click', 'wheel', 'keydown'].forEach((k) => el.addEventListener(k, ltTouched, { capture: true, passive: true }));
     lt.v.addEventListener('resize', () => ltFit());
     if (window.ResizeObserver) { lt.ro = new ResizeObserver(() => ltFit()); lt.ro.observe($('#ltStage')); }
     ltTouch();
@@ -6649,6 +6650,7 @@
       <p class="hint">Down the line, stand it straight behind your hands and as high as they are, with room for your club behind your back and over your head. It sees your club best in good light.</p>
       <div class="field"><label for="ltTall">How tall are you?</label><select id="ltTall" data-change="lt-tall">${ltTalls(lt.tall)}</select><p class="hint">It measures how far you move by your height.</p></div>
       <div class="field"><span class="label" id="ltSoundL">Sound</span><div class="seg fv-views" role="group" aria-labelledby="ltSoundL">${LT_SOUNDS.map((x) => `<button type="button" data-action="lt-sound" data-v="${x[0]}" aria-pressed="${lt.sound === x[0]}">${x[1]}</button>`).join('')}</div><p class="hint" id="ltSoundH">${esc(ltSoundSay())}</p></div>
+      <p class="hint">Your numbers stay up for about 10 seconds after each swing. Then the camera’s back by itself, ready for the next one, so you can stay where you are. To look at a swing for longer, tap it.</p>
       <p class="hint">Every swing counts, practice ones too. It all happens on this phone: nothing is sent, and the pictures are gone when you close it. The first time, it fetches the body tracker (${mb(BODY.SIZE)}).</p>
       <div class="lt-go"><button type="button" class="btn block" data-action="lt-go">Start the camera</button></div></div>`;
   }
@@ -6690,7 +6692,7 @@
   function ltCamBad(why) {
     ltCamOff();
     ltDoze();
-    Object.assign(lt, { camBad: why, set: null });
+    Object.assign(lt, { camBad: why, set: null, left: 0 });
     $('#ltWait').hidden = true;
     ltInk(null);
     ltPaint();
@@ -6718,7 +6720,7 @@
   function ltEngBad() {
     if (!lt || !lt.eng) return;
     lt.eng.stop();
-    Object.assign(lt, { eng: null, bad: 'broken' });
+    Object.assign(lt, { eng: null, bad: 'broken', left: 0 });
     ltPaint();
   }
   // The screen stays on while it's watching. (The phone lets go of that by itself when the page is hidden.)
@@ -6754,6 +6756,7 @@
     const wait = $('#ltWait');
     if (!wait.hidden) wait.hidden = true;
     if (!lt.hold) ltKeep(t, !meta ? null : meta.captureTime != null ? meta.captureTime / 1000 : meta.mediaTime);
+    ltTurn(t);
     ltLook();
   }
   // The picture's size, at the start and when the phone's turned on its side: what came before doesn't fit it.
@@ -6826,9 +6829,50 @@
     const id = c.k + c.small;
     if (id !== me.nextIs) { me.nextIs = id; me.nextAt = now; }
     if (!me.words || c.k === 'ready' || now - me.nextAt > 0.35) me.words = { k: c.k, big: c.big, small: c.small };
-    // a swing on the screen gives way to the camera when he's set up for the next one (but not before its numbers are up)
-    if (me.show && !me.show.wait && me.set && now - me.shownAt > 5 && now - me.set.since > 0.8) ltShow(null);
+    // a swing on the screen gives way to the camera sooner when he's set up for the next one (but not before its numbers are
+    // up, or under the eyes of somebody at the phone: then he has to have set up since they last touched it)
+    if (me.show && !me.show.wait && me.set && now - me.shownAt > 5 && now - me.set.since > 0.8 && (me.still === null || me.still > 8 && now - me.set.since < me.still)) ltShow(null);
     ltPaint();
+  }
+
+  // ----- Back to the camera by itself -----
+  // He's out there with a club in his hand, so once he's been told a swing's numbers (read out, with the voice on) they stay
+  // up for ten seconds, and then it's the camera again, whether or not it can see him set up. Somebody who touches the
+  // screen has come to look, so it stays, until it's been left alone for a minute (two with a sheet open: he's reading) and
+  // the ten seconds start again: nothing's left up for good. It goes by the camera's pictures, so it waits while the page is
+  // out of sight.
+  const LT_BACK = 10, LT_ALONE = 60, LT_READS = 120;
+  function ltTouched() {
+    if (!lt) return;
+    lt.here = 0; // (somebody's there)
+    if (!lt.show) return;
+    lt.still = lt.left = 0;
+    ltTop();
+  }
+  function ltTurn(now) {
+    const me = lt, s = me.show, step = Math.max(0, Math.min(1, now - me.turned)), talks = me.talk > 0;
+    me.turned = now;
+    me.talk = Math.max(0, me.talk - step);
+    if (!s || s.wait || me.bad || me.sheet === 'ltdone') return;
+    if (me.sheet && me.still === null) me.still = 0;
+    if (me.still !== null) {
+      me.still += step;
+      if (me.still < (me.sheet ? LT_READS : LT_ALONE)) return;
+      Object.assign(me, { still: null, up: 0 });
+      if (me.sheet) fvSheet('');
+    }
+    if (talks) return;
+    if (me.left) me.up += step;
+    if (me.up >= LT_BACK) { ltShow(null); return; }
+    me.left = Math.ceil(LT_BACK - me.up);
+    ltTop();
+  }
+  // The window's name, or how long until it's back to the camera.
+  function ltTop() {
+    const el = $('#ltTitle'), n = lt.left;
+    if (+el.dataset.n === n) return;
+    el.dataset.n = n;
+    el.innerHTML = n ? `<b>Live in ${n}</b><small>Tap to stay</small>` : 'Swing tracker';
   }
 
   // ----- A swing: back over the camera's pictures of it -----
@@ -6924,7 +6968,8 @@
     if (lt !== me) return;
     ltPaint();
     if (me.show !== s) return;
-    me.shownAt = ltNow(); // (what's new gets its own few seconds before the camera's back)
+    Object.assign(me, { shownAt: ltNow(), up: 0, left: 0 }); // (what's new gets its own few seconds before the camera's back)
+    ltTop();
     if (!said) ltVoice(TRACK.speak(s));
     const box = me.sheet === 'ltswing' && $('.fv-sheet', me.el);
     if (box) { const spot = focusSpot(document.activeElement); box.innerHTML = ltSwingSheet(); keepFocus(spot); ltStills(s); }
@@ -7039,8 +7084,8 @@
   function ltShow(s) {
     const c = $('#ltShow');
     ltHalt();
-    lt.show = s;
-    lt.shownAt = ltNow();
+    Object.assign(lt, { show: s, shownAt: ltNow(), still: null, up: 0, left: 0 });
+    ltTop();
     c.hidden = !(s && s.clip);
     ltTag(s && !s.clip ? 'Only your last ' + LT_CLIPS + ' swings keep their pictures' : '');
     ltPaint();
@@ -7135,10 +7180,12 @@
   }
   function ltTempo(s) { return s.m.slow ? 'a slow one' : TRACK.ratio(s.m); }
   const LT_ICO = { good: 'check', ok: 'check', fix: 'alert', wait: 'clock' };
-  // Every swing so far, the newest first, after the way back to the camera.
+  // Every swing so far, the newest first: after the way back to the camera with one on the screen, and on the camera with the
+  // last one by name, for whoever's come to look at it.
   function ltStrip() {
     if (!lt.swings.length) return '';
-    return `<div class="lt-strip" role="group" aria-label="Your swings"><button type="button" class="lt-tab" data-action="lt-live" aria-pressed="${!lt.show}">Live</button>${lt.swings.slice().reverse().map((s) => `<button type="button" class="lt-tab ${ltTone(s)}" data-action="lt-swing" data-n="${s.n}" aria-pressed="${lt.show === s}" aria-label="${esc(`Swing ${s.n}: ${s.wait ? 'still being timed' : `${ltTempo(s)}, ${ltVerdict(s)}`}`)}">${s.n}<i aria-hidden="true"></i></button>`).join('')}</div>`;
+    const all = lt.swings.slice().reverse(), one = (s, last) => `<button type="button" class="lt-tab ${last ? 'last ' : ''}${ltTone(s)}" data-action="lt-swing" data-n="${s.n}" aria-pressed="${lt.show === s}" aria-label="${esc(`${last ? 'Last swing, number' : 'Swing'} ${s.n}: ${s.wait ? 'still being timed' : `${ltTempo(s)}, ${ltVerdict(s)}`}`)}">${last ? `${icon('play')}Last swing: ${s.wait ? 'timing it' : esc(ltTempo(s))}` : s.n}<i aria-hidden="true"></i></button>`;
+    return `<div class="lt-strip" role="group" aria-label="Your swings">${lt.show ? '<button type="button" class="lt-tab" data-action="lt-live">Live</button>' : one(all.shift(), true)}${all.map((s) => one(s)).join('')}</div>`;
   }
   function ltBand(k, big, small, more) { return `<div class="lt-cue ${k}"><strong>${esc(big)}</strong><span>${esc(small)}</span>${more || ''}</div>`; }
   function ltResult(s) {
@@ -7196,13 +7243,16 @@
   }
   function ltVoice(words) {
     if (lt.sound !== 'voice' || !window.speechSynthesis || !words) return;
+    const me = lt;
     try {
       const u = new SpeechSynthesisUtterance(words);
       u.lang = 'en-US';
+      u.onend = u.onerror = () => { if (me.said === u) me.talk = 0; };
       window.speechSynthesis.cancel();
+      me.said = u; // (held, or Chrome can lose it halfway)
+      me.talk = 2 + words.length / 9; // (the seconds it could take, for a phone that doesn't say when it's done)
       window.speechSynthesis.speak(u);
-      lt.said = u; // (held, or Chrome can lose it halfway)
-    } catch (e) { /* no voice here */ }
+    } catch (e) { me.talk = 0; /* no voice here */ }
   }
   function ltSndPaint() {
     const b = $('#ltSnd'), i = LT_SOUNDS.findIndex((x) => x[0] === lt.sound);
@@ -17089,7 +17139,7 @@
     'lt-flip'() { lt.cam = lt.cam === 'user' ? 'environment' : 'user'; ltSave({ cam: lt.cam }); return ltCamera(); },
     'lt-again'(b) { return b.dataset.v === 'cam' ? ltCamera() : ltEngine(); },
     'lt-live'() { ltShow(null); },
-    'lt-swing'(b) { const s = lt.swings.find((x) => x.n === +b.dataset.n); if (s) ltShow(s); },
+    'lt-swing'(b) { const s = lt.swings.find((x) => x.n === +b.dataset.n); if (s) { ltShow(s); ltTouched(); } },
     'lt-more'() { const s = lt.show; if (!s) return; fvSheet('ltswing'); return ltStills(s); },
     'lt-pic'() {
       const s = lt.show, title = `${playerName()}: swing`, sub = `${C.fmtDate(todayISO())} · ${ltVerdict(s)}`, slow = s.m.slow, box = ltBox(s, 0.6);
