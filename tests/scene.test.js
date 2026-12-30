@@ -278,7 +278,7 @@ section('3D: the pictures it’s painted with, and the trees');
 section('3D: the land round each course');
 {
   CO.list.forEach((c) => ok(CO.SKIES[c.id] && fs.existsSync(path.join(__dirname, '..', CO.SKIES[c.id].split('?')[0])) && fs.statSync(path.join(__dirname, '..', CO.SKIES[c.id].split('?')[0])).size < 100000, `${c.name}’s skyline is there, and under 100 kB`));
-  wait.push(Promise.all(CO.list.map((c) => CO.sky(c.id))).then((list) => {
+  wait.push(() => Promise.all(CO.list.map((c) => CO.sky(c.id))).then((list) => {
     section('3D: the skylines');
     list.forEach((c) => {
       const s = c.sky, w = s.wide;

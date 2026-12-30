@@ -300,7 +300,7 @@ async function gmailTests() {
   eq(POST.GMAIL, { host: 'smtp.gmail.com', port: 465 }, 'it’s Gmail’s own server');
   ok(!/rejectUnauthorized|NODE_TLS/.test(['post', 'people'].map((f) => fs.readFileSync(path.join(ROOT, 'scripts/weekly', f + '.js'), 'utf8')).join('')), 'and nothing skips the check that it is');
 }
-global.T.wait.push(gmailTests().catch((err) => ok(false, 'the weekly email, Gmail: ' + (err && err.stack || err))));
+global.T.wait.push(() => gmailTests().catch((err) => ok(false, 'the weekly email, Gmail: ' + (err && err.stack || err))));
 
 // ----- Who's asked, and the job itself -----
 const ACCOUNT = require('../js/account.js');
@@ -439,4 +439,4 @@ async function jobTests() {
   ok(!/pull_request|push:/.test(yml) && /permissions:\n {2}contents: read\n {2}actions: read\n/.test(yml) && !/: write/.test(yml), 'it only runs on its schedule or by hand, and can’t change anything here');
   eq(yml.match(/cron: '[^']+'/g), ['cron: \'41 1 * * 2\'', 'cron: \'41 3 * * 2\''], 'Monday evening in California, twice');
 }
-global.T.wait.push(peopleTests().then(jobTests).catch((err) => ok(false, 'the weekly email, the job: ' + (err && err.stack || err))));
+global.T.wait.push(() => peopleTests().then(jobTests).catch((err) => ok(false, 'the weekly email, the job: ' + (err && err.stack || err))));

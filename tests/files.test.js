@@ -165,8 +165,8 @@ section('shots from a file: rows out of a picture’s list (js/list.js), and a c
 eq(['Curve\n7i,140,104,12 L\n7i,141,105,8 R', 'Side (yds),Curve\n7i,140,104,12 L,4 L\n7i,141,105,8 R,3 R', 'Curve (ft)\n7i,140,104,12 L\n7i,141,105,8 R'].map((t) => { const R = read(`Club,Carry (yds),Ball Speed (mph),${t}`); return [R.asks, R.shots.map((x) => x.curve_ft)]; }), [[['curve_ft'], [-36, 24]], [[], [-12, 9]], [[], [-12, 8]]],
   'a curve with no unit goes by the offline’s, and with none of those to go by he’s asked');
 
-section('shots from a file: Excel');
-global.T.wait.push((async () => {
+global.T.wait.push(async () => {
+  section('shots from a file: Excel');
   const rows = [['Session', 'Nov 15 2026'], [], ['Date', 'Club', 'Carry (yds)', 'Side & more (yds)', 'Ball Speed'], [46341.6160764, '7 Iron', 140.20000000000002, '3.1 L', 104], [46341.6167824, 'Pitching Wedge', 100, '2 R', 82.5]];
   const want = [['7i', '2026-11-15', '14:47', 140.2, 104], ['PW', '2026-11-15', '14:48', 100, 82.5]], got = (R) => R.shots.map((x) => only(x, ['club', 'date', 'time', 'carry_yds', 'ball_speed_mph']));
   for (const how of ['', 'inline', 'prefix', 'stored']) {
@@ -181,4 +181,4 @@ global.T.wait.push((async () => {
   const Unzip = global.DecompressionStream;
   global.DecompressionStream = undefined;
   try { eq([(await F.open(excel([{ name: 'S', rows }]))).cant, (await F.open(bytes('Club,Carry\n7i,140'))).rows.length], ['excel', 2], 'on a phone too old to open an Excel file, it says so, and a CSV still reads'); } finally { global.DecompressionStream = Unzip; }
-})());
+});

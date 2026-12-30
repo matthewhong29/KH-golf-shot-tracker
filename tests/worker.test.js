@@ -54,8 +54,8 @@ function phone() {
   return ph;
 }
 
-section('the service worker: what it keeps, and what an update brings down');
-global.T.wait.push((async () => {
+global.T.wait.push(async () => {
+  section('the service worker: what it keeps, and what an update brings down');
   const A = site({ core: 'core 1', app: 'app 1', 'big-photo': 'photo 1' }), B = site({ core: 'core 1', app: 'app 2', 'big-photo': 'photo 1' });
   const ph = phone();
   ph.on = A;
@@ -98,10 +98,10 @@ global.T.wait.push((async () => {
   const odd = Object.assign({}, D, { at: Object.assign({}, D.at, { [SITE + 'index.html']: A.page }) }), E = site({ core: 'core 5', app: 'app 4', 'big-photo': 'photo 2' });
   ph.on = Object.assign({}, E, { at: Object.assign({}, E.at, { [SITE + 'index.html']: odd.at[SITE + 'index.html'] }) });
   eq(await ph.worker(E).install().then(() => 'in', (e) => e.message), 'index.html isn’t this version’s', 'nor does a page that names other scripts');
-})());
+});
 
-section('the service worker: which page opens');
-global.T.wait.push((async () => {
+global.T.wait.push(async () => {
+  section('the service worker: which page opens');
   const A = site({ core: 'core 1', app: 'app 1' }), B = site({ core: 'core 1', app: 'app 2' });
   const ph = phone();
   ph.on = A;
@@ -139,4 +139,4 @@ global.T.wait.push((async () => {
   eq(await f.open(''), 'busy', 'or shows what the site says');
   fresh.on = null;
   eq(await f.open(''), null, 'and with no signal either, there’s no page to show');
-})());
+});

@@ -152,7 +152,7 @@ function rules(sw, U, head, line) {
   near(D.ball.t, 2.15, 0.009, 'not when the club head was over half of it, just before');
 }
 
-global.T.wait.push(painted().then(made).catch((e) => ok(false, 'his club: ' + (e && e.stack || e))));
+global.T.wait.push(() => painted().then(made).catch((e) => ok(false, 'his club: ' + (e && e.stack || e))));
 
 // ----- On made-up spots: the rules by themselves -----
 async function made() {

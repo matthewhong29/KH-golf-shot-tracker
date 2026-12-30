@@ -147,7 +147,7 @@ const looking = (name, slow, o, fps) => {
   const look = (t) => { n++; return Promise.resolve(picture((t - hit) / slow, o)); };
   return S.findTop(look, hit, fps).then((x) => (x ? S.findStart(look, x, fps).then((start) => Object.assign(x, { start })) : x)).then((x) => { looks[name] = { x, hit, slow, n }; });
 };
-wait.push(Promise.all([
+wait.push(() => Promise.all([
   looking('filmed at 30', 1, {}, 30), looking('filmed at 60', 1, {}, 60), looking('4 times slower', 4, {}, 30), looking('8 times slower', 8, {}, 30),
   looking('held in the hand', 1, { shake: 1 }, 30), looking('people behind', 8, { passer: true }, 30),
   S.findTop(() => Promise.resolve(picture(-9, {})), 4, 30).then((x) => { looks.still = x; }), S.findTop(() => Promise.resolve(picture(-9, {})), 0.05, 30).then((x) => { looks.short = x; }),

@@ -321,4 +321,4 @@ async function friends() {
     g.old = false;
   }
 }
-global.T.wait.push(run().then(friends).catch((err) => ok(false, 'accounts: ' + (err && err.stack || err))));
+global.T.wait.push(() => run().then(friends).catch((err) => ok(false, 'accounts: ' + (err && err.stack || err))));

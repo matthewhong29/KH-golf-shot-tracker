@@ -1776,11 +1776,14 @@ section('Game: a yardage chart (M2’s), until range sessions replace it');
 }
 // Each part of the app can keep its tests in a file of its own (any other tests/*.test.js),
 // loaded here with the same helpers, so every test still runs with `node tests/core.test.js`.
-// A test that has to wait for something puts its promise in T.wait.
+// A test that has to wait for something puts a function that starts it in T.wait. They run one after another once
+// the rest are done, because some go by the real clock and some put a pretend one in its place.
 global.T = { eq, ok, section, C, data, fileData, wait: [] };
 fs.readdirSync(__dirname).filter((f) => /\.test\.js$/.test(f) && f !== 'core.test.js').sort()
   .forEach((f) => require(path.join(__dirname, f)));
-Promise.all(global.T.wait).catch((e) => ok(false, e && e.stack)).then(() => {
+process.exitCode = 1; // (one that never finishes isn't a pass)
+(async () => {
+  for (const start of global.T.wait) await start().catch((e) => ok(false, String(e && e.stack || e)));
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
-});
+})();
