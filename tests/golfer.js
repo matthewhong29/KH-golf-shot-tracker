@@ -75,7 +75,9 @@
     var AT = curve([[-140, [0.12, 0.13, -0.17]], [-90, [0.3, -0.02, 0.05]], [-45, [0.225, -0.235, 0.105]], [0, [0.006, -0.326, 0.11]], [45, [-0.21, -0.245, 0.1]], [90, [-0.3, -0.045, 0.035]], [142, [-0.2, 0.17, -0.12]], [165, [-0.14, 0.2, -0.17]]]);
     var CLUB = curve([[-140, [-0.6, -0.35, -0.7]], [-90, [0.3, 0.9, -0.2]], [-45, [0.95, 0.15, 0.1]], [0, [0, -0.86, 0.5]], [45, [-0.95, 0.05, 0.15]], [90, [-0.35, 0.9, -0.25]], [142, [0.85, 0.05, -0.25]], [165, [0.9, -0.2, -0.1]]]);
     // the keys were for a man of height 1, in order of angle; curve() wants them that way
+    var spot = null;
     function pose(t) {
+      if (t > t0 && !spot) pose(t0);
       var fid = g.fidget * IN * Math.sin(t * 5.1) * (t < t0 ? 1 : 0);
       var P = [hipX(t) + fid * 0.6, hipY(t) * H, -0.065 * H + hipZ(t)], L = 0.298 * H, th = tilt(t) * RAD;
       // his head goes where the numbers say; his shoulders are on the way there from his hips
@@ -105,6 +107,9 @@
         nose: at(0.062, 0, -0.008), eyeL: at(0.047, 0.018, 0.012), eyeR: at(0.047, -0.018, 0.012), earL: at(-0.004, 0.043, 0), earR: at(-0.004, -0.043, 0), mouthL: at(0.047, 0.013, -0.031), mouthR: at(0.047, -0.013, -0.031),
         shL: shL, shR: shR, elL: elL, elR: elR, wrL: wrL, wrR: wrR, haL: add(wrL, mul(cd, 0.045 * H)), haR: add(wrR, mul(cd, 0.045 * H)),
         hipL: hipL, hipR: hipR, knL: knL, knR: knR, anL: anL, anR: anR, heL: heL, heR: heR, toL: toL, toR: toR, grip: add(G, mul(cd, -0.06 * H)), clubEnd: add(G, mul(cd, g.long * H)) };
+      // the ball, a little in front of the club head until he hits it
+      if (t <= t0) spot = [p.clubEnd[0] + 0.075, 0.0214, p.clubEnd[2] + 0.02 * H];
+      if (spot && t < tH) p.ball = spot;
       if (g.left) { // a left-hander is his mirror picture, his own left and right swapped
         var q = {}; Object.keys(p).forEach(function (k) { var j = /[LR]$/.test(k) && k.length < 7 ? k.slice(0, -1) + (k.slice(-1) === 'L' ? 'R' : 'L') : k; q[j] = [-p[k][0], p[k][1], p[k][2]]; });
         p = q;
@@ -168,6 +173,7 @@
     // the club
     var steel = (o && o.shaft) || [178, 182, 188], wood = o && o.wood, thin = (o && o.thin) || 1;
     cap(p.grip, mix(p.grip, p.clubEnd, 0.24), 0.0075, [30, 30, 32]); cap(mix(p.grip, p.clubEnd, 0.22), p.clubEnd, 0.0045 * thin, steel); cap(p.clubEnd, add(p.clubEnd, [0, 0, (wood ? 0.035 : 0.03) * H]), wood ? 0.026 : 0.014, (o && o.club) || [120, 124, 130]);
+    if (o && o.ball && p.ball) cap(p.ball, p.ball, 0.02135 / H, [246, 246, 244]);
     return L;
   }
   function noise(x, y) { var n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return n - Math.floor(n); }

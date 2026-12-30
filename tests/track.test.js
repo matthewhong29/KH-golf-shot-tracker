@@ -63,6 +63,33 @@ section('live swing tracker: finding a swing and timing it');
   eq(swing({ top: 50 }, 'face').r, null, 'a chip isn’t a swing');
 }
 eq(K.read([], {}), null, 'no pictures, no swing');
+{
+  // the top on the whole is neither early nor late, from either side
+  ['face', 'line'].forEach((view) => {
+    const off = [30, 60].flatMap((fps) => [[0.9, 0.3], [0.75, 0.25], [1.05, 0.24], [0.85, 0.28]].map(([back, down]) => { const { g, r } = swing({ back, down }, view, { fps }); return r.swing.top - g.top; })), mean = off.reduce((a, b) => a + b, 0) / off.length;
+    near(mean, 0, 0.012, `${view === 'face' ? 'face-on' : 'down the line'}: the top, on the whole`);
+  });
+  // his hands turn over one another as he goes back, so how far each has gone differs by more than they're ever apart,
+  // and the tracker's surer of one and then of the other; and he can hang at the top, his hands sinking a little while
+  // the club finishes going back
+  const inch = (g, cam) => cam.f / G.see(cam, g.pose(0.5).pelvis)[2] * INCH, move = (fr, fn) => fr.map((f) => Object.assign({}, f, { p: fn(f.p.slice(), f.t) }));
+  const turned = (g, cam, fr, turn, flip) => { const r = 2.4 * inch(g, cam); return move(fr, (p, t) => { const m = [0, 1].map((i) => (p[15][i] + p[16][i]) / 2), a = Math.PI * turn * Math.max(0, Math.min(1, g.hands(t) / g.g.top)), v = [r * Math.sin(a), -r * Math.cos(a)], late = t > g.top + 0.02; p[15] = [m[0] + v[0], m[1] + v[1], flip && late ? 0.6 : 0.95]; p[16] = [m[0] - v[0], m[1] - v[1], flip && !late ? 0.6 : 0.95]; return p; }); };
+  const sunk = (g, cam, fr) => { const k = inch(g, cam); return move(fr, (p, t) => p.map((q, i) => (i > 12 && i < 23 ? [q[0], q[1] - 16 * k * Math.max(0, 0.16 - Math.abs(t - g.top + 0.16)), q[2]] : q))); };
+  [30, 60].forEach((fps) => [[0.95, 0.28], [0.8, 0.25]].forEach(([back, down]) => {
+    const g = man({ back, down }), cam = G.downLine({}), fr = film(g, cam, { fps }), top = (x) => { const s = K.find(x, H(g)); return s && s.top; }, l = `${fps} pictures a second, ${down} s down`;
+    near(top(turned(g, cam, fr, 1)), g.top, 0.014, `${l}: the top, his hands turned right over there`);
+    near(top(turned(g, cam, fr, 0.6, true)), g.top, 0.014, `${l}: and with the tracker surer of one until then, and of the other after`);
+    near(top(sunk(g, cam, fr)), g.top, fps === 30 ? 0.04 : 0.02, `${l}: and sinking a little before he goes`);
+  }));
+}
+{
+  // his club's own times, when js/shaft.js has them: his body's judged again by them, with his swing plane
+  const { g, r } = swing({ rise: 12 }, 'line'), s = Object.assign({}, r.swing, { start: g.start + 0.02, hit: g.hit, club: true }), j = K.judge(s, H(g)), p = K.judge(s, H(g), { back: 1, down: 10, over: 9, n: 10 });
+  near(r.m.tempo.back - (r.swing.top - r.swing.start), 0.2, 1e-9, 'down the line, what can’t be seen of his start by his hands is added on');
+  near(j.m.tempo.back, s.top - s.start, 1e-9, 'but not when his club said when he started');
+  near(j.m.tempo.ratio, g.g.back / g.g.down, 0.35, 'which is nearer');
+  eq([r.checks.map((c) => c.id), j.checks.map((c) => c.id), p.checks.map((c) => c.id), p.fixes.map((f) => f.k)], [['lean', 'seat', 'head'], ['lean', 'seat', 'head'], ['lean', 'seat', 'head', 'plane'], ['top', 'stood']], 'the same checks, and his swing plane when there is one');
+}
 
 section('live swing tracker: what isn’t a swing');
 const still = (g, cam, secs, move) => { // him at address, moved about
@@ -156,6 +183,11 @@ section('live swing tracker: what he’s told before he swings');
   eq(say(at(he, G.faceOn({ turn: 45 }), 1)), 'turn', 'the phone at neither his chest nor his line: turn it');
   eq(say(at(he, front, 1, (t, k) => (ARMS.includes(k) ? [14 * Math.sin(t * 12), 0] : [0, 0]))), 'still', 'waggling: hold still');
   eq([say(at(he, front, 1, (t, k) => (k > 12 && k < 23 ? [k % 2 ? 70 : -70, 0] : [0, 0]))), say(film(he, front, { from: he.end + 0.4, to: he.end + 1.4 }))], ['stand', 'stand'], 'his hands apart, or up in his finish: set up');
+  // how much room his club has, from down the line: he's told, and never stopped
+  const small = (cm, x, y, o) => { const fr = still(o || he, cm, 1).map((f) => Object.assign({}, f, { p: f.p.map((q) => [q[0] + x, q[1] + y, q[2]]) })), k = K.cue(fr, Object.assign({ now: fr[fr.length - 1].t, w: cam.w, h: cam.h }, H(he))); return `${k.k}: ${k.small}`; }, room = 'ready: Whenever you’re ready.';
+  const lefty = man({ left: true }), mirror = G.downLine({ left: true });
+  eq([small(side, 40, 60), small(side, -10, 60), small(side, 40, -75), small(mirror, -40, 60, lefty), small(mirror, 10, 60, lefty)], [room, 'ready: With more room behind you, it can see more of your club.', 'ready: With more room over your head, it can see more of your club.', room, 'ready: With more room behind you, it can see more of your club.'], 'down the line it says when there’s too little room behind him or over him for his club');
+  eq([small(front, 0, 40), small(front, -50, -40)], [room, room], 'face-on it doesn’t');
   const c = K.cue(at(he, front, 1), Object.assign({ now: 0.99, w: 360, h: 640 }, H(he))), a = K.stance(c.still, he.h / INCH, 0), b = K.stance(at(he, side, 1), he.h / INCH, 0), bl = K.stance(at(man({ left: true }), G.downLine({ left: true }), 1), he.h / INCH, 0);
   eq([a.view, a.to, b.view, b.to, bl.to], ['face', 0, 'line', 1, -1], 'the lines: face-on nobody knows the target’s side yet; down the line the ball’s is where his hands hang');
   ok(['nobody', 'back', 'near', 'side', 'stand', 'still', 'turn', 'ready'].every((k) => fs.readFileSync(path.join(__dirname, '../js/track.js'), 'utf8').includes(`say('${k}'`)), 'every one of them is there to be said');

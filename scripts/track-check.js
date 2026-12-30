@@ -2,11 +2,12 @@
 // Checks the live swing tracker (Practice → Swing → Track your swing live) end to end in a browser, with a
 // pretend camera: it films a golfer drawn by a program (tests/golfer.js), so what he really did is known.
 // The real body tracker (vendor/mediapipe) follows him.
-// It checks what the page tells him before he swings, that each swing is seen and timed about right, what's
-// said of his head, hips and back, his club found a few seconds later (the line up his shaft, its way back and
-// down, and his swing plane), the replay, the sheets, the picture and what's kept; a camera that's refused, taken away or left running with nobody there; no signal; a phone whose workers can't draw; every
-// screen at four sizes, for errors, text under 16px, small tap targets, contrast and anything off the edge;
-// and that no picture ever leaves the phone.
+// It checks what the page tells him before he swings, that each swing is seen and timed about right, that his
+// numbers wait for his club to be found, and go up without it on a slow phone, what's said of his head, hips and
+// back, his club's lines (up his shaft, its way back and down) and his swing plane, the replay, the sheets, the
+// picture and what's kept; a camera that's refused, taken away or left running with nobody there; no signal; a
+// phone whose workers can't draw; every screen at four sizes, for errors, text under 16px, small tap targets,
+// contrast and anything off the edge; and that no picture ever leaves the phone.
 // The film plays in real time and the tracker runs on this computer's CPU, so times are looser here than in
 // tests/track.test.js. Needs Playwright (preinstalled in Claude's cloud sessions).
 // Usage: node scripts/track-check.js [dir for screenshots]   (PORT=8815 to choose the port, ONLY=camera for
@@ -25,7 +26,7 @@ const FPS = 30;
 const MEN = {
   // face-on: a good swing, then one with his hips left behind him
   face: [{ h: 1.85, wait: 2.4, back: 0.93, down: 0.3, thru: 0.6, hold: 1.7 }, { h: 1.85, wait: 2.4, back: 0.75, down: 0.3, thru: 0.6, hold: 1.7, hipTop: -3, hipHit: -1.5, hipEnd: 1 }],
-  // down the line: one good, then one who stands up, moves in to the ball and comes over the top
+  // down the line, with a ball: one good, then one who stands up, moves in to the ball and comes over the top
   line: [{ h: 1.85, wait: 2.4, back: 0.9, down: 0.3, thru: 0.6, hold: 1.7 }, { h: 1.85, wait: 2.4, back: 0.9, down: 0.3, thru: 0.6, hold: 1.7, rise: 17, thrustHit: 6, over: 8 }],
   // a computer's camera, which sees wide instead of tall: a left-hander, face-on
   wide: [{ h: 1.6, left: true, wait: 2.4, back: 0.9, down: 0.3, thru: 0.6, hold: 1.7 }]
@@ -44,13 +45,13 @@ function reel(view) {
 }
 if (!isMainThread) {
   // one of the painters: pictures from..to of a film, each as the camera's I420
-  const { view, from, to } = workerData, cam = CAMS[view](), W = cam.w, H = cam.h, back = G.scenery(cam), men = MEN[view].map((o) => G.make(o)), all = reel(view), out = Buffer.alloc((to - from) * W * H * 3 / 2);
+  const { view, from, to } = workerData, cam = CAMS[view](), W = cam.w, H = cam.h, back = G.scenery(cam), look = { ball: view === 'line' }, men = MEN[view].map((o) => G.make(o)), all = reel(view), out = Buffer.alloc((to - from) * W * H * 3 / 2);
   let still = null;
   for (let i = from; i < to; i++) {
     const f = all[i], m = f.g < 0 ? null : men[f.g], at = (i - from) * W * H * 3 / 2, quiet = !m || f.t < m.start - 0.1 || f.t > m.end + 0.2, id = quiet ? `${f.g} ${m && f.t > m.end}` : '';
     if (quiet && still && still.id === id) { still.yuv.copy(out, at); continue; }
     let px;
-    if (!m) { px = new Uint8ClampedArray(W * H * 4); for (let a = 0, b = 0; a < back.length; a += 3, b += 4) { px[b] = back[a]; px[b + 1] = back[a + 1]; px[b + 2] = back[a + 2]; } } else px = G.paint(m, f.t, cam, back, quiet ? {} : { shut: 1 / 240, n: 3 });
+    if (!m) { px = new Uint8ClampedArray(W * H * 4); for (let a = 0, b = 0; a < back.length; a += 3, b += 4) { px[b] = back[a]; px[b + 1] = back[a + 1]; px[b + 2] = back[a + 2]; } } else px = G.paint(m, f.t, cam, back, quiet ? { look } : { look, shut: 1 / 240, n: 3 });
     const yuv = Buffer.alloc(W * H * 3 / 2), U = W * H, V = U + U / 4;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const j = (y * W + x) * 4, r = px[j], g = px[j + 1], b = px[j + 2];
@@ -192,10 +193,17 @@ const inks = (p, q, n = 0) => p.evaluate(([s, i]) => {
   return out;
 }, [q, n]);
 // The film goes round and round, so he'd swing again while his last one's being looked at: the camera's picture is held
-// meanwhile. (The film runs on behind it.)
-const hold = (p, on) => p.evaluate((v) => { const el = document.querySelector('#ltVideo'); if (v) el.pause(); else el.play(); }, on);
-// The swing on the screen, once his club's been found in it.
-const clubIn = async (p) => { let r = null; await until(async () => { r = await result(p); return r.of['Swing plane'] && !/wait/.test(r.of['Swing plane'][0]); }, 20000); return r; };
+// meanwhile. The film runs on behind it, so it's let go where the film was when that swing went up (`up`): his next one's
+// about to walk in.
+const hold = (p) => p.evaluate(() => document.querySelector('#ltVideo').pause());
+const letGo = async (p, view, up) => { const round = reel(view).length / FPS * 1000; await p.waitForTimeout(round - (Date.now() - up) % round); await p.evaluate(() => document.querySelector('#ltVideo').play()); };
+// The swing on the screen once its numbers are up, which wait for his club to be found.
+const timed = async (p) => { let r = null; await until(async () => { r = await result(p); return r.says && r.says !== 'One second'; }, 12000); return r; };
+// Down the line, once his swing plane's up as well.
+const planeIn = async (p) => { let r = null; await until(async () => { r = await result(p); return r.of['Swing plane'] && r.of['Swing plane'][0] !== 'wait'; }, 20000); return r; };
+// What's found of his club kept back until it's let go, as on a slow phone.
+const club = (p) => p.workers().find((x) => /shaft/.test(x.url()));
+const keep = (p) => club(p).evaluate(() => { const post = self.postMessage.bind(self), kept = []; let on = true; self.postMessage = (m) => { if (on) kept.push(m); else post(m); }; self.give = () => { on = false; kept.splice(0).forEach((m) => post(m)); return true; }; self.has = () => kept.length; });
 // The screen as it is, at each of four sizes: a small phone, a phone, one on its side, and a computer.
 async function sizes(p, name) {
   const was = p.viewportSize();
@@ -233,14 +241,15 @@ const CHECKS = {
     ok(live[0].shades > 3, 'with his body and the lines drawn over the camera', live);
     // the first: a good one
     ok(await swing(p, 1), 'his first swing is seen', await p.spy('heard'));
-    await hold(p, true);
-    let r = await result(p);
+    let up = Date.now();
+    await hold(p);
+    let r = await timed(p);
     const true1 = him[0].back / him[0].down;
     ok(near(r.ratio, true1, 0.25 * true1) && near(r.back, him[0].back, 0.13) && near(r.down, him[0].down, 0.06), `his tempo is about ${true1.toFixed(1)} to 1`, r);
     ok(r.says === 'All good' && ['Head', 'Hips going back', 'Hips at impact', 'Finish'].every((k) => r.of[k] && r.of[k][0] === 'good'), 'and nothing to fix', r);
     ok(await until(async () => (await p.spy('beeps')).length === 3, 2000), 'two beeps when it’s read', await p.spy('beeps'));
     const heard = (await p.spy('heard')).map((x) => x.words);
-    ok(heard[0] === 'Getting ready' && /Step in.*,Swing,One second,\d\.\d$/.test(heard.join()), 'in order: getting ready, step in, swing, one second, and his numbers', heard);
+    ok(heard[0] === 'Getting ready' && /Step in.*,Swing,One second,Timing it…,\d\.\d$/.test(heard.join()), 'in order: getting ready, step in, swing, one second, timing it, and his numbers, once', heard);
     // its replay, over and over: a tap stops it, a finger steps through it
     const moves = async (ms) => { const a = await look(p, '#ltShow'); await p.waitForTimeout(ms); return a[0].h !== (await look(p, '#ltShow'))[0].h; };
     ok(await until(() => moves(120), 3000), 'the swing plays again, slowly');
@@ -259,7 +268,7 @@ const CHECKS = {
     await act(p, 'lt-more');
     ok(await until(async () => { const s = await look(p, '.lt-stills canvas'); return s.length === 4 && s.every((x) => x.shades > 40) && new Set(s.map((x) => x.h)).size === 4; }), 'its sheet has him at address, the top, impact and the finish', await look(p, '.lt-stills canvas'));
     ok((await text(p, '.fv-sheet .fv-big')) === `${r.ratio.toFixed(1)} to 1` && /half a point out/.test(await text(p, '.fv-sheet')) && /can’t see how far you turn/.test(await text(p, '.fv-sheet')), 'with his tempo, how far to trust it, and what it can’t see', await text(p, '.fv-sheet'));
-    ok(await until(async () => await p.locator('.fv-sheet .lt-key span').count() === 3, 30000), 'a few seconds on, his club’s on them too, with what its colours mean', await text(p, '.fv-sheet'));
+    ok(await until(async () => await p.locator('.fv-sheet .lt-key span').count() === 3, 30000), 'his club’s on them too, with what its colours mean', await text(p, '.fv-sheet'));
     const top = await inks(p, '.lt-stills canvas', 1), hit = await inks(p, '.lt-stills canvas', 2);
     ok(top.back > 40 && top.down < top.back / 4 && hit.back > 40 && hit.down > top.down * 2, 'its way back at the top, and its way down as well at impact', [top, hit]);
     ok(!/Swing plane|straight behind your hands/.test(await text(p, '.fv-sheet')) && /its lines are rougher/.test(await text(p, '.fv-sheet')), 'face-on there’s no swing plane, and it says how rough the lines are');
@@ -273,17 +282,21 @@ const CHECKS = {
     await p.goBack();
     ok(await until(async () => !(await p.locator('.fv-sheet').count())) && await p.locator('#fv').count() === 1, 'Back closes the sheet, and only that');
     // the second: his hips stay behind
-    await hold(p, false);
+    await letGo(p, 'face', up);
     ok(await swing(p, 2, 30000), 'his second swing is seen', await p.spy('heard'));
-    r = await result(p);
-    // (his second can have gone by while the first was looked at, and this is his first again: it's left out)
-    for (let k = 0; k < 3 && r.back > (him[0].back + him[1].back) / 2; k++) {
+    up = Date.now();
+    await hold(p);
+    r = await timed(p);
+    // (on a busy computer it can be his first again: it's left out)
+    for (let k = 0; k < 2 && r.back > (him[0].back + him[1].back) / 2; k++) {
       const n = +r.n;
       await act(p, 'lt-more'); await act(p, 'lt-drop');
+      await letGo(p, 'face', up);
       await until(async () => +(await result(p)).n > n, 30000);
-      r = await result(p);
+      up = Date.now();
+      await hold(p);
+      r = await timed(p);
     }
-    await hold(p, true);
     const true2 = him[1].back / him[1].down;
     ok(near(r.ratio, true2, 0.25 * true2), `his tempo is about ${true2.toFixed(1)} to 1`, r);
     ok(r.says === 'Hips hung back' && (r.of['Hips at impact'] || [])[0] === 'fix' && (r.of.Head || [])[0] !== 'fix', 'and it says his hips hung back', r);
@@ -317,32 +330,50 @@ const CHECKS = {
     await act(p, 'lt-sound', 'voice');
     ok((await p.spy('said')).join() === 'Like this.', 'the voice says what it sounds like', await p.spy('said'));
     await act(p, 'lt-go');
+    // his first on a slow phone: nothing's said until his club's in, but not for longer than six seconds
+    ok(await until(() => !!club(p), 9000), 'what looks for his club is ready before he swings');
+    await keep(p);
     ok(await swing(p, 1), 'his first swing is seen', await p.spy('heard'));
-    await hold(p, true);
-    let r = await result(p);
-    const is = him[0].back / him[0].down;
-    ok(near(r.ratio, is, 0.36 * is) && /^(Body looks fine|All good)$/.test(r.says) && ['Back angle', 'Hips to the ball', 'Head height'].every((k) => r.of[k] && r.of[k][0] === 'good'), 'a good one, with his back, hips and head all where they should be', r);
-    let said = await p.spy('said');
-    ok(/^Step back/.test(said[1]) && said[2] === `${r.ratio.toFixed(1)} to 1. Body looks good.`, 'and it says so out loud', said);
-    // his club comes a few seconds after
-    ok(r.of['Swing plane'] && /^(Finding it…|Same way down|Dropped under)$/.test(r.of['Swing plane'][1]), 'his swing plane’s on its way', r);
-    r = await clubIn(p);
-    ok(r.of['Swing plane'][0] === 'good' && /^(Same way down|Dropped under)$/.test(r.of['Swing plane'][1]) && r.says === 'All good', 'and it’s good: he came down much the way he went back', r);
+    let up = Date.now(), r = await result(p), said = await p.spy('said');
+    const beeps = (await p.spy('beeps')).length;
+    ok((await text(p, '.lt-num')) === 'Timing it…by yourclub head' && r.says === 'One second' && Object.keys(r.of).join() === 'Back angle,Hips to the ball,Head height,Swing plane' && Object.values(r.of).every((x) => x.join() === 'wait,…'), 'its numbers wait for his club head, every one of them', [await text(p, '.lt-num'), r]);
+    ok(!(await p.locator('[data-action="lt-more"]').count()) && await p.getAttribute('.lt-strip [data-n="1"]', 'aria-label') === 'Swing 1: still being timed' && said.length === 2 && /^Step back/.test(said[1]), 'with nothing to open and nothing said yet', said);
+    // he's quick to set up again (so the camera's clock is put on by the five seconds a swing's shown for)
+    ok(await until(async () => (await p.spy('beeps')).length > beeps, 6000), 'he’s set up for his next one', await p.spy('beeps'));
+    await p.evaluate(() => { window.spy.skip = 5000; });
+    await p.waitForTimeout(300);
+    await hold(p);
+    ok((await text(p, '.lt-num')) === 'Timing it…by yourclub head' && await p.locator('#ltShow').isVisible(), 'and his last one stays till its numbers are up', await p.spy('heard'));
+    await sizes(p, 'still timing it');
+    r = await timed(p);
+    const waited = Date.now() - up, is = him[0].back / him[0].down;
+    ok(near(waited, 6000, 900) && near(r.ratio, is, 0.36 * is) && r.says === 'Body looks fine' && ['Back angle', 'Hips to the ball', 'Head height'].every((k) => r.of[k] && r.of[k][0] === 'good') && r.of['Swing plane'].join() === 'wait,Finding it…', 'after six seconds they go up as his body has them: a good one, with his back, hips and head all where they should be', [waited, r]);
+    said = await p.spy('said');
+    ok(said.length === 3 && said[2] === `${r.ratio.toFixed(1)} to 1. Body looks good.`, 'and it says so out loud', said);
+    ok(await until(() => club(p).evaluate(() => self.has() === 1), 20000) && await club(p).evaluate(() => self.give()), 'then his club comes');
+    r = await planeIn(p);
+    ok(r.of['Swing plane'][0] === 'good' && /^(Same way down|Dropped under)$/.test(r.of['Swing plane'][1]) && r.says === 'All good' && near(r.ratio, is, 0.36 * is), 'and that’s good too: he came down much the way he went back', r);
+    ok((await p.spy('said')).length === 3, 'with nothing said twice', await p.spy('said'));
     ok(await until(async () => { const k = await inks(p, '#ltShow'); return k.back > 150 && k.down > 80; }, 12000), 'the replay draws his club’s way back and his way down', await inks(p, '#ltShow'));
     await snap(p, 'down the line on its side'.replace(/ /g, '-'));
-    await hold(p, false);
+    await letGo(p, 'line', up);
+    ok(await says(p, 'Swing', 9000) && await p.locator('#ltShow').isHidden(), 'now he’s been told, it’s back to the camera by itself when he’s set up', await p.spy('heard'));
+    // his second as it usually goes: all of it at once
     ok(await swing(p, 2, 30000), 'his second swing is seen', await p.spy('heard'));
-    r = await result(p);
-    if (r.of['Back angle'][0] === 'good') { await until(async () => (r = await result(p)).n === '3', 30000); } // (his first again, when his second had gone by)
-    await hold(p, true);
+    up = Date.now();
+    await hold(p);
+    r = await timed(p);
+    if (r.of['Back angle'][0] === 'good') { // (his first again, on a busy computer)
+      await letGo(p, 'line', up);
+      await swing(p, 3, 30000);
+      await hold(p);
+      r = await timed(p);
+    }
     const second = +r.n;
-    said = await p.spy('said');
-    ok(/^(Stood up|Hips moved in)$/.test(r.says) && (r.of['Back angle'] || [])[0] === 'fix' && /^Up 1\d°$/.test(r.of['Back angle'][1]) && (r.of['Hips to the ball'] || [])[0] === 'fix', 'and it says he stood up, about 15°, and moved in', r);
-    ok(/ to 1\. (Stood up, about 1\d degrees|Hips moved in, about \d inches)\.$/.test(said[said.length - 1]), 'the worst of it out loud too', said);
-    r = await clubIn(p);
-    ok(r.of['Swing plane'].join() === 'fix,Over the top' && r.says === 'Came over the top', 'then that he came over the top, which is the worst of it', r);
-    said = await p.spy('said');
-    ok(said[said.length - 1] === 'Came over the top.', 'and it says so', said);
+    ok((r.of['Back angle'] || [])[0] === 'fix' && /^Up 1\d°$/.test(r.of['Back angle'][1]) && (r.of['Hips to the ball'] || [])[0] === 'fix', 'he stood up, about 15°, and moved in', r);
+    ok(r.of['Swing plane'].join() === 'fix,Over the top' && r.says === 'Came over the top', 'and came over the top, which is the worst of it', r);
+    said = (await p.spy('said')).filter((x) => / to 1\. /.test(x));
+    ok(said.length === second && said[second - 1] === `${r.ratio.toFixed(1)} to 1. Came over the top.`, 'so that’s what it says out loud, once', said);
     await sizes(p, 'his swing plane');
     const tags = (await p.spy('tags')).map((x) => x.tag);
     ok(!tags.some((t) => /^(Head|Hips|Standing)/.test(t)) || (await p.spy('tags')).filter((x) => /^(Head|Hips|Standing)/.test(x.tag)).length < 4, 'no warning hangs about once the ball’s gone', tags);
@@ -369,6 +400,7 @@ const CHECKS = {
     ok(await swing(p, 1, 28000) && p.workers().length === 0, 'and his swing, with no worker, the club’s as well', [await p.spy('heard'), p.workers().length]);
     const r = await result(p), is = him.back / him.down;
     ok(near(r.ratio, is, 0.3 * is) && r.says === 'All good' && (r.of['Hips at impact'] || [])[0] === 'good', 'a left-hander’s good swing, timed about right', r);
+    ok(!(await p.spy('heard')).some((x) => x.words === 'Timing it…'), 'and with no looking for his club, nothing to wait for', await p.spy('heard'));
     ok(/Impact$/.test(await text(p, '#ltTag')) && !(await p.spy('beeps')).length, 'with less motion asked for, its replay waits at impact; with sound off, no beeps', [await text(p, '#ltTag'), await p.spy('beeps')]);
     await p.waitForTimeout(300);
     ok(/Impact$/.test(await text(p, '#ltTag')), 'and stays there');
@@ -435,7 +467,7 @@ const CHECKS = {
     ok(await until(async () => { const n = /(\d+)% in/.exec(await text(p, '#ltPanel')); if (n) seen.add(+n[1]); return (await big(p)) === 'Step in'; }, 12000) && seen.size > 4 && Math.max(...seen) > 60, 'a slow one says how far along it is', [...seen]);
     // the tracker's way out is shut once it's in
     p.is.files = '';
-    const club = p.workers().find((x) => /shaft/.test(x.url())), w = p.workers().find((x) => /tracker/.test(x.url())), open = async () => { const no = []; for (const k of ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'WebTransport', 'BroadcastChannel', 'importScripts', 'indexedDB', 'caches', 'Worker']) if (typeof self[k] !== 'undefined') no.push(k); return no; }, shut = [await w.evaluate(open), await club.evaluate(open)];
+    const w = p.workers().find((x) => /tracker/.test(x.url())), open = async () => { const no = []; for (const k of ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'WebTransport', 'BroadcastChannel', 'importScripts', 'indexedDB', 'caches', 'Worker']) if (typeof self[k] !== 'undefined') no.push(k); return no; }, shut = [await w.evaluate(open), await club(p).evaluate(open)];
     ok(p.workers().length === 2 && !shut.flat().length, 'the tracker has no way left to send anything, and neither has what looks for his club', shut);
     const from = Date.now(); await p.waitForTimeout(1500);
     ok(!asked.some((x) => x.at > from && /mediapipe|tracker|shaft/.test(x.url)), 'and asks for nothing more while it watches', asked.filter((x) => x.at > from));

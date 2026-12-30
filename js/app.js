@@ -6489,10 +6489,10 @@
 
   // ----- Practice: the live swing tracker -----
   // The phone stands where it can see him. js/tracker.js (BODY) finds his joints in its
-  // camera's pictures, and js/track.js (TRACK) makes a swing of them: lines on him as he moves,
-  // and right after each swing his tempo, what his head, hips and back did, and what to work on. Then
-  // js/shaft.js (SHAFT) goes over the same pictures for his club: the line up its shaft at address, which stays
-  // on the picture, and the club head's way against it, going back and coming down.
+  // camera's pictures, and js/track.js (TRACK) makes a swing of them: lines on him as he moves. Once it's
+  // over, js/shaft.js (SHAFT) goes over the same pictures for his club: when it left the ball and when it hit
+  // it, the line up its shaft at address, which stays on the picture, and the club head's way against it, going
+  // back and coming down. Then he's told his tempo, what his head, hips and back did, and what to work on.
   // No picture ever leaves the phone, and none is kept once the window's closed: only what each session came
   // to, in numbers, on this phone (key('track')), and those aren't in the data files or the backup.
   let lt = null; // the window, when it's open
@@ -6540,7 +6540,7 @@
   function ltCard() {
     const no = ltCan(), past = ltSaved().sessions.slice(-3).reverse();
     return `<div class="card" id="ltCard"><div class="card-head"><span class="head-ico">${icon('body')}</span><h3 class="card-title">Track your swing live</h3></div>
-      <p class="note">Stand your phone where it can see you, and swing. It draws lines on your body as you move. Right after each swing it tells you your tempo, what your head and hips did, and what to work on. From down the line, it draws the line up your shaft too, and the way your club head went against it.</p>
+      <p class="note">Stand your phone where it can see you, and swing. It draws lines on your body as you move. After each swing it tells you your tempo, what your head and hips did, and what to work on. From down the line, it draws the line up your shaft too, and the way your club head went against it.</p>
       ${no ? `<p class="hint">${esc(LT_CANT[no])}</p>` : `<button type="button" class="btn block fv-pick" data-action="lt-open">${icon('body')}Track my swing</button>`}
       ${past.length ? `<ul class="lt-past">${past.map((s) => `<li>${esc(ltPast(s))}</li>`).join('')}</ul>` : ''}
       <p class="hint">It all happens on this phone. Nothing is sent, and no picture is kept.</p></div>`;
@@ -6584,7 +6584,7 @@
     $('#ltSetup').innerHTML = `<div class="lt-setin">
       <p class="note">Stand the phone up 8 to 10 feet from you, screen toward you, leaning on your bag or a chair. It works from either side:</p>
       <ul class="lt-ways">${way(0, 'Face-on', 'looks at your chest. Best for tempo, and it follows your head and hips. Start with this one.')}${way(2, 'Down the line', 'looks past your hands at the target. Best for your swing plane: it draws the line up your shaft, and your club’s way against it. It checks your back’s angle too.')}</ul>
-      <p class="hint">Down the line, stand it straight behind your hands and as high as they are, with some room over your head. It sees your club best in good light.</p>
+      <p class="hint">Down the line, stand it straight behind your hands and as high as they are, with room for your club behind your back and over your head. It sees your club best in good light.</p>
       <div class="field"><label for="ltTall">How tall are you?</label><select id="ltTall" data-change="lt-tall"><option value="">Not sure</option>${tall.join('')}</select><p class="hint">It measures how far you move by your height.</p></div>
       <div class="field"><span class="label" id="ltSoundL">Sound</span><div class="seg fv-views" role="group" aria-labelledby="ltSoundL">${LT_SOUNDS.map((x) => `<button type="button" data-action="lt-sound" data-v="${x[0]}" aria-pressed="${lt.sound === x[0]}">${x[1]}</button>`).join('')}</div><p class="hint" id="ltSoundH">${esc(ltSoundSay())}</p></div>
       <p class="hint">Every swing counts, practice ones too. It all happens on this phone: nothing is sent, and the pictures are gone when you close it. The first time, it fetches the body tracker (${mb(BODY.SIZE)}).</p>
@@ -6751,7 +6751,7 @@
   function ltCue(c, now) {
     const me = lt, a = c.k === 'ready' ? TRACK.stance(c.still, me.tall, me.to) : null;
     if (a) {
-      if (!me.set) { me.set = { a, at: now, since: now, st: {} }; if (now - me.beeped > 3) { me.beeped = now; ltBeep(1); } }
+      if (!me.set) { me.set = { a, at: now, since: now, st: {}, small: c.small }; if (now - me.beeped > 3) { me.beeped = now; ltBeep(1); } }
       else if (!me.set.st.up || me.set.st.past) Object.assign(me.set, { a, at: now, st: {} }); // (he may have shuffled his feet)
       me.offAt = 0;
     } else if (me.set) {
@@ -6759,13 +6759,13 @@
       if (!far && !/nobody|back|near|side/.test(c.k)) me.offAt = 0; else if (!me.offAt) me.offAt = now;
       if ((me.offAt && now - me.offAt > 0.8) || now - me.set.at > 9) me.set = null;
     }
-    if (me.set) c = { k: 'ready', big: 'Swing', small: 'Whenever you’re ready.' };
+    if (me.set) c = { k: 'ready', big: 'Swing', small: me.set.small };
     // (what it says has to hold for a moment, or it'd flicker as he walks in)
     const id = c.k + c.small;
     if (id !== me.nextIs) { me.nextIs = id; me.nextAt = now; }
     if (!me.words || c.k === 'ready' || now - me.nextAt > 0.35) me.words = { k: c.k, big: c.big, small: c.small };
-    // a swing on the screen gives way to the camera when he's set up for the next one
-    if (me.show && me.set && now - me.shownAt > 5 && now - me.set.since > 0.8) ltShow(null);
+    // a swing on the screen gives way to the camera when he's set up for the next one (but not before its numbers are up)
+    if (me.show && !me.show.wait && me.set && now - me.shownAt > 5 && now - me.set.since > 0.8) ltShow(null);
     ltPaint();
   }
 
@@ -6806,8 +6806,8 @@
     Object.assign(me, { ring: [], live: [], hold: false, after: last });
     if (bad > 3) { ltEngBad(); return; }
     if (!r) { ltPaint(); return; } // it wasn't one after all: on to the next
-    const w = r.swing, s = { n: ++me.count, m: r.m, checks: r.checks, fixes: r.fixes, sw: { start: w.start, top: w.top, hit: w.hit, end: w.end, ppi: w.ppi }, frames: w.frames.map((f) => ({ t: f.t, p: f.p })), w: me.w, h: me.h, clip: null };
-    const pics = clip.map((x) => ({ t: ts[all.indexOf(x.e)], blob: x.blob })).sort((a, b) => a.t - b.t), list = pics.filter((x) => x.t > w.start - 0.3 && x.t < w.end + 0.25);
+    const w = r.swing, s = { n: ++me.count, m: r.m, checks: r.checks, fixes: r.fixes, sw: ltTimes(w), whole: w, frames: w.frames.map((f) => ({ t: f.t, p: f.p })), w: me.w, h: me.h, clip: null };
+    const pics = clip.map((x) => ({ t: ts[all.indexOf(x.e)], blob: x.blob })).sort((a, b) => a.t - b.t), list = pics.filter((x) => x.t > w.start - 0.7 && x.t < w.end + 0.25);
     if (list.length > 5) s.clip = list;
     if (r.m.view === 'face' && r.m.address) me.to = r.m.address.to;
     me.swings.push(s);
@@ -6816,35 +6816,56 @@
     ltNumbers();
     ltShow(s);
     ltBeep(2);
-    ltVoice(TRACK.speak(r));
+    if (!s.wait) ltVoice(TRACK.speak(s));
   }
+  function ltTimes(w) { return { start: w.start, top: w.top, hit: w.hit, end: w.end, ppi: w.ppi }; }
   // His club in it, which takes a few seconds more (in js/shaft.js's own worker), so the swing goes up first and the
   // club's lines come on when they're ready. s.club: 'wait', then what it found, or null when it couldn't make the
   // club out; not there at all when it wasn't looked for (this phone can't, say).
+  // The club head says when he started and when he hit it better than his hands do, and that changes what his body was
+  // doing at impact too. So his numbers go up, and the voice says them, all at once when it's in (s.wait until then).
+  // They don't wait long for it.
+  const LT_WAIT = 6000;
   function ltClub(s, pics) {
     const me = lt, a = s.m.address;
     if (!me.club || !a || pics.length < 12) return;
     s.club = 'wait';
+    s.wait = setTimeout(() => ltTold(me, s), LT_WAIT);
     me.club.find(pics.map((x) => ({ t: x.t, blob: x.blob, p: TRACK.between(s.frames, x.t) })), s.sw, a.view === 'line' ? a.to : 0).then((c) => {
       if (lt !== me) return;
-      const was = s.fixes;
+      const old = s.sw;
       if (c === undefined) delete s.club; else s.club = c && c.line ? c : null;
-      if (s.club && c.plane) {
-        s.m.plane = c.plane;
-        s.checks = TRACK.checks(s.m);
-        s.fixes = TRACK.toFix(s.checks);
+      if (s.club) {
+        const r = TRACK.judge(SHAFT.timed(c, s.whole), { height: me.tall }, c.plane);
+        Object.assign(s, { m: r.m, checks: r.checks, fixes: r.fixes, sw: ltTimes(r.swing) });
         if (me.swings.includes(s)) ltNumbers();
       }
-      if (me.show !== s) { ltPaint(); return; }
-      if (me.rep) { ltAlt(s); ltRoom(); }
-      me.shownAt = ltNow(); // (its lines get their own few seconds before the camera's back)
-      ltPaint();
-      // (said after whatever's being said already, and only while it's the swing he's looking at)
-      const top = s.fixes.find((f) => f.k === 'top');
-      if (top && !was.some((f) => f.k === 'top')) ltVoice(top.title + '.', true);
-      const box = me.sheet === 'ltswing' && $('.fv-sheet', me.el);
-      if (box) { const spot = focusSpot(document.activeElement); box.innerHTML = ltSwingSheet(); keepFocus(spot); ltStills(s); }
+      s.whole = null;
+      if (me.show !== s) { ltTold(me, s); return; }
+      if (me.rep) {
+        // (it plays on from where it was, or stays at the moment it's stopped at)
+        const q = me.rep, t = q.reel.at(q.u), k = ['top', 'hit', 'end'].find((x) => Math.abs(old[x] - t) < 0.001);
+        q.reel = TRACK.reel(s.sw);
+        q.u = q.reel.to(k ? s.sw[k] : t);
+        ltAlt(s);
+        ltRoom();
+      }
+      ltTold(me, s);
     });
+  }
+  // A swing's numbers are all in, or it's waited long enough for them: they go up, and the voice says them while it's the
+  // swing he's looking at.
+  function ltTold(me, s) {
+    const said = !s.wait;
+    clearTimeout(s.wait);
+    s.wait = 0;
+    if (lt !== me) return;
+    ltPaint();
+    if (me.show !== s) return;
+    me.shownAt = ltNow(); // (what's new gets its own few seconds before the camera's back)
+    if (!said) ltVoice(TRACK.speak(s));
+    const box = me.sheet === 'ltswing' && $('.fv-sheet', me.el);
+    if (box) { const spot = focusSpot(document.activeElement); box.innerHTML = ltSwingSheet(); keepFocus(spot); ltStills(s); }
   }
   // The pictures its replay needs, as JPEGs, which take a tenth of the room.
   async function ltClip(list) {
@@ -6886,14 +6907,14 @@
     if (el.textContent !== words) el.textContent = words;
   }
   // The part of a swing's picture to show him in: all of him, with room for his hands at the top, as wide as
-  // the place it's going (shape: wide by high). From down the line, with his club found, all of the club's way as well.
-  // With nobody measured in it, all of it.
+  // the place it's going (shape: wide by high). With his club found, all of the club's way too from down the line, and
+  // down as far as the ball face-on. With nobody measured in it, all of it.
   function ltBox(s, shape) {
     const a = s.m.address, tall = a && a.height * a.ppi, in01 = (v, most) => Math.max(0, Math.min(most, v)), c = ltHas(s);
     if (!a) return { x: 0, y: 0, w: s.w, h: s.h };
     let h = Math.min(s.h, a.feet[1] - a.head[1] + 0.6 * tall), w = Math.min(s.w, h * shape), x = a.hips[0] + (a.view === 'line' ? a.to * 0.1 * tall : 0) - w / 2, y = a.head[1] - 0.45 * tall;
-    if (c && a.view === 'line') {
-      const l = c.line, on = c.heads.filter(Boolean).map((p) => [p.x, p.y]).concat([[l.x + l.c * l.len, l.y + l.z * l.len]]), room = 0.07 * tall, x0 = Math.min(a.hips[0] - 0.25 * tall, ...on.map((p) => p[0] - room)), x1 = Math.max(a.hips[0] + 0.25 * tall, ...on.map((p) => p[0] + room)), y1 = y + h;
+    if (c) {
+      const l = c.line, on = (a.view === 'line' ? c.heads.filter(Boolean).map((p) => [p.x, p.y]) : []).concat([[l.x + l.c * l.len, l.y + l.z * l.len]]), room = 0.07 * tall, x0 = Math.min(a.hips[0] - 0.25 * tall, ...on.map((p) => p[0] - room)), x1 = Math.max(a.hips[0] + 0.25 * tall, ...on.map((p) => p[0] + room)), y1 = Math.max(y + h, ...on.map((p) => p[1] + room));
       y = Math.max(0, Math.min(y, ...on.map((p) => p[1] - room)));
       h = Math.min(s.h, Math.max(y1 - y, (x1 - x0) / shape));
       w = Math.min(s.w, h * shape);
@@ -6937,8 +6958,9 @@
       trail(club.down, LT_CLUB.down);
       if (club.now) { line('#fff', 2, club.now.grip, club.now.head); dot(club.now.head, 5.5, club.down.length ? LT_CLUB.down : LT_CLUB.back); }
     }
-    if (a && a.view === 'face' && a.to && !o.bare) {
-      // which way the target is: under his feet, or over them when there's no room
+    if (a && a.view === 'face' && a.to && !o.bare && !club) {
+      // which way the target is: under his feet, or over them when there's no room (his club's way says it too, and the
+      // ball's down there)
       const d = o.flip ? -a.to : a.to, s = 17 * u, y = Math.min(x.canvas.height - 1.1 * s, Y(a.feet[1]) + 2.6 * s), cx = X(a.hips[0]) + d * 0.2 * a.height * a.ppi * k;
       x.font = `700 ${s}px Inter, system-ui, sans-serif`;
       x.textBaseline = 'middle'; x.textAlign = 'center';
@@ -7038,7 +7060,7 @@
   }
 
   // ----- Under the picture: big enough to read from where he stands -----
-  function ltTone(s) { return s.fixes.length ? 'fix' : 'good'; }
+  function ltTone(s) { return s.wait ? 'wait' : s.fixes.length ? 'fix' : 'good'; }
   function ltVerdict(s) {
     if (s.fixes.length) return s.fixes[0].title;
     if (s.club === 'wait' && s.m.view === 'line') return 'Body looks fine'; // (the swing plane's still to come)
@@ -7050,18 +7072,22 @@
     return `<li class="wait">${icon(s.club === 'wait' ? 'clock' : 'body')}<span>Swing plane</span><strong>${s.club === 'wait' ? 'Finding it…' : s.club ? 'Too little seen' : 'Club not seen'}</strong></li>`;
   }
   function ltTempo(s) { return s.m.slow ? 'a slow one' : TRACK.ratio(s.m); }
-  const LT_ICO = { good: 'check', ok: 'check', fix: 'alert' };
+  const LT_ICO = { good: 'check', ok: 'check', fix: 'alert', wait: 'clock' };
   // Every swing so far, the newest first, after the way back to the camera.
   function ltStrip() {
     if (!lt.swings.length) return '';
-    return `<div class="lt-strip" role="group" aria-label="Your swings"><button type="button" class="lt-tab" data-action="lt-live" aria-pressed="${!lt.show}">Live</button>${lt.swings.slice().reverse().map((s) => `<button type="button" class="lt-tab ${ltTone(s)}" data-action="lt-swing" data-n="${s.n}" aria-pressed="${lt.show === s}" aria-label="${esc(`Swing ${s.n}: ${ltTempo(s)}, ${ltVerdict(s)}`)}">${s.n}<i aria-hidden="true"></i></button>`).join('')}</div>`;
+    return `<div class="lt-strip" role="group" aria-label="Your swings"><button type="button" class="lt-tab" data-action="lt-live" aria-pressed="${!lt.show}">Live</button>${lt.swings.slice().reverse().map((s) => `<button type="button" class="lt-tab ${ltTone(s)}" data-action="lt-swing" data-n="${s.n}" aria-pressed="${lt.show === s}" aria-label="${esc(`Swing ${s.n}: ${s.wait ? 'still being timed' : `${ltTempo(s)}, ${ltVerdict(s)}`}`)}">${s.n}<i aria-hidden="true"></i></button>`).join('')}</div>`;
   }
   function ltBand(k, big, small, more) { return `<div class="lt-cue ${k}"><strong>${esc(big)}</strong><span>${esc(small)}</span>${more || ''}</div>`; }
   function ltResult(s) {
-    const m = s.m;
+    const m = s.m, row = (c, tone, short) => `<li class="${tone}">${icon(LT_ICO[tone])}<span>${esc(c.name)}</span><strong>${short}</strong></li>`;
+    if (s.wait) return `<div class="lt-res"><div class="lt-num"><strong class="w">Timing it…</strong><small>by your<br>club head</small></div>
+      <p class="lt-verdict wait">${icon('clock')}<span>One second</span></p>
+      <ul class="lt-chks">${s.checks.concat(m.view === 'line' ? { name: 'Swing plane' } : []).map((c) => row(c, 'wait', '…')).join('')}</ul>
+      <div class="lt-acts">${ltStrip()}</div></div>`;
     return `<div class="lt-res"><div class="lt-num">${m.slow ? '<strong class="w">Slow swing</strong>' : `<strong>${m.tempo.ratio.toFixed(1)}</strong><span>to 1</span>`}<small>${m.slow ? 'Its tempo<br>doesn’t count' : esc(TRACK.tempoTimes(m)).replace(', ', '<br>')}</small></div>
       <p class="lt-verdict ${ltTone(s)}">${icon(LT_ICO[ltTone(s)])}<span>${esc(ltVerdict(s))}</span></p>
-      ${s.checks.length ? `<ul class="lt-chks">${s.checks.map((c) => `<li class="${c.tone}">${icon(LT_ICO[c.tone])}<span>${esc(c.name)}</span><strong>${esc(cap(c.short))}</strong></li>`).join('')}${ltPlane(s)}</ul>` : '<p class="lt-why">Turn the phone to look straight at your chest, or straight down your target line, and it can check your body and your club too.</p>'}
+      ${s.checks.length ? `<ul class="lt-chks">${s.checks.map((c) => row(c, c.tone, esc(cap(c.short)))).join('')}${ltPlane(s)}</ul>` : '<p class="lt-why">Turn the phone to look straight at your chest, or straight down your target line, and it can check your body and your club too.</p>'}
       <div class="lt-acts"><button type="button" class="btn small" data-action="lt-more">${s.fixes.length ? 'What to do' : 'See it all'}</button>${ltStrip()}</div></div>`;
   }
   function ltPanel() {
@@ -7106,12 +7132,12 @@
       o.start(t); o.stop(t + 0.16);
     }
   }
-  function ltVoice(words, after) { // (after: once it's finished what it's saying, not instead of it)
+  function ltVoice(words) {
     if (lt.sound !== 'voice' || !window.speechSynthesis || !words) return;
     try {
       const u = new SpeechSynthesisUtterance(words);
       u.lang = 'en-US';
-      if (!after) window.speechSynthesis.cancel();
+      window.speechSynthesis.cancel();
       window.speechSynthesis.speak(u);
       lt.said = u; // (held, or Chrome can lose it halfway)
     } catch (e) { /* no voice here */ }
@@ -7137,6 +7163,7 @@
       <p class="fv-big">${m.slow ? 'Slow swing' : esc(TRACK.ratio(m))}</p><p class="note">${m.slow ? esc(TRACK.tempoSay(m)) : `${esc(TRACK.tempoTimes(m))}. ${esc(TRACK.tempoTrust(m))}`}</p>${m.slow ? '' : `<p class="note">${esc(TRACK.tempoSay(m))}</p>`}
       ${s.fixes.map((f) => `<div class="lt-fix"><h3>${esc(f.title)}</h3><p>${esc(f.text)} ${esc(f.why)}</p><p><strong>${esc(f.go)}</strong></p>${ltDrillBtns(f.drills)}</div>`).join('')}
       ${rest.length ? `<h3 class="fv-chk-h">${s.fixes.length ? 'The rest of it' : 'What it saw'}</h3><ul class="lt-saw">${rest.map((c) => `<li class="${c.tone}">${icon(LT_ICO[c.tone])}<span><strong>${esc(c.name)}</strong> ${esc(c.text)}</span></li>`).join('')}</ul>` : ''}
+      ${m.view === 'line' && ltHas(s) && s.club.out ? `<p class="hint">Some of your club’s way was out of the picture. Next time, leave more room ${s.club.out === 'side' ? 'behind you' : 'over your head'}.</p>` : ''}
       ${s.checks.length ? `<p class="hint">${lt.tall ? 'Its inches are usually good to about one either way.' : 'Without your height, its inches can be 15% out.'} It can’t see how far you turn.${ltClubSay(s)}</p>` : ''}
       <div class="row-actions">${s.clip ? '<button type="button" class="btn" data-action="lt-pic">Make a picture of it</button>' : ''}<button type="button" class="btn ghost" data-action="lt-drop">Leave this one out</button></div>`;
   }

@@ -1,6 +1,6 @@
 // Tests for the club in the live swing tracker's pictures (js/shaft.js): the line up his shaft at address, where the
-// club head went, how his way down lay against his way back, what's drawn of it, and its worker. The pictures are
-// painted by a program (tests/golfer.js), so where the club really was is known.
+// club head went, when he started and when he hit it, how his way down lay against his way back, what's drawn of it,
+// and its worker. The pictures are painted by a program (tests/golfer.js), so where the club really was is known.
 // Loaded by tests/core.test.js, which runs them all: node tests/core.test.js
 'use strict';
 const fs = require('fs');
@@ -23,14 +23,16 @@ const lineOf = (q) => { const l = Math.hypot(q.end[0] - q.a, q.end[1] - q.b); re
 // A swing's pictures as the phone keeps them (only smaller), with his points a little out, as the tracker's are. Each is
 // painted when it's asked for: the worker leaves half of them out.
 const W = 216, H = 384;
-function film(o, view, FPS) {
+// (short: how many dots of the picture's left are cut off, for a phone with too little room behind him)
+function film(o, view, FPS, look, short = 0) {
   const g = G.make(Object.assign({ h: 1.8, fidget: 0.15 }, o)), c = { w: W, h: H, left: !!g.g.left }, cam = view === 'face' ? G.faceOn(c) : G.downLine(c), back = G.scenery(cam), fr = [];
   seed = 7;
-  for (let i = 0; i / FPS < g.dur; i++) { const t = i / FPS, q = G.points(g.pose(t), cam); fr.push({ t, p: q.marks.map((m) => [m.x * W + bell() * 0.7, m.y * H + bell() * 0.7, 0.95]), w: q.world.map((m) => [m.x, m.y, m.z]) }); }
+  for (let i = 0; i / FPS < g.dur; i++) { const t = i / FPS, q = G.points(g.pose(t), cam); fr.push({ t, p: q.marks.map((m) => [m.x * W - short + bell() * 0.7, m.y * H + bell() * 0.7, 0.95]), w: q.world.map((m) => [m.x, m.y, m.z]) }); }
   const r = K.read(fr, { height: g.h / 0.0254 }), sw = r.swing, all = fr.filter((f) => f.t > sw.start - 0.7 && f.t < sw.end + 0.4);
-  return { g, cam, r, FPS, sw: { start: sw.start, top: sw.top, hit: sw.hit, end: sw.end, ppi: sw.ppi }, to: r.m.view === 'line' ? r.m.address.to : 0,
-    pics: all.map((f) => ({ t: f.t, p: f.p, blob: () => ({ width: W, height: H, rgba: G.paint(g, f.t, cam, back, { shut: 0.002, n: 3, grain: 6 }) }) })) };
+  return { g, cam, r, FPS, look, sw: { start: sw.start, top: sw.top, hit: sw.hit, end: sw.end, ppi: sw.ppi }, to: r.m.view === 'line' ? r.m.address.to : 0,
+    pics: all.map((f) => ({ t: f.t, p: f.p, blob: () => ({ width: W - short, height: H, rgba: cut(G.paint(g, f.t, cam, back, { shut: 0.002, n: 3, grain: 6, look }), short) }) })) };
 }
+function cut(px, short) { if (!short) return px; const w = W - short, out = new Uint8ClampedArray(w * H * 4); for (let y = 0; y < H; y++) out.set(px.subarray((y * W + short) * 4, (y + 1) * W * 4), y * w * 4); return out; }
 // js/shaft.js as its own worker, with the little of a browser that it needs: what it posts goes to said.
 function worker(more) {
   const said = [], g = Object.assign({ importScripts() {}, fetch() {}, WebSocket: function () {}, indexedDB: {}, postMessage: (m) => said.push(m),
@@ -43,8 +45,8 @@ function worker(more) {
 const painted = async () => {
   const wk = worker(), out = {};
   eq(['fetch', 'WebSocket', 'indexedDB', 'importScripts', 'XMLHttpRequest', 'Worker', 'BroadcastChannel', 'caches'].map((k) => typeof wk.g[k]), Array(8).fill('undefined'), 'its worker shuts every way out before it’s given a picture');
-  for (const [name, o, view, FPS] of [['over', { over: 8 }, 'line', 30], ['under', { over: -6, left: true }, 'line', 60], ['face', {}, 'face', 30], ['none', { long: 0.02 }, 'line', 30]]) {
-    const f = film(o, view, FPS), a = await wk.ask({ id: name, pics: f.pics, sw: f.sw, to: f.to });
+  for (const [name, o, view, FPS, look, short] of [['over', { over: 8 }, 'line', 30], ['under', { over: -6, left: true }, 'line', 60, { ball: true }], ['face', { left: true }, 'face', 30, { ball: true }], ['none', { long: 0.02 }, 'line', 30], ['tight', { out: -14 }, 'line', 30, null, 52]]) {
+    const f = film(o, view, FPS, look || {}, short), a = await wk.ask({ id: name, pics: f.pics, sw: f.sw, to: f.to });
     out[name] = Object.assign(f, { c: a.out && JSON.parse(JSON.stringify(a.out)), a });
   }
   section('live swing tracker: his club, found in the pictures');
@@ -68,12 +70,30 @@ const painted = async () => {
     eq([k.short, k.tone], [say, tone], `${name}: and that’s what he’s told: ${k.text}`);
   });
   eq([out.face.c.plane, out.face.to], [null, 0], 'face-on there’s no swing plane to talk of');
+  // when he started and when he hit it: by the club head and the ball, which is nearer than his hands can say
+  [['over', 'a practice swing, by his club head alone', 0.02], ['under', 'with a ball, 60 pictures a second', 0.009], ['face', 'face-on with a ball, 30 a second', 0.017]].forEach(([name, what, by]) => {
+    const { g, c, r } = out[name], s = S.timed(c, r.swing), j = K.judge(s, { height: g.h / 0.0254 }, c.plane);
+    near(c.hit, g.hit, by, `${what}: when he hit it`);
+    near(c.left, g.start + 0.04, 0.05, `${what}: when his club left the ball (the first of it’s too slow to see)`);
+    eq([s.club, s.start, s.hit, s.top, r.swing.club], [true, c.left, c.hit, r.swing.top, undefined], `${what}: the swing goes by them, and the one from his body is left as it was`);
+    near(j.m.tempo.back, s.top - s.start, 1e-9, `${what}: so nothing’s added to his time back for what couldn’t be seen`);
+    near(j.m.tempo.ratio, g.g.back / g.g.down, 0.35, `${what}: his tempo`);
+    eq([j.m.plane, j.checks.some((x) => x.id === 'plane'), j.fixes.map((x) => x.k)], [c.plane || undefined, !!c.plane, name === 'over' ? ['top'] : []], `${what}: and it’s all judged together`);
+  });
   eq([out.none.c.line, out.none.c.plane, out.none.c.heads.filter(Boolean).length], [null, null, 0], 'swinging with no club in his hands: nothing at all');
+  {
+    // not enough room behind him: his club goes out of the picture's side, and there's a gap there, not a guess
+    const { g, cam, c, sw, pics } = out.tight, at = S.wanted(pics.map((q) => q.t), sw).map((i) => { const q = spot(g, cam, pics[i].t); return { t: q.t, x: q.x - 52, y: q.y }; }), away = (q) => q.x < 0, on = (q) => q.t >= sw.start && q.t <= sw.hit;
+    ok(at.filter((q) => on(q) && away(q)).length > 4 && c.out === 'side' && !out.over.c.out && !out.under.c.out, 'a phone with no room behind him: it says which edge his club went out of', [c.out, at.filter((q) => on(q) && away(q)).length]);
+    eq(at.filter((q, i) => c.heads[i] && away(q)).map((q) => q.t), [], 'and there’s nothing drawn while it’s out');
+    const off = at.map((q, i) => c.heads[i] && on(q) && Math.hypot(c.heads[i].x - q.x, c.heads[i].y - q.y) / sw.ppi).filter((d) => d !== false && d != null);
+    ok(off.length > 12 && mid(off, 0.9) < 3, `the ${off.length} it was seen in are where it was, within ${mid(off, 0.9).toFixed(1)} inches for nine in ten`);
+  }
   ok(!!(await wk.ask({ id: 9, pics: out.over.pics.slice(0, 8), sw: out.over.sw, to: 1 })).bad, 'too few pictures: it says it couldn’t');
   eq(worker({ OffscreenCanvas: function () { this.getContext = () => null; } }).said, [{ cant: true }], 'a browser whose workers can’t draw: it says so before anything’s asked of it');
 
   // what's drawn of it, all through the swing
-  const { g, cam, sw, c } = out.over, ball = spot(g, cam, sw.start - 0.3), far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) / sw.ppi;
+  const { g, cam, c } = out.over, sw = S.timed(c, out.over.sw), ball = spot(g, cam, sw.start - 0.3), far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) / sw.ppi;
   const at = (t) => S.drawn(c, sw, t), long = (l) => l.reduce((n, run) => n + run.slice(1).reduce((m, q, i) => m + far(q, run[i]), 0), 0), A = at(sw.start - 0.12), B = at((sw.start + sw.top) / 2), C = at(sw.top), D = at(sw.hit - 0.04), E = at(sw.hit), Z = at(sw.end);
   ok([A, B, C, D, E, Z].every((d) => d.line && d.line[0][1] < G.see(cam, g.pose(0.5).crown)[1] && far(d.line[1], [ball.x, ball.y]) < 5 && d.line[1][1] > ball.y), 'the line’s there all through, from over his head down past the ball');
   ok(!A.down.length && !B.down.length && long(A.back) < 2 && long(B.back) > 15 && long(C.back) > long(B.back) + 15, 'going back, his club’s way grows behind it');
@@ -81,6 +101,57 @@ const painted = async () => {
   const end = E.down[E.down.length - 1]; ok(far(end[end.length - 1], [ball.x, ball.y]) < 5, `and ends there: ${far(end[end.length - 1], [ball.x, ball.y]).toFixed(1)} inches from it`);
   ok([A, B, C, D, E].every((d, i) => d.now && far(d.now.head, (([t]) => { const q = spot(g, cam, t); return [q.x, q.y]; })([[sw.start - 0.12, (sw.start + sw.top) / 2, sw.top, sw.hit - 0.04, sw.hit][i]])) < 5) && !Z.now, 'with his club drawn where it is, until the ball’s gone');
 };
+// ----- What real swings taught it, one rule at a time -----
+// (filmed at the range: a club that went out of the picture, a white glove, hands that never came back to where they began)
+function rules(sw, U, head, line) {
+  section('live swing tracker: what real swings taught it');
+  const ts = Array.from({ length: 84 }, (_, i) => 0.8 + i / 60), list = ts.map((t) => ({ t, s: [0, 0], O: [260, 220], p: [] })), real = ts.map((t) => { const q = head(t); return [q.x + 160, q.y + 20]; }), way = (skip) => real.map((q, i) => (skip && skip(ts[i]) ? null : q)), L = Object.assign({}, line, { x: 260, y: 220 });
+  // when he hit it, with no ball there
+  near(S.passed(list, way(), L, sw, U), 2.158, 0.003, 'with no ball, he hit it when his club was back where it lay, and a moment more');
+  near(S.passed(list, way(), L, Object.assign({}, sw, { hit: 2.08 }), U), 2.158, 0.003, 'whatever his hands said');
+  eq([S.passed(list, way((t) => t > 2.151), L, sw, U), S.passed(list, way((t) => t > 2.1 && t < 2.17), L, sw, U), S.passed(list, way().map((q) => [q[0], q[1] - 40]), L, sw, U)], [null, null, null], 'but not when it wasn’t seen going past, or never came near');
+  // the swing by those times
+  eq([S.timed({ left: 0.9, hit: 2.2 }, sw), sw.start, sw.club], [Object.assign({}, sw, { start: 0.9, hit: 2.2, club: true }), 1, undefined], 'the swing’s start and strike by them, and his own as they were');
+  eq([S.timed({ left: null, hit: null }, sw), S.timed({ left: 1.8, hit: 1.95 }, sw)], [sw, sw], 'with none, or ones that can’t be, it stands as it was');
+  // where its way is drawn
+  const long = 150 / U, l = (t, o) => { const q = head(t); return Object.assign({ x: q.x + 160, y: q.y + 20, hx: q.x + 160, hy: q.y + 20, ox: 260, oy: 220, end: long, score: 0.7, head: 0.7 }, o); };
+  const trail = (f) => { const path = ts.map((t) => f(t) || null), w = S.trail(list, path, sw, U, 520, 420, long); return { off: w.map((q, i) => q && Math.hypot(q[0] - real[i][0], q[1] - real[i][1]) / sw.ppi), whole: S.whole(w.slice(), list, path, sw).filter(Boolean).length, n: w.filter(Boolean).length }; };
+  const all = trail((t) => l(t)), is = (t, n) => { const i = ts.findIndex((x) => x >= t); return ts.slice(i, i + n); };
+  ok(all.n === 84 && Math.max(...all.off) < 0.6, 'seen in every picture, it’s drawn where it was');
+  const miss = (t, n) => trail((x) => !is(t, n).includes(x) && l(x)), one = miss(1.45, 1);
+  eq([one.n, miss(1.45, 2).n, miss(2.02, 1).n], [84, 82, 83], 'missed in one picture going back, it’s where the others say; in two together nobody can say, nor even in one coming down, when it goes too far between them');
+  ok(Math.max(...one.off) < 2.5, `and that’s within ${Math.max(...one.off).toFixed(1)} inches of it`);
+  { const at = is(1.5, 1)[0], stray = trail((x) => (x === at ? l(x, { hx: l(x).x + 70, x: l(x).x + 70, score: 0.35, head: 0.1 }) : l(x))); ok(!(stray.off[ts.indexOf(at)] > 2.5), 'one that’s well off the way the others go isn’t drawn there'); }
+  { const cut = is(1.3, 9), r = trail((x) => l(x, cut.includes(x) ? { cut: 1, side: true, end: 0.55 * long, head: 0.2 } : {})); eq([r.n, cut.every((x) => r.off[ts.indexOf(x)] == null)], [75, true], 'a shaft that runs out of the picture’s side: a gap, because its end isn’t the club head'); }
+  { const cut = is(1.3, 6), r = trail((x) => l(x, cut.includes(x) ? { cut: 1, head: x === cut[0] || x === cut[5] ? 0.98 : 0.3 } : {})); eq([r.n, r.off[ts.indexOf(cut[0])], r.off[ts.indexOf(cut[5])]], [78, null, null], 'and beside those, one that ends by the edge with what looks like a head isn’t believed'); }
+  { const cut = is(1.3, 2), r = trail((x) => l(x, cut.includes(x) ? { cut: 1, head: 0.98 } : {})); eq(r.n, 84, 'but by itself it is: a club can swing by the edge and stay in the picture'); }
+  { const lone = is(1.4, 2), r = (score, n) => trail((x) => (x < 1.2 || x > 1.65 || lone.slice(0, n).includes(x)) && l(x, { score: lone.includes(x) ? score : 0.7 })); eq([r(0.35, 2), r(0.7, 2)].map((x) => [x.n - x.whole]), [[2], [0]], 'seen twice by itself, and barely, it could be anything: left out. Plainly, and it stays'); }
+  // what isn't a club
+  const pt = Array(33).fill([0, 0]); pt[15] = [100, 100]; pt[11] = [100, 150]; pt[12] = [112, 150];
+  eq([S.hand({ x: 100 + 0.1 * U, y: 100 }, pt, U), S.hand({ x: 100 + 0.2 * U, y: 100 }, pt, U)], [true, false], 'a line that ends on his glove is his glove');
+  eq([S.side({ y: 170, t: 100 }, pt, [90, 100], U), S.side({ y: 170, t: 20 }, pt, [90, 100], U), S.side({ y: 330, t: 90 }, pt, [90, 200], U)], [true, false, false], 'with his hands over his shoulders, one that goes down from them is his side or his leg');
+
+  // in small made-up pictures: grass, a club head on it, and a ball by it
+  const w = 90, h = 70, V = 100, sm = { start: 1, top: 1.9, hit: 2.154, end: 2.8, ppi: V * S.IN }, low = { x: 15, y: -5, c: 0.6, z: 0.8, len: 50 }, base = Array.from({ length: w * h }, () => [58, 108, 62].map((v) => v + 9 * bell()));
+  const club = (t, by = 0) => (t < 1 ? [45 - (t > 0.86 ? by : 0), 35] : t < 1.9 ? [45 - by - 420 * (t - 1) ** 2, 35 - 210 * (t - 1) ** 2] : t < 2.15 ? [45 - 1500 * (2.15 - t), 35 - 700 * (2.15 - t)] : [45 + 1500 * (t - 2.15), 35 - 500 * (t - 2.15)]);
+  const pics = (o) => Array.from({ length: 126 }, (_, i) => {
+    const t = 0.504 + i / 60, q = club(t, o.by), f = new Uint8Array(w * h * 3), over = o.cover && t > 2.12 && t < 2.15;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const on = Math.abs(x - q[0] - (over ? 10 : 0)) < 6 && Math.abs(y - q[1]) < 4, ball = o.ball && (t < 2.15 || o.ball === 'stays') && Math.hypot(x - 57, y - 36) < 2.2, c = on ? o.dull ? [64, 104, 66] : [32, 33, 38] : ball ? [244, 244, 240] : base[y * w + x];
+      for (let k = 0; k < 3; k++) f[(y * w + x) * 3 + k] = Math.max(0, Math.min(255, c[k] + 1.5 * bell()));
+    }
+    return { t, f, s: [0, 0], at: q };
+  });
+  const seen = (o) => { const l = pics(o), few = l.filter((_, i) => i % 6 === 0); return { l, bg: S.still(few.map((q) => q.f), few.map((q) => q.s), w, h), path: l.map((q, i) => ({ x: q.at[0] + (i === 14 ? 9 : 0), y: q.at[1] })) }; };
+  const all4 = (o) => { const { l, bg, path } = seen(o), calm = S.quiet(l, path, bg, sm, V, w, h); return { calm: [calm[0], l[calm[calm.length - 1]].t], left: S.left(l, calm, low, bg, sm, V, w, h), ball: S.ball(l, low, sm, V, w, h), early: S.ball(l, low, Object.assign({}, sm, { hit: 2.08 }), V, w, h) }; };
+  const A = all4({ ball: true }), B = all4({ by: 2.6 }), C = all4({ ball: 'stays', dull: true }), D = all4({ ball: true, cover: true });
+  ok(A.calm[0] === 0 && A.calm[1] > 0.95, 'he’s still until he goes, even when the line was a little out in one of the pictures', A.calm);
+  near(A.left, 1, 0.04, 'he started when the club head left the ball'); near(B.left, 1, 0.045, 'not when he’d only shuffled it, a moment before');
+  eq([C.left, C.ball, B.ball], [null, null, null], 'a club head the colour of the grass can’t say; nor can a ball that’s still there after, or no ball');
+  near(A.ball.t, 2.15, 0.009, 'and he hit it when the ball went'); near(A.early.t, 2.15, 0.009, 'whatever his hands said');
+  near(D.ball.t, 2.15, 0.009, 'not when the club head was over half of it, just before');
+}
+
 global.T.wait.push(painted().then(made).catch((e) => ok(false, 'his club: ' + (e && e.stack || e))));
 
 // ----- On made-up spots: the rules by themselves -----
@@ -104,6 +175,8 @@ async function made() {
   eq([S.moved(shook, 0), S.moved(shook, 1.5), S.moved(shook, 9), S.moved(c(), 1.5)], [[0, 0], [5, -2], [10, -4], [0, 0]], 'how far the phone had moved');
   ok(Math.abs(S.drawn(shook, sw, 1.5).line[1][0] - S.drawn(c(), sw, 1.5).line[1][0] + 5) < 1e-9, 'and everything’s drawn that much back');
 
+  rules(sw, U, head, line);
+
   // the swing plane against where the phone stands: the drawn golfer's real club, from a phone 9 feet back
   const stand = (over, out, high, left) => {
     const g = G.make({ h: 1.8, over, left: !!left }), hand = g.pose(0.2).grip[2], z = hand + out * S.IN, d = left ? 2.75 : -2.75, cam = G.camera({ from: [d, high, z], to: [0, 0.85, z], w: 324, h: 576 }), q = spot(g, cam, 0.5), s = { start: g.start, top: g.top, hit: g.hit, end: g.end, ppi: cam.f / G.see(cam, g.pose(0.2).pelvis)[2] * S.IN };
@@ -123,7 +196,8 @@ async function made() {
   eq([[2, 12], [2, 5.4], [2, 3], [-6, 0], [-14, -6], [4, -4], [12, 1], [-1, 0], [8, 9]].map(([b, d]) => { const x = say(b, d); return [x.short, x.tone, x.k]; }), [
     ['over the top', 'fix', 'top'], ['a little over', 'ok', 'top'], ['same way down', 'good', null], ['on the line', 'good', null], ['under the line', 'good', null], ['dropped under', 'good', null], ['dropped under', 'good', null], ['same way down', 'good', null], ['same way down', 'good', null]], 'over the top is over his way back and over the line; under is never a fault');
   eq([say(2, 12).text, say(4, -4).text, say(12, 1).text, say(8, 9).text], ['Your club came down about 10 inches over the way it went back, and over the line up your shaft.', 'Your club came down about 8 inches under the way it went back, the way good players’ do.', 'Your club came down about 11 inches under the way it went back.', 'Your club came down much the way it went back, over the line up your shaft.'], 'in a sentence');
-  [[34, 40, 'the ball'], [-22, -10, 'your heels']].forEach(([b, d, to]) => { const x = say(b, d); ok(x.short === 'check the phone' && x.tone === 'ok' && x.skip && x.text.includes(`Move it toward ${to} until`), `farther off than a swing goes: ${x.text}`); });
+  [[34, 40, 'the ball'], [-32, -24, 'your heels']].forEach(([b, d, to]) => { const x = say(b, d); ok(x.short === 'check the phone' && x.tone === 'ok' && x.skip && x.text.includes(`Move it toward ${to} until`), `farther off than a swing goes: ${x.text}`); });
+  eq([say(-20, -13), say(-26, -22)].map((x) => [x.short, x.tone, !!x.skip]), [['under the line', 'good', false], ['under the line', 'good', false]], 'but somebody who swings it well back round himself can be 20 under, and that’s him, not the phone');
   const tall = (h, b, d) => K.checks(Object.assign(m(b, d), { address: { height: h } })).find((x) => x.id === 'plane').short;
   eq([tall(71, 0, 4), tall(60, 0, 4)], ['a little over', 'over the top'], 'less is needed of a boy of 5 feet');
   const r = { m: Object.assign(m(2, 12), { tempo: { ratio: 3, back: 0.9, down: 0.3 } }), checks: K.checks(m(2, 12)) }; r.fixes = K.toFix(r.checks);

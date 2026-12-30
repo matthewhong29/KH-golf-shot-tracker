@@ -86,8 +86,9 @@
   // ----- Finding a swing -----
   // His hands, in inches from where they were at address: up is up, and x is the picture's. Both are on
   // the club, so each wrist is measured from its own place and the one the tracker's surer of counts for
-  // more; when one's hidden behind him (down the line, the far one), only the other counts.
-  function handsFrom(frames, still, ppi) {
+  // more; when one's hidden behind him (down the line, the far one), only the other counts. even: how much each
+  // counts, the same in every picture: when the tracker goes over from one to the other, it looks like a move.
+  function handsFrom(frames, still, ppi, even) {
     var at = {}, sure = {};
     WRISTS.forEach(function (k) {
       at[k] = [0, 1].map(function (c) { return med(still.map(function (f) { return f.p[k][c]; })); });
@@ -96,9 +97,10 @@
     var one = sure[15] < 0.62 * sure[16] ? 16 : sure[16] < 0.62 * sure[15] ? 15 : 0, was = [0, 0];
     return frames.map(function (f) {
       var d = {}, w = {}, sum = 0, g;
-      WRISTS.forEach(function (k) { d[k] = [(f.p[k][0] - at[k][0]) / ppi, (at[k][1] - f.p[k][1]) / ppi]; w[k] = one && one !== k ? 0 : Math.pow(Math.max(0.05, f.p[k][2]), 4); sum += w[k]; });
-      if (!one && Math.hypot(d[15][0] - d[16][0], d[15][1] - d[16][1]) > 8) {
-        // they can't be that far apart: the one nearer where the hands just were
+      WRISTS.forEach(function (k) { d[k] = [(f.p[k][0] - at[k][0]) / ppi, (at[k][1] - f.p[k][1]) / ppi]; w[k] = one && one !== k ? 0 : even ? even[k] : trust(f.p[k][2]); sum += w[k]; });
+      if (!one && Math.hypot(f.p[15][0] - f.p[16][0], f.p[15][1] - f.p[16][1]) > 8 * ppi) {
+        // they can't be that far apart (how far each has gone can differ by that: they turn over one another at the
+        // top): the one nearer where the hands just were
         var k = Math.hypot(d[15][0] - was[0], d[15][1] - was[1]) * w[16] < Math.hypot(d[16][0] - was[0], d[16][1] - was[1]) * w[15] ? 15 : 16;
         g = d[k];
       } else g = [0, 1].map(function (c) { return (d[15][c] * w[15] + d[16][c] * w[16]) / sum; });
@@ -106,6 +108,7 @@
       return g;
     });
   }
+  function trust(sure) { return Math.pow(Math.max(0.05, sure), 4); }
   function spread(pts) { // the widest any two of them are apart, near enough: across their box
     var x = pts.map(function (p) { return p[0]; }), y = pts.map(function (p) { return p[1]; });
     return Math.hypot(Math.max.apply(null, x) - Math.min.apply(null, x), Math.max.apply(null, y) - Math.min.apply(null, y));
@@ -175,17 +178,28 @@
 
       // The top: when they leave it. They hang there, then go quickly, further from it like the square of
       // the time, so the root of how far runs straight back to when they left.
-      var t0 = hi; for (k = Math.max(still[1], hi - 6); k <= q; k++) if (g[k][1] > g[t0][1]) t0 = k;
-      var there = []; for (k = Math.max(0, t0 - 1); k <= t0 + 1 && k < n; k++) there.push(g[k]);
-      for (k = t0 - 2; k >= 0 && ts[t0] - ts[k] < 0.1; k--) there.push(g[k]);
-      var L = [0, 1].map(function (c) { return med(there.map(function (x) { return x[c]; })); }), u = g.map(function (x) { return Math.hypot(x[0] - L[0], x[1] - L[1]); }), gone = t0, xs = [], ys = [];
-      while (gone < lo && u[gone] < 14) gone++;
-      // back from there while they're getting nearer the top (one stray reading doesn't stop it): the rest is
-      // him hanging there
-      for (k = gone; k > t0 && u[k] > 1.5; k--) { if (k < gone && u[k] > u[k + 1] - 0.2 && !(k - 1 > t0 && u[k - 1] < u[k + 1] - 0.4)) break; xs.unshift(ts[k]); ys.unshift(Math.sqrt(u[k])); }
-      if (!xs.length) return null;
-      if (xs.length < 2) { xs.push(ts[gone + 1]); ys.push(Math.sqrt(u[gone + 1])); }
-      var top = clamp(steady0(xs, ys) || xs[0], ts[k] - 0.05, xs[0]);
+      var t0 = highest(g), both = {}; WRISTS.forEach(function (w) { both[w] = trust(mean(frames.slice(t0, lo + 1).map(function (f) { return f.p[w][2]; }))); });
+      var before = frames.slice(still[0], still[1] + 1), top = topOf(handsFrom(frames, before, ppi, both));
+      // (from down the line his hands start down straight away from the phone, so the first of it can't be seen: about this much)
+      if (viewOf(before) === 'line') top -= 0.015 * slow;
+      if (!(top > ts[still[1]])) return null;
+      function highest(g) { var t0 = hi; for (var k = Math.max(still[1], hi - 6); k <= q; k++) if (g[k][1] > g[t0][1]) t0 = k; return t0; }
+      function topOf(g) {
+        var t0 = highest(g), there = [], k; for (k = Math.max(0, t0 - 1); k <= t0 + 1 && k < n; k++) there.push(g[k]);
+        for (k = t0 - 2; k >= 0 && ts[t0] - ts[k] < 0.1; k--) there.push(g[k]);
+        var L = [0, 1].map(function (c) { return med(there.map(function (x) { return x[c]; })); }), u = g.map(function (x) { return Math.hypot(x[0] - L[0], x[1] - L[1]); }), gone = t0, xs = [], ys = [];
+        while (gone < lo && u[gone] < 14) gone++;
+        // back from there while they're getting nearer the top (one stray reading doesn't stop it): the rest is
+        // him hanging there, moving less than 20 inches a second
+        for (k = gone; k > t0 && u[k] > 1.5; k--) {
+          var step = k < gone ? Math.max(0.2, 20 * (ts[k + 1] - ts[k])) : 0;
+          if (k < gone && u[k] > u[k + 1] - step && !(k - 1 > t0 && u[k - 1] < u[k + 1] - 2 * step)) break;
+          xs.unshift(ts[k]); ys.unshift(Math.sqrt(u[k]));
+        }
+        if (!xs.length || xs.length < 2 && gone + 1 >= n) return NaN;
+        if (xs.length < 2) { xs.push(ts[gone + 1]); ys.push(Math.sqrt(u[gone + 1])); }
+        return clamp(steady0(xs, ys) || xs[0], ts[k] - 0.05, xs[0]);
+      }
 
       // Impact: when they're back nearest where they were at address.
       var hit = nearest(ts, g, top + 0.05, ts[lo] + 0.12 * slow, 0, 0);
@@ -287,8 +301,9 @@
   function measure(s, o) {
     var H = o && o.height > 0 ? o.height : 69, fr = s.frames, ts = fr.map(function (f) { return f.t; });
     var still = fr.filter(function (f) { return f.t >= s.still[0] - 1e-6 && f.t <= s.still[1] + 1e-6; }), view = viewOf(still);
-    // (from down the line his hands go back straight at the phone, so the first of it can't be seen: about this much)
-    var unseen = view === 'line' ? 0.12 : 0, back = s.top - s.start + unseen, down = s.hit - s.top, tempo = { back: back, down: down, ratio: back / down };
+    // (from down the line his hands go back straight at the phone, so the first of it can't be seen: about this much, unless
+    // his club's head said when he started: s.club, from js/shaft.js)
+    var unseen = view === 'line' && !s.club ? 0.2 : 0, back = s.top - s.start + unseen, down = s.hit - s.top, tempo = { back: back, down: down, ratio: back / down };
     var m = { view: view, tempo: tempo, slow: down > 0.5, short: s.high < 0.3 * H, address: null };
     if (!view) return m;
     // his hands go back away from the target; at address they hang on the ball's side of him
@@ -368,9 +383,10 @@
         // moves it 4 or 5 (tests/shaft.test.js works it out on the drawn golfer). His way down against his way back moves by
         // about half an inch, so that's what gets the inches. Over the top is both at once: over the way it went back, and
         // over the line.
-        // (Plenty of good players go back a little under or over it, and come down their own way.) Under is never a fault.
+        // (Plenty of good players go back a little under or over it, and come down their own way, and somebody who swings it
+        // back round himself can be 20 under.) Under is never a fault.
         var b = m.plane.back, d = m.plane.down, over = m.plane.over, bad = Math.min(d, over), came = 'Your club came down ', back = ' the way it went back';
-        if (b > 30 * z || b < -18 * z) {
+        if (b > 30 * z || b < -28 * z) {
           // farther off than a swing goes: it's the phone
           out.push({ id: 'plane', name: 'Swing plane', tone: 'ok', short: 'check the phone', text: 'Your club went back a long way ' + (b > 0 ? 'over' : 'under') + ' the line up your shaft, so the phone was probably too far to ' + (b > 0 ? 'your heels’' : 'the ball’s') + ' side. Move it toward ' + (b > 0 ? 'the ball' : 'your heels') + ' until it’s straight behind your hands.', k: null, bad: -1, skip: true });
         } else {
@@ -433,8 +449,15 @@
     var s = setUp(fs);
     if (!s || !s.over) return say('stand', 'Set up', 'Stand over the ball, and hold still for a second.');
     if (!s.still) return say('still', 'Hold still', 'Just for a second, so it can see where you start.');
-    if (!viewOf(s.frames)) return say('turn', 'Turn the phone', 'It should look straight at your chest, or straight down your target line.');
-    return say('ready', 'Swing', 'Whenever you’re ready.', { still: s.frames });
+    var view = viewOf(s.frames);
+    if (!view) return say('turn', 'Turn the phone', 'It should look straight at your chest, or straight down your target line.');
+    return say('ready', 'Swing', view === 'line' && tight(s.frames, tall, o) || 'Whenever you’re ready.', { still: s.frames });
+  }
+  // From down the line his club goes about as far behind him as it is long, and as far over his head. With less room than most
+  // swings need, its lines just stop at the picture's edge: he's told, but it's his to put right or not. → words or ''
+  function tight(still, tall, o) {
+    var x = med(still.map(function (f) { return mid(f.p, HIPS)[0]; })), ball = med(still.map(function (f) { return hand(f, 1)[0]; })) >= x, back = (ball ? x : o.w - x) / tall, over = med(still.map(function (f) { return mid(f.p, EARS)[1]; })) / tall;
+    return back < 0.5 ? 'With more room behind you, it can see more of your club.' : over < 0.5 ? 'With more room over your head, it can see more of your club.' : '';
   }
   // Him at address, live: the same lines, from the pictures of him standing there. Face-on, nobody knows which
   // way the target is until his hands go back, so to is what the last swing said, or 0.
@@ -471,12 +494,16 @@
   }
 
   // ----- After it: the words out loud, and the whole session -----
-  // Everything about one swing: { m, checks, fixes }, or null when there isn't one in these pictures.
-  function read(frames, o) {
-    var s = find(frames, o); if (!s) return null;
-    var m = measure(s, o), c = checks(m);
+  // Everything about one swing, from find()'s answer: { swing, m, checks, fixes }. plane: what js/shaft.js made of his club's
+  // way, when there is one.
+  function judge(s, o, plane) {
+    var m = measure(s, o), c;
+    if (plane) m.plane = plane;
+    c = checks(m);
     return { swing: s, m: m, checks: c, fixes: toFix(c) };
   }
+  // The same from the pictures, or null when there isn't a swing in them.
+  function read(frames, o) { var s = find(frames, o); return s && judge(s, o); }
   function ratio(m) { return m.tempo.ratio.toFixed(1) + ' to 1'; }
   // A sentence or two for the voice: his tempo, and the one thing to work on.
   function speak(r) {
@@ -541,5 +568,5 @@
     return l.map(function (x) { return x.cam + off; });
   }
 
-  return { BONES: BONES, scale: scale, fit: fit, run0: run0, med: med, mid: mid, find: find, swung: swung, wanted: wanted, viewOf: viewOf, address: address, moved: moved, measure: measure, checks: checks, toFix: toFix, tempoSay: tempoSay, tempoTrust: tempoTrust, tempoTimes: tempoTimes, WHY: WHY, setUp: setUp, cue: cue, stance: stance, live: live, read: read, ratio: ratio, speak: speak, session: session, reel: reel, moment: moment, between: between, clock: clock };
+  return { BONES: BONES, scale: scale, fit: fit, run0: run0, med: med, mid: mid, find: find, swung: swung, wanted: wanted, viewOf: viewOf, address: address, moved: moved, measure: measure, checks: checks, toFix: toFix, tempoSay: tempoSay, tempoTrust: tempoTrust, tempoTimes: tempoTimes, WHY: WHY, setUp: setUp, cue: cue, stance: stance, live: live, judge: judge, read: read, ratio: ratio, speak: speak, session: session, reel: reel, moment: moment, between: between, clock: clock };
 });
