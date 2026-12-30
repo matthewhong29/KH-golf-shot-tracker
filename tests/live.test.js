@@ -1,8 +1,10 @@
 // Tests for reading a launch monitor's screen (js/live.js). Loaded by tests/core.test.js, which runs them
 // all: node tests/core.test.js
-// The four pictures in tests/fixtures/live-*.png are made up: invented shots on screens drawn by a program,
-// ten dark tiles (three shots of it: none yet, one, and the next) and a light list. No picture of a real
-// app belongs in this public repo. The camera is made up here too: it films those pictures at an angle.
+// The seven pictures in tests/fixtures/live-*.png are made up: invented shots on screens drawn by a program,
+// ten dark tiles (three shots of it: none yet, one, and the next), a light list of one shot's numbers, and a
+// list of balls, a row each, with the last one's numbers big over a (painted) camera's picture (none yet, three
+// balls, and a fourth). No picture of a real app belongs in this public repo. The camera is made up here too: it
+// films those pictures at an angle.
 'use strict';
 const { eq, ok, section } = global.T;
 const fs = require('fs');
@@ -70,13 +72,17 @@ section('Reading the launch monitor’s screen (js/live.js)');
   eq(sh.curve_ft, Math.round(FL.curveOf(Object.assign(L.toRecord({ carry: 150, total: 162, side: -15, start: 2.5 }, '7i', '10:42'))) * 10) / 10, 'the same curve his Stats work out from the shot as it’s kept');
   ok(Math.abs(L.toShot({ carry: 20, total: 20, side: 600, start: -30 }, '7i').curve_ft) === 150, 'one no ball could have is held in');
   eq(L.toShot({ carry: 98.6 }, '9i').offline_ft, 0, 'no side read: it plays straight');
+  const on = L.toShot({ carry: 150, total: 162, start: -2.5, speed: 110, launch: 19 }, '7i'), fl = FL.trajectory(on, { kind: 'iron' });
+  ok(on.curve_ft === 0 && Math.abs(on.offline_ft + 3 * Math.tan(2.5 * Math.PI / 180) * 157.2) < 0.06 && Math.abs(fl.start + Math.tan(2.5 * Math.PI / 180)) < 2e-4, 'or, with the direction it started in, straight on from there', on);
+  const kept = L.toRecord({ carry: 150, total: 162, start: -2.5 }, '7i', '10:42');
+  eq([kept.offline_ft, kept.curve_ft, kept.launch_dir_deg], [null, null, -2.5], 'and what’s kept is only that direction: the screen never said where it finished');
   // as it's kept: only what the screen showed
   eq(L.toRecord({ carry: 98.6, total: 101.9, side: -35.1, start: -5.3, speed: 81, club: 70.8, smash: 1.14 }, 'PW', '10:42'),
     { time: '10:42', club: 'PW', carry_yds: 98.6, total_yds: 101.9, ball_speed_mph: 81, launch_deg: null, apex_ft: null, landing_deg: null, hang_time_s: null, curve_ft: null, offline_ft: -35.1, club_speed_mph: 70.8, smash_factor: 1.14, launch_dir_deg: -5.3 },
     'what’s saved for his sessions is only what the screen showed: the curve worked out for the game isn’t there, and what it didn’t show is null');
   eq(L.toRecord({ carry: 98.6 }, 'PW', '10:42').offline_ft, null, 'nor is a side it never saw');
-  eq([L.readingText({ carry: 152.3, total: 160.12, side: 12.6, speed: 112.4 }, {}), L.readingText({ carry: 50, side: -3 }, { side: 'ft' }), L.readingText({ carry: 50, side: 0 }, {})],
-    ['152.3 carry · 160.1 total · 4.2 yds right · 112.4 mph', '50 carry · 3 ft left', '50 carry · straight'], 'the reading in words, in the screen’s units');
+  eq([L.readingText({ carry: 152.3, total: 160.12, side: 12.6, speed: 112.4 }, {}), L.readingText({ carry: 50, side: -3 }, { side: 'ft' }), L.readingText({ carry: 50, side: 0 }, {}), L.readingText({ carry: 50, start: -2.34, speed: 61 }, {}), L.readingText({ carry: 50, start: 0 }, {})],
+    ['152.3 carry · 160.1 total · 4.2 yds right · 112.4 mph', '50 carry · 3 ft left', '50 carry · straight', '50 carry · started 2.3° left · 61 mph', '50 carry · started straight'], 'the reading in words, in the screen’s units');
   // two looks at each number
   const at = (v, p, dir) => ({ v: { v, dec: 1, dir: dir || '', minus: false }, p });
   eq([L.settleLooks([at(152.3, 0.8), at(152.3, 0.8)]).sure, L.settleLooks([at(152.3, 0.8), at(152.8, 0.8)]).sure, L.settleLooks([at(4.2, 0.95, 'L'), at(4.2, 0.95, 'R')]).sure, L.settleLooks([null, null]).v], [true, false, false, null],
@@ -97,6 +103,9 @@ section('Reading the launch monitor’s screen (js/live.js)');
   d.reset();
   d.keep([sig(40)]);   // (what was on the screen as it was read)
   eq(feed(d, [[90, 250], [90, 500], [90, 800]]), [false, false, true], 'a ball hit while the last one is being read is a change from what was read, not the new normal');
+  // some apps put a number over what their camera sees, which never holds still
+  const both = L.detector({ settle: 500 }), says = Array.from({ length: 44 }, (_, i) => both.feed([sig(i % 2 ? 40 : 200), sig(i < 30 ? 40 : 90)], i * 250));
+  eq([says.slice(12, 30).some(Boolean), says.slice(30).map((v, i) => (v ? i : -1)).filter((i) => i >= 0)], [false, [2]], 'a place that’s never still isn’t waited for, or read again and again: it goes by the one beside it');
 }
 
 // ----- whole screens -----
@@ -154,6 +163,9 @@ const one = png('live-tiles-1.png'), two = png('live-tiles-2.png'), none = png('
   // another number's in its place, by its unit
   const as = (from, id) => { const q = cut(one, at.places[from]), r = L.readPlace(q.g, q.w, q.h, q.p, one.W, one.H, q.s, id); return r && r.v ? r.p : 0; };
   eq([as('apex', 'carry'), as('speed', 'carry'), as('launch', 'carry'), as('descent', 'apex'), as('carry', 'speed')].filter((p) => p > 0.01), [], 'a number with another one’s unit isn’t taken for this one: a carry isn’t in feet, mph or degrees');
+  // some draw a big number's decimals, or its letter, greyer than the rest
+  const greyer = (x0, x1, id) => { const g = new Uint8ClampedArray(one.g), f = { g, W: one.W, H: one.H }; for (let y = 125; y < 200; y++) for (let x = x0; x < x1; x++) g[y * one.W + x] = 33 + (g[y * one.W + x] - 33) * 0.5; return readAll(f, { places: { [id]: at.places[id] }, units: at.units }).out[id]; };
+  eq([greyer(168, 240, 'carry'), greyer(930, 990, 'side')], [T1.carry, T1.side], 'and one with its decimals or its letter in grey is read whole');
   // the app closed, or on another page
   const q = cut(list, at.names.carry);
   eq(L.readName(q.g, q.w, q.h, q.p, list.W, list.H, q.s), null, 'on another screen they aren’t, so it knows to look again');
@@ -224,6 +236,137 @@ function film(f, o) {
   eq([rd(two, b, 'carry'), rd(one, b, 'carry')], [98.6, 152.3], 'a box drawn round a short number reads a longer one that runs past it');
   eq([L.boxFrom({ x: 300, y: 50 }, { x: 100, y: 150 }, 1000, 500), L.okBox({ x: 0.1, y: 0.1, w: 0.2, h: 0.1 }), L.okBox({ x: 0.9, y: 0.1, w: 0.2, h: 0.1 }), L.okBox({ x: 0.1, y: 0.1, w: 0, h: 0.1 })],
     [{ x: 0.1, y: 0.1, w: 0.2, h: 0.2 }, true, false, false], 'a box from two corners, as fractions of the window, and only boxes inside it count');
+}
+// ----- a list of balls, a row each -----
+// Rapsodo's app is one like that. A new ball's row can come in at either end, there can be room for two or for
+// twelve, he can scroll it, and the last ball's numbers can be up on big tiles too.
+{
+  // rows as a look at the list gives them: a ball's carry, ball speed, launch and total, ? after one it isn't sure of
+  const row = (t, k) => ({ d: 60 + 40 * k, h: 14, of: Object.fromEntries(t.split(' ').map((v, i) => [['carry', 'speed', 'launch', 'total'][i], { val: L.valueOf(v.replace('?', '')), p: /\?/.test(v) ? 0.5 : 0.99 }])) });
+  const A = '146.3 111.0 19.8 152.1', B = '151.7 113.8 18.6 158.0', X = '129.4 103.1 16.4 137.5', Y = '138.2 107.3 17.9 144.9', Z = '142.8 109.0 20.4 147.7';
+  // looks one after another, [its rows, what the tiles say]: the carry it reads at each, 'tiles', 'wait' or '' for
+  // nothing. (Numbers it's had are never another ball: the reader sees to that.)
+  const trip = (looks, base) => {
+    let was = L.unseen();
+    const had = [];
+    return looks.map(([l, up]) => {
+      const big = up ? row(up, 0).of : {};
+      was.tiled = was.tiled || !!up;
+      const p = L.whichBall(was, l.map(row), big, !!base), c = p.go === 'row' ? String(p.row.of.carry.val.v) : p.go;
+      was = L.looked(was, p, big, p.go === 'wait');
+      base = false;
+      if (p.go !== 'row') return c;
+      if (had.indexOf(c) >= 0) return '';
+      had.push(c);
+      return c;
+    });
+  };
+  eq(trip([[[]], [[A]], [[B, A]], [[X, B]], [[B, A]], [[X, B]], [[Y, X]]]), ['', '146.3', '151.7', '129.4', '', '', '138.2'], 'the newest on top, with room for two: every ball once, and scrolling it down and back plays nothing');
+  eq(trip([[[]], [[A]], [[A, B]], [[B, X]], [[A, B]], [[B, X]], [[X, Y]]]), ['', '146.3', '151.7', '129.4', '', '', '138.2'], 'the newest at the foot, the same');
+  eq([trip([[[X, B, A]], [[Y, X, B, A]]], true), trip([[[]], [[X, B, A]], [[X, B, A, Y]]])], [['', '138.2'], ['', '', '138.2']], 'balls that were there when it started, or that come up all at once (an old session opened), aren’t played; the next one is');
+  eq(trip([[[]], [[A]], [[B, A]], [['151.7 118.8 18.6 158.0', A]], [['151.7 113.8 13.6? 158.0', '146.8? 111.0 19.8 152.1']], [[X, B, A]]]), ['', '146.3', '151.7', '', '', '129.4'], 'a number misread at a glance doesn’t make an old row a new ball');
+  // their average, with no name to say so
+  const mean = (...l) => l.map((t) => t.split(' ').map(Number)).reduce((s, v) => s.map((x, i) => x + v[i])).map((x) => (x / l.length).toFixed(1)).join(' ');
+  eq([trip([[[]], [[A, A]], [[mean(A, B), B, A]], [[mean(A, B, X), X, B, A]]]), trip([[[]], [[A, A]], [[A, B, mean(A, B)]], [[A, B, X, mean(A, B, X)]]])], [['', '146.3', '151.7', '129.4'], ['', '146.3', '151.7', '129.4']], 'a row that’s the average of the others, at the top or the foot, isn’t a ball');
+  eq(trip([[[]], [[A, A], A], [[mean(A, B), B], B], [[mean(A, B, X), X], X], [[mean(A, B, X, Y), Y], '9.2? 107.3 1.2? 14.9?']]), ['', '146.3', '151.7', '129.4', '138.2'], 'with room for the average and one more, the tiles say which is the ball, even by one number of theirs');
+  // the tiles have a ball that the list doesn't show
+  eq(trip([[[]], [[A], A], [[A, B], B], [[A, B], X], [[A, B], X], [[B, X], X], [[X, Y], Y]]), ['', '146.3', '151.7', 'tiles', '', '', '138.2'].map((v, i) => (i === 5 ? '129.4' : v)), 'one that’s only up on the tiles is read off them (when its row turns up it has the same numbers, so it isn’t another)');
+  eq(trip([[[]], [[A], A], [[B, A], A], [[B, A], B]]), ['', '146.3', 'wait', '151.7'], 'and when the tiles are a moment behind the list, it waits for them');
+  eq(['147 146.7', '147 146.4', '146.7 146.7', '146.7 146.8'].map((t) => t.split(' ').map((v) => L.valueOf(v))).map(([a, b]) => L.near(a, b)), [true, false, true, false], 'a tile can show a number to the nearest whole one');
+
+  // the same on pictures of one
+  const f0 = png('live-balls-0.png'), f1 = png('live-balls-1.png'), f2 = png('live-balls-2.png'), look = (f) => L.find(f.g, f.W, f.H);
+  const text = (r) => ['carry', 'total', 'speed', 'launch', 'start'].map((id) => { const v = r.of[id]; return v ? `${v.val.v.toFixed(v.val.dec)}${v.dir || v.val.dir}` : '-'; }).join(' ');
+  const BALLS = ['138.2 144.9 107.3 17.9 1.2L', '151.7 158.0 113.8 18.6 2.1R', '129.4 137.5 103.1 16.4 0.7R', '146.3 152.1 111.0 19.8 3.4L'];
+  const g0 = look(f0), g1 = look(f1), g2 = look(f2);
+  ok(L.expecting(g0) && g0.list && !g0.list.rows.length, 'a list with nothing on it yet: it can see the names, and waits');
+  eq([g1.list.rows.map(text), g2.list.rows.map(text)], [BALLS.slice(0, 3), BALLS], 'every number in every row, in its own column');
+  // what's on the tiles, each where it is
+  const tiles = (f, ids) => { const out = {}; ids.forEach((id) => { const cx = { speed: 150, carry: 450, launch: 750, total: 1050 }[id], q = cut(f, L.placeOf({ x0: cx - 85, x1: cx + 85, y0: 146, y1: 200 }, f.W, f.H)), r = L.readPlace(q.g, q.w, q.h, q.p, f.W, f.H, q.s, id); if (r && r.v) out[id] = { val: r.v, p: r.p }; }); return out; };
+  const T = ['speed', 'carry', 'launch', 'total'], p1 = L.whichBall(L.unseen(), g1.list.rows, tiles(f1, T), true), p2 = L.whichBall(Object.assign(L.looked(L.unseen(), p1, tiles(f1, T)), { tiled: true }), g2.list.rows, tiles(f2, T), false);
+  eq([p1.go, text(p1.row), p2.go, text(p2.row), p2.sure], ['row', BALLS[2], 'row', BALLS[3], true], 'the ball on the big tiles is the last one there; then the row that’s come in under it');
+  const at = L.placesFrom(L.onRow(g2, p2.row), f2.g);
+  eq([sorted(readAll(f2, at).out), at.units.start, at.units.speed], [sorted({ carry: 146.3, total: 152.1, speed: 111, launch: 19.8, start: -3.4 }), '°', 'mph'], 'and its numbers are read out of that row, in the units under their names');
+  // looked at again by itself, as the page does once it knows where the list is
+  const parts = L.listParts(g2), r = L.rectOf(parts.box, f2.W, f2.H), g = new Uint8ClampedArray(r.w * r.h);
+  for (let y = 0; y < r.h; y++) g.set(f2.g.subarray((r.y + y) * f2.W + r.x, (r.y + y) * f2.W + r.x + r.w), y * r.w);
+  const again = L.finder(g, r.w, r.h, 0.09 * f2.H);
+  while (!again.step());
+  const p = L.placesFrom(L.onRow(again.got, again.got.list.rows[3])).places, off = Object.keys(at.places).map((id) => { const q = L.inWhole(p[id], r, f2.W, f2.H); return Math.max(Math.abs(q.dx - at.places[id].dx) * f2.W, Math.abs(q.dy - at.places[id].dy) * f2.H); });
+  ok(again.got.list.rows.map(text).join() === BALLS.join() && Math.max(...off) < 2, 'its own part of the picture alone says the same, with every number in the same place', off);
+  // through a camera
+  const cam = film(f2, { turn: 0.02, lean: 0.03, seed: 6, k: 1.1 }), gc = look(cam);
+  eq(gc.list && gc.list.rows.map(text), BALLS, 'and filmed by a phone, a little turned, every row is right');
+
+  // big numbers over what a camera sees: a digit can melt into a light patch behind it. The digits are put over eighty
+  // other pictures, half of soft patches and half of ones as bright as the digits are, and none may be read as a number
+  // it isn't
+  const over = (seed, patch) => {
+    const rnd = FL.rng(seed), tried = { n: 0, right: 0, wrong: [] };
+    for (let k = 0; k < 40; k++) {
+      const id = T[k % 4], cx = { speed: 150, carry: 450, launch: 750, total: 1050 }[id], patches = Array.from({ length: 4 }, () => patch(rnd, cx)), h = new Uint8ClampedArray(f2.g);
+      for (let y = 70; y < 290; y++) for (let x = Math.max(0, cx - 290); x < Math.min(f2.W, cx + 290); x++) {
+        const i = y * f2.W + x, a = f0.g[i] > 250 ? 1 : Math.max(0, (f2.g[i] - f0.g[i]) / (255 - f0.g[i]));
+        let v = 62;
+        patches.forEach((b) => { const d = b.sq ? Math.max(Math.abs(x - b.x) / b.rx, Math.abs(y - b.y) / b.ry) : Math.hypot((x - b.x) / b.rx, (y - b.y) / b.ry), m = d < 1 - b.soft ? 1 : d < 1 ? (1 - d) / b.soft : 0; v += (b.v - v) * m; });
+        h[i] = 255 * a + v * (1 - a);
+      }
+      const got = tiles({ g: h, W: f2.W, H: f2.H }, [id])[id], want = { speed: 111, carry: 146.3, launch: 19.8, total: 152.1 }[id];
+      tried.n++;
+      if (got && got.val.v === want && got.p >= L.SURE) tried.right++; else if (got && got.val.v !== want && got.p > 0.5) tried.wrong.push(`${id} ${got.val.v} ${got.p.toFixed(2)}`);
+    }
+    return tried;
+  };
+  const soft = over(5, (rnd, cx) => ({ x: cx + (rnd() - 0.5) * 300, y: 90 + rnd() * 190, rx: 30 + rnd() * 90, ry: 30 + rnd() * 90, v: rnd() < 0.7 ? 120 + rnd() * 55 : 20 + rnd() * 40, soft: 0.25 }));
+  const hard = over(4, (rnd, cx) => ({ x: cx + (rnd() - 0.5) * 300, y: 90 + rnd() * 190, rx: 8 + rnd() * 110, ry: 20 + rnd() * 110, v: rnd() < 0.75 ? 110 + rnd() * 145 : 20 + rnd() * 40, sq: rnd() < 0.4, soft: 0.04 }));
+  ok(soft.right >= 30 && !soft.wrong.length, `over a picture that changes, ${soft.right} of ${soft.n} looks at a big number are sure of it, and none of a wrong one`, soft.wrong);
+  ok(hard.right >= 8 && !hard.wrong.length, `with things as bright as the digits behind them, ${hard.right} of ${hard.n}, and still none of a wrong one`, hard.wrong);
+}
+// ----- names it can't be sure of -----
+{
+  const P = (kind, t, x0, y0, x1, y1, more) => Object.assign({ kind, t, x0, y0, x1, y1, p: 1 }, more), num = (t, x0, y0, x1, y1, more) => P('num', t, x0, y0, x1, y1, Object.assign({ val: L.valueOf(t), gx0: x0, gx1: x1 }, more));
+  const names = [P('word', 'CARRY', 891, 139, 933, 149), P('word', 'OFFLINE', 898, 282, 952, 294), P('word', 'LAUNCH', 917, 593, 977, 604)], next = [num('66.1', 1120, 163, 1199, 197), num('75.6', 1132, 303, 1222, 338), num('71', 1162, 604, 1206, 642)];
+  const under = (last) => [num('62.5', 892, 158, 989, 194), num('27.4', 902, 304, 994, 339, { dir: 'L', gx1: 1031 }), num('6.5', 921, 614, 993, 655, last)], at = (last) => { const g = L.layOut(names.concat(under(last), next), 1800, 1251).at; return Object.keys(g).sort().map((id) => id + ' ' + g[id].t); };
+  // (a camera set up badly: three names out of eight, and the last is what's left of "Launch direction")
+  eq([at({}), at({ dir: 'R', gx1: 1055 })], [['carry 62.5', 'launch 6.5', 'side 27.4'], []], 'when the numbers under a few names go with them no better than the ones beside them, none of them does');
+  const ids = (...l) => L.findNames(l).map((n) => n.id), launch = P('word', 'LAUNCH', 100, 100, 160, 111);
+  eq([ids(launch), ids(launch, P('unit', '(DEG)', 166, 100, 190, 111, { unit: '°' })), ids(launch, P('word', 'DIRECTION', 166, 100, 250, 111)), ids(launch, P('word', 'OLREGIUM', 166, 100, 250, 111)), ids(launch, P('word', 'APEX', 166, 100, 200, 111)).sort()], [['launch'], ['launch'], ['start'], [], ['apex', 'launch']], '“Launch” with a word after it that couldn’t be read isn’t the launch angle');
+}
+// ----- a phone that isn't quite straight in front of the screen -----
+{
+  // level lines seen from an angle all meet at one point a long way off, so each has its own slope. Words on some,
+  // with letters of two heights, beside shapes that are nothing (what's in a picture on the screen, say)
+  const W = 1600, H = 1100, slope = (y, A, C) => A + C * (y / H - 0.5);
+  const shapes = (A, C, seed, lines) => {
+    const rnd = FL.rng(seed), out = [], word = (x, foot, n, jog) => out.push(Array.from({ length: n }, (_, i) => { const x0 = x + i * 14, w = 8 + rnd() * 5, h = rnd() < 0.7 ? 11 : 15, y1 = foot(x0 + w / 2) + (rnd() - 0.5) * jog; return { x0, x1: x0 + w, y0: y1 - h + 1, y1 }; }));
+    lines.forEach((y) => { for (let x = 700; x < 1480; x += 150 + rnd() * 60) word(x, (q) => y + (q - W / 2) * slope(y, A, C), 3 + Math.floor(rnd() * 6), 1.2); });
+    for (let i = 0; i < 40; i++) { const x = 30 + rnd() * 560, y = 60 + rnd() * 980, s = (rnd() - 0.5) * 0.8; word(x, (q) => y + (q - x) * s, 2 + Math.floor(rnd() * 5), 9); }
+    return out;
+  };
+  const off = (lines) => [[0.02, 0.03], [-0.035, 0.05], [0.045, -0.06], [0.01, 0.09], [0.06, 0.04]].map(([A, C], i) => { const t = L.tiltOf(shapes(A, C, i + 1, lines), W, H); return Math.max(...lines.flatMap((y) => [720, 1100, 1460].map((x) => Math.abs(t(x, y + (x - W / 2) * slope(y, A, C)) - slope(y, A, C))))); });
+  const all = off([90, 118, 200, 280, 360, 440, 520, 600, 680, 760]), names = off([90, 118]);
+  ok(Math.max(...all) < 0.002 && Math.max(...names) < 0.004, 'how far each line runs up or downhill is found to a quarter of a degree, from ten lines of a list or only its names, whatever else is in the picture', [all, names]);
+  eq([L.tiltOf(shapes(0, 0, 3, [90, 118, 200, 280]), W, H)(100, 900), L.tiltOf(shapes(0.05, 0, 3, [90]).slice(0, 1), W, H)(100, 100)], [0, 0], 'level lines are level, and a word or two is too little to say');
+  const f = L.finder(list.g, list.W, list.H, 0, null, true);
+  while (!f.step());
+  eq([f.view.tilt(100, 100), L.enough(f.got)], [0, true], 'a shared window’s are, and nothing’s worked out');
+}
+// ----- a list with something in the way -----
+{
+  const f = png('live-balls-2.png'), e = png('live-balls-0.png'), got = L.find(f.g, f.W, f.H), empty = L.find(e.g, e.W, e.H), cols = 'total launch carry speed start';
+  const lay = (pieces, heads) => { const l = L.layOut(pieces, f.W, f.H, heads).list; return l && [l.cols.map((c) => c.id).join(' '), l.rows.length]; };
+  eq([lay(got.pieces), lay(got.pieces.map((q) => (q.t === 'DEG' ? Object.assign({}, q, { kind: 'word', t: 'DEC' }) : q)))], [[cols, 4], [cols, 4]], 'a unit under the names that’s misread as a word doesn’t hide the balls under it');
+  const line = { kind: 'num', t: '1', x0: 690, x1: 693, y0: 390, y1: 750, gx0: 690, gx1: 693, p: 1, val: L.valueOf('1') };
+  eq([lay(empty.pieces), lay(empty.pieces.concat([Object.assign({ at: line }, line)]))], [[cols, 0], [cols, 0]], 'nor is a long line that reads as a 1 a number on an empty list');
+  // a name can't be read at one look (the light's on it): it's where it was at the looks before
+  const heads = L.headings(got, { x: 0, y: 0, w: f.W, h: f.H }, f.W, f.H), px = (dx) => heads.map((h) => Object.assign({}, h, { words: h.words.map((q) => ({ x0: q.x0 * f.W + dx, x1: q.x1 * f.W + dx, y0: q.y0 * f.H, y1: q.y1 * f.H, slope: q.slope })) }));
+  const g = new Uint8ClampedArray(f.g), c = got.list.names.filter((n) => n.id === 'carry')[0];
+  for (let y = Math.floor(c.y0) - 4; y < c.y1 + 5; y++) g.fill(244, y * f.W + Math.floor(c.x0) - 6, y * f.W + Math.ceil(c.x1) + 7);
+  const look = (h) => { const q = L.finder(g, f.W, f.H, 0, h); while (!q.step()); const l = q.got.list; return [l.cols.length, l.rows.map((r) => (r.of.carry ? r.of.carry.val.v : '-')).join(' ')]; };
+  eq([look(null), look(px(0)), look(px(5)), look(px(190))], [[4, '- - - -'], [5, '138.2 151.7 129.4 146.3'], [5, '138.2 151.7 129.4 146.3'], [4, '- - - -']], 'a name that can’t be read for a moment is taken to be where it was, as long as the others are; once he’s scrolled the list across, it isn’t');
+  // only part of the picture's looked at, and it can end close beside a number
+  const b = { x0: 640, x1: 711, y0: 575, y1: 597 }, r = { x: 500, y: 300, w: 216, h: 400 }, q = L.inWhole(L.placeOf({ x0: b.x0 - r.x, x1: b.x1 - r.x, y0: b.y0 - r.y, y1: b.y1 - r.y }, r.w, r.h), r, f.W, f.H), p = L.placeOf(b, f.W, f.H);
+  eq(Object.keys(p).filter((k) => Math.abs(q[k] - p[k]) > 1e-9), [], 'the room round a number, to read it with, is the picture’s, and isn’t cut off where the part that was looked at ends');
 }
 // ----- the words on the picture, bigger on the big screen -----
 {

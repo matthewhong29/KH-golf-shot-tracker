@@ -1691,7 +1691,7 @@
   // one: true.
   // (least: how many names it has to have, when it's been read as a list already)
   function* single(g, W, H, out, least) {
-    var f = LIVE.finder(g, W, H), P = out.P, k = P.k, n = 0, by = {}, i, c, of;
+    var P = out.P, f = LIVE.finder(g, W, H, 0, null, P.level), k = P.k, n = 0, by = {}, i, c, of;
     while (!f.step()) if (++n % 4 === 0) yield 0;
     if (!LIVE.enough(f.got)) return;
     of = LIVE.pair(LIVE.findNames(f.got.pieces), LIVE.findNumbers(f.got.pieces), W, H).of;

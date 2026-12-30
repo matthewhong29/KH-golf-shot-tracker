@@ -9725,27 +9725,36 @@
     return `${n}${u === '°' ? '°' : u ? ' ' + u : ''}${f.dir && n ? (v < 0 ? ' L' : ' R') : ''}`;
   }
   function lvUnit(id) { return lvOn() ? lv.reader.unit(id) : LIVE.unitOf(id, ''); }
+  const LV_MAC = /^Mac/.test(navigator.platform || '');   // (a Mac shows an iPad's screen by itself; Windows needs an app for it)
   const LV_BAD = {
     blocked: 'The camera is blocked for this page. Allow it in your browser’s settings, then try again.',
     busy: 'Something else is using the camera. Close it, then try again.',
     none: 'There’s no camera to use on this one.',
     gone: 'The camera stopped. Start it again.',
-    share: 'No window was shared. If you picked one and it still didn’t share, the Mac has to let the browser record the screen: System Settings, Privacy & Security, Screen Recording. Then reload this page.',
+    share: LV_MAC ? 'No window was shared. If you picked one and it still didn’t share, the Mac has to let the browser record the screen: System Settings, Privacy & Security, Screen Recording. Then reload this page.' : 'No window was shared. Try again, and pick the window that shows the launch monitor.',
     broken: 'Something went wrong. Try again.',
     part: partGone('the reader')
   };
+  let lvHow = false;   // (the steps stay open while he tries them)
   function lvHowHtml() {
-    const film = lvCanFilm(), share = lvCanShare();
-    const mac = `<p class="gm-lv-k">With the iPad mirrored to this computer</p><ol>
-        <li>Mirror the iPad to a Mac: with a cable, open QuickTime Player, choose File, then New Movie Recording, and pick the iPad next to the red button (there’s no need to record). Or use AirPlay: on the iPad, Control Center, Screen Mirroring, then this Mac.</li>
-        <li>Choose <strong>Share the launch monitor’s window</strong> here and pick that window. The first time, the Mac asks to let the browser record the screen: allow it in System Settings, then reload this page.</li>
-        <li>Keep that window open. It can sit behind this one, but not in the Dock.</li></ol>`;
+    const share = lvCanShare(), list = (steps) => `<ol>${steps.map((s) => `<li>${s}</li>`).join('')}</ol>`;
+    const mirror = `<p class="gm-lv-k">With the iPad mirrored to this computer</p>${list(LV_MAC ? [
+      'Mirror the iPad to this Mac: with a cable, open QuickTime Player, choose File, then New Movie Recording, and pick the iPad next to the red button (there’s no need to record). Or use AirPlay: on the iPad, Control Center, Screen Mirroring, then this Mac.',
+      'Choose <strong>Share the launch monitor’s window</strong> here and pick that window. The first time, the Mac asks to let the browser record the screen: allow it in System Settings, then reload this page.',
+      'Keep that window open. It can sit behind this one, but not in the Dock.'
+    ] : [
+      'Get an app for this computer that shows an iPad’s screen, such as Reflector or AirServer, and open it.',
+      'With both on the same Wi-Fi, open Control Center on the iPad, tap Screen Mirroring and pick this computer. If the launch monitor needs the iPad’s Wi-Fi for itself, use a phone instead (below).',
+      'Choose <strong>Share the launch monitor’s window</strong> here and pick that app’s window.',
+      'Keep that window open. It can sit behind this one, but not minimized.'
+    ])}`;
     const cam = share ? `<p class="gm-lv-k">With a phone instead</p><p class="hint">Open the tracker on a phone and start a round there From the range. The phone’s camera watches the iPad, so there’s nothing to plug in.</p>`
       : `<ol><li>On the iPad, open the launch monitor’s app on the page that shows each shot’s numbers, and turn the brightness up.</li>
-        <li>Stand this phone in front of it, on its side if you can, so the iPad’s screen fills the picture, straight on. Keep lamps and windows from shining off the glass.</li>
+        <li>Stand this phone in front of it, the same way up as the iPad, so the iPad’s screen fills the picture, straight on. Keep lamps and windows from shining off the glass.</li>
         <li>Tap <strong>Watch the screen with the camera</strong>. Once it finds the numbers, the hole fills this phone, and each ball you hit plays on it.</li>
         <li>For a bigger picture, mirror this phone to a TV.</li></ol>`;
-    return `<details class="more gm-lv-how"><summary>How to set it up</summary>${share ? mac + (film ? cam : '') : cam}
+    return `<details class="more gm-lv-how"${lvHow ? ' open' : ''}><summary>How to set it up</summary>${(share ? mirror : '') + cam}
+      <p class="hint"><strong>In Rapsodo’s app,</strong> keep the iPad upright. On its side there’s no room for which way each ball started, so they’d all play straight.</p>
       <p class="hint">It reads any launch monitor that shows its numbers with their names: Rapsodo, a Toptracer bay’s screen, Garmin and others. What it sees stays on this ${share ? 'computer' : 'phone'}.</p></details>`;
   }
   // The numbers it's reading, each with its value, to check against the screen; a unit it got wrong can be
@@ -9758,6 +9767,8 @@
       return `<li><span class="n">${esc(f.name)}</span><span class="v">${v ? esc(v) : t[id] ? '<span class="q">can’t tell</span>' : '–'}</span>${f.units.length > 1 && f.units[0] ? `<select data-change="lv-unit-of" data-id="${id}" aria-label="${esc(f.name)}: the unit on the screen">${f.units.map((x) => `<option${x === u ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>` : ''}</li>`;
     }).join('')}</ul></details>`;
   }
+  // What to do when the numbers are too small to read.
+  function lvBigger() { return lv.by === 'camera' ? 'move the phone closer, or turn it the same way up as the screen' : 'make its window bigger'; }
   // What it's doing, in a few words, and what he can do about it.
   function lvSay2() {
     const cam = lv.by === 'camera', wait = Date.now() - lv.since, r = lv.reader;
@@ -9767,14 +9778,14 @@
     if (lv.state === 'look') {
       const slow = wait > 9000;
       return { t: lv.last ? 'It can’t see the numbers' : 'Looking for the numbers…', k: 'look',
-        s: lv.info.small ? 'The words are too small to read from here: move the phone closer.'
+        s: lv.info.small ? `The words are too small to read: ${lvBigger()}.`
           : cam ? (slow ? 'Fill the picture with the screen, straight on, with no glare. It should be on the page that shows each shot’s carry and ball speed.' : 'Point the phone at the screen so it fills the picture.')
             : slow ? 'Put the app on the page that shows each shot’s carry and ball speed.' : 'Finding the carry, the ball speed and the rest by their names.' };
     }
     if (lv.state === 'wait') return { t: 'Ready for your first shot', s: 'It can see the names; the numbers come up when you hit.', k: 'read' };
     const ready = gm && gm.phase === 'aim' && !gm.busy;
     if (gm && gm.phase === 'pass') return { t: `Ready: ${gm.next.name}’s next`, s: 'The next ball it reads is theirs.', k: 'read' };
-    return { t: ready ? `Ready: hit your ${C.clubName(gm.club, gmD().clubs).toLowerCase()}` : 'Reading the screen', s: ready ? 'It plays as soon as its numbers show.' : 'Watching for your next shot.', k: 'read' };
+    return { t: ready ? `Ready: hit your ${C.clubName(gm.club, gmD().clubs).toLowerCase()}` : 'Reading the screen', s: r.small() ? `The words are small, so it could miss some: ${lvBigger()}.` : ready ? 'It plays as soon as its numbers show.' : 'Watching for your next shot.', k: 'read' };
   }
   // The reader's card, at the top of the From-the-range controls (and in the big screen's panel).
   function lvHtml() {
@@ -9813,8 +9824,9 @@
   function lvRender() {
     const el = $('#gmLv');
     if (el) {
-      const det = $('.gm-lv-seen', el), tmp = document.createElement('div'), a = document.activeElement, had = a && el.contains(a) && a.dataset ? (a.dataset.action ? `[data-action="${a.dataset.action}"]` : a.dataset.change ? `[data-change="${a.dataset.change}"][data-id="${a.dataset.id}"]` : null) : null;
+      const det = $('.gm-lv-seen', el), how = $('.gm-lv-how', el), tmp = document.createElement('div'), a = document.activeElement, had = a && el.contains(a) && a.dataset ? (a.dataset.action ? `[data-action="${a.dataset.action}"]` : a.dataset.change ? `[data-change="${a.dataset.change}"][data-id="${a.dataset.id}"]` : null) : null;
       if (lv && det) lv.seen = det.open;
+      if (how) lvHow = how.open;
       if (a && a.tagName === 'SELECT' && had) { smPill(); return; }   // (not while he has its list open)
       tmp.innerHTML = lvHtml();
       const card = tmp.firstElementChild;
@@ -10365,11 +10377,11 @@
   function smHint() {
     if (!lvOn()) return lv && lv.by ? 'Starting…' : 'It isn’t reading the screen. Tap the picture up there to start it again.';
     if (lv.asleep || lv.reader.paused()) return 'Shots aren’t played while it’s paused.';
-    if (lv.state === 'look') return lv.info.small ? 'The words are too small to read: move the phone closer to the screen.' : lv.by === 'camera' ? 'It can’t see the numbers. Point the phone at the screen so it fills the picture.' : 'It can’t see the numbers. Put the app back on the page that shows each shot.';
+    if (lv.state === 'look') return lv.info.small ? `The words are too small to read: ${lvBigger()}.` : lv.by === 'camera' ? 'It can’t see the numbers. Point the phone at the screen so it fills the picture.' : 'It can’t see the numbers. Put the app back on the page that shows each shot.';
     if (lv.note) return lv.note;
     if (lv.first) return `${lvValText('carry', lv.first.carry, lvUnit('carry'))} was already on the screen. Hit your next ball, or:`;
     const lie = gmLie(), f = GM.LIE[lie], short = f && f.dist < 1 ? ` From the ${lie === 'trees' ? 'trees it’s a low punch, about 40%' : lie === 'bunker' ? 'sand it goes about 20%' : 'rough it goes about 10%'} shorter.` : '';
-    return `Hit your ${C.clubName(gm.club, gmD().clubs).toLowerCase()}.${short}`;
+    return `Hit your ${C.clubName(gm.club, gmD().clubs).toLowerCase()}.${short}${lv.reader.small() ? ` The screen’s words look small: ${lvBigger()}.` : ''}`;
   }
   // The last shot's numbers, big enough to read from where he's standing.
   const SM_NAMES = { carry: 'Carry', total: 'Total', side: 'Side', speed: 'Ball speed', launch: 'Launch', club: 'Club speed', apex: 'Height', smash: 'Smash', spin: 'Spin', descent: 'Descent', start: 'Start line', hang: 'Hang time' };

@@ -2,7 +2,8 @@
 // Checks playing the Game's holes with real balls, end to end in a browser (README, "Reading the launch
 // monitor's screen"): a pretend launch monitor stands in for the shared window, and for what a phone's
 // camera sees (turned a little, soft, grainy, knocked, moved back, closed). It checks that the numbers are
-// found by their names and each new shot plays once with the numbers on the screen; the big screen, hands
+// found by their names and each new shot plays once with the numbers on the screen, on one with big tiles and on
+// one that lists the balls with the last one's numbers over a picture that moves; the big screen, hands
 // free, over whole holes: putts counted, on to the next hole or the next player, a ball hit early, one taken
 // back; a camera that's refused; a carry that can't be right; marking the numbers by hand; a game online, with
 // two of them on this screen and somebody at home; the shots on Sessions, saved with a pretend GitHub
@@ -32,18 +33,20 @@ function ok(cond, msg, more) {
 // ----- The pretend launch monitor -----
 // In the page before its own scripts. window.__screen.show({...}) puts up a new shot, off() closes the app,
 // cam({...}) moves the camera, no = 'NotAllowedError' refuses it. Six dark tiles, each with its name, a big
-// number and its unit, as a range app shows them (this isn't a copy of any one).
-function screen({ tiles, share, step, full }) {
+// number and its unit, as a range app shows them (this isn't a copy of any one). list: another kind of app, with a
+// ball a row, the newest on top, and the last one's numbers over what its own camera sees; show() adds a ball to it.
+function screen({ tiles, share, step, full, list }) {
   if (!full) Element.prototype.requestFullscreen = undefined; // (an iPhone hasn't got it)
   const W = 1280, H = 800, c = document.createElement('canvas'), cam = document.createElement('canvas'), grain = document.createElement('canvas');
   const TILES = tiles || [['carry', 'CARRY', 'yds'], ['total', 'TOTAL', 'yds'], ['side', 'SIDE', 'yds'], ['speed', 'BALL SPEED', 'mph'], ['launch', 'LAUNCH ANGLE', ''], ['apex', 'HEIGHT', 'ft']];
   const at = { turn: 0.03, size: 1.18, ox: 200, oy: 70 }, s = window.__screen = { asked: [], stopped: 0, no: null };
-  let vals = {}, up = true, n = 0, filming = 0;
+  let vals = {}, balls = [], up = true, n = 0, filming = 0;
   [c.width, c.height, cam.width, cam.height, grain.width, grain.height] = [W, H, 1920, 1080, 480, 270];
   const draw = () => {
     const x = c.getContext('2d');
     x.fillStyle = '#0f1216'; x.fillRect(0, 0, W, H);
     if (!up) { x.fillStyle = '#8b949e'; x.font = '600 40px "Liberation Sans", Arial'; x.fillText('Home', 80, 120); return; }
+    if (list) { listed(x); return; }
     x.fillStyle = '#e9edf1'; x.font = '700 30px "Liberation Sans", Arial'; x.fillText('Practice', 34, 52);
     TILES.forEach(([id, name, unit], i) => {
       const tx = 30 + (i % 3) * 415, ty = 90 + Math.floor(i / 3) * 345;
@@ -51,6 +54,26 @@ function screen({ tiles, share, step, full }) {
       x.fillStyle = '#aab3bc'; x.font = '600 25px "Liberation Sans", Arial, sans-serif'; x.fillText(name, tx + 24, ty + 50);
       x.fillStyle = '#ffffff'; x.font = '700 78px "Liberation Sans", Arial, sans-serif'; x.fillText(vals[id] || '-', tx + 24, ty + 178);
       x.fillStyle = '#aab3bc'; x.font = '500 27px "Liberation Sans", Arial, sans-serif'; x.fillText(unit, tx + 24, ty + 232);
+    });
+  };
+  const listed = (x) => {
+    const t = Date.now() / 1000, put = (s, tx, ty, font, col) => { x.font = `${font} "Liberation Sans", Arial, sans-serif`; x.fillStyle = col; x.fillText(s, tx - x.measureText(s).width / 2, ty); };
+    // what its camera sees: soft patches, some of them pale, that drift about
+    x.fillStyle = '#39463f'; x.fillRect(0, 0, 520, H);
+    for (let i = 0; i < 9; i++) {
+      const px = 260 + 250 * Math.sin(t * (0.11 + 0.03 * i) + i * 2.1), py = 400 + 380 * Math.sin(t * (0.07 + 0.02 * i) + i), r = 70 + 14 * i, v = i % 3 ? 40 + 13 * i : 165, d = x.createRadialGradient(px, py, r * 0.7, px, py, r);
+      d.addColorStop(0, `rgba(${v},${v},${v - 8},1)`); d.addColorStop(1, `rgba(${v},${v},${v - 8},0)`);
+      x.fillStyle = d; x.fillRect(px - r, py - r, 2 * r, 2 * r);
+    }
+    [['carry', 'CARRY'], ['speed', 'BALL SPEED'], ['launch', 'LAUNCH'], ['total', 'TOTAL']].forEach(([id, name], i) => {
+      const tx = 130 + (i % 2) * 260, ty = 150 + Math.floor(i / 2) * 380;
+      put(name, tx, ty, '700 22px', '#ffffff'); put(balls[0] ? balls[0][id].replace('°', '') : '-', tx, ty + 108, '700 74px', '#ffffff');
+    });
+    x.fillStyle = '#eef1f3'; x.fillRect(520, 0, W - 520, H);
+    [['carry', 'CARRY', '(yds)'], ['total', 'TOTAL', '(yds)'], ['speed', 'BALL SPEED', '(mph)'], ['launch', 'LAUNCH', '(deg)'], ['start', 'DIRECTION', '(deg)']].forEach(([id, name, unit], i) => {
+      const tx = 605 + i * 148;
+      put(name, tx, 58, '700 19px', '#1d2429'); put(unit, tx, 84, '600 16px', '#59646c');
+      balls.slice(0, 10).forEach((b, k) => put(b[id].replace('°', ''), tx, 140 + k * 66, '500 27px', '#1d2429'));
     });
   };
   const film = () => {
@@ -64,7 +87,7 @@ function screen({ tiles, share, step, full }) {
     g.putImageData(d, 0, 0);
     x.drawImage(grain, 0, 0, 1920, 1080);
   };
-  s.show = (v) => { vals = Object.assign({}, v); up = true; draw(); };
+  s.show = (v) => { vals = Object.assign({}, v); if (v.carry) balls.unshift(vals); up = true; draw(); };
   s.off = () => { up = false; draw(); };
   s.cam = (o) => Object.assign(at, o);
   s.show({});
@@ -86,7 +109,7 @@ function screen({ tiles, share, step, full }) {
 
 // ----- A phone or a computer in front of it, on the Game tab -----
 let many = 0;
-async function open(browser, { w = 1280, h = 800, player = 'dad', last, first = {}, share = true, step = false, tiles = null, git = null, full = true, net = null } = {}) {
+async function open(browser, { w = 1280, h = 800, player = 'dad', last, first = {}, share = true, step = false, tiles = null, git = null, full = true, net = null, list = false, computer = '' } = {}) {
   const touch = w < 1000, ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, serviceWorkers: 'block', isMobile: touch, hasTouch: touch, reducedMotion: step ? 'no-preference' : 'reduce' });
   const p = await ctx.newPage(), errors = [], sent = [], up = [], id = ++many;
   p.setDefaultTimeout(9000);
@@ -108,7 +131,8 @@ async function open(browser, { w = 1280, h = 800, player = 'dad', last, first = 
     Object.keys(first).forEach((k) => localStorage.setItem('golfTracker.v3.' + k, JSON.stringify(first[k])));
     localStorage.setItem(`golfTracker.v3.${player}.game`, JSON.stringify({ last }));
   }, { player, first, last: Object.assign({ course: 'harding-park', tee: 'white', holes: 'one', one: 1, mode: 'live', v: 2 }, last) });
-  await ctx.addInitScript(screen, { tiles, share, step, full });
+  if (computer) await ctx.addInitScript((c) => Object.defineProperty(navigator, 'platform', { get: () => c }), computer);
+  await ctx.addInitScript(screen, { tiles, share, step, full, list });
   await p.goto(`${BASE}?player=${player}#game`);
   await p.waitForSelector('[data-action="gm-start"]');
   const me = {
@@ -140,16 +164,16 @@ async function open(browser, { w = 1280, h = 800, player = 'dad', last, first = 
     // the same shot still up there.
     ball: (carry, side = 'R') => {
       const k = me.k = (me.k || 0) + 1, c = carry + 0.1 * (k % 9), up = 34 - c / 12, a = up * Math.PI / 180;
-      return { carry: c.toFixed(1), total: (c + 5 + 0.1 * (k % 7)).toFixed(1), side: `${1 + k % 4}.${k % 10} ${side}`, speed: Math.sqrt(c / (0.018 * Math.sin(2 * a))).toFixed(1), launch: up.toFixed(1) + '°', apex: (1.1 * c * Math.tan(a) + 1).toFixed(1) };
+      return { carry: c.toFixed(1), total: (c + 5 + 0.1 * (k % 7)).toFixed(1), side: `${1 + k % 4}.${k % 10} ${side}`, start: `${1 + k % 5}.${(3 * k) % 10}${side}`, speed: Math.sqrt(c / (0.018 * Math.sin(2 * a))).toFixed(1), launch: up.toFixed(1) + '°', apex: (1.1 * c * Math.tan(a) + 1).toFixed(1) };
     },
     // Hits one, and waits until it's been read (a second or two; longer when this computer's busy). What it's
     // down as, or null.
-    hit: async (carry, who, ms = 20000) => {
-      const n = (await me.log(who)).length, b = me.ball(carry);
+    hit: async (carry, who, ms = 20000, side = 'R') => {
+      const n = (await me.log(who)).length, b = me.ball(carry, side), way = parseFloat(b.start) * (side === 'L' ? -1 : 1);
       await me.screen('show', b);
       if (!(await me.until(async () => (await me.log(who)).length > n, ms))) return null;
       const l = (await me.log(who)).pop();
-      ok(Math.abs(l.r.carry_yds - b.carry) < 0.05 && Math.abs(l.r.ball_speed_mph - b.speed) < 0.05 && Math.abs(l.r.offline_ft - parseFloat(b.side) * 3) < 0.06, 'the ball is down with the numbers on the screen', { b, r: l.r });
+      ok(Math.abs(l.r.carry_yds - b.carry) < 0.05 && Math.abs(l.r.ball_speed_mph - b.speed) < 0.05 && (list ? Math.abs(l.r.launch_dir_deg - way) < 0.06 && l.r.offline_ft === null : Math.abs(l.r.offline_ft - parseFloat(b.side) * 3) < 0.06), 'the ball is down with the numbers on the screen', { b, r: l.r });
       return l;
     },
     down: async () => { if (step) { await me.skip(); await me.until(async () => !(await me.has('.card.game.air, .card.game.rolling')), 20000); await me.run(3); } else await p.waitForTimeout(350); },
@@ -357,6 +381,49 @@ const CHECKS = {
     ok(!why, 'which the data check would pass', why);
     ok(!(await g.log()).length && !(await g.has('#lvSave')), 'and they’re off this phone’s list');
     await g.done();
+  },
+
+  // an app that lists the balls, and says which way each one started but not where it finished
+  'a list of balls, on a shared window': async (browser) => {
+    const g = await open(browser, { list: true, last: { holes: 'front' } });
+    await g.begin();
+    await g.screen('show', g.ball(118, 'L')); await g.screen('show', g.ball(143));
+    await g.watch('screen');
+    ok(await g.until(g.big, 15000) && await g.until(async () => /^143.* already on the screen.*Play that one/.test(await g.foot()), 9000) && !(await g.log()).length, 'two on it already: neither plays, and it knows which was the last', await g.foot());
+    for (const [yds, side] of [[172, 'L'], [96, 'R'], [58, 'L']]) { ok(await g.hit(yds, 'dad', 20000, side), `one that starts ${side === 'L' ? 'left' : 'right'} plays`); await g.down(); }
+    ok((await g.log()).length === 3 && (await g.log()).every((x) => x.r.curve_ft === null && x.r.total_yds > x.r.carry_yds), 'three balls, each played once, with nothing down that wasn’t on the screen', (await g.log()).map((x) => x.r));
+    await g.snap('list');
+    await g.act('sm-close');
+    ok(/started 1\.5° left/.test(await g.card()), 'and the page says which way the last one started', await g.card());
+    await g.done();
+  },
+  'a list of balls, through a camera': async (browser) => {
+    const g = await open(browser, { list: true, w: 390, h: 844, share: false, last: { holes: 'back' } });
+    await g.begin();
+    await g.watch('camera');
+    ok(await g.until(g.big, 20000) && /Hit your/.test(await g.foot()), 'it’s found with nothing on it yet', await g.foot());
+    for (const [yds, side] of [[166, 'R'], [101, 'L']]) { ok(await g.hit(yds, 'dad', 25000, side), `one that starts ${side === 'L' ? 'left' : 'right'} plays`); await g.down(); }
+    ok((await g.log()).length === 2, 'each once', (await g.log()).length);
+    await g.done();
+  },
+
+  // the steps to set it up are for the computer, or the phone, he's on
+  'how to set it up': async (browser) => {
+    for (const [computer, w, h, yes, no] of [['Win32', 1280, 800, /Reflector or AirServer.*Screen Mirroring.*With a phone instead/, /QuickTime|Dock/], ['MacIntel', 1280, 800, /QuickTime Player.*Screen Mirroring.*With a phone instead/, /Reflector/], ['iPhone', 390, 844, /same way up as the iPad.*Watch the screen with the camera/, /Reflector|QuickTime/]]) {
+      const g = await open(browser, { computer, w, h, share: w > 1000 });
+      await g.begin();
+      await g.click('.gm-lv-how summary');
+      const t = await g.text('.gm-lv-how'), a = await g.p.evaluate(audit, w), here = (l) => l.filter((x) => /gm-lv|details|gmLv/.test(x[0]));
+      ok(yes.test(t) && !no.test(t) && /keep the iPad upright/.test(t), `${computer}: its own steps`, t);
+      ok(a.scroll <= 1 && !here(a.small).length && !here(a.contrast).length, `${computer}: they fit, and are easy to read`, { small: here(a.small), contrast: here(a.contrast), scroll: a.scroll });
+      if (computer === 'Win32') {
+        await g.screen('no', 'NotAllowedError'); await g.watch('screen');
+        ok(await g.until(async () => /No window was shared/.test(await g.text('.gm-lv-note')), 4000) && !/Mac/.test(await g.text('.gm-lv-note')), 'no window picked: it says so, with nothing about a Mac', await g.text('.gm-lv-note'));
+        ok(await g.p.evaluate(() => document.querySelector('.gm-lv-how').open), 'and the steps he had open are still open');
+      }
+      await g.snap('how-' + computer);
+      await g.done();
+    }
   },
 
   'one hole to its end': async (browser) => {

@@ -2,7 +2,9 @@
 // Reads a screenshot (or a photo) of a launch monitor's screen the way the Game tab does, to check the reader
 // against a real one (say, a Rapsodo screenshot Matthew sends). It finds the numbers by the names beside them
 // and prints each with how sure it is, the shot they make, and the words it saw but has no use for: a name it
-// should know goes in NAMES in js/live.js. --out PICTURE.png draws what it found.
+// should know goes in NAMES in js/live.js. A list of balls gets a line a row, with the one whose numbers those are:
+// the last ball, when it's on the big tiles too or it's the only one there. (Otherwise one picture can't say which is
+// the last, and those are the top row's: a round goes by which one comes in.) --out PICTURE.png draws what it found.
 // Where it can't find a number, give its box in the picture's pixels (python3 scripts/swing-frames.py grid
 // IMAGE shows them), as if he'd marked it by hand: carry=X,Y,W,H side=X,Y,W,H …, and units=side:ft,apex:yds.
 // Needs Playwright. Usage: node scripts/live-read.js IMAGE [--out PICTURE.png] [carry=X,Y,W,H …] [units=side:ft,…]
@@ -44,10 +46,14 @@ if (!file) { console.log('Usage: node scripts/live-read.js IMAGE [--out PICTURE.
       Object.keys(at.places).forEach((id) => { if (!at.places[id].guess && !boxes[id]) read(id, at.places[id], units[id] || at.units[id]); });
       Object.keys(boxes).forEach((id) => { const [bx, by, w, h] = boxes[id]; read(id, { x: bx / W, y: by / H, w: w / W, h: h / H }, units[id] || L.unitOf(id, ''), { x: bx, y: by, w, h }); });
       Object.keys(f.labels).forEach((id) => { f.labels[id].words.forEach((w) => used.push(w.t)); });
-      const rest = f.pieces.filter((q) => (q.kind === 'word' || q.kind === 'other') && used.indexOf(q.t) < 0 && /[A-Z]{3}/i.test(q.t)).map((q) => q.t);
+      const rest = f.pieces.filter((q) => (q.kind === 'word' || q.kind === 'other') && used.indexOf(q.t) < 0 && !L.nameOf(q.t) && /[A-Z]{3}/i.test(q.t)).map((q) => q.t);
       x.lineWidth = Math.max(2, W / 500); x.font = `700 ${Math.max(14, Math.round(W / 70))}px sans-serif`;
       marks.forEach(([b, col, id]) => { x.strokeStyle = x.fillStyle = col; x.strokeRect(b.x, b.y, b.w, b.h); x.fillText(id, b.x, b.y - 5); });
-      return { W, H, rows, sure, enough: L.enough(f), expecting: L.expecting(f), empty: Object.keys(f.labels).filter((id) => L.FIELD[id] && !f.at[id] && !boxes[id]), rest };
+      const l = f.list, one = l && (l.last || l.rows.filter((r) => !r.not)[0]), list = l && {
+        cols: l.cols.map((c) => c.id), tiles: Object.keys(L.listParts(f).tiles), last: !!l.last,
+        rows: l.rows.map((r) => ({ not: !!r.not, one: r === one, of: l.cols.map((c) => { const v = r.of[c.id]; return !v ? '' : v.dash ? '–' : `${v.val.minus ? '-' : ''}${v.val.v.toFixed(v.val.dec)}${v.dir || v.val.dir || ''}${v.p >= L.SURE ? '' : '?'}`; }) }))
+      };
+      return { W, H, rows, sure, list, tall: f.tall, enough: L.enough(f), expecting: L.expecting(f), empty: Object.keys(f.labels).filter((id) => L.FIELD[id] && !f.at[id] && !boxes[id]), rest };
     }, { src: `data:${/\.png$/i.test(file) ? 'image/png' : 'image/jpeg'};base64,${fs.readFileSync(file).toString('base64')}`, boxes, units });
     const name = (id) => LV.FIELD[id].name, order = LV.FIELDS.map((f) => f.id), shown = {};
     got.rows.forEach((r) => { shown[r.id] = r.u; });
@@ -57,6 +63,14 @@ if (!file) { console.log('Usage: node scripts/live-read.js IMAGE [--out PICTURE.
       const v = r.v == null ? (LV.FIELD[r.id].dir && /\d/.test(r.t) ? 'no L or R' : 'not read') : `${!sided && r.v < 0 ? '-' : ''}${n}${r.u === '°' ? '' : ' '}${r.u}${sided ? (r.v < 0 ? ' left' : ' right') : ''}`;
       console.log(`  ${name(r.id).padEnd(17)} ${v.padEnd(14)} ${(r.sure ? 'sure' : 'NOT SURE') + ` ${Math.round(r.p * 100)}%`}  “${r.t}” at ${r.box.map(Math.round).join(',')}${r.hand ? ' (your box)' : ''}`);
     });
+    if (got.list) {
+      const l = got.list, cols = l.cols.map((id) => (LV.FIELD[id] ? name(id) : 'Side')), wide = cols.map((c, i) => Math.max(c.length, ...l.rows.map((r) => r.of[i].length)) + 2), line = (cells) => cells.map((c, i) => c.padStart(wide[i])).join('');
+      console.log(`  a list${l.rows.length ? '' : ' with nothing on it yet'}${l.tiles.length ? `, with ${l.tiles.map((id) => name(id).toLowerCase()).join(', ')} on tiles` : ''}:`);
+      console.log(`    ${line(cols)}`);
+      l.rows.forEach((r) => console.log(`    ${line(r.of)}${r.not ? '   (not a ball)' : r.one ? `   ← read above${l.last ? ': the last ball' : ''}` : ''}`));
+      if (l.rows.length && !l.last) console.log('    (which one’s the last can’t be told from one picture)');
+    }
+    if (got.tall && got.tall < 9) console.log(`  the words are only ${Math.round(got.tall)} pixels tall: too small to be sure of`);
     if (got.empty.length) console.log(`  named, but no number found: ${got.empty.map(name).join(', ')}`);
     if (got.rest.length) console.log(`  words it has no use for: ${got.rest.slice(0, 40).map((t) => `“${t}”`).join(', ')}`);
     const shot = LV.checkReading(got.sure);
