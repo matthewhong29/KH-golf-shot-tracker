@@ -180,6 +180,7 @@ tests/shotfiles.js           ten made-up shots, written the way each of eight la
 tests/screens.js             the made-up lists in tests/fixtures/shot-list-*.png and the twelve shots on them, and what the tests make of them: a phone's photo of one, and one with some of its digits gone
 tests/fixtures/              two made-up photos of a range screen and the shots in them, five pictures of other launch monitors' lists, ten of the screen the game reads, and three videos of swings: all drawn by a program, with invented shots
 CLAUDE.md                    how Claude adds shots from screen photos
+RAPSODO-SETUP.md             Matthew's note for the net at home: which numbers to show on the iPad, how to put them on the Mac, and what to check the first time
 manifest.webmanifest         home-screen app name, colours and icons
 favicon.svg, apple-touch-icon.png, icons/
 ```
