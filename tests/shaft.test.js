@@ -23,14 +23,15 @@ const lineOf = (q) => { const l = Math.hypot(q.end[0] - q.a, q.end[1] - q.b); re
 // A swing's pictures as the phone keeps them (only smaller), with his points a little out, as the tracker's are. Each is
 // painted when it's asked for: the worker leaves half of them out.
 const W = 216, H = 384;
-// (short: how many dots of the picture's left are cut off, for a phone with too little room behind him)
-function film(o, view, FPS, look, short = 0) {
+// (short: how many dots of the picture's left are cut off, for a phone with too little room behind him; real: the moment
+// that's really in each picture, for a video that has some of them twice; quick: in slow motion, when the club hardly blurs)
+function film(o, view, FPS, look, short = 0, real = (i) => i / FPS, quick) {
   const g = G.make(Object.assign({ h: 1.8, fidget: 0.15 }, o)), c = { w: W, h: H, left: !!g.g.left }, cam = view === 'face' ? G.faceOn(c) : G.downLine(c), back = G.scenery(cam), fr = [];
   seed = 7;
-  for (let i = 0; i / FPS < g.dur; i++) { const t = i / FPS, q = G.points(g.pose(t), cam); fr.push({ t, p: q.marks.map((m) => [m.x * W - short + bell() * 0.7, m.y * H + bell() * 0.7, 0.95]), w: q.world.map((m) => [m.x, m.y, m.z]) }); }
+  for (let i = 0; i / FPS < g.dur; i++) { const t = i / FPS, q = G.points(g.pose(real(i)), cam); fr.push({ t, real: real(i), p: q.marks.map((m) => [m.x * W - short + bell() * 0.7, m.y * H + bell() * 0.7, 0.95]), w: q.world.map((m) => [m.x, m.y, m.z]) }); }
   const r = K.read(fr, { height: g.h / 0.0254 }), sw = r.swing, all = fr.filter((f) => f.t > sw.start - 0.7 && f.t < sw.end + 0.4);
   return { g, cam, r, FPS, look, sw: { start: sw.start, top: sw.top, hit: sw.hit, end: sw.end, ppi: sw.ppi }, to: r.m.view === 'line' ? r.m.address.to : 0,
-    pics: all.map((f) => ({ t: f.t, p: f.p, blob: () => ({ width: W - short, height: H, rgba: cut(G.paint(g, f.t, cam, back, { shut: 0.002, n: 3, grain: 6, look }), short) }) })) };
+    pics: all.map((f) => ({ t: f.t, real: f.real, p: f.p, blob: () => ({ width: W - short, height: H, rgba: cut(G.paint(g, f.real, cam, back, { shut: quick ? 0.001 : 0.002, n: quick ? 1 : 3, grain: 6, look }), short) }) })) };
 }
 function cut(px, short) { if (!short) return px; const w = W - short, out = new Uint8ClampedArray(w * H * 4); for (let y = 0; y < H; y++) out.set(px.subarray((y * W + short) * 4, (y + 1) * W * 4), y * w * 4); return out; }
 // js/shaft.js as its own worker, with the little of a browser that it needs: what it posts goes to said.
@@ -89,6 +90,17 @@ const painted = async () => {
     const off = at.map((q, i) => c.heads[i] && on(q) && Math.hypot(c.heads[i].x - q.x, c.heads[i].y - q.y) / sw.ppi).filter((d) => d !== false && d != null);
     ok(off.length > 12 && mid(off, 0.9) < 3, `the ${off.length} it was seen in are where it was, within ${mid(off, 0.9).toFixed(1)} inches for nine in ten`);
   }
+  {
+    // an iPhone's slow motion, saved as an ordinary video: some of its pictures are there twice, and others left out
+    const real = (i) => (2 * i - (i & 1 ? [2, 1, 0, 1][Math.floor(i / 12) % 4] : 0)) / 240, f = film({ over: 8, down: 0.29 }, 'line', 120, { ball: true }, 0, real, true), use = S.film(f.pics.map((q) => q.t), f.sw), c = (await wk.ask({ id: 'slow', pics: use.map((i) => f.pics[i]), sw: f.sw, to: f.to })).out, sw = c && c.line && S.timed(c, f.sw);
+    ok(sw, 'a video in slow motion: his club’s found');
+    if (sw) {
+      const twice = f.pics.filter((q, i) => i && q.real === f.pics[i - 1].real && q.t > sw.top - 0.05 && q.t < sw.hit).map((q) => q.t), down = f.pics.filter((q) => q.t > sw.top && q.t < sw.hit + 1e-6), off = down.map((q) => { const n = S.drawn(c, sw, q.t).now, s = spot(f.g, f.cam, q.real); return n && Math.hypot(n.head[0] - s.x, n.head[1] - s.y) / sw.ppi; }), seen = off.filter((d) => d != null);
+      ok(twice.length > 4 && twice.every((t) => c.twins.some((x) => x[0] === t)), `the ${twice.length} pictures that are there twice on the way down are known`, c.twins);
+      ok(seen.length > 0.9 * down.length && mid(seen) < 1.2 && Math.max(...seen) < 5, `and coming down it’s drawn where it is in every picture, not where it’ll be in the next: within ${mid(seen).toFixed(1)} inches in the middle and ${Math.max(...seen).toFixed(1)} at worst, in ${seen.length} of ${down.length}`);
+      near(sw.hit, f.g.hit, 0.009, 'when he hit it'); near(c.plane.over, out.over.c.plane.over, 4, 'and his swing plane’s what it is at an ordinary speed');
+    }
+  }
   ok(!!(await wk.ask({ id: 9, pics: out.over.pics.slice(0, 8), sw: out.over.sw, to: 1 })).bad, 'too few pictures: it says it couldn’t');
   eq(worker({ OffscreenCanvas: function () { this.getContext = () => null; } }).said, [{ cant: true }], 'a browser whose workers can’t draw: it says so before anything’s asked of it');
 
@@ -101,6 +113,21 @@ const painted = async () => {
   const end = E.down[E.down.length - 1]; ok(far(end[end.length - 1], [ball.x, ball.y]) < 5, `and ends there: ${far(end[end.length - 1], [ball.x, ball.y]).toFixed(1)} inches from it`);
   ok([A, B, C, D, E].every((d, i) => d.now && far(d.now.head, (([t]) => { const q = spot(g, cam, t); return [q.x, q.y]; })([[sw.start - 0.12, (sw.start + sw.top) / 2, sw.top, sw.hit - 0.04, sw.hit][i]])) < 5) && !Z.now, 'with his club drawn where it is, until the ball’s gone');
 };
+// ----- A video he's opened: more pictures than the phone's own camera gives, and not all of them new -----
+function videos(sw) {
+  section('swing videos: which of one’s pictures to find his club in');
+  const of = (fps, o) => { const s = Object.assign({}, sw, o), ts = Array.from({ length: 4 * fps }, (_, i) => i / fps), want = S.wanted(ts, s), b = S.besides(ts, s, want), n = (l, from, to) => l.filter((i) => ts[i] >= from && ts[i] < to).length; return { ts, want, b, all: S.film(ts, s), n }; };
+  const [a, b, c] = [60, 120, 240].map((f) => of(f)), down = (x) => x.n(x.want, 1.9, 2.15);
+  eq([down(a), down(b), down(c)], [15, 30, 30], 'coming down, every one of them, up to 120 a second'); eq([a, b, c].map((x) => x.n(x.want, 1, 1.75) < 34 && x.n(x.want, 0, 0.45) === 0), [true, true, true], 'going back, fewer, and none from long before he goes');
+  eq([a.b.close.length, b.b.close.length, c.b.close.every((i) => Math.abs(c.ts[i] - 2.15) < 0.09) && c.b.close.length > 15, c.b.more.length, c.b.more.some((i) => Math.abs(c.ts[i] - 2.15) < 0.09)], [0, 0, true, 8, false], 'the rest from round impact say when the ball went, and a few of the others what’s behind him');
+  ok([a, b, c].every((x) => x.all.length === x.want.length + x.b.close.length + x.b.more.length && x.all.every((i, k) => !k || i > x.all[k - 1]) && x.want.every((i) => x.all.includes(i))), 'all of those together, each once and in order, are what the page has to get'); ok(c.all.length < 150, `and no more than it needs (${c.all.length} of ${c.ts.length})`);
+  // the same picture twice: a light square that goes across a dark one, in small
+  const w = 80, h = 40, frame = (x, noise) => { const f = new Uint8Array(w * h * 3).fill(40); for (let y = 10; y < 30; y++) for (let k = Math.round(x); k < Math.round(x) + 20; k++) for (let j = 0; j < 3; j++) f[(y * w + k) * 3 + j] = 220; for (let i = 0; i < f.length; i++) f[i] += noise * rnd(); return f; };
+  const go = (xs) => S.twins(xs.map((x, i) => ({ t: 1.85 + i / 120, f: frame(x, 6) })), sw, w, h).map((q) => q.map((t) => Math.round((t - 1.85) * 120)));
+  eq(go([0, 0, 0, 1, 4, 8, 8, 14, 20, 20, 28, 36, 44, 44, 50]), [[1, 0], [2, 0], [6, 5], [9, 8], [13, 12]], 'the second of two that are the same is known, and which one it’s the same as');
+  eq(go([0, 4, 8, 12, 16, 20, 24, 28]), [], 'none, when they all move on'); eq(go(Array(12).fill(5)), [], 'nor when nothing does');
+}
+
 // ----- What real swings taught it, one rule at a time -----
 // (filmed at the range: a club that went out of the picture, a white glove, hands that never came back to where they began)
 function rules(sw, U, head, line) {
@@ -175,7 +202,14 @@ async function made() {
   eq([S.moved(shook, 0), S.moved(shook, 1.5), S.moved(shook, 9), S.moved(c(), 1.5)], [[0, 0], [5, -2], [10, -4], [0, 0]], 'how far the phone had moved');
   ok(Math.abs(S.drawn(shook, sw, 1.5).line[1][0] - S.drawn(c(), sw, 1.5).line[1][0] + 5) < 1e-9, 'and everything’s drawn that much back');
 
+  // in a picture it was looked for in and not seen, there's no club; one that's there twice has the first one's
+  const last = c((t) => t > 2.03), at = (t, o) => { const n = S.drawn(Object.assign({}, last, o), sw, t).now; return n && +n.head[0].toFixed(3); };
+  eq([at(2.0187) != null, at(2.0187, { none: [2.0187] }), at(2.03)], [true, null, null], 'past the last place it was seen, it isn’t held there: it’s going too fast');
+  eq([at(1.202) != null, at(1.202, { none: [1.202] }) != null], [true, true], 'between two it was seen in, it is');
+  eq([at(1.7, { twins: [[1.7, 1.65]] }), at(1.7, { twins: [[1.72, 1.65]] })], [at(1.65), at(1.7)], 'and one that’s the same picture as another has the same club');
+
   rules(sw, U, head, line);
+  videos(sw);
 
   // the swing plane against where the phone stands: the drawn golfer's real club, from a phone 9 feet back
   const stand = (over, out, high, left) => {

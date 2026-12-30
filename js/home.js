@@ -84,7 +84,7 @@
     { id: 'wind', icon: 'wind', title: 'See what the wind does', text: 'How far each of your clubs goes into a wind, or with one behind you.' },
     { id: 'game', icon: 'flag', title: 'Play a real course', text: 'Harding Park, Sharp Park or four more, with your own shots from the range.', fresh: 'Harding Park, Sharp Park or four more, with clubs that go as far as yours.' },
     { id: 'clubs', icon: 'club', title: 'Fill in your clubs', text: 'What’s in your bag, and its lofts: they set the launch to aim for.' },
-    { id: 'video', icon: 'play', title: 'Step through a swing video', text: 'Frame by frame, with your tempo and lines you can draw on it.' },
+    { id: 'video', icon: 'play', title: 'Step through a swing video', text: 'Frame by frame, with your tempo, and the way your club went.' },
     { id: 'combine', icon: 'target', title: 'Score a range trip', text: 'The combine: 3 balls at each of your targets, scored out of 100.' },
     { id: 'courses', icon: 'flag', title: 'Pick the courses you play', text: 'They come first in Rounds and the Game, with the rest a tap away.' },
     { id: 'chip', icon: 'target', title: 'Take the chipping test', text: '20 chips from 5 to 20 yds: how many stop within 5 ft?' },

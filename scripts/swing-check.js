@@ -1,19 +1,21 @@
 #!/usr/bin/env node
-// Checks swing videos (Practice → Swing) end to end in a browser, with the made-up video in
-// tests/fixtures (two swings drawn by a program): stepping, holding, dragging and playing it, marking
+// Checks swing videos (Practice → Swing) end to end in a browser, with the made-up videos in
+// tests/fixtures (swings drawn by a program): stepping, holding, dragging and playing it, marking
 // the moments and the tempo they give, drawing and zooming, keeping it on this phone and finding it
 // again, two side by side, the shot it was, and what happens with no sound, slow motion, a video that
-// won't open, a private window, a full phone, Back with a swing not kept, and another player. In every
-// one: nothing is ever sent anywhere. Needs Playwright (preinstalled in Claude's cloud sessions).
+// won't open, a private window, a full phone, Back with a swing not kept, and another player. Then Club:
+// the swing and the club found in one, with the real body tracker, and drawn where the club was; kept,
+// compared, stopped, two swings, moments of his own, no signal and an old phone. In every one: nothing
+// is ever sent anywhere. Needs Playwright (preinstalled in Claude's cloud sessions).
 // Usage: node scripts/swing-check.js [dir for screenshots]   (PORT=8815 to choose the port, ONLY=back
-// for the checks with that in their name)
+// for the checks with that in their name; ONLY=Club for those)
 'use strict';
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
-const S = require('../js/swing.js'), { ours, asking } = require('./hub.js');
+const S = require('../js/swing.js'), G = require('../tests/golfer.js'), { ours, asking } = require('./hub.js');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`;
 const OUT = process.argv[2] || '';
@@ -23,6 +25,14 @@ const TRUE = [{ start: 33, top: 57, hit: 64.5 }, { start: 162, top: 190.5, hit: 
 // The frames marked on each, and the tempo they come to.
 const MARKS = [{ start: 33, top: 57, hit: 65, says: '3 to 1', times: '0.80 s back, 0.27 s down' }, { start: 162, top: 190, hit: 200, says: '2.8 to 1', times: '0.93 s back, 0.33 s down' }];
 const DAY = '2026-12-20', SESSION = `${DAY}-toptracer`;
+// The golfer of tests/golfer.js, painted from down the line: so where his club really is in each picture is known. One's in
+// slow motion the way an iPhone saves it (240 a second played at 30, 4 times slower, with some of its pictures there twice);
+// the other's two swings at an ordinary speed, with nobody there for 0.7 s between. men: who swings in it; real: the
+// moment that's in each picture; and the frames each of his moments is in.
+const CLUB = { w: 324, h: 576 }, CAM = G.downLine({ away: 3.3, long: 66, w: CLUB.w, h: CLUB.h });
+const SLOW = { film: path.join(ROOT, 'tests', 'fixtures', 'swing-slow.mp4'), men: [{ h: 1.8, wait: 1, back: 0.88, down: 0.29, thru: 0.6, hold: 0.5, over: 9, out: -2, thrustHit: 1 }], real: (i) => (2 * i - (i & 1 ? [2, 1, 0, 1][Math.floor(i / 12) % 4] : 0)) / 240, at: [{ start: 120, top: 226, hit: 261, end: 333 }], from: [0] };
+const TWO = { film: path.join(ROOT, 'tests', 'fixtures', 'swing-two.mp4'), men: [{ h: 1.8, wait: 1.1, back: 0.86, down: 0.28, thru: 0.6, hold: 0.7 }, { h: 1.8, wait: 1.4, back: 0.95, down: 0.31, thru: 0.6, hold: 0.8, rise: 17, thrustHit: 5 }], real: (i) => i / 30, at: [{ start: 33, top: 59, hit: 68, end: 86 }, { start: 170, top: 199, hit: 208, end: 226 }], from: [0, 128] };
+const headAt = (f, i, k = 0) => { const g = f.golfers || (f.golfers = f.men.map((m) => G.make(m))), e = g[k].pose(f.real(i - f.from[k])).clubEnd; return G.see(CAM, G.mid(e, [e[0], e[1], e[2] + 0.03 * f.men[k].h])).slice(0, 2); };
 const KEYS = ['time', 'club', 'carry_yds', 'total_yds', 'ball_speed_mph', 'launch_deg', 'apex_ft', 'landing_deg', 'curve_ft', 'offline_ft'];
 const SHOTS = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'range-screen.json'), 'utf8')).shots.map((line, i) => {
   const x = { id: `${SESSION}-${String(i + 1).padStart(3, '0')}` };
@@ -104,6 +114,29 @@ const store = (p) => p.evaluate(() => new Promise((yes) => {
   };
 }));
 const snap = async (p, name) => { if (OUT) await p.screenshot({ path: path.join(OUT, name + '.png') }); };
+// Club, tapped, and what's said once it's done looking.
+async function club(p) {
+  await act(p, 'fv-mode', 'club');
+  return found(p);
+}
+async function found(p) { await until(async () => !(await p.locator('.fv-look').count()), 150000); await p.waitForTimeout(150); return text(p, '#fvSay'); }
+// The frames its moments are on, from the buttons on Tempo.
+async function moments(p) {
+  const out = {};
+  await act(p, 'fv-mode', 'time');
+  for (const k of ['start', 'top', 'hit', 'end']) if (await p.locator(`.fv-mom.set[data-v="${k}"]`).count()) { await act(p, 'fv-mom', k); out[k] = await at(p); }
+  return out;
+}
+// Whether one of its lines goes by a spot of the picture: how many dots of that colour there are within `by` of it (all of
+// the picture's, with no spot), on the first video or the second.
+const INK = { line: [255, 255, 255], back: [95, 180, 255], down: [255, 210, 63] };
+const inked = (p, k, spot, by = 24, n = 0) => p.evaluate(([ink, spot, by, n, W, H]) => {
+  const c = document.querySelectorAll('#fv .fv-over')[n], w = c.width, h = c.height; if (!w) return 0;
+  const k = Math.min(w / W, h / H), d = c.getContext('2d').getImageData(0, 0, w, h).data, x = spot && (w - W * k) / 2 + spot[0] * k, y = spot && (h - H * k) / 2 + spot[1] * k; let got = 0;
+  for (let i = 0, j = 0; j < d.length; i++, j += 4) if (d[j + 3] > 250 && Math.abs(d[j] - ink[0]) + Math.abs(d[j + 1] - ink[1]) + Math.abs(d[j + 2] - ink[2]) < 40 && (!spot || Math.hypot(i % w - x, Math.floor(i / w) - y) < by * k)) got++;
+  return got;
+}, [INK[k], spot, by, n, CLUB.w, CLUB.h]);
+const drawing = async (p) => { await p.evaluate(() => new Promise((y) => requestAnimationFrame(() => requestAnimationFrame(y)))); };
 const near = (a, b, by) => Math.abs(a - b) <= by;
 
 const CHECKS = {
@@ -454,6 +487,134 @@ const CHECKS = {
     const s = await store(q);
     ok(s.swings.length === 0 && s.videos.length === 0, 'and nothing’s left half kept', s);
     await q.done();
+  },
+
+  async 'Club: a swing in slow motion, kept, and opened again'(b) {
+    const p = await phone(b), t = SLOW.at[0];
+    await open(p, SLOW.film);
+    await act(p, 'fv-mode', 'club');
+    ok(/Getting the body tracker|Finding your/.test(await text(p, '.fv-look')) && (await p.locator('#fv .fv-look ~ [data-action="fv-mode"], #fvSay [data-action="fv-mode"]').textContent()) === 'Stop', 'Club: it goes looking, and can be stopped', await text(p, '#fvSay'));
+    ok(await p.evaluate(() => ['.fv-barrow', '.fv-ctl', '.fv-row'].every((q) => document.querySelector('#fv ' + q).inert)), 'with nothing else to tap by mistake meanwhile');
+    await snap(p, 'club-looking');
+    const said = await found(p);
+    ok(/^Came over the top/.test(said) && /Swing plane: over the top/.test(said), 'it finds the swing, and says what it saw: he was drawn coming 9 inches over the top', said);
+    ok(await until(async () => near(await p.evaluate(() => document.querySelector('#fvView video').currentTime) * 30, 228, 110)) && await p.locator('#fvPlay[aria-label="Pause"]').count() === 1, 'and plays it');
+    await p.click('#fvPlay');
+    const m = await moments(p);
+    ok(near(m.start, t.start, 10) && near(m.top, t.top, 5) && near(m.hit, t.hit, 1) && near(m.end, t.end, 24), 'its moments are marked for him, impact on the very frame or the one by it', m);
+    await p.click('.fv-tempo');
+    ok(await p.locator('[data-action="fv-slow"][data-v="4"][aria-pressed="true"]').count() === 1 && /0\.2[789] s down|0\.3[01] s down/.test(await text(p, '.fv-sheet')), 'and that it’s 4 times slower than he swung', await text(p, '.fv-sheet .note'));
+    await p.click('.fv-sheet .fv-x');
+    await act(p, 'fv-mode', 'club');
+    // where his club is, going back and coming down
+    for (const f of [170, 190, 236, 243, 250, 256]) {
+      const k = f < t.top ? 'back' : 'down';
+      await to(p, f); await drawing(p);
+      const [here, next] = [await inked(p, k, headAt(SLOW, f)), f < t.top ? 0 : await inked(p, k, headAt(SLOW, f + 4), 12)];
+      ok(here > 12 && next === 0, `${k === 'back' ? 'going back' : 'coming down'}, frame ${f}: the line’s got as far as his club, and no farther`, [here, next]);
+    }
+    await snap(p, 'club-down');
+    const ball = headAt(SLOW, 100), grip = G.see(CAM, G.make(SLOW.men[0]).pose(0.4).grip);
+    ok(await inked(p, 'line', ball, 14) > 3 && await inked(p, 'line', grip, 10) > 3, 'the white one goes up his shaft at address: by his hands and the club head');
+    for (const [k, name] of [['line', 'Shaft'], ['back', 'Back'], ['down', 'Down']]) { await act(p, 'fv-show', k); await drawing(p); if (k !== 'line') ok(await inked(p, k) === 0, `${name} can be taken off`); }
+    ok(await p.locator('.fv-show[aria-pressed="true"]').count() === 0 && await inked(p, 'line') === 0, 'and with all of them off there’s nothing over it');
+    for (const k of ['line', 'back', 'down', 'body']) await act(p, 'fv-show', k);
+    await drawing(p);
+    ok(await inked(p, 'down') > 100 && await p.locator('.fv-show[aria-pressed="true"]').count() === 4, 'then put back, with his body’s too');
+    await act(p, 'fv-show', 'body');
+    // its sheet, and the picture
+    await p.click('#fvSay [data-action="fv-sheet"]');
+    const sheet = await text(p, '.fv-sheet');
+    ok(/came down about \d+ inches over the way it went back/.test(sheet) && /move it on Tempo/.test(sheet), 'the sheet says it in full', sheet);
+    await p.waitForTimeout(OUT ? 300 : 0); await snap(p, 'club-sheet');
+    await act(p, 'fv-pic'); await p.waitForSelector('.fv-made', { timeout: 20000 });
+    const [dl] = await Promise.all([p.waitForEvent('download'), act(p, 'fv-savepic')]);
+    ok(/^swing-dad-\d{4}-\d\d-\d\d\.jpg$/.test(dl.suggestedFilename()) && /the way the club went/.test(await p.getAttribute('.fv-made', 'alt')), 'and a picture of its four moments has the lines on it', await p.getAttribute('.fv-made', 'alt'));
+    if (OUT) await dl.saveAs(path.join(OUT, 'club-picture.jpg'));
+    await p.click('.fv-sheet .fv-x');
+    // one he moves himself: it goes by his
+    await act(p, 'fv-mode', 'time'); await act(p, 'fv-mom', 'top'); await to(p, t.top - 6); await p.click('#fvMove');
+    await act(p, 'fv-mode', 'club');
+    ok(/Swing plane/.test(await text(p, '#fvSay')) && !(await p.locator('.fv-look').count()), 'a moment moved on Tempo: it goes by that, and doesn’t look again', await text(p, '#fvSay'));
+    ok(await keep(p, { club: '7i' }), 'kept');
+    await shut(p);
+    await p.done(true);
+    // the page opened again, with no signal: its lines were kept with it
+    const q = await phone(b, { ctx: p.phone }); let asked = 0;
+    await q.route(/vendor\/mediapipe/, (r) => { asked++; r.abort(); });
+    await until(async () => await q.locator('.fv-item').count() === 1);
+    await q.click('.fv-item'); await q.waitForSelector('#fv.ready');
+    ok(await q.locator('[data-action="fv-mode"][data-v="club"][aria-pressed="true"]').count() === 1 && /Swing plane/.test(await text(q, '#fvSay')), 'opened again another day, it’s on Club, with what it said', await text(q, '#fvSay'));
+    await to(q, 243); await drawing(q);
+    ok(await inked(q, 'down', headAt(SLOW, 243)) > 12 && !asked, 'and its lines are there, without looking again', asked);
+    ok(near((await moments(q)).top, t.top - 6, 0), 'by the moment he moved');
+    const s = await store(q);
+    ok(s.swings.length === 1 && s.swings[0].saw && JSON.stringify(s.swings[0].saw, (k, v) => (ArrayBuffer.isView(v) ? v.byteLength : v)).length < 20000 && !/data:|blob:/.test(JSON.stringify(s.swings[0].saw, (k, v) => (ArrayBuffer.isView(v) ? 0 : v))), 'only numbers are kept of what it saw');
+    await q.done();
+  },
+
+  async 'Club: two swings in one, stopped, and compared'(b) {
+    const p = await phone(b);
+    await p.route(/vendor\/mediapipe/, (r) => r.abort());
+    await open(p, TWO.film);
+    ok(/didn’t come in/.test(await club(p)) && await p.locator('#fvSay [data-action="fv-look"]').count() === 1, 'no signal: it says the tracker didn’t come in', await text(p, '#fvSay'));
+    await p.unroute(/vendor\/mediapipe/);
+    await act(p, 'fv-look');
+    ok(await until(async () => /Finding your swing/.test(await text(p, '.fv-look')), 60000), 'Try again: and now it’s looking');
+    await p.waitForTimeout(700);
+    await p.click('#fvSay [data-action="fv-mode"]'); await p.waitForTimeout(500);
+    ok(await p.locator('[data-action="fv-mode"][data-v="time"][aria-pressed="true"]').count() === 1 && !(await p.locator('.fv-look').count()) && !(await p.locator('.fv-tempo').count()), 'Stop: back on Tempo, with nothing marked', await text(p, '#fvSay'));
+    const last = await club(p);
+    ok(/^Swing 2 of 2/.test(await text(p, '#fvNext')) && /Stood up/.test(last), 'then on with it: the last of the two, and there were two', [await text(p, '#fvNext'), last]);
+    let m = await moments(p), t = TWO.at[1];
+    ok(near(m.start, t.start, 6) && near(m.top, t.top, 2) && near(m.hit, t.hit, 1), 'at its own moments', m);
+    ok(await keep(p, { club: 'PW' }), 'kept');
+    await act(p, 'fv-mode', 'club'); await p.click('#fvNext');
+    await found(p); t = TWO.at[0];
+    ok(/^Swing 1 of 2/.test(await text(p, '#fvNext')) && (await text(p, '#fvKeepBtn')) === 'Keep', 'the button finds the other', await text(p, '#fvNext'));
+    m = await moments(p);
+    ok(near(m.start, t.start, 6) && near(m.top, t.top, 2) && near(m.hit, t.hit, 1), 'at its', m);
+    await act(p, 'fv-mode', 'club'); await to(p, 65); await drawing(p);
+    ok(await inked(p, 'down', headAt(TWO, 65)) > 12, 'with his club where it was in it');
+    ok(await keep(p, { club: '7i' }), 'and it’s kept too');
+    await shut(p);
+    // side by side
+    await p.click('[data-action="duo-open"]');
+    await p.waitForFunction(() => [...document.querySelectorAll('#fv .fv-wait')].every((x) => x.hidden));
+    await act(p, 'duo-how', 'moments'); await p.waitForTimeout(400);
+    const bar = await p.locator('#duoBar').boundingBox(); await p.mouse.click(bar.x + 14 + (bar.width - 28) * 0.72, bar.y + bar.height / 2); await p.waitForTimeout(500); await drawing(p);
+    const both = async () => [await inked(p, 'back', null, 0, 0), await inked(p, 'back', null, 0, 1)], on = await both();
+    ok(on.every((n) => n > 60) && await p.locator('#duoClub[aria-pressed="true"]').count() === 1, 'side by side, each has its lines', on);
+    await snap(p, 'club-compare');
+    await p.click('#duoClub'); await drawing(p);
+    ok((await both()).every((n) => n === 0), 'and Club takes them off', await both());
+    await p.click('#duoClub');
+    await act(p, 'duo-pic'); await p.waitForSelector('.fv-made', { timeout: 20000 });
+    const [dl] = await Promise.all([p.waitForEvent('download'), act(p, 'fv-savepic')]);
+    if (OUT) await dl.saveAs(path.join(OUT, 'club-two.jpg'));
+    ok(dl.suggestedFilename() === 'swings-dad.jpg', 'a picture of the two');
+    await p.done();
+  },
+
+  async 'Club: moments of his own, and an old phone'(b) {
+    const p = await phone(b), his = { hit: 69, top: 58, start: 35 };
+    await open(p, TWO.film);
+    await markAll(p, his);
+    const said = await club(p), m = await moments(p);
+    ok(['start', 'top', 'hit'].every((k) => m[k] === his[k]) && near(m.end, TWO.at[0].end, 6), 'the swing he’s marked is the one it looks at, and his marks stay where he put them', [m, said]);
+    await act(p, 'fv-mode', 'club'); await to(p, 65); await drawing(p);
+    ok(await inked(p, 'down', headAt(TWO, 65)) > 12, 'with his club found in it');
+    // the whole of it can still be drawn on
+    await act(p, 'fv-mode', 'lines'); await act(p, 'fv-tool', 'line'); await drawing(p);
+    ok(await inked(p, 'back') === 0 && !(await p.locator('.fv-show').count()), 'on Draw, his own lines have it to themselves');
+    await p.done();
+    const q = await phone(b, { init: () => { delete window.DecompressionStream; } });
+    await open(q, TWO.film);
+    await act(q, 'fv-mode', 'club');
+    ok(await until(async () => /needs a newer phone or browser/.test(await text(q, '#fvSay'))) && !(await q.locator('#fvSay button').count()), 'a phone that can’t run the tracker: it says so', await text(q, '#fvSay'));
+    await act(q, 'fv-mode', 'time'); await markAll(q, { hit: 68, top: 59, start: 33 });
+    ok(/s back, 0\.30 s down/.test(await text(q, '.fv-tempo')), 'and the rest works as it did', await text(q, '.fv-tempo'));
+    await q.done();
   }
 };
 
@@ -462,9 +623,10 @@ const CHECKS = {
   process.on('exit', () => srv.kill());
   await until(() => new Promise((res) => http.get(BASE, (r) => { r.resume(); res(true); }).on('error', () => res(false))), 8000);
   if (OUT) fs.mkdirSync(OUT, { recursive: true });
-  const b = await require('playwright').chromium.launch(), only = process.env.ONLY, names = Object.keys(CHECKS).filter((n) => !only || n.includes(only)), queue = names.slice();
-  // three phones at a time: enough to finish quickly without slowing each other's video
-  await Promise.all([1, 2, 3].map(async () => { for (let n; (n = queue.shift());) { const t0 = Date.now(), was = bad; try { await CHECKS[n](b); } catch (e) { ok(false, `${n}: ${e.message.split('\n').slice(0, 3).join(' ')} ${(/swing-check\.js:\d+/.exec(e.stack.split('\n').filter((l) => /CHECKS|Object\./.test(l)).join()) || [''])[0]}`); } console.log(`${bad > was ? '✗' : '✓'} ${n} (${((Date.now() - t0) / 1000).toFixed(1)} s)`); } }));
+  const b = await require('playwright').chromium.launch(), only = process.env.ONLY, names = Object.keys(CHECKS).filter((n) => !only || n.includes(only));
+  // three phones at a time: enough to finish quickly without slowing each other's video (and Club's last, by themselves: the
+  // body tracker keeps a processor busy)
+  for (const queue of [names.filter((n) => !/^Club/.test(n)), names.filter((n) => /^Club/.test(n))]) await Promise.all([1, 2, 3].map(async () => { for (let n; (n = queue.shift());) { const t0 = Date.now(), was = bad; try { await CHECKS[n](b); } catch (e) { ok(false, `${n}: ${e.message.split('\n').slice(0, 3).join(' ')} ${(/swing-check\.js:\d+/.exec(e.stack.split('\n').filter((l) => /CHECKS|Object\./.test(l)).join()) || [''])[0]}`); } console.log(`${bad > was ? '✗' : '✓'} ${n} (${((Date.now() - t0) / 1000).toFixed(1)} s)`); } }));
   await b.close();
   console.log(`\n${good} passed, ${bad} failed`);
   process.exit(bad ? 1 : 0);

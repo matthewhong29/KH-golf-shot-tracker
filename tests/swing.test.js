@@ -176,6 +176,8 @@ eq([S.outOfOrder({ hit: 2 }, 'top', 2.5), S.outOfOrder({ top: 2 }, 'hit', 1.5), 
 eq([S.outOfOrder({ hit: 2 }, 'top', 1.5), S.outOfOrder(M, 'top', 1.8), S.outOfOrder({}, 'hit', 0)], ['', '', ''], 'in order: nothing to say');
 eq([S.slowOf(M, 30), S.slowOf({ start: 1, hit: 5.4 }, 30), S.slowOf({ start: 1, hit: 9.8 }, 30), S.slowOf({ top: 2, hit: 2.3 }, 30), S.slowOf({ top: 2, hit: 4.2 }, 30), S.slowOf({ hit: 2 }, 30)], [1, 4, 8, 1, 8, 1], 'how slowed down it is, from how long the swing takes');
 eq([S.slowOf({ start: 1, hit: 9.8 }, 240), S.slowOf({ start: 1, hit: 2.6 }, 30), S.slowOf({ start: 1, hit: 1.9 }, 30)], [1, 1, 1], 'a file with 240 frames a second plays at real speed; a slow swing or a quick one isn’t slow motion');
+// with all three, the way down says most: somebody who takes a long time going back isn't twice as slowed down
+eq([S.slowOf({ start: 3.5, top: 8.8, hit: 10.13 }, 30), S.slowOf({ start: 2, top: 9.1, hit: 10.3 }, 30), S.slowOf({ start: 1, top: 2.7, hit: 3 }, 30), S.slowOf({ start: 1, top: 8.2, hit: 10.6 }, 30)], [4, 4, 1, 8], 'and a long way back doesn’t make it slower motion, when the top’s marked too');
 {
   const t = S.tempo(M, 1, 30), slow = S.tempo({ start: 8, top: 15.2, hit: 17.6 }, 8, 30);
   eq([S.tempoTitle(t), S.tempoTimes(t)], ['3 to 1', '0.90 s back, 0.30 s down'], 'the tempo');

@@ -746,11 +746,13 @@
 
   // ----- All of it -----
   // Which of a swing's pictures to look at (their places in ts): every one on the way down, half of them going back,
-  // a few from while he's still. (Taken at 60 a second, that's about 70 of them.)
+  // a few from while he's still. (Taken at 60 a second, that's about 70 of them.) A slow-motion video has more, and to a
+  // 120th of a second it's still every one of them on the way down: they come unevenly (twins()), so where the club is in one
+  // can't be worked out from the ones either side.
   function wanted(ts, sw) {
-    var slow = slowOf(sw), out = [], last = -Infinity;
+    var slow = slowOf(sw), out = [], last = -Infinity, fast = ts.filter(function (t) { return t > sw.top - 0.1 * slow && t < sw.hit + 0.1 * slow; }), fine = med(fast.slice(1).map(function (t, i) { return t - fast[i]; })) < 0.0125;
     ts.forEach(function (t, i) {
-      var gap = t < sw.start - 0.02 ? 0.05 : t < sw.top - 0.1 * slow ? 0.028 : t < sw.hit + 0.1 * slow ? 0.0145 * slow : t < sw.hit + 0.3 * slow ? 0.028 * slow : Infinity;
+      var gap = t < sw.start - 0.02 ? 0.05 : t < sw.top - 0.1 * slow ? 0.028 : t < sw.hit + 0.1 * slow ? fine ? 0.0105 : 0.0145 * slow : t < sw.hit + 0.3 * slow ? 0.028 * slow : Infinity;
       if (t < sw.start - 0.51 || t - last < gap - 0.004) return;
       last = t; out.push(i);
     });
@@ -758,20 +760,52 @@
   }
   // The pictures to make the still one of: spread over the whole swing, so that he and his club are nowhere for long.
   function spread(n, most) { var out = [], k = Math.min(n, most), i; for (i = 0; i < k; i++) out.push(Math.round((n - 1) * i / Math.max(1, k - 1))); return out; }
+  // In a video he's opened there can be more of them than that. Of the ones wanted() leaves out, the ones close to impact say
+  // which has the ball in it last (ball()), and a few of the others go in the still picture. → { close, more }: their places
+  var NEAR = 0.09, MORE = 8;
+  function besides(ts, sw, want) {
+    var rest = ts.map(function (t, i) { return i; }).filter(function (i) { return want.indexOf(i) < 0; }), close = function (i) { return Math.abs(ts[i] - sw.hit) < NEAR * slowOf(sw); }, far = rest.filter(function (i) { return !close(i); });
+    return { close: rest.filter(close), more: spread(far.length, MORE).map(function (i) { return far[i]; }) };
+  }
+  // An iPhone's slow motion comes out as an ordinary video with some of its pictures there twice and others left out. The
+  // club hasn't moved in the second of two that are the same, and everything here goes by how far it moves, so the second is
+  // left out, and gets the first one's club when it's drawn. → [[when it was, when the first was], …], on the way down
+  function twins(pics, sw, w, h) {
+    var slow = slowOf(sw), on = pics.filter(function (q) { return q.t > sw.top - 0.1 * slow && q.t < sw.hit + 0.3 * slow; }), first, out = [];
+    // (how many of every fourth of its dots aren't what they are in another)
+    function off(a, b) {
+      var k = 0, x, y, j; a = a.f; b = b.f;
+      for (y = 0; y < h; y += 2) for (x = 0, j = y * w * 3; x < w; x += 2, j += 6) if (Math.abs(a[j] - b[j]) + Math.abs(a[j + 1] - b[j + 1]) + Math.abs(a[j + 2] - b[j + 2]) > 36) k++;
+      return k;
+    }
+    var n = on.map(function (q, i) { return i ? off(on[i - 1], q) : Infinity; }), usual = n.slice(1).sort(function (a, b) { return a - b; })[Math.floor(0.85 * (n.length - 1))], few = 0.03 * usual;
+    // (at the top his club can creep along for a few of them, so it's the first that they all have to be like)
+    if (usual > 60) on.forEach(function (q, i) { if (n[i] > few || first !== on[i - 1] && off(first, q) > few) first = q; else out.push([q.t, first.t]); });
+    return out;
+  }
+  // All of those, for a page that has to go and get each one. ts: when each of the video's pictures was, in real seconds.
+  function film(ts, sw) {
+    var on = [], l; ts.forEach(function (t, i) { if (t >= sw.start - 0.6 && t <= sw.end + 0.15) on.push(i); });
+    l = on.map(function (i) { return ts[i]; }); var want = wanted(l, sw), b = besides(l, sw, want);
+    return want.concat(b.close, b.more).sort(function (a, b) { return a - b; }).map(function (i) { return on[i]; });
+  }
 
   // The club all through a swing. pics: [{ t, f: RGB, p: his points }] in time order, the ones wanted() asked for; more:
-  // others for the still picture ([{ t, f, p }]); sw: { start, top, hit, end, still, ppi }.
+  // others for the still picture ([{ t, f, p }]); sw: { start, top, hit, end, still, ppi }; close: more of them from round
+  // impact, to see the ball go in.
   // → { line (rest(), or null), left (when its head left the ball) and hit (when it was back, and the ball went), null
   // where it couldn't tell, heads: [{ t, x, y }, null where it wasn't seen], out: 'side' or 'top' when a few of the
   // pictures lost its head over that edge, or '', shake: [{ t, s }] when the phone moved }
-  function read(pics, more, w, h, sw) {
-    var U = sw.ppi / IN, all = pics.concat(more || []).sort(function (a, b) { return a.t - b.t; });
+  function read(pics, more, w, h, sw, close) {
+    var twice = twins(pics, sw, w, h);
+    if (twice.length) pics = pics.filter(function (q) { return !twice.some(function (x) { return x[0] === q.t; }); });
+    var U = sw.ppi / IN, by = function (a, b) { return a.t - b.t; }, some = pics.concat(more || []).sort(by), all = some.concat(close || []).sort(by);
     var sh = shakes(all.map(function (q) { return q.f; }), all.map(function (q) {
       var x = q.p.map(function (k) { return k[0]; }), y = q.p.map(function (k) { return k[1]; }), m = 0.18 * U;
       return [Math.min.apply(null, x) - m, Math.min.apply(null, y) - m, Math.max.apply(null, x) + m, Math.max.apply(null, y) + m];
     }), w, h);
     all.forEach(function (q, i) { q.s = sh[i]; });
-    var use = spread(all.length, 21).map(function (i) { return all[i]; }), bg = still(use.map(function (q) { return q.f; }), use.map(function (q) { return q.s; }), w, h);
+    var use = spread(some.length, 21).map(function (i) { return some[i]; }), bg = still(use.map(function (q) { return q.f; }), use.map(function (q) { return q.s; }), w, h);
     var find = finder(w, h, U), slow = slowOf(sw), list = pics.map(function (q) { return { t: q.t, f: q.f, s: q.s, p: q.p, O: hands(q.p), l: [] }; });
     // the pictures either side of one: far enough off in time that the club has gone
     function either(i) { var out = []; [-0.068, -0.034, 0.034, 0.068].forEach(function (d) { var best = -1, far = Infinity, j, e; for (j = 0; j < list.length; j++) { if (j === i || (list[j].t - list[i].t) * d < 0) continue; e = Math.abs(list[j].t - list[i].t - d * slow); if (e < far) { far = e; best = j; } } if (best >= 0 && out.indexOf(list[best]) < 0) out.push(list[best]); }); return out; }
@@ -796,7 +830,7 @@
       from = left(list, calm, line, bg, sw, U, w, h); hit = gone ? gone.t : passed(list, way, line, sw, U);
     } else path = way;
     var moved = sh.some(function (s) { return Math.hypot(s[0], s[1]) > 0.7; }), away = path.filter(function (l, i) { return l && l.cut && !way[i] && list[i].t < (hit || sw.hit); });
-    return { line: line, left: from, hit: hit, heads: way.map(function (v, i) { return v && { t: list[i].t, x: v[0], y: v[1] }; }), out: away.length < 3 ? '' : 2 * away.filter(function (l) { return l.side; }).length >= away.length ? 'side' : 'top', times: list.map(function (q) { return q.t; }), still: calm.map(function (i) { return list[i].t; }), shake: moved ? all.map(function (q) { return { t: q.t, s: q.s }; }) : null, path: path, list: list };
+    return { line: line, left: from, hit: hit, heads: way.map(function (v, i) { return v && { t: list[i].t, x: v[0], y: v[1] }; }), out: away.length < 3 ? '' : 2 * away.filter(function (l) { return l.side; }).length >= away.length ? 'side' : 'top', times: list.map(function (q) { return q.t; }), still: calm.map(function (i) { return list[i].t; }), shake: moved ? all.map(function (q) { return { t: q.t, s: q.s }; }) : null, path: path, list: list, twins: twice };
   }
 
   // The swing's own times put right by the club's: when its head left the ball, and when it was back, where it could tell.
@@ -831,11 +865,11 @@
 
   // ----- For the page: what it draws -----
   // What read() found, small enough to post: { line (at address, or null), left, hit, out, heads: [{ t, x, y (the club
-  // head), a, b (the top of the shaft, by his hands) }, null where it wasn't seen], shake, plane }. All in the first
+  // head), a, b (the top of the shaft, by his hands) }, null where it wasn't seen], none (when that was), shake, twins, plane }. All in the first
   // picture's dots: in a picture that the phone had moved by then, it's shake's that much less (moved()).
   function told(r, sw, to) {
-    return { line: r.line && { x: r.line.x, y: r.line.y, c: r.line.c, z: r.line.z, len: r.line.len }, left: r.left, hit: r.hit, out: r.out, shake: r.shake, plane: to ? plane(r, timed(r, sw), to) : null,
-      heads: r.heads.map(function (v, i) { var q = r.list[i], l = r.path[i], g = l ? [l.ox, l.oy] : q.O; return v && { t: v.t, x: v.x, y: v.y, a: g[0] + q.s[0], b: g[1] + q.s[1] }; }) };
+    return { line: r.line && { x: r.line.x, y: r.line.y, c: r.line.c, z: r.line.z, len: r.line.len }, left: r.left, hit: r.hit, out: r.out, shake: r.shake, twins: r.twins, plane: to ? plane(r, timed(r, sw), to) : null,
+      heads: r.heads.map(function (v, i) { var q = r.list[i], l = r.path[i], g = l ? [l.ox, l.oy] : q.O; return v && { t: v.t, x: v.x, y: v.y, a: g[0] + q.s[0], b: g[1] + q.s[1] }; }), none: r.list.filter(function (q, i) { return !r.heads[i]; }).map(function (q) { return q.t; }) };
   }
   // How far the phone had moved at a moment of it.
   function moved(c, t) {
@@ -873,8 +907,9 @@
     return ['x', 'y'].map(function (k) { var v = m(k); return (2 * u3 - 3 * u2 + 1) * b[k] + (u3 - 2 * u2 + u) * v[0] + (3 * u2 - 2 * u3) * d[k] + (u3 - u2) * v[1]; });
   }
   // The club at one moment: { x, y, a, b } like a head's, or null when it wasn't seen then.
+  function runAt(c, sw, t) { return runs(c, sw).filter(function (l) { return l.length > 1 && t >= l[0].t - 0.03 && t <= l[l.length - 1].t + 0.03; })[0]; }
   function clubAt(c, sw, t) {
-    var l = runs(c, sw).filter(function (l) { return l.length > 1 && t >= l[0].t - 0.03 && t <= l[l.length - 1].t + 0.03; })[0], i = 0; if (!l) return null;
+    var l = runAt(c, sw, t), i = 0; if (!l) return null;
     while (i < l.length - 2 && l[i + 1].t <= t) i++;
     var p = l[i], q = l[i + 1], k = clamp((t - p.t) / (q.t - p.t), 0, 1), v = curve(l[i - 1] || p, p, q, l[i + 2] || q, clamp(t, p.t, q.t));
     return { x: v[0], y: v[1], a: lerp(p.a, q.a, k), b: lerp(p.b, q.b, k) };
@@ -897,16 +932,25 @@
   // along his shaft at address, carried on up past him and down to the ball; back and down: the club head's way so far,
   // as way() gives it; now: the club at that moment, if it was seen then }. (After impact his body's in the way, so its
   // way stops there.)
-  var PAST = 1.7, UNDER = 0.08;
+  var PAST = 1.7, UNDER = 0.08, STAYS = 0.05;
+  // Was it seen then? Near enough to a picture it was in, yes; but before the first of a run of them, or after the last,
+  // only in one that wasn't looked at, and only while it can't have gone far.
+  function there(c, sw, t) {
+    var l = runAt(c, sw, t); if (!l) return false;
+    var n = l.length, early = t < l[0].t, a = early ? l[0] : l[n - 1], b = early ? l[1] : l[n - 2], by = early ? a.t - t : t - a.t, near0 = t < sw.start + 0.02 ? 0.036 : 0.021 * slowOf(sw);
+    if (by > 0.002) return !(c.none || []).some(function (x) { return Math.abs(x - t) < 0.002; }) && by * Math.hypot(a.x - b.x, a.y - b.y) / Math.abs(a.t - b.t) < STAYS * sw.ppi / IN;
+    return l.some(function (p) { return Math.abs(p.t - t) < near0; });
+  }
   function drawn(c, sw, t) {
-    var U = sw.ppi / IN, off = moved(c, t), L = c.line, ends = near(c, sw), slow = slowOf(sw), near0 = t < sw.start + 0.02 ? 0.036 : 0.021 * slow, now = t <= sw.hit + AFTER * slow + 1e-6 && c.heads.some(function (p) { return p && Math.abs(p.t - t) < near0; }) ? clubAt(c, sw, t) : null;
+    (c.twins || []).some(function (x) { return Math.abs(x[0] - t) < 1e-3 && (t = x[1], true); });
+    var U = sw.ppi / IN, off = moved(c, t), L = c.line, ends = near(c, sw), now = t <= sw.hit + AFTER * slowOf(sw) + 1e-6 && there(c, sw, t) ? clubAt(c, sw, t) : null;
     function own(l) { return l.map(function (p) { return [p[0] - off[0], p[1] - off[1]]; }); }
     return { line: L && own([[L.x - L.c * PAST * U, L.y - L.z * PAST * U], [L.x + L.c * (L.len + UNDER * U), L.y + L.z * (L.len + UNDER * U)]]),
       back: way(c, sw, ends[0], Math.min(t, sw.top)).map(own), down: t > sw.top ? way(c, sw, sw.top, Math.min(t, ends[1])).map(own) : [],
       now: now && { head: [now.x - off[0], now.y - off[1]], grip: [now.a - off[0], now.b - off[1]] } };
   }
 
-  var api = { hands: hands, body: body, clear: clear, shakes: shakes, still: still, finder: finder, chain: chain, settle: settle, trail: trail, whole: whole, hand: hand, side: side, quiet: quiet, rest: rest, left: left, ball: ball, passed: passed, timed: timed, wanted: wanted, spread: spread, read: read, plane: plane, told: told, moved: moved, way: way, clubAt: clubAt, near: near, drawn: drawn, IN: IN };
+  var api = { hands: hands, body: body, clear: clear, shakes: shakes, still: still, finder: finder, chain: chain, settle: settle, trail: trail, whole: whole, hand: hand, side: side, quiet: quiet, rest: rest, left: left, ball: ball, passed: passed, timed: timed, wanted: wanted, spread: spread, besides: besides, twins: twins, film: film, read: read, plane: plane, told: told, moved: moved, way: way, clubAt: clubAt, near: near, drawn: drawn, IN: IN };
 
   // ----- As its own worker -----
   // In: { id, pics: [{ t, blob (a JPEG), p: his points }] in time order, sw, to }. Out: { id, out: told(), ms }, or
@@ -932,10 +976,10 @@
     }
     function all(l) { var out = []; return l.reduce(function (was, q) { return was.then(function () { return pixels(q); }).then(function (v) { out.push(v); }); }, Promise.resolve()).then(function () { return out; }); }
     g.onmessage = function (e) {
-      var d = e.data, l = d.pics, want = wanted(l.map(function (q) { return q.t; }), d.sw), rest = l.filter(function (q, i) { return want.indexOf(i) < 0; }), t0 = Date.now();
+      var d = e.data, l = d.pics, ts = l.map(function (q) { return q.t; }), want = wanted(ts, d.sw), b = besides(ts, d.sw, want), t0 = Date.now(), some = function (is) { return all(is.map(function (i) { return l[i]; })); };
       Promise.resolve().then(function () {
         if (want.length < 12) throw new Error('few');
-        return Promise.all([all(want.map(function (i) { return l[i]; })), all(spread(rest.length, MORE).map(function (i) { return rest[i]; }))]).then(function (v) { g.postMessage({ id: d.id, out: told(read(v[0], v[1], w, h, d.sw), d.sw, d.to), ms: Date.now() - t0 }); });
+        return Promise.all([some(want), some(b.more), some(b.close)]).then(function (v) { g.postMessage({ id: d.id, out: told(read(v[0], v[1], w, h, d.sw, v[2]), d.sw, d.to), ms: Date.now() - t0 }); });
       }).catch(function (err) { g.postMessage({ id: d.id, bad: String(err && err.message || err) }); });
     };
   }
@@ -944,7 +988,7 @@
   // promise of what told() says; of null when it looked and couldn't make his club out; or of undefined when it never
   // looked: its worker can't draw a picture, or took longer than LATE over one (then it's stopped for good), or he'd swung
   // again twice before it got to this one. It does one at a time, and only the newest waits.
-  var SRC = typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : '', LATE = 40000, MORE = 8;
+  var SRC = typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : '', LATE = 40000;
   api.start = function () {
     var w = null, on = null, next = null, timer = 0, n = 0;
     if (typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function' || typeof createImageBitmap !== 'function') return null;

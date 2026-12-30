@@ -356,8 +356,15 @@ if (require.main !== module) return;
               const ready = () => page.waitForFunction(() => { const s = document.querySelector('#fvSay'); return s && document.querySelector('.fv.ready') && !/Listening|Looking for/.test(s.textContent); }, null, { timeout: 15000 });
               const mark = async (k, frame) => { await ready(); await page.evaluate((n) => { const d = n - document.querySelector('#fvBar').getAttribute('aria-valuenow'); for (let i = 0; i < Math.abs(d); i++) document.querySelector(`#fv [data-action="fv-step"][data-v="${d < 0 ? -1 : 1}"]`).click(); }, frame); await act('fv-mom', k); };
               const keep = async (club) => { await click('#fvKeepBtn'); await page.selectOption('#fvClub', club); await act('fv-save'); await page.waitForFunction(() => /Kept/.test(document.querySelector('#fvKeepBtn').textContent), null, { timeout: 8000 }); };
-              // and on a phone turned on its side
-              const turned = async (what) => { if (w !== 390) return; await page.setViewportSize({ width: 844, height: 390 }); await page.waitForTimeout(300); await check(page, 844, `${where(what)}, turned on its side`); await page.setViewportSize({ width: w, height: 844 }); await page.waitForTimeout(150); };
+              // and on a phone turned on its side, a big one and a small one, and on two smaller ones
+              const turned = async (what) => {
+                if (w !== 390) return;
+                for (const [W, H, how] of [[844, 390, ', turned on its side'], [667, 375, ', on a small phone turned on its side'], [360, 740, ', on a phone 360 px wide'], [375, 667, ', on a phone 375 px wide']]) {
+                  await page.setViewportSize({ width: W, height: H }); await page.waitForTimeout(200); await check(page, W, where(what) + how);
+                  (await page.evaluate(() => [...document.querySelectorAll('.fv-top .btn')].filter((x) => x.offsetParent && x.scrollWidth > x.clientWidth + 1).map((x) => x.textContent.trim()))).forEach((t) => add('words past the edge of their button', t, where(what) + how));
+                }
+                await page.setViewportSize({ width: w, height: 844 }); await page.waitForTimeout(150);
+              };
               const shut = async () => { await act('fv-close'); await page.waitForSelector('#fv', { state: 'detached', timeout: 5000 }); };
               try {
                 await page.setInputFiles('#fvFile', film);
@@ -377,7 +384,7 @@ if (require.main !== module) return;
                 if (!(await page.$('.fv-deg'))) bad('an angle drawn doesn’t say its degrees');
                 await click('#fvKeepBtn'); await look('keeping it'); await click('.fv-sheet .fv-x');
                 await act('fv-mode', 'time');
-                await keep('PW');
+                await keep('PW'); await turned('one kept');
                 await act('fv-sheet', 'tempo'); await act('fv-another');
                 for (const [k, f] of [['hit', 200], ['top', 190], ['start', 162]]) await mark(k, f);
                 await act('fv-close'); await look('leaving without keeping it');

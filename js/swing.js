@@ -244,11 +244,16 @@
 
   // ----- The moments, and the tempo between them -----
   // How slowed down it is, from how long the swing takes on the film: a real downswing is a fifth to
-  // two fifths of a second and the whole swing down to impact about 1.1, so slow motion shows. A file
-  // that itself has over 100 frames a second plays at real speed.
+  // two fifths of a second and the whole swing down to impact about 1.1, so slow motion shows. With all
+  // three marked the way down tells most: people differ less in it than in how long they take going back.
+  // A file that itself has over 100 frames a second plays at real speed.
   function slowOf(marks, fps) {
     if (fps > 100) return 1;
-    var t = null, usual = 0;
+    var t = null, usual = 0, down = marks.hit - marks.top, back = marks.top - marks.start;
+    if (down > 0 && back > 0) {
+      var odd = function (s) { var a = Math.log(down / s / (DOWN + 0.04)) / 0.18, b = Math.log(back / s / BACK) / 0.3; return a * a + b * b; };
+      return SLOWS.reduce(function (best, s) { return odd(s) < odd(best) ? s : best; }, 1);
+    }
     if (has(marks, 'start') && has(marks, 'hit')) { t = marks.hit - marks.start; usual = BACK + DOWN; }
     else if (has(marks, 'top') && has(marks, 'hit')) { t = marks.hit - marks.top; usual = DOWN + 0.04; }
     if (!(t > 0)) return 1;

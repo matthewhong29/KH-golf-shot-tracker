@@ -1,6 +1,7 @@
 // Tests for the live swing tracker (js/track.js): finding a swing in what the phone's camera saw, its tempo,
-// how far his head and hips moved, his back angle, what's said about it, and what he's told before he
-// swings. The golfer is made by numbers (tests/golfer.js), so what really happened is known.
+// how far his head and hips moved, his back angle, what's said about it, what he's told before he
+// swings, and finding one in a video he's opened. The golfer is made by numbers (tests/golfer.js), so what
+// really happened is known.
 // Loaded by tests/core.test.js, which runs them all: node tests/core.test.js
 'use strict';
 const fs = require('fs');
@@ -9,6 +10,7 @@ const { eq, ok, section } = global.T;
 const K = require('../js/track.js');
 const G = require('./golfer.js');
 const TIPS = require('../js/tips.js');
+const SW = require('../js/swing.js');
 
 const near = (got, want, by, label) => ok(Math.abs(got - want) <= by, `${label}: ${got == null ? got : +got.toFixed(3)}, not within ${by} of ${want}`);
 let seed = 11;
@@ -242,3 +244,67 @@ section('live swing tracker: which side the phone’s on');
   eq([[-45, 'face'], [45, 'face'], [45, 'line']].map(([t, v]) => seenAt(v, t)), ['', '', ''], 'halfway round: neither, so his body isn’t measured');
   eq([seenAt('face', 0, { left: true }), seenAt('line', 0, { left: true })], ['face', 'line'], 'a left-hander the same');
 }
+
+// ----- One he's opened: not live, maybe minutes long, maybe slowed down, maybe with two swings in it -----
+// It, the way js/app.js hands it over. men: who swings in it one after another, with nobody there for 0.7 s after each; before
+// and after: with nobody there either (all in real seconds); slow: how many times slower than that it plays. see() reads the
+// pictures it's asked for, and gives back all that have been read so far. → { ts, see, real: the swings in the video's own
+// seconds, n(): how many it's read, o: what film() wants told }
+function video(men, view, o) {
+  o = Object.assign({ fps: 30, slow: 1, before: 0, after: 0 }, o);
+  const ts = [], who = [], had = new Map(), cam = (view === 'line' ? G.downLine : G.faceOn)({});
+  let end = o.before;
+  const real = men.map((m) => { const g = man(m), from = end; who.push([from, from + g.dur, g]); end += g.dur + 0.7; return Object.fromEntries(['start', 'top', 'hit', 'end'].map((k) => [k, (from + g[k]) * o.slow])); });
+  end += o.after - (men.length ? 0.7 : 0);
+  for (let i = 0; i / o.fps < end * o.slow; i++) ts.push(i / o.fps);
+  const see = async (l) => {
+    l.filter((i) => !had.has(i)).forEach((i) => { const t = ts[i] / o.slow, m = who.find((x) => t >= x[0] && t < x[1]), q = m && G.points(m[2].pose(t - m[0]), cam); had.set(i, q && { t: ts[i], p: q.marks.map((k) => [k.x * cam.w + bell() * 1.2, k.y * cam.h + bell() * 1.2, 0.95]), w: q.world.map((k) => [k.x, k.y, k.z]) }); });
+    return Array.from(had).filter((x) => x[1]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+  };
+  return { ts, see, real, n: () => had.size, o: { height: 1.8 / INCH, fps: o.fps, speed: (m) => SW.slowOf(m, o.fps) } };
+}
+const look = async (men, view, vo, fo) => { const v = video(men, view, vo); return { v, r: await K.film(v.ts, v.see, Object.assign({}, v.o, typeof fo === 'function' ? fo(v.real) : fo)) }; };
+global.T.wait.push(async () => {
+  section('swing videos: finding his swing in one');
+  for (const [view, fps, slow, m] of [['face', 30, 1], ['line', 30, 1], ['line', 60, 1], ['line', 240, 1], ['face', 30, 4], ['line', 30, 4], ['line', 30, 4, { back: 1.05, down: 0.33 }], ['face', 30, 4, { back: 0.7, down: 0.22 }], ['face', 30, 8], ['line', 30, 8]]) {
+    const { v, r } = await look([m || {}], view, { fps, slow }), w = v.real[0], l = `${view === 'face' ? 'face-on' : 'down the line'}, ${fps} pictures a second${slow > 1 ? `, ${slow} times slower than he swung` : ''}${m ? ` (${m.back} s back, ${m.down} s down)` : ''}`;
+    ok(r, l + ': found'); if (!r) continue;
+    eq([r.slow, r.hits.length], [slow, 1], l + ': one swing, and how slowed down it is');
+    near(r.swing.hit, w.hit / slow, 0.025, l + ': impact, in real seconds'); near(r.hits[0], w.hit, 0.025 * slow, l + ': and in the video’s own');
+    near(r.swing.top, w.top / slow, 0.05, l + ': the top');
+    near(r.swing.start, w.start / slow, view === 'face' ? 0.09 : 0.22, l + ': the start');
+    ok(v.n() < 230, `${l}: without reading all of it (${v.n()} of ${v.ts.length})`);
+  }
+  const two = [{}, { back: 0.95, down: 0.31 }], say = ({ v, r }) => r && [v.real.findIndex((x) => Math.abs(x.hit - r.swing.hit * r.slow) < 0.03 * r.slow), r.hits.length, r.hits.every((t, i) => Math.abs(t - v.real[i].hit) < 0.05 * r.slow)];
+  eq([say(await look(two, 'line')), say(await look(two, 'face', { slow: 4 }))], [[1, 2, true], [1, 2, true]], 'two swings: the last one, because a practice swing comes first, and when both were');
+  eq([say(await look(two, 'line', {}, (w) => ({ mark: w[0].hit }))), say(await look(two, 'line', {}, (w) => ({ heard: [w[0].hit] })))], [[0, 2, true], [0, 2, true]], 'the first, when that’s the one he’s marked, or the one the strike was heard in');
+  {
+    // two minutes of it, with one swing 70 s in
+    const long = { before: 30, after: 40 }, at = (o) => look([{ wait: 40 }], 'line', long, o), a = await at(), b = await at({ from: 60, to: 85 }), c = await at({ from: 5, to: 28 });
+    ok(say(a)[0] === 0 && a.v.n() < 260, `two minutes long: found, from ${a.v.n()} of its ${a.v.ts.length} pictures`);
+    eq([say(b), c.r], [[0, 1, true], null], 'told where to look: found there, or not at all');
+  }
+  eq([(await look([], 'line', { before: 12 })).r, (await look([{ wait: 12, top: 3 }], 'line')).r, (await look([{ wait: 12, top: 3 }], 'face', { slow: 4 })).r], [null, null, null], 'nobody in it, or somebody who only stands there: no swing');
+  {
+    const said = await look([{}], 'line', { slow: 8 }, { slow: 8 }); eq([said.r.slow, say(said)[0]], [8, 0], 'how slowed down it is, when he’s said so himself');
+    // his own marks
+    const his = await look([{}], 'line', { slow: 4 }, (w) => ({ marks: w[0] })), odd = { start: 5.2, top: 7.6, hit: 8.4, end: 11 }, other = await look([{}], 'line', { slow: 4 }, { marks: odd });
+    eq([his.r.slow, say(his)[0]], [4, 0], 'all of it marked by him: only his body’s looked for');
+    eq([other.r.slow, ['start', 'top', 'hit', 'end'].map((k) => +(other.r.swing[k] * 4).toFixed(3))], [4, [5.2, 7.6, 8.4, 11]], 'and marked where it can’t see a swing, his times stand');
+    ok(other.r.swing.hands.length === other.r.swing.frames.length && K.measure(other.r.swing, other.v.o).address.view === 'line', 'with his body measured by them');
+    eq(K.marked(other.r.swing.frames.slice(0, 6), odd, {}), null, 'but not from next to nothing');
+  }
+  {
+    // kept with the video, and back
+    const { v, r } = await look([{ headHit: 6 }], 'face', { slow: 4 }), p = K.pack(r.swing), u = K.unpack(p), told = (s) => K.judge(s, v.o).checks.map((c) => [c.id, c.short, c.tone]);
+    ok(told(r.swing).length > 2 && told(r.swing).some((c) => c[2] === 'fix'), 'what’s wrong with one is said'); eq(told(u), told(r.swing), 'and the same when it’s been put away and got out again');
+    eq([Object.keys(p).filter((k) => ArrayBuffer.isView(p[k])), p.p.length, u.frames.length, u.frames.filter((f) => f.w).length * 99], [['p', 'w'], r.swing.frames.length * 99, r.swing.frames.length, p.w.length], 'as plain numbers, and in metres only from while he stood still');
+    ok(p.p.byteLength + p.w.byteLength < 9e4, `which is small (${Math.round((p.p.byteLength + p.w.byteLength) / 1000)} kB)`);
+  }
+  {
+    const ts = Array.from({ length: 3600 }, (_, i) => i / 30), a = K.skim(ts, -Infinity, Infinity), b = K.skim(ts, 20, 24).map((i) => ts[i]);
+    eq([a.length, a[0], a[1] - a[0], b.length, b[0], b[1] - b[0] >= 0.4 - 1e-3], [60, 0, 60, 11, 20, true], 'looked over first: 60 pictures of two minutes of it, or one every 0.4 s of a few');
+    const up = (t) => { const p = G.points(man({}).pose(t < 50 || t > 51 ? 0 : 2.3), G.faceOn({})); return { t, p: p.marks.map((m) => [m.x * 324, m.y * 576, 1]) }; }, near2 = K.closer(ts, a.map((i) => up(ts[i])), 1).map((i) => ts[i]);
+    ok(near2.length > 10 && near2.length < 40 && near2.every((t) => t > 48 && t < 53), `then round where his hands were up (${near2.length} pictures, from ${near2[0]} to ${near2[near2.length - 1]} s)`);
+  }
+});

@@ -26,7 +26,7 @@
 <script defer src="js/setup.js?v=0939ffbd"></script>
 <script defer src="js/tips.js?v=8c992dc2"></script>
 <script defer src="js/plan.js?v=98d37335"></script>
-<script defer src="js/home.js?v=f2574fc6"></script>
+<script defer src="js/home.js?v=2426ce64"></script>
 <script defer src="js/short.js?v=da233d9f"></script>
 <script defer src="js/week.js?v=aa4b84a9"></script>
 <script defer src="js/drillart.js?v=3969f498"></script>
@@ -40,7 +40,7 @@
 <script defer src="js/year.js?v=d0a469e9"></script>
 <script defer src="js/wind.js?v=417ae426"></script>
 <script defer src="js/shape.js?v=4a685ab7"></script>
-<script defer src="js/app.js?v=e0534989"></script>
+<script defer src="js/app.js?v=8c7ef3fb"></script>
 <!-- The big ones, which most visits don't use: a browser leaves these alone, and app.js loads each the first time
      it's wanted ("The big parts"). The second hash is of the whole file, so that a page opened before an update
      never runs a newer one. -->
@@ -53,9 +53,9 @@
 <script type="later" data-src="js/live.js?v=44c44c37" data-sri="sha384-kNQwtADDOtEspGxgNaR63u8Lmzwz+wJXmj0MLl88TkB50xZzu19HL1aJakvsok7j"></script>
 <script type="later" data-src="js/list.js?v=ecd07c90" data-sri="sha384-L9/RmPJpbtZ06Ugg+YtwbUl9i+wmpikwDJJsTYCjhjO5JujD8WpOMapymUEk5zP8"></script>
 <script type="later" data-src="js/day.js?v=c6915286" data-sri="sha384-qebrj7u7Itgj+8zoPGcT7dxKqyBFZFtw1yR696icjoMBB4hmxodw9Pv8YW/qS8fN"></script>
-<script type="later" data-src="js/swing.js?v=1eafd34d" data-sri="sha384-8aE2YaQL84/5zGcwWNR33IXwypzI+PEVqH42s5hECdj11BR5qyQyEtyZzT6MTCGn"></script>
-<script type="later" data-src="js/track.js?v=06dd6e46" data-sri="sha384-WHtsV73s6Eaz4tfsNRPRZZB847WOhrcrNR2Rr8OgYDTpPI1wRxWrtS7u038i3gjX"></script>
-<script type="later" data-src="js/shaft.js?v=e045db75" data-sri="sha384-xYTQiDKrnZCweG8SlyL4/0NKkjU2Px+36O4oQhPGV0UQvRFZxJSB/ZrKYNZd1W7u"></script>
+<script type="later" data-src="js/swing.js?v=360fac82" data-sri="sha384-S0UGWvX481GuKk0Nf/ZpbL4KgXHD6wJQ0EWZGVhWCd4NyrWHJsBi+Owi3QOJUMUB"></script>
+<script type="later" data-src="js/track.js?v=49145708" data-sri="sha384-xRetXzJn7dorJUdx6yX4tuVgE41L58/1E2uF04dC3QuBGg2ebnzcYKEtAxiw9Rol"></script>
+<script type="later" data-src="js/shaft.js?v=fcb9ee00" data-sri="sha384-G+Jufkiiv3r+//sJvxxwuah0jbe8QNu6ZamsWOADtUVpLRYO0p/W1h9Z6p0Q4FeH"></script>
 <script type="later" data-src="js/tracker.js?v=90de2881" data-sri="sha384-ZQBTd1xpP2eMUf0MZLvfvZvmudm+/EdBMHmktJ0omlTFfT3f2LaGaR35iRz1vN56"></script>
 <style>
 /* ===== The H Golf: design system ("Modern") =====
@@ -2166,9 +2166,9 @@ body.fv-on .toast{bottom:auto;top:calc(76px + env(safe-area-inset-top))}
 .fv input,.fv select{-webkit-user-select:auto;user-select:auto}
 .fv button{touch-action:manipulation}
 .fv-top{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:calc(6px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 6px calc(6px + env(safe-area-inset-left))}
-.fv-top .seg button{padding:8px 14px}
+.fv-top .seg button{padding:8px 13px}
 .fv-top>h2{flex:1;min-width:0;margin:0;font-size:1.1rem;font-weight:750;letter-spacing:-.015em}
-.fv-top .btn{min-width:78px;padding:8px 12px}
+.fv-top .btn{flex:none;min-width:74px;padding:8px 10px}
 .fv-x{flex:none;display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;border:0;border-radius:12px;background:transparent;color:inherit;cursor:pointer}
 .fv-stage{position:relative;flex:1 1 0;min-height:0;min-width:0;background:#0c1f15;overflow:hidden}
 .fv-view{position:absolute;inset:0;touch-action:none;cursor:grab}
@@ -2177,6 +2177,7 @@ body.fv-on .toast{bottom:auto;top:calc(76px + env(safe-area-inset-top))}
 .fv-pic{position:absolute;left:0;top:0;transform-origin:0 0}
 .fv-pic video{display:block;width:100%;height:100%;pointer-events:none}
 .fv-ink{position:absolute;inset:0;pointer-events:none}
+.fv-over{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .fv-eyes{position:absolute;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none}
 .fv-view.flip video,.fv-view.flip .fv-ink{transform:scaleX(-1)}
 .fv-h{fill:#fff;stroke:var(--g500)}
@@ -2203,6 +2204,12 @@ body.fv-on .toast{bottom:auto;top:calc(76px + env(safe-area-inset-top))}
 .fv-tempo strong{font-size:1.15rem;font-weight:750;letter-spacing:-.015em;line-height:1.25;color:var(--g700)}
 .fv-tempo span{grid-row:2;font-size:16px;line-height:1.25;color:var(--ink-2)}
 .fv-tempo .ico{grid-column:2;grid-row:1/3;color:var(--g700)}
+.fv-tempo.fix{background:var(--nw-bg)}
+.fv-tempo.fix strong,.fv-tempo.fix .ico{color:var(--nw-ink)}
+.fv-tempo.lost{background:var(--soft)}
+.fv-tempo.lost strong,.fv-tempo.lost .ico{color:var(--ink)}
+.fv-look{flex:1;min-width:0;display:grid;gap:9px;font-size:17px;font-weight:650}
+.fv.looking .fv-barrow,.fv.looking .fv-ctl,.fv.looking .fv-row{opacity:.45}
 .fv-barrow{display:flex;align-items:center;gap:8px}
 .fv-bar{flex:1;min-width:0;position:relative;height:46px;border-radius:12px;cursor:pointer;touch-action:none}
 .fv-rail{position:absolute;inset:0 14px;pointer-events:none}
@@ -2222,6 +2229,10 @@ body.fv-on .toast{bottom:auto;top:calc(76px + env(safe-area-inset-top))}
 .fv-row button{flex-direction:column;min-height:58px;line-height:1.3}
 .fv-row button .ico{width:24px;height:24px}
 .fv-row button[aria-pressed="true"]{border-color:var(--g600);background:var(--accent-soft);color:var(--g700)}
+.fv-row button:disabled{background:var(--soft);border-color:var(--line);color:var(--muted);cursor:default}
+.fv-show{gap:5px}
+.fv-show i{width:38px;height:20px;border-radius:6px;background:linear-gradient(var(--k),var(--k)) center/26px 4px no-repeat #0c1f15}
+.fv-show:not([aria-pressed="true"]) i{opacity:.35}
 .fv-mom .s{display:flex;align-items:center;min-height:21px;font-size:16px;font-weight:550;color:var(--muted);font-variant-numeric:tabular-nums}
 .fv-mom .s .ico{width:19px;height:19px;stroke-width:2.6}
 .fv-mom.set .s,.fv-mom.next .s{color:var(--g700)}
@@ -2255,8 +2266,12 @@ body.fv-on .toast{bottom:auto;top:calc(76px + env(safe-area-inset-top))}
 .duo-side select{flex:none;margin-bottom:4px;padding-left:10px;font-size:16px}
 .duo-t{flex:none;padding:4px 6px;font-size:16px;line-height:1.3;color:var(--ink-2)}
 .duo-t strong{display:block;color:var(--ink)}
-.duo-how{display:flex;width:100%}
-.duo-how button{flex:1 1 0;padding:8px 6px}
+.duo-ways{display:flex;gap:8px}
+.duo-how{display:flex;flex:1 1 0;min-width:0}
+.duo-how button{flex:1 1 auto;padding:8px 5px}
+.duo-club{flex:none;min-width:62px;padding:8px 10px;font:inherit;font-size:1rem;font-weight:650;border:1.5px solid var(--line-2);border-radius:14px;background:var(--surface);color:var(--ink);cursor:pointer}
+.duo-club[aria-pressed="true"]{border-color:var(--g600);background:var(--accent-soft);color:var(--g700)}
+.duo-club[hidden]{display:none}
 .duo-say{font-size:16px;line-height:1.35;color:var(--ink-2)}
 /* ----- The live swing tracker (Practice, Swing): the same window. The camera's picture with his lines
    over it, and under it words big enough to read from 10 feet away (cqw: a part of that panel's own width) ----- */
@@ -2342,9 +2357,12 @@ body.fv-on .toast{bottom:auto;top:calc(76px + env(safe-area-inset-top))}
 @media (max-width:359px){.lt-chks strong{font-size:16px}.lt-ways li{gap:10px}.lt-way{width:84px}.lt-stills{gap:4px}}
 @media (min-width:720px){.fv-sheet{left:50%;right:auto;bottom:auto;top:50%;width:min(560px,calc(100% - 48px));max-height:88%;transform:translate(-50%,-50%);border-radius:20px;padding-bottom:22px;box-shadow:var(--shadow-lg)}}
 @media (min-width:900px),(orientation:landscape) and (max-height:560px){
-  .fv{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,38%);grid-template-rows:auto minmax(0,1fr)}
+  .fv{display:grid;grid-template-columns:minmax(0,1fr) minmax(calc(342px + env(safe-area-inset-right)),40%);grid-template-rows:auto minmax(0,1fr)}
   .fv>.fv-stage,.fv>.duo-pics{grid-column:1;grid-row:1/3}
-  .fv>.fv-top{grid-column:2;grid-row:1;padding-left:10px}
+  .fv>.fv-top{grid-column:2;grid-row:1;padding-left:4px}
+  .fv-cap{left:calc(8px + env(safe-area-inset-left))}
+  .fv-fit{bottom:calc(10px + env(safe-area-inset-bottom))}
+  .fv-fit.next{left:calc(10px + env(safe-area-inset-left))}
   .fv>.fv-panel{grid-column:2;grid-row:2;border-top:0;overflow:auto;padding-left:12px}
   .fv.lt{grid-template-columns:minmax(0,1fr) minmax(300px,44%)}
   .fv.setup>.fv-top{grid-column:1/-1}
@@ -2352,9 +2370,16 @@ body.fv-on .toast{bottom:auto;top:calc(76px + env(safe-area-inset-top))}
 }
 @media (max-height:420px){.lt-panel{gap:8px;padding-top:4px}.lt-num strong{font-size:clamp(52px,17cqw,132px)}.lt-res{gap:7px}}
 @media (min-width:900px){
-  .fv{grid-template-columns:minmax(0,1fr) 400px}
-  .fv>.fv-panel{gap:14px;padding:14px 20px 20px}
-  .fv>.fv-top{padding:14px 14px 6px 20px}
+  .fv{grid-template-columns:minmax(0,1fr) calc(400px + env(safe-area-inset-right))}
+  .fv>.fv-panel{gap:14px;padding:14px calc(20px + env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) 20px}
+  .fv>.fv-top{padding:14px calc(14px + env(safe-area-inset-right)) 6px 8px}
+}
+/* three ways, Close and Keep in one row: closer together on a small phone, and on one held sideways */
+@media (max-width:389px),(orientation:landscape) and (max-height:560px) and (max-width:899px){
+  .fv-top{gap:6px}
+  .fv-top .seg button{padding:8px 9px}
+  .fv-top .btn{min-width:0;padding:8px 9px}
+  .fv-top .btn .ico{display:none}
 }
 @media (min-width:900px) and (min-height:561px){
   .fv.lt{grid-template-columns:minmax(0,1fr) minmax(400px,40%)}
@@ -2363,7 +2388,7 @@ body.fv-on .toast{bottom:auto;top:calc(76px + env(safe-area-inset-top))}
   .lt-chks li{padding:12px 14px;font-size:18px}
   .lt-chks strong{font-size:21px}
 }
-@media (max-width:359px){.fv-sheet .grid2{grid-template-columns:minmax(0,1fr)}.fv-top .seg button{padding:8px 9px}.fv-top .btn{min-width:0;padding:8px 10px}.fv-ctl,.fv-row{gap:6px}.fv-ctl button,.fv-row button{font-size:16px}.fv-tool{width:46px}}
+@media (max-width:359px){.fv-sheet .grid2{grid-template-columns:minmax(0,1fr)}.fv-top{gap:4px;padding-left:2px;padding-right:6px}.fv-top .seg button{padding:8px 7px}.fv-top .btn{min-width:0;padding:8px 8px}.fv-ctl,.fv-row{gap:6px}.fv-ctl button,.fv-row button{font-size:16px}.fv-tool{width:46px}}
 /* ----- Accounts: the sign-in page and the Account page ----- */
 .at-door nav.tabs,.at-door .players,.at-door .who,.at-door .page-head,.at-door #goalsBar,.at-door .view,.at-door #banner{display:none}
 .door-in{display:grid;gap:26px;max-width:460px;margin:22px auto 40px}

@@ -227,6 +227,15 @@
     }
   }
 
+  // The same from times he's marked himself, in place of his hands' own: m: { start, top, hit, end }.
+  function marked(frames, m, o) {
+    frames = his(frames);
+    var ppi = scale(frames, o && o.height), still = frames.filter(function (f) { return f.t >= m.start - 0.4 && f.t <= m.start + 0.02; });
+    if (!(ppi > 0) || frames.length < 10 || !still.length) return null;
+    var g = handsFrom(frames, still, ppi);
+    return { start: m.start, top: m.top, hit: m.hit, end: m.end, still: [still[0].t, still[still.length - 1].t], ppi: ppi, hands: g, high: Math.max.apply(null, g.map(function (x) { return x[1]; })), frames: frames };
+  }
+
   // ----- Spotting one as it happens -----
   // The live pictures are only 8 to 25 a second: too few to time a swing by, but enough to see that there's
   // been one, roughly when, and so which of the camera's pictures to go back and read. fs: the live ones so
@@ -264,6 +273,124 @@
     put(r.start - 0.7, r.end + 0.3, 0.06);
     return out;
   }
+
+  // ----- The same in a video he's opened -----
+  // One of those isn't live. It can be minutes long with one swing in it, or have two; and one filmed in slow motion plays 4 or
+  // 8 times slower than he swung. So it's looked over first, a few pictures over all of it (skim), then more round
+  // wherever his hands were up (closer), and a swing's looked for in those as if they'd come in live, that many times
+  // quicker than the video plays (spot). ts: when each of its pictures shows; fs: the ones read so far, their times the
+  // video's own, in time order; slow: how many times slower it plays.
+  var SKIM = 0.4, MOST = 60, LIKELY = 1.3;
+  function skim(ts, from, to) { var a = Math.max(from, ts[0]), b = Math.min(to, ts[ts.length - 1]); return every(ts, a, b, Math.max(SKIM, (b - a) / MOST)); }
+  // The places in ts from one time to another, this far apart or a little more.
+  function every(ts, a, b, gap) { var out = [], last = -Infinity; ts.forEach(function (t, i) { if (t >= a && t <= b && t - last >= gap - 1e-3) { last = t; out.push(i); } }); return out; }
+  function closer(ts, fs, slow, gap) {
+    var up = [], out = [];
+    fs.forEach(function (f, i) {
+      var h = mid(f.p, HIPS)[1], tall = Math.abs(mid(f.p, ANKLES)[1] - mid(f.p, EARS)[1]), was = up[up.length - 1];
+      if (h - hand(f, 1)[1] < 0.2 * tall) return;
+      if (was && f.t - was[1] < 1.6 * slow) was[1] = f.t; else up.push([f.t, f.t]);
+    });
+    up.forEach(function (u) { every(ts, u[0] - 1.6 * slow, u[1] + 1.1 * slow, gap || 0.1 * slow).forEach(function (i) { if (out.indexOf(i) < 0) out.push(i); }); });
+    return out;
+  }
+  // → every swing it could see at that speed: [{ start, top, hit, end, gap (in the video's own seconds), slow, odd: how
+  // unlike a swing's its times are }]. One that's too quick to be real isn't there: it's for a slower speed.
+  function spot(fs, slow, o) {
+    var l = fs.map(function (f) { return { t: f.t / slow, p: f.p, w: f.w }; }), n = l.length, out = [], after = -Infinity, j, r;
+    for (j = 5; j <= n && n; j++) {
+      r = swung(l.slice(0, j + 1), j < n ? l[j].t : l[n - 1].t + 1, { height: o && o.height, after: after });
+      if (!r) continue;
+      after = r.end;
+      var down = r.hit - r.top, back = r.top - r.start;
+      if (slow > 1 && (down < 0.17 || back < 0.3)) continue;
+      out.push({ start: r.start * slow, top: r.top * slow, hit: r.hit * slow, end: r.end * slow, gap: r.gap * slow, slow: slow, odd: Math.abs(Math.log(Math.max(0.05, down) / 0.3)) + 0.5 * Math.abs(Math.log(back / 0.9)) });
+    }
+    return out;
+  }
+  // The whole job. see(places in ts): reads those pictures, and gives a promise of all that have been read so far, as fs. o:
+  // { height, fps, from, to (look only between these), mark (when impact is, if he's marked it), marks (all of the swing's,
+  // when they're his), heard (when there were strikes in its sound), slow (how many times slowed down it is, if he's said),
+  // usual (how many his last one was), speed (marks → how many it looks like: js/swing.js's slowOf) }, times all the video's.
+  // → { swing: find()'s, in real seconds (the video's own over slow), slow, hits: when impact was in each swing it could see,
+  // in the video's seconds } or null
+  async function film(ts, see, o) {
+    var real = o.fps > 100, speeds = o.slow ? [o.slow] : real ? [1] : [1, 4, 8], orders = speeds.length < 2 ? [speeds] : o.fps > 45 ? [[1], [4, 8]] : [[4, 8], [1]];
+    var from = o.from == null ? -Infinity : o.from, to = o.to == null ? Infinity : o.to, fs = [], all = [], i, j, k, l, s;
+    if (o.marks) {
+      // only his body's to be found there. When find() makes something else of it, its times are the ones he marked.
+      k = o.slow || o.speed(o.marks); s = await at(Object.assign({ gap: 0 }, o.marks), k);
+      var m = { start: o.marks.start / k, top: o.marks.top / k, hit: o.marks.hit / k, end: o.marks.end / k }, like = s && Math.abs(s.top - m.top) < 0.15 && Math.abs(s.hit - m.hit) < 0.15;
+      if (!like) s = marked(fs.filter(function (f) { return f.t / k > m.start - 0.9 && f.t / k < m.end + 0.6; }).map(function (f) { return { t: f.t / k, p: f.p, w: f.w }; }), m, o);
+      return s && { swing: s, slow: k, hits: [s.hit * k] };
+    }
+    var here = function (l) { fs = l; return l.filter(function (f) { return f.t >= from && f.t <= to; }); };
+    l = here(await see(skim(ts, from, to)));
+    for (i = 0; i < orders.length; i++) {
+      s = here(await see(orders[i][0] > 1 ? closer(ts, l, 8, SKIM) : closer(ts, l, 1)));
+      var tries = []; for (j = 0; j < orders[i].length; j++) tries = tries.concat(spot(s, orders[i][j], o));
+      // (the same one seen at two speeds is the likelier of them)
+      tries = tries.filter(function (c) { return !tries.some(function (d) { return d !== c && Math.abs(d.hit - c.hit) < 0.35 * Math.max(c.slow, d.slow) && (d.odd < c.odd || d.odd === c.odd && tries.indexOf(d) < tries.indexOf(c)); }); });
+      all = all.concat(tries.filter(function (c) { return c.odd < LIKELY; }));
+      tries.forEach(function (c) { c.rank = (c.odd < LIKELY ? 2 : 0) + ((o.heard || []).some(function (t) { return Math.abs(t - c.hit) < 0.2 * c.slow; }) ? 1 : 0); });
+      if (o.mark != null) tries = tries.filter(function (c) { return Math.abs(c.hit - o.mark) < 0.5 * c.slow; });
+      tries.sort(function (a, b) { return b.rank - a.rank || b.hit - a.hit; }); // (the last of them, when nothing else tells: a practice swing comes first)
+      for (j = 0; j < tries.length && j < 4; j++) if ((s = await fine(tries[j]))) return { swing: s.swing, slow: s.slow, hits: hits(s) };
+    }
+    return null;
+
+    // One of them, properly: enough pictures of it to time it by, then again at the speed that makes the likeliest swing of it.
+    async function fine(c) {
+      var s = await at(c, c.slow), best = s && { swing: s, slow: c.slow };
+      if (!s) return null;
+      speeds.forEach(function (k) { var x = k !== c.slow && among(c, k); if (x && unlike(x, k) < unlike(best.swing, best.slow)) best = { swing: x, slow: k }; });
+      if (best.slow !== c.slow) { s = best.swing; k = best.slow; best.swing = await at({ start: s.start * k, top: s.top * k, hit: s.hit * k, end: s.end * k, gap: c.gap }, k) || s; }
+      return best;
+    }
+    async function at(c, k) {
+      var rt = ts.map(function (t) { return t / k; }), r = { start: c.start / k, top: c.top / k, hit: c.hit / k, end: c.end / k, gap: Math.min(0.1, (c.gap || 0) / k) };
+      // (sixty a second is plenty to see his body by)
+      var thin = every(rt, r.start - 0.8, r.end + 0.5, 1 / 62), want = wanted(thin.map(function (i) { return rt[i]; }), r).map(function (j) { return thin[j]; }), s, turn;
+      for (turn = 0; turn < 2; turn++) {
+        fs = await see(turn ? thin : want.sort(function (a, b) { return a - b; }));
+        if ((s = among(c, k))) return s;
+      }
+      return null;
+    }
+    // (he'll likely have filmed it the way he did the last one)
+    function unlike(s, k) { return odd(s) - (k === o.usual ? 1.5 : 0); }
+    // what find() makes of the pictures round there, played that many times quicker
+    function among(c, k) {
+      var s = find(fs.filter(function (f) { return f.t > c.start - 1.2 * Math.max(k, c.slow || 1) && f.t < c.end + 0.6 * Math.max(k, c.slow || 1); }).map(function (f) { return { t: f.t / k, p: f.p, w: f.w }; }), o);
+      return s && s.hit - s.top > 0.1 ? s : null;
+    }
+    function hits(s) { var h = s.swing.hit * s.slow, l = all.filter(function (c) { return Math.abs(c.hit - h) > 1.2 * s.slow; }).map(function (c) { return c.hit; }); return l.filter(function (t, i) { return !l.some(function (u, j) { return j < i && Math.abs(t - u) < s.slow; }); }).concat(h).sort(function (a, b) { return a - b; }); }
+  }
+  // How unlike a real swing its times and his hands' speed make it, 0 for a usual one. Good or not, people's hands come down at
+  // about 250 inches a second at their quickest, and the way down takes about a quarter of a second. Some take it easy, but
+  // hardly anybody's much quicker than that, so too quick is odder than too slow. How long they take going back tells least.
+  function odd(s) {
+    var ts = s.frames.map(function (f) { return f.t; }), X = s.hands.map(function (g) { return g[0]; }), Y = s.hands.map(function (g) { return g[1]; }), most = 1;
+    var half = Math.max(0.06, 2.2 * med(ts.slice(1).map(function (t, i) { return t - ts[i]; }))), off = function (v, usual, quick, slow) { var d = Math.log(v / usual); return Math.pow(d / (d > 0 ? quick : slow), 2); };
+    ts.forEach(function (t) { if (t < s.top || t > s.hit + 0.03) return; var x = fit(ts, X, t, half), y = fit(ts, Y, t, half); most = Math.max(most, Math.hypot(x.d, y.d)); });
+    return off(most, 250, 0.15, 0.25) + off(0.26 / (s.hit - s.top), 1, 0.18, 0.3) + off(0.8 / (s.top - s.start), 1, 0.4, 0.4);
+  }
+
+  // A swing small enough to keep: find()'s answer with his points as plain numbers. (In metres only from while he was still:
+  // that's all measure() looks at.) unpack() gives it back.
+  function pack(s) {
+    var n = s.frames.length, l = s.frames.filter(function (f) { return stood(s, f) && f.w; }), p = new Float32Array(n * 99), w = new Float32Array(l.length * 99);
+    [[s.frames, 'p', p], [l, 'w', w]].forEach(function (x) { x[0].forEach(function (f, i) { f[x[1]].forEach(function (q, j) { for (var c = 0; c < 3; c++) x[2][(i * 33 + j) * 3 + c] = q[c]; }); }); });
+    return { start: s.start, top: s.top, hit: s.hit, end: s.end, still: s.still, ppi: s.ppi, high: s.high, t: s.frames.map(function (f) { return f.t; }), p: p, w: w };
+  }
+  function unpack(o) {
+    var get = function (a, i) { var out = [], j; for (j = i * 99; j < i * 99 + 99; j += 3) out.push([a[j], a[j + 1], a[j + 2]]); return out; }, n = 0;
+    var s = { start: o.start, top: o.top, hit: o.hit, end: o.end, still: o.still, ppi: o.ppi, high: o.high, frames: o.t.map(function (t, i) { return { t: t, p: get(o.p, i) }; }) }, l = s.frames.filter(function (f) { return stood(s, f); });
+    l.forEach(function (f) { if (n < o.w.length / 99) f.w = get(o.w, n++); });
+    s.hands = handsFrom(s.frames, l, s.ppi);
+    return s;
+  }
+  function stood(s, f) { return f.t >= s.still[0] - 1e-6 && f.t <= s.still[1] + 1e-6; }
 
   // ----- Where he stood, and how far he's gone from it -----
   // How far round from the phone he's standing at address, in degrees: 0 facing it, 90 side on. It's what his
@@ -568,5 +695,5 @@
     return l.map(function (x) { return x.cam + off; });
   }
 
-  return { BONES: BONES, scale: scale, fit: fit, run0: run0, med: med, mid: mid, find: find, swung: swung, wanted: wanted, viewOf: viewOf, address: address, moved: moved, measure: measure, checks: checks, toFix: toFix, tempoSay: tempoSay, tempoTrust: tempoTrust, tempoTimes: tempoTimes, WHY: WHY, setUp: setUp, cue: cue, stance: stance, live: live, judge: judge, read: read, ratio: ratio, speak: speak, session: session, reel: reel, moment: moment, between: between, clock: clock };
+  return { BONES: BONES, scale: scale, fit: fit, run0: run0, med: med, mid: mid, find: find, swung: swung, wanted: wanted, skim: skim, closer: closer, spot: spot, film: film, marked: marked, pack: pack, unpack: unpack, viewOf: viewOf, address: address, moved: moved, measure: measure, checks: checks, toFix: toFix, tempoSay: tempoSay, tempoTrust: tempoTrust, tempoTimes: tempoTimes, WHY: WHY, setUp: setUp, cue: cue, stance: stance, live: live, judge: judge, read: read, ratio: ratio, speak: speak, session: session, reel: reel, moment: moment, between: between, clock: clock };
 });
