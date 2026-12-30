@@ -34,19 +34,20 @@
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 
   // Flies a ball until it's back at the height it left from.
-  //   f: { ball (mph), launch (deg), spin (rpm), drag (1 is a new ball) }
+  //   f: { ball (mph), launch (deg), spin (rpm), drag (1 is a new ball), tilt (deg, + leaning right: how far over its
+  //        spin's axis is, which is what curves a ball. Left out, it's level) }
   //   wind: { along (mph, + behind him, - into him), across (mph, + pushing it right),
   //           air (how thick the air is, 1 by the sea) }, each 0, 0 and 1 when left out
   // → { carry (yds), side (yds, + right), apex (ft), land (deg), speed (mph, as it lands), time (s) }
   function fly(f, wind) {
     var w = wind || {}, a = f.launch * DEG, vx = f.ball * MPH * Math.cos(a), vy = f.ball * MPH * Math.sin(a), vz = 0, x = 0, y = 0, z = 0, t = 0, top = 0;
-    var wx = (w.along || 0) * MPH, wz = (w.across || 0) * MPH, turn = f.spin * RPM * RADIUS, k = 0.5 * AIR * (w.air || 1) * AREA / MASS, more = f.drag || 1;
+    var wx = (w.along || 0) * MPH, wz = (w.across || 0) * MPH, turn = f.spin * RPM * RADIUS, k = 0.5 * AIR * (w.air || 1) * AREA / MASS, more = f.drag || 1, up = Math.cos((f.tilt || 0) * DEG), over = Math.sin((f.tilt || 0) * DEG);
     // The air pushes on the ball by how fast it moves through the air, not over the ground:
     // that's all a wind does.
     function push(ux, uy, uz) {
       var rx = ux - wx, rz = uz - wz, v = Math.sqrt(rx * rx + uy * uy + rz * rz) || 1e-6, s = turn / v;
       var d = k * v * (DRAG0 + DRAG1 * s) * more, l = k * v * LIFT0 * Math.pow(s, LIFT1);
-      return [-d * rx - l * uy, -d * uy + l * rx - G, -d * rz];
+      return [-d * rx - l * (up * uy + over * rz), -d * uy + l * up * rx - G, -d * rz + l * over * rx];
     }
     while (t < LONGEST) {
       var p = push(vx, vy, vz), h = STEP / 2, mx = vx + p[0] * h, my = vy + p[1] * h, mz = vz + p[2] * h, q = push(mx, my, mz);
@@ -80,24 +81,24 @@
   }
 
   // The flight that does what the club does in still air.
-  //   n: { club, carry (yds), ball (mph), launch (deg), apex (ft) }, null for any the screen didn't show
-  // → { ball, launch, spin, drag }, or null without a carry. With all four numbers it finds the spin
-  // and the drag that give his own height and carry. Without the height, the club's usual spin and
-  // the drag that gives the carry; without the ball speed too, the ball speed that does.
+  //   n: { club, carry (yds), ball (mph), launch (deg), apex (ft), spin (rpm) }, null for any the screen didn't show
+  // → { ball, launch, spin, drag }, or null without a carry. With the first four numbers it finds the spin
+  // and the drag that give his own height and carry. Without the height, or with the spin measured, that spin (or
+  // the club's usual one) and the drag that gives the carry; without the ball speed too, the ball speed that does.
   var SPIN = [150, 14000], DRAG = [0.4, 2.6];
   function match(n) {
     if (!n || !isNum(n.carry) || n.carry <= 0) return null;
-    var u = usual(n.club), launch = isNum(n.launch) && n.launch > 0 && n.launch < 70 ? n.launch : u[0], ball = isNum(n.ball) && n.ball > 0 ? n.ball : null;
-    if (ball && isNum(n.launch) && isNum(n.apex) && n.apex > 0) {
+    var u = usual(n.club), launch = isNum(n.launch) && n.launch > 0 && n.launch < 70 ? n.launch : u[0], ball = isNum(n.ball) && n.ball > 0 ? n.ball : null, spun = isNum(n.spin) && n.spin > 0, spin = spun ? n.spin : u[1];
+    if (ball && !spun && isNum(n.launch) && isNum(n.apex) && n.apex > 0) {
       var both = matchBoth(ball, launch, n.apex, n.carry);
       if (both) return both;
     }
     if (ball) {
-      var drag = between(function (d) { return -fly({ ball: ball, launch: launch, spin: u[1], drag: d }).carry; }, -n.carry, DRAG[0], DRAG[1]);
-      if (drag !== null) return { ball: ball, launch: launch, spin: u[1], drag: drag };
+      var drag = between(function (d) { return -fly({ ball: ball, launch: launch, spin: spin, drag: d }).carry; }, -n.carry, DRAG[0], DRAG[1]);
+      if (drag !== null) return { ball: ball, launch: launch, spin: spin, drag: drag };
     }
-    var speed = between(function (b) { return fly({ ball: b, launch: launch, spin: u[1], drag: 1 }).carry; }, n.carry, 10, 230);
-    return speed === null ? null : { ball: speed, launch: launch, spin: u[1], drag: 1 };
+    var speed = between(function (b) { return fly({ ball: b, launch: launch, spin: spin, drag: 1 }).carry; }, n.carry, 10, 230);
+    return speed === null ? null : { ball: speed, launch: launch, spin: spin, drag: 1 };
   }
   // Where a rising f reaches want, between a and b, or null when it never does.
   function between(f, want, a, b) {
@@ -121,6 +122,12 @@
       d = clamp(d + clamp((r * a[0] - p * a[1]) / det, -0.3, 0.3), DRAG[0], DRAG[1]);
     }
     return best.e < 2 ? { ball: ball, launch: launch, spin: Math.exp(best.s), drag: best.d } : null;
+  }
+
+  // How far a shot curves (yds at its carry, + right) with its spin's axis tilted that much (deg, + right): n as match has it.
+  function bend(n, tilt) {
+    var f = isNum(tilt) ? match(n) : null, z = f && fly({ ball: f.ball, launch: f.launch, spin: f.spin, drag: f.drag, tilt: tilt });
+    return z && z.carry > 1 ? z.side / z.carry * n.carry : 0;
   }
 
   // How far a ball runs on after it lands (yds), from how fast (mph) and how steeply (deg) it comes
@@ -156,5 +163,5 @@
     };
   }
 
-  return { fly: fly, usual: usual, match: match, rolls: rolls, effect: effect, windOf: windOf, thinAt: thinAt, play: play };
+  return { fly: fly, usual: usual, match: match, bend: bend, rolls: rolls, effect: effect, windOf: windOf, thinAt: thinAt, play: play };
 });

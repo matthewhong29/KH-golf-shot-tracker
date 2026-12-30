@@ -27,6 +27,17 @@ eq([still.side, W.fly(ball('PGA Tour 7 iron'), {}).carry], [0, still.carry], 'no
 const creep = Array.from({ length: 20 }, (x, i) => W.fly({ ball: 90 + (i + 1) / 20, launch: 22, spin: 5200 }).carry - W.fly({ ball: 90 + i / 20, launch: 22, spin: 5200 }).carry);
 ok(creep.every((d) => d > 0 && d < 0.2), 'the carry grows evenly with the ball speed');
 
+// a spin leaning over bends it: TrackMan has a 200-yd shot curving about 15 yds at 10° and 3 yds at 2°, and a 150-yd one
+// 2.2 yds left at -2°
+[['a 200-yd drive', { club: 'Driver', carry: 200, ball: 128, launch: 14 }], ['a 200-yd iron', { club: '4i', carry: 200, ball: 134, launch: 14 }]].forEach(([name, n]) => {
+  near(W.bend(n, 10), 15, 4, `${name} with its spin tilted 10° right curves right`);
+  near(W.bend(n, 2), 3, 0.8, `${name} at 2°`);
+});
+near(W.bend({ club: '7i', carry: 150, ball: 108, launch: 18 }, -2), -2.2, 0.6, 'a 150-yd iron at 2° left curves left');
+eq([W.bend({ club: '7i', carry: 150 }, 0), W.bend({ club: '7i', carry: 150 }, null), W.bend({ club: '7i' }, 5)], [0, 0, 0], 'level, or with nothing to go by, it doesn’t');
+eq(W.fly(Object.assign({ tilt: 0 }, ball('PGA Tour 7 iron'))).carry, still.carry, 'and a level one flies as it always did');
+near(W.match({ club: '7i', carry: 150, ball: 108, launch: 18, spin: 5200, apex: 80 }).spin, 5200, 0.1, 'a spin that was measured is the one it’s flown with');
+
 section('wind: against published tests');
 
 const carry = (name, along) => W.effect(ball(name), { along }).carry;

@@ -9959,7 +9959,8 @@
   // screen that shows the numbers with their names), or on a computer through a shared window, with the
   // iPad mirrored to it. What it sees stays on the phone: only the shots it reads are kept (lvLog). LV_KEY
   // is this phone's, not a player's: { units (the ones he's set himself), boxes, aspect and hand (when
-  // he'd rather mark the numbers himself), device (which launch monitor it is) }.
+  // he'd rather mark the numbers himself), device (which launch monitor it is), told (which numbers it's said
+  // would help: lvTip) }.
   const LV_KEY = LS + '.live';
   // lv: { by ('camera' or 'screen'), on, face (which camera), reader, state ('look' for the numbers,
   // 'wait' for the first shot, 'read'), info, since (when that began), last (the last shot read), clash
@@ -9971,7 +9972,7 @@
   function lvCan() { return lvCanFilm() || lvCanShare(); }
   function lvOn() { return !!(lv && lv.on); }
   function lvSettings() {
-    const s = loadJSON(LV_KEY), o = s && typeof s === 'object' && !Array.isArray(s) ? s : {}, out = { boxes: {}, units: {}, aspect: C.isNum(o.aspect) && o.aspect > 0 ? o.aspect : 0, hand: o.hand === true, device: typeof o.device === 'string' ? o.device : '' };
+    const s = loadJSON(LV_KEY), o = s && typeof s === 'object' && !Array.isArray(s) ? s : {}, out = { boxes: {}, units: {}, aspect: C.isNum(o.aspect) && o.aspect > 0 ? o.aspect : 0, hand: o.hand === true, device: typeof o.device === 'string' ? o.device : '', told: typeof o.told === 'string' ? o.told : '' };
     if (!LIVE) Object.assign(out, { boxes: out.hand && o.boxes || {}, units: o.v === 2 && o.units || {} });   // (as they were kept: they're looked over once the reader's in)
     else LIVE.FIELDS.forEach((f) => {
       const b = out.hand && o.boxes && o.boxes[f.id], u = o.units && o.units[f.id];
@@ -9981,7 +9982,7 @@
     if (!out.boxes.carry) out.hand = false;
     return out;
   }
-  function lvKeep(more) { const s = lvSettings(); saveJSON(LV_KEY, Object.assign({ v: 2, units: s.units, device: s.device }, s.hand ? { hand: true, boxes: s.boxes, aspect: s.aspect } : {}, more)); }
+  function lvKeep(more) { const s = lvSettings(); saveJSON(LV_KEY, Object.assign({ v: 2, units: s.units, device: s.device, told: s.told }, s.hand ? { hand: true, boxes: s.boxes, aspect: s.aspect } : {}, more)); }
   // A number it read, in the units on the screen: "152.3 yds", "4.2 yds R".
   function lvValText(id, v, unit) {
     if (!C.isNum(v)) return '';
@@ -9999,13 +10000,26 @@
     broken: 'Something went wrong. Try again.',
     part: partGone('the reader')
   };
+  // What a ball on the hole is played with, and what each one says: the numbers to have on the launch monitor's screen,
+  // in this order. (Rapsodo's app has four big ones over its list of balls. On the two screens of it that have been seen
+  // those are the list's first four too, and whether they can be picked by themselves isn't known: this way round, the
+  // ones that matter most show either way.)
+  const LV_USE = [
+    ['carry', 'Carry', 'how far it flew. It has to have this one.'],
+    ['sidecarry', 'Side carry', 'how far left or right it landed.'],
+    ['apex', 'Apex', 'how high it went: over the trees, or into them.'],
+    ['descent', 'Descent angle', 'how steeply it came down, which counts on a hill.'],
+    ['start', 'Launch direction', 'which way it started. With side carry, that’s its curve.'],
+    ['total', 'Total', 'how far it rolled.']
+  ];
   let lvHow = false;   // (the steps stay open while he tries them)
   function lvHowHtml() {
     const share = lvCanShare(), list = (steps) => `<ol>${steps.map((s) => `<li>${s}</li>`).join('')}</ol>`;
     const mirror = `<p class="gm-lv-k">With the iPad mirrored to this computer</p>${list(LV_MAC ? [
-      'Mirror the iPad to this Mac: with a cable, open QuickTime Player, choose File, then New Movie Recording, and pick the iPad next to the red button (there’s no need to record). Or use AirPlay: on the iPad, Control Center, Screen Mirroring, then this Mac.',
-      'Choose <strong>Share the launch monitor’s window</strong> here and pick that window. The first time, the Mac asks to let the browser record the screen: allow it in System Settings, then reload this page.',
-      'Keep that window open. It can sit behind this one, but not in the Dock.'
+      'Plug the iPad into this Mac with its cable, and tap Trust on the iPad if it asks. (AirPlay usually fills the Mac’s whole screen, with no room for the hole.)',
+      'Open QuickTime Player, choose File, then New Movie Recording, and pick the iPad from the little menu next to the red button. There’s no need to record.',
+      'Choose <strong>Share the launch monitor’s window</strong> here and pick the QuickTime window. The first time, the Mac asks to let the browser record the screen: allow it in System Settings, then reload this page.',
+      'Keep that window open, and as big as it goes. It can sit behind this one, but not in the Dock.'
     ] : [
       'Get an app for this computer that shows an iPad’s screen, such as Reflector or AirServer, and open it.',
       'With both on the same Wi-Fi, open Control Center on the iPad, tap Screen Mirroring and pick this computer. If the launch monitor needs the iPad’s Wi-Fi for itself, use a phone instead (below).',
@@ -10018,18 +10032,43 @@
         <li>Tap <strong>Watch the screen with the camera</strong>. Once it finds the numbers, the hole fills this phone, and each ball you hit plays on it.</li>
         <li>For a bigger picture, mirror this phone to a TV.</li></ol>`;
     return `<details class="more gm-lv-how"${lvHow ? ' open' : ''}><summary>How to set it up</summary>${(share ? mirror : '') + cam}
-      <p class="hint"><strong>In Rapsodo’s app,</strong> keep the iPad upright. On its side there’s no room for which way each ball started, so they’d all play straight.</p>
+      <p class="gm-lv-k">Which numbers to show</p>
+      <p class="hint">The more of these it can see, the more each ball plays like yours did:</p>
+      <ol>${LV_USE.map(([, name, does]) => `<li><strong>${name}</strong>: ${does}</li>`).join('')}</ol>
+      <p class="hint"><strong>In Rapsodo’s app,</strong> keep the iPad upright: on its side there’s no room for them all. If its four big numbers can be picked by themselves, have side carry, apex and descent angle there, because its list shows the rest. If not, put all six first, in this order, then ball speed, launch angle and club speed for your sessions.</p>
+      <p class="hint">It works out what isn’t there from the rest, all but left and right: without side carry, each ball plays straight the way it started.</p>
       <p class="hint">It reads any launch monitor that shows its numbers with their names: Rapsodo, a Toptracer bay’s screen, Garmin and others. What it sees stays on this ${share ? 'computer' : 'phone'}.</p></details>`;
+  }
+  // The ones it can't see on the screen, and what it does without them. (Where the ball finished does for where it
+  // landed.) With his own boxes, he's picked what it reads.
+  function lvMissing() {
+    const got = lv.reader.byHand() ? null : lv.reader.found();
+    return got && got.length ? LV_USE.filter(([id]) => got.indexOf(id) < 0 && !(id === 'sidecarry' && got.indexOf('side') >= 0)) : [];
+  }
+  function lvWant() {
+    const l = lvMissing(), gone = (id) => l.some((x) => x[0] === id);
+    if (!l.length) return '';
+    // (with its spin axis there, a ball bends as far as that says)
+    const now = !gone('sidecarry') ? '' : gone('start') ? ' For now every ball plays straight.' : lv.reader.found().indexOf('axis') >= 0 ? '' : ' For now each ball plays straight, the way it started.';
+    return `For truer shots, have ${andList(l.map((x) => x[1].toLowerCase()))} on the screen too, if the app can show ${l.length > 1 ? 'them' : 'it'}.${now}`;
+  }
+  // The same, said once for the same ones on each phone, when a ball's down (lv.tip): with the big screen up, his
+  // card's out of sight.
+  function lvTip() {
+    const l = lvMissing(), k = l.map((x) => x[0]).join(' ');
+    if (!k || lvSettings().told === k) return;
+    lvKeep({ told: k });
+    toast(`For truer shots, have ${andList(l.map((x) => x[1].toLowerCase()))} on the launch monitor’s screen too, if it can show ${l.length > 1 ? 'them' : 'it'}.`, 9000);
   }
   // The numbers it's reading, each with its value, to check against the screen; a unit it got wrong can be
   // changed.
   function lvSeenHtml() {
-    const ids = lv.reader.found(), t = lv.reader.texts(), got = lv.clash || lv.last;
+    const ids = lv.reader.found(), t = lv.reader.texts(), got = lv.clash || lv.last, want = lvWant();
     if (!ids.length) return '';
-    return `<details class="more gm-lv-seen"${lv.seen ? ' open' : ''}><summary>What it’s reading</summary><ul class="plain">${ids.map((id) => {
+    return `${want ? `<p class="hint gm-lv-want">${esc(want)}</p>` : ''}<details class="more gm-lv-seen"${lv.seen ? ' open' : ''}><summary>What it’s reading</summary><ul class="plain">${ids.map((id) => {
       const f = LIVE.FIELD[id], u = lvUnit(id), v = got && C.isNum(got[id]) ? lvValText(id, got[id], u) : '';
       return `<li><span class="n">${esc(f.name)}</span><span class="v">${v ? esc(v) : t[id] ? '<span class="q">can’t tell</span>' : '–'}</span>${f.units.length > 1 && f.units[0] ? `<select data-change="lv-unit-of" data-id="${id}" aria-label="${esc(f.name)}: the unit on the screen">${f.units.map((x) => `<option${x === u ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>` : ''}</li>`;
-    }).join('')}</ul></details>`;
+    }).join('')}</ul>${want || lv.reader.byHand() ? '' : '<p class="hint">That’s everything the hole needs.</p>'}</details>`;
   }
   // What to do when the numbers are too small to read.
   function lvBigger() { return lv.by === 'camera' ? 'move the phone closer, or turn it the same way up as the screen' : 'make its window bigger'; }
@@ -10238,7 +10277,7 @@
   function lvSay(msg) { if (!lv) return; lv.note = msg; if ($('#gmLv') && !sm) lvRender(); else { smPill(); toast(msg); } }
   function lvPlay(rd) {
     const id = lvLog(rd, gm.club), shot = LIVE.toShot(rd, gm.club);
-    Object.assign(lv, { queued: null, first: null, whose: lvLogId(), note: rd.left && rd.left.length ? lv.note : '' });
+    Object.assign(lv, { queued: null, first: null, whose: lvLogId(), tip: true, note: rd.left && rd.left.length ? lv.note : '' });
     ui.game.dir = null;
     smKeep(id);
     gmPlay(GM.slopeShot(GM.adjustShot(shot, 1, gmLie()), gmLieSlope(), gmHand()), { kind: 'live', screen: true, rnd: gmRnd(), lie: gmLie(), hit: shot });
@@ -10247,6 +10286,7 @@
   // on the green or holed out (then the next stroke is a putt, or a new hole).
   function lvAfterControls() {
     lvSync();
+    if (lv && lv.tip && gm && !gm.busy) { lv.tip = false; lvTip(); }
     if (!lv || !lv.queued || !gm || gm.busy) return;
     const q = lv.queued;
     lv.queued = null;
@@ -10648,11 +10688,11 @@
     return `Hit your ${C.clubName(gm.club, gmD().clubs).toLowerCase()}.${short}${lv.reader.small() ? ` The screen’s words look small: ${lvBigger()}.` : ''}`;
   }
   // The last shot's numbers, big enough to read from where he's standing.
-  const SM_NAMES = { carry: 'Carry', total: 'Total', side: 'Side', speed: 'Ball speed', launch: 'Launch', club: 'Club speed', apex: 'Height', smash: 'Smash', spin: 'Spin', descent: 'Descent', start: 'Start line', hang: 'Hang time' };
+  const SM_NAMES = { carry: 'Carry', total: 'Total', side: 'Side', sidecarry: 'Side carry', speed: 'Ball speed', launch: 'Launch', club: 'Club speed', apex: 'Height', smash: 'Smash', spin: 'Spin', descent: 'Descent', start: 'Start line', hang: 'Hang time' };
   function smNumsHtml() {
     const r = lv && lv.last;
     if (!r || (lv.first && gm.phase === 'aim') || (gmTurns() && lv.whose !== lvLogId())) return '';   // (not somebody else's, on his turn)
-    const u = lvUnits(), ids = Object.keys(SM_NAMES).filter((id) => C.isNum(r[id])).slice(0, 6);
+    const u = lvUnits(), ids = Object.keys(SM_NAMES).filter((id) => C.isNum(r[id]) && !(id === 'sidecarry' && C.isNum(r.side))).slice(0, 6);
     return `<dl class="sm-nums" aria-label="The last shot">${ids.map((id) => { const v = lvValText(id, r[id], u[id]), m = /^([\d.]+)(.*)$/.exec(v); return `<div><dt>${SM_NAMES[id]}</dt><dd>${m ? `${m[1]}<span>${esc(m[2])}</span>` : esc(v)}</dd></div>`; }).join('')}</dl>`;
   }
   function smBar() { return sm.wait ? `<span class="sm-wait" style="animation-duration:${sm.wait.ms}ms" aria-hidden="true"></span>` : ''; }
@@ -10719,6 +10759,7 @@
     const was = gm.foot, all = gm.box.getBoundingClientRect(), at = $('.gm-status', gm.box).getBoundingClientRect();
     FL.labels(smText(), at.left - all.left, at.top - all.top, all.width < 640);   // (the readout goes where the hole's card is, which is away while a ball's in the air)
     gm.foot = Math.round(gm.box.getBoundingClientRect().bottom - (own ? hit : $('.sm-foot', box)).getBoundingClientRect().top);
+    document.body.style.setProperty('--sm-foot', gm.foot + 'px');   // (a message goes over it, not on his numbers)
     if (!gm.g3 && gm.foot !== was && !gm.busy) { gmSize(); gmDraw(); }
     lvThumb();
     lvAfterControls();

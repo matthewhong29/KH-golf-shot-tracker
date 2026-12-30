@@ -7,15 +7,15 @@
    numbers and units a launch monitor shows. Everything but the capture works on plain grey pixels
    with no DOM, so the tests run it in node too. */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./photo.js'), require('./live-net.js'), require('./flight.js'));
-  else root.GolfLive = factory(root.GolfPhoto, root.GolfLiveNet, root.GolfFlight);
-})(typeof self !== 'undefined' ? self : this, function (PHOTO, WEIGHTS, FL) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./photo.js'), require('./live-net.js'), require('./flight.js'), require('./wind.js'));
+  else root.GolfLive = factory(root.GolfPhoto, root.GolfLiveNet, root.GolfFlight, root.GolfWind);
+})(typeof self !== 'undefined' ? self : this, function (PHOTO, WEIGHTS, FL, WIND) {
   'use strict';
 
   var YDS_PER_M = 1.0936133, FT_PER_M = 3.2808399, MPH_PER_KMH = 0.6213712, MPH_PER_MS = 2.2369363;
 
   // What it can read, in the order they're offered. Carry is the one it needs. The total adds
-  // the roll, the side where it finished, and the rest the shape of the flight.
+  // the roll, the side where it finished (or side carry, where it landed), and the rest the shape of the flight.
   // units: what the screen might show, the usual one first. lo/hi: what's possible, in the
   // game's units (yds, ft for the side and the height, mph, degrees); outside them it's a
   // misread. dir: a number that comes with a left or right.
@@ -23,11 +23,13 @@
     { id: 'carry', name: 'Carry', units: ['yds', 'm'], lo: 1, hi: 400, need: true },
     { id: 'total', name: 'Total', units: ['yds', 'm'], lo: 1, hi: 450 },
     { id: 'side', name: 'Side', units: ['yds', 'ft', 'm'], lo: 0, hi: 700, dir: true },
+    { id: 'sidecarry', name: 'Side carry', units: ['yds', 'ft', 'm'], lo: 0, hi: 700, dir: true },
     { id: 'speed', name: 'Ball speed', units: ['mph', 'km/h', 'm/s'], lo: 5, hi: 230 },
     { id: 'launch', name: 'Launch angle', units: ['°'], lo: 0, hi: 70 },
     { id: 'start', name: 'Launch direction', units: ['°'], lo: 0, hi: 40, dir: true },
     { id: 'apex', name: 'Height', units: ['ft', 'yds', 'm'], lo: 1, hi: 300 },
     { id: 'descent', name: 'Descent angle', units: ['°'], lo: 1, hi: 90 },
+    { id: 'axis', name: 'Spin axis', units: ['°'], lo: 0, hi: 90, dir: true },
     // these the flight doesn't need: they're kept with the shot
     { id: 'club', name: 'Club speed', units: ['mph', 'km/h', 'm/s'], lo: 5, hi: 160 },
     { id: 'smash', name: 'Smash factor', units: [''], lo: 0.4, hi: 1.7 },
@@ -39,7 +41,7 @@
   // Each unit in the game's: yards for distances, feet for the side and the height, mph.
   var FACTOR = {
     carry: { yds: 1, m: YDS_PER_M }, total: { yds: 1, m: YDS_PER_M },
-    side: { yds: 3, ft: 1, m: FT_PER_M },
+    side: { yds: 3, ft: 1, m: FT_PER_M }, sidecarry: { yds: 3, ft: 1, m: FT_PER_M },
     speed: { mph: 1, 'km/h': MPH_PER_KMH, 'm/s': MPH_PER_MS }, club: { mph: 1, 'km/h': MPH_PER_KMH, 'm/s': MPH_PER_MS },
     apex: { ft: 1, yds: 3, m: FT_PER_M }
   };
@@ -139,7 +141,7 @@
     if (isNum(v)) odd(false, c > v * 2.3, ['speed']);
     if (isNum(r.apex)) { odd(r.apex > (rise == null ? 2 * c + 20 : 4 * rise + 20), false, ['apex', 'launch']); if (rise != null) odd(false, r.apex < 0.4 * rise - 5, ['apex']); }
     if (isNum(r.hang)) odd(r.hang > 2.5 + c / 20, r.hang < c / 60, ['hang']);
-    if (isNum(r.side)) odd(Math.abs(r.side) > 3 * Math.max(c, isNum(r.total) ? r.total : 0) + 60, false, ['side']);
+    ['side', 'sidecarry'].forEach(function (id) { if (isNum(r[id])) odd(Math.abs(r[id]) > 3 * Math.max(c, isNum(r.total) ? r.total : 0) + 60, false, [id]); });
     if (past > 1 || shy > 1) return null;
     // these say nothing about the carry: a ball lands about as steep as it left or steeper, it leaves at up to
     // about half as fast again as the club, and the smash factor is the one over the other
@@ -165,29 +167,46 @@
     return same && both > 0;
   }
 
-  // The reading as a shot for the game, in the data files' keys (offline_ft: negative is left).
+  // The numbers the screen showed, in the data files' keys, null for the rest.
+  function shown(r, club) {
+    function n(id) { return isNum(r[id]) ? r1(r[id]) : null; }
+    return { club: club, carry_yds: n('carry'), total_yds: n('total'), ball_speed_mph: n('speed'), launch_deg: n('launch'), apex_ft: n('apex'), landing_deg: n('descent'), hang_time_s: n('hang') };
+  }
+  // The reading as a shot for the game (offline_ft: negative is left), with what the screen didn't show worked out
+  // from the rest.
   function toShot(r, club) {
-    var s = {
-      club: club, carry_yds: r1(r.carry), total_yds: isNum(r.total) ? r1(r.total) : null,
-      ball_speed_mph: isNum(r.speed) ? r1(r.speed) : null, launch_deg: isNum(r.launch) ? r1(r.launch) : null,
-      apex_ft: isNum(r.apex) ? r1(r.apex) : null, landing_deg: isNum(r.descent) ? r1(r.descent) : null,
-      hang_time_s: isNum(r.hang) ? r1(r.hang) : null, offline_ft: isNum(r.side) ? r1(r.side) : 0, curve_ft: null
-    };
-    // the curve that takes it from the direction it started in to its side number, for drawing the flight
-    if (isNum(r.start) && isNum(r.side)) s.curve_ft = r1(clamp(FL.curveOf({ carry_yds: r.carry, total_yds: r.total, offline_ft: r.side, launch_dir_deg: r.start }), -150, 150));
-    // no side number on the screen: straight on, the way it started (the same sum the other way round, with no curve)
-    else if (isNum(r.start)) {
-      s.offline_ft = r1(3 * Math.tan(r.start * Math.PI / 180) * (r.carry + 0.6 * (isNum(r.total) ? r.total - r.carry : 0.06 * r.carry)));
-      s.curve_ft = 0;
+    var C = r.carry, R = isNum(r.total) ? r.total - C : 0.06 * C, dir = isNum(r.start) ? Math.tan(r.start * Math.PI / 180) : null, land = isNum(r.sidecarry) ? r.sidecarry / 3 : null, cY = 0, s = shown(r, club), f;
+    s.offline_ft = isNum(r.side) ? r1(r.side) : 0;
+    s.curve_ft = null;
+    // How it left, from how high it went. (On the family's Toptracer shots half are within 3°, and by what the club
+    // usually does within 4°; not a wedge's.)
+    if (s.launch_deg === null && s.apex_ft !== null && !/W$/.test(club)) s.launch_deg = r1(Math.atan(s.apex_ft / 3 / 0.45 / C) * 180 / Math.PI);
+    // How high it went and how steeply it came down, by the site's own ball flight: with the height, half of them are
+    // within about 1° of how they came down, and by flight.js's rule of thumb 2° to 5°. Without the height a wedge or an
+    // iron is a lot closer too, but not a driver.
+    if ((s.apex_ft === null || s.landing_deg === null) && isNum(r.speed) && isNum(r.launch) && (s.apex_ft !== null || club !== 'Driver')) {
+      f = WIND.match({ club: club, carry: C, ball: r.speed, launch: r.launch, apex: s.apex_ft, spin: s.apex_ft === null ? r.spin : null });
+      if (f) { f = WIND.fly(f); if (s.apex_ft === null) s.apex_ft = r1(f.apex); if (s.landing_deg === null) s.landing_deg = r1(f.land); }
     }
+    // where it finished: the curve's what takes it there from the direction it started in, for drawing the flight
+    if (isNum(r.side)) {
+      if (dir != null) s.curve_ft = r1(clamp(FL.curveOf({ carry_yds: C, total_yds: r.total, offline_ft: r.side, launch_dir_deg: r.start }), -150, 150));
+      return s;
+    }
+    if (land == null && dir == null) return s;
+    // or where it landed, the same way: then it rolls on the way it was heading. With only the direction, it bends as far
+    // as its spin's axis would bend it, or not at all when that isn't there either
+    if (land == null) cY = isNum(r.axis) ? clamp(WIND.bend({ club: club, carry: C, ball: r.speed, launch: r.launch, apex: r.apex, spin: r.spin }, r.axis), -50, 50) : 0;
+    else { if (dir != null) cY = clamp(land - dir * C, -50, 50); dir = (land - cY) / C; }
+    s.offline_ft = r1(3 * (dir * (C + 0.6 * R) + cY * (1 + 1.2 * R / C)));
+    s.curve_ft = isNum(r.start) ? r1(3 * cY) : null;
     return s;
   }
-  // The same reading as a shot for the data file: only what the screen showed, null for the rest.
+  // The same reading as a shot for the data file: only what the screen showed.
   function toRecord(r, club, time) {
-    var s = toShot(r, club), out = { time: time || null, club: club };
-    ['carry_yds', 'total_yds', 'ball_speed_mph', 'launch_deg', 'apex_ft', 'landing_deg', 'hang_time_s'].forEach(function (k) { out[k] = s[k]; });
-    out.curve_ft = null;
-    out.offline_ft = isNum(r.side) ? r1(r.side) : null;
+    var out = Object.assign({ time: time || null }, shown(r, club), { curve_ft: null });
+    // (where it landed stands in for where it finished, as it does in a launch monitor's own file)
+    out.offline_ft = isNum(r.side) ? r1(r.side) : isNum(r.sidecarry) ? r1(r.sidecarry) : null;
     if (isNum(r.club)) out.club_speed_mph = r1(r.club);
     if (isNum(r.smash)) out.smash_factor = Math.round(r.smash * 1000) / 1000;
     if (isNum(r.spin)) out.spin_rpm = Math.round(r.spin);
@@ -200,11 +219,11 @@
   function readingText(r, units) {
     if (!r) return '';
     units = units || {};
-    var out = [r1(r.carry) + ' carry'];
+    var out = [r1(r.carry) + ' carry'], sd = isNum(r.side) ? 'side' : 'sidecarry';
     if (isNum(r.total)) out.push(r1(r.total) + ' total');
-    if (isNum(r.side)) {
-      var u = unitOf('side', units.side), v = Math.abs(r.side) / factor('side', u);
-      out.push(r1(v) === 0 ? 'straight' : r1(v) + ' ' + u + ' ' + (r.side < 0 ? 'left' : 'right'));
+    if (isNum(r[sd])) {
+      var u = unitOf(sd, units[sd]), v = Math.abs(r[sd]) / factor(sd, u);
+      out.push(r1(v) === 0 ? 'straight' : r1(v) + ' ' + u + ' ' + (r[sd] < 0 ? 'left' : 'right'));
     } else if (isNum(r.start)) out.push(r1(r.start) === 0 ? 'started straight' : 'started ' + r1(Math.abs(r.start)) + '° ' + (r.start < 0 ? 'left' : 'right'));
     if (isNum(r.speed)) out.push(r1(r.speed / factor('speed', units.speed)) + ' ' + unitOf('speed', units.speed));
     return out.join(' · ');
@@ -273,8 +292,9 @@
   // biggest digits), so white on black and black on white both come out as ink, a tile's own colour
   // is gone, and so is light that falls unevenly on a screen a camera is looking at. reach: how far
   // round to look, in pixels: no farther than it needs to, because by the edge of the screen there's the
-  // room as well. -> { d: the differences, ink: dark where there's ink, w, h }
-  function inkOf(g, w, h, reach) {
+  // room as well. only: 1 for just what's lighter than its ground, -1 for just what's darker. -> { d: the differences,
+  // ink: dark where there's ink, w, h }
+  function inkOf(g, w, h, reach, only) {
     reach = reach || 0.09 * Math.min(w, h);
     var c = Math.max(2, Math.round(reach / 12)), cw = Math.ceil(w / c), ch = Math.ceil(h / c), low = new Uint8Array(cw * ch), mid = new Float32Array(cw * ch), x, y, i, j;
     for (y = 0; y < ch; y++) for (x = 0; x < cw; x++) {
@@ -296,17 +316,21 @@
         mid[y * cw + x] = v * 4 + 2;
       }
     }
-    var d = new Uint8ClampedArray(w * h), dh = new Int32Array(256);
+    var d = new Uint8ClampedArray(w * h);
     for (y = 0; y < h; y++) {
       var fy = clamp((y + 0.5) / c - 0.5, 0, ch - 1), y0 = Math.floor(fy), yb = Math.min(ch - 1, y0 + 1), ty = fy - y0;
       for (x = 0; x < w; x++) {
         var fx = clamp((x + 0.5) / c - 0.5, 0, cw - 1), x0 = Math.floor(fx), xb = Math.min(cw - 1, x0 + 1), tx = fx - x0;
         var bg = (mid[y0 * cw + x0] * (1 - tx) + mid[y0 * cw + xb] * tx) * (1 - ty) + (mid[yb * cw + x0] * (1 - tx) + mid[yb * cw + xb] * tx) * ty;
         i = y * w + x;
-        d[i] = Math.abs(g[i] - bg);
-        dh[d[i]]++;   // (the whole number it's kept as: a fraction would count for nothing)
+        d[i] = only ? only * (g[i] - bg) : Math.abs(g[i] - bg);
       }
     }
+    return inked(g, d, w, h);
+  }
+  function inked(g, d, w, h) {
+    var dh = new Int32Array(256), x, y, i, j;
+    for (i = 0; i < w * h; i++) dh[d[i]]++;   // (the whole number it's kept as: a fraction would count for nothing)
     // the picture's own noise is let go: twice the middle difference and a bit
     var m = 0, t = 0;
     while (m < 255 && (t += dh[m]) < w * h / 2) m++;
@@ -345,11 +369,40 @@
     for (i = 0; i < n; i++) { d[i] = ((dark ? 255 - g[i] : g[i]) - t) * k; ink[i] = d[i] > 100 ? 0 : 255; }
     return { g: d, d: d, ink: ink, w: w, h: h };
   }
+  // And by their strokes: only what's thinner than wide, whatever's behind it, so a patch of light or shade in the
+  // picture isn't ink, nor is its edge, with a digit right across it. light: whether they're lighter than the picture.
+  function strokesOf(g, w, h, wide, light) {
+    var r = Math.max(2, Math.round(wide / 2)), k = 2 * r + 1, n = w * h, a = new Uint8ClampedArray(n), d = new Uint8ClampedArray(n), f = new Uint8Array(Math.max(w, h)), b = new Uint8Array(Math.max(w, h)), x, y, i;
+    // (a little softer first, or the noise's own darkest spots would be the ground)
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+      i = y * w + x;
+      a[i] = (2 * g[i] + g[x ? i - 1 : i] + g[x < w - 1 ? i + 1 : i] + g[y ? i - w : i] + g[y < h - 1 ? i + w : i]) / 6;
+      if (!light) a[i] = 255 - a[i];
+    }
+    var soft = a.slice();
+    // each spot takes the least (or the most) of the ones within r of it, along every line: the least so far from the
+    // start of each run of k, and from its end, are all it needs
+    function near(len, lines, step, line, most) {
+      for (var l = 0; l < lines; l++) {
+        var o = l * line, q, v, lo, hi;
+        for (q = 0; q < len; q++) { v = a[o + q * step]; f[q] = q % k && (most ? f[q - 1] > v : f[q - 1] < v) ? f[q - 1] : v; }
+        for (q = len - 1; q >= 0; q--) { v = a[o + q * step]; b[q] = q % k < k - 1 && q < len - 1 && (most ? b[q + 1] > v : b[q + 1] < v) ? b[q + 1] : v; }
+        for (q = 0; q < len; q++) {
+          lo = Math.max(0, q - r); hi = Math.min(len - 1, q + r);
+          a[o + q * step] = Math.floor(lo / k) === Math.floor(hi / k) ? (lo % k ? b[lo] : f[hi]) : most ? Math.max(b[lo], f[hi]) : Math.min(b[lo], f[hi]);
+        }
+      }
+    }
+    [false, true].forEach(function (most) { near(w, h, 1, w, most); near(h, w, w, 1, most); });
+    for (i = 0; i < n; i++) d[i] = soft[i] - a[i];
+    return inked(g, d, w, h);
+  }
   // What a line's on (at: what lineAt found). off: how much of the paper round it isn't the shade the rest is, 0 to 1:
   // next to none on a tile, and more where light falls on one, or over a picture. (Right by a letter it's neither, so
-  // that isn't counted.) hid: how much of the spot where its next digit would be, one side or the other, is about the
-  // digits' own shade with no letter there to say why: one could be there, melted into what's behind it. It's all of
-  // it when something taller than the digits has run into the line itself.
+  // that isn't counted.) hid: how much of the spot where its next digit would be, one side or the other or between two
+  // of them, is about the digits' own shade with no letter there to say why: one could be there, melted into what's
+  // behind it. It's all of it when something taller than the digits has run into the line itself. by: how much of the
+  // spots on either side has ink in it of any kind.
   function paper(at) {
     var im = at.im, ln = at.ln, w = im.w, h = hOf(ln), r = Math.max(2, Math.round(0.08 * h)), y0 = Math.max(0, Math.round(ln.y0 - 0.1 * h)), y1 = Math.min(im.h - 1, Math.round(ln.y1 + 0.1 * h));
     var own = new Int32Array(256), all = new Int32Array(256), n = 0, off = 0, ink, m, i;
@@ -364,13 +417,17 @@
     over(ln.x0 - 0.5 * h, ln.x1 + 0.5 * h, function (x, y, o) { if (bare(x, y)) { all[im.g[o]]++; n++; } else if (x >= ln.x0 && x <= ln.x1 && im.ink[o] < 40) own[im.g[o]]++; });
     m = middleOf(all); ink = middleOf(own);
     for (i = 0; i < 256; i++) if (Math.abs(i - m) > 14) off += all[i];
-    function hiding(x0, x1) {
-      var n = 0, t = 0, letters = blobs.filter(function (b) { return b.x1 >= x0 && b.x0 <= x1 && !tall(b) && b.x1 - b.x0 < 1.2 * h; });
+    function hiding(x0, x1, within) {
+      // (two digits can touch, and come out as one wide piece: it's still drawn with strokes)
+      var n = 0, t = 0, k = 0, letters = blobs.filter(function (b) { return b.x1 >= x0 && b.x0 <= x1 && !tall(b) && (b.x1 - b.x0 < 1.2 * h || (within && drawn(im, b))); });
       at.walls.forEach(function (q) { if (q.x < ln.x0) x0 = Math.max(x0, q.x + 0.06 * h + 1); else if (q.x > ln.x1) x1 = Math.min(x1, q.x - 0.06 * h - 1); });
-      over(x0, x1, function (x, y, o) { n++; if (Math.abs(im.g[o] - ink) < 0.4 * Math.abs(ink - m) && !letters.some(function (b) { return x >= b.x0 - 1 && x <= b.x1 + 1 && y >= b.y0 - 1 && y <= b.y1 + 1; })) t++; });
+      over(x0, x1, function (x, y, o) { n++; if (im.ink[o] < 128) k++; if (Math.abs(im.g[o] - ink) < 0.4 * Math.abs(ink - m) && !letters.some(function (b) { return x >= b.x0 - 1 && x <= b.x1 + 1 && y >= b.y0 - 1 && y <= b.y1 + 1; })) t++; });
+      if (within) n = Math.min(n, 0.28 * h * Math.floor((y1 - y0) / 2 + 1));   // (as big as one of those spots)
+      else by = Math.max(by, n ? k / n : 0);
       return n ? t / n : 0;
     }
-    return { off: n ? off / n : 1, hid: blobs.some(function (b) { return tall(b) && mid(b) > ln.x0 && mid(b) < ln.x1; }) ? 1 : Math.max(hiding(ln.x0 - 0.6 * h, ln.x0 - 0.04 * h), hiding(ln.x1 + 0.04 * h, ln.x1 + 0.6 * h)) };
+    var by = 0, hid = Math.max(hiding(ln.x0 - 0.6 * h, ln.x0 - 0.04 * h), hiding(ln.x1 + 0.04 * h, ln.x1 + 0.6 * h), hiding(ln.x0, ln.x1, true));
+    return { light: ink > m, off: n ? off / n : 1, by: by, hid: blobs.some(function (b) { return tall(b) && mid(b) > ln.x0 && mid(b) < ln.x1; }) ? 1 : hid };
   }
   // Whether a spot is on a stroke: the background shows on both sides of it, some way across, within one
   // of these distances.
@@ -670,23 +727,23 @@
   // ----- Finding the numbers by their names -----
   // What launch monitors call each number, letters only. The numbers can be anywhere on the
   // screen: the page reads all of it once, finds the names, then the number that goes with each.
-  // (sidecarry is where it landed, left or right: it stands in for the side when that isn't shown.)
   var NAMES = {
     carry: ['CARRY', 'CARRYDISTANCE', 'CARRYDIST', 'FLATCARRY', 'CARRYFLAT'],
     total: ['TOTAL', 'TOTALDISTANCE', 'TOTALDIST'],
-    side: ['SIDE', 'SIDETOTAL', 'TOTALSIDE', 'OFFLINE', 'OFFLINETOTAL', 'DEVIATION', 'DEVIATIONDISTANCE', 'TOTALDEVIATION', 'LATERAL', 'SIDEDISTANCE'],
-    sidecarry: ['SIDECARRY', 'CARRYSIDE', 'CARRYDEVIATION', 'OFFLINECARRY'],
+    side: ['SIDE', 'SIDETOTAL', 'TOTALSIDE', 'OFFLINE', 'OFFLINETOTAL', 'DEVIATION', 'DEVIATIONDISTANCE', 'TOTALDEVIATION', 'LATERAL', 'SIDEDISTANCE', 'SIDEDIST', 'SIDETOT'],
+    sidecarry: ['SIDECARRY', 'CARRYSIDE', 'CARRYDEVIATION', 'OFFLINECARRY', 'SIDETRAVEL'],
     speed: ['BALLSPEED', 'BALLSPD', 'BALLVELOCITY'],
     club: ['CLUBSPEED', 'CLUBHEADSPEED', 'HEADSPEED', 'SWINGSPEED', 'CLUBSPD', 'CLUBHEADSPD'],
-    smash: ['SMASH', 'SMASHFACTOR'],
+    smash: ['SMASH', 'SMASHFACTOR', 'SMASHFACT', 'SMASHFAC'],
     launch: ['LAUNCH', 'LAUNCHANGLE', 'LAUNCHANG', 'VERTICALLAUNCH', 'VERTLAUNCH', 'VLA', 'LAUNCHV'],
     start: ['LAUNCHDIRECTION', 'LAUNCHDIR', 'DIRECTION', 'STARTDIRECTION', 'STARTLINE', 'HORIZONTALLAUNCH', 'HLA', 'LAUNCHH', 'SIDEANGLE'],
-    apex: ['APEX', 'APEXHEIGHT', 'HEIGHT', 'MAXHEIGHT', 'PEAKHEIGHT', 'MAXIMUMHEIGHT', 'MAXHGT'],
-    descent: ['DESCENT', 'DESCENTANGLE', 'DESCENTANG', 'LANDINGANGLE', 'LANDANGLE', 'LANDING', 'ANGLEOFDESCENT'],
+    apex: ['APEX', 'APEXHEIGHT', 'HEIGHT', 'MAXHEIGHT', 'PEAKHEIGHT', 'MAXIMUMHEIGHT', 'MAXHGT', 'PEAKHT', 'APEXHT'],
+    descent: ['DESCENT', 'DESCENTANGLE', 'DESCENTANG', 'DESCANGLE', 'DESCANG', 'LANDINGANGLE', 'LANDANGLE', 'LANDING', 'ANGLEOFDESCENT'],
     spin: ['SPIN', 'SPINRATE', 'BACKSPIN', 'TOTALSPIN'],
     hang: ['HANGTIME', 'HANG', 'FLIGHTTIME', 'AIRTIME'],
+    axis: ['SPINAXIS', 'SPINTILT', 'TILTAXIS', 'SPINAXISTILT'],
     // named so that their numbers aren't taken for another's
-    '-axis': ['SPINAXIS', 'SPINTILT', 'TILTAXIS', 'SIDESPIN'],
+    '-sidespin': ['SIDESPIN'],
     '-attack': ['ATTACKANGLE', 'ATTACKANG', 'ANGLEOFATTACK', 'ATTACK', 'AOA'],
     '-path': ['CLUBPATH', 'PATH', 'SWINGPATH'],
     '-face': ['FACEANGLE', 'CLUBFACE', 'FACETOPATH', 'FACETARGET', 'FACETOTARGET'],
@@ -744,13 +801,17 @@
     // characters a to b - 1: the shapes between the middles of their neighbours
     function part(a, b) {
       var l = a > 0 ? (rd.at[a - 1] + rd.at[a]) / 2 : ln.x0 - 1, r = b < rd.at.length ? (rd.at[b - 1] + rd.at[b]) / 2 : ln.x1 + 1;
-      var q = ln.parts.filter(function (p) { return mid(p) > l && mid(p) < r; });
+      var q = ln.parts.filter(function (p) { return mid(p) > l && mid(p) < r; }), h = q.length && middle(q.map(hOf));
+      // (a thin line taller than the rest, out at the end of them, is the one between two tiles)
+      function wall(p) { return q.length > 1 && hOf(p) > 1.35 * h && p.x1 - p.x0 + 1 < 0.12 * hOf(p) + Math.abs(ln.slope || 0) * hOf(p); }
+      while (wall(q[0])) q.shift();
+      while (wall(q[q.length - 1])) q.pop();
       return q.length ? around(q, ln.slope) : { x0: Math.max(l, ln.x0), y0: ln.y0, x1: Math.min(r, ln.x1), y1: ln.y1, slope: ln.slope };
     }
     function add(kind, a, b, more) {
       var at = part(a, b);
-      // one thin upright shape is a 1, an I or an l, and nothing else
-      if (b - a === 1 && at.x1 - at.x0 + 1 < 0.35 * hOf(at) && !/[1IL(\/.:-]/.test(t[a])) kind = 'other';
+      // one thin upright shape is a 1, an I or an l, and nothing else; and a thinner one yet is a line
+      if (b - a === 1 && (at.x1 - at.x0 + 1 < 0.35 * hOf(at) && !/[1IL(\/.:-]/.test(t[a]) || kind === 'num' && at.x1 - at.x0 + 1 < 0.1 * hOf(at) + Math.abs(ln.slope || 0) * hOf(at))) kind = 'other';
       out.push(Object.assign({ kind: kind, t: t.slice(a, b), at: at, p: rd.p }, flat(at), more));
       return out[out.length - 1];
     }
@@ -851,7 +912,9 @@
   }
   // The numbers among the pieces, each with the unit and the L or R beside it:
   // [{ x0, y0, x1, y1 (its digits), gx0, gx1 (all of it), at, val, unit, dir, dash }]
-  function findNumbers(pieces) {
+  // Whether a name's over a number, or under it.
+  function over(nm, v) { return mid(nm) > v.x0 && mid(nm) < v.x1 && Math.max(v.y0 - nm.y1, nm.y0 - v.y1) < 1.5 * hOf(v); }
+  function findNumbers(pieces, names) {
     var used = [];
     // a small ring high up beside a number is a degree sign, whatever it was read as
     pieces.forEach(function (q) {
@@ -863,11 +926,12 @@
     });
     var nums = pieces.filter(function (w) { return (w.kind === 'num' && w.p > 0.3) || w.kind === 'dash'; });
     // two with hardly a digit's width between them are one whose point (or a digit) has faded: neither is
-    // the number
+    // the number. (With a name of its own over each, or under it, they're two tiles' numbers.)
+    function apiece(a, b) { return (names || []).some(function (p) { return over(p, a) && !over(p, b) && names.some(function (q) { return q !== p && level(p, q) && over(q, b) && !over(q, a); }); }); }
     nums = nums.filter(function (w) {
       return !nums.some(function (q) {
         var l = w.x0 < q.x0 ? w : q, r = l === w ? q : w, h = Math.max(hOf(w), hOf(q)), gap = r.x0 - l.x1;
-        return q !== w && w.kind === 'num' && q.kind === 'num' && level(w, q) && Math.min(hOf(w), hOf(q)) > 0.75 * h && gap < 1.25 * h && !((l.gx1 == null ? l.x1 : l.gx1) - l.x1 > 0.3 * h);
+        return q !== w && w.kind === 'num' && q.kind === 'num' && level(w, q) && Math.min(hOf(w), hOf(q)) > 0.75 * h && gap < 1.25 * h && !((l.gx1 == null ? l.x1 : l.gx1) - l.x1 > 0.3 * h) && !apiece(w, q);
       });
     });
     return nums.map(function (w) {
@@ -920,7 +984,7 @@
   }
   // Whether a number could be this name's: a carry has no L or R, and isn't in mph.
   function suits(id, v) {
-    var f = FIELD[id === 'sidecarry' ? 'side' : id];
+    var f = FIELD[id];
     if (!f) return true;
     if (v.dir && !f.dir) return false;
     return !v.unit || f.units.indexOf(v.unit) >= 0 || (v.unit === 'm' && f.units[0] === 'mph');   // (an mph cut off)
@@ -979,11 +1043,16 @@
     return { side: best.side, of: names.map(function (nm) { var o = got.filter(function (q) { return q.nm === nm; })[0]; return { nm: nm, v: o ? o.v : null }; }) };
   }
   // The unit each number's in: what's beside it, or with its name; or else what the others are in (a
-  // screen in metres has no yards on it).
+  // screen in metres has no yards on it, and on one with yards an M by a number is a shape in the picture behind it).
   function unitsFor(at, labels) {
     var U = {}, ids = Object.keys(at), any = function (list, u) { return list.some(function (id) { return U[id] === u; }); };
-    ids.forEach(function (id) { var u = at[id].unit || (labels[id] && labels[id].unit); U[id] = FIELD[id].units.indexOf(u) >= 0 ? u : ''; });
-    var metres = any(ids, 'm') && !any(ids, 'yds'), sp = U.speed || U.club;
+    ids.forEach(function (id) {
+      var v = at[id], q = v.val || {}, u = v.unit === 'm' && FIELD[id].dir && !(v.dir || q.dir || q.minus) ? '' : v.unit;   // (an R misread)
+      u = u || (labels[id] && labels[id].unit);
+      U[id] = FIELD[id].units.indexOf(u) >= 0 ? u : '';
+    });
+    var yards = any(ids, 'yds') || Object.keys(labels).some(function (id) { return labels[id].unit === 'yds'; }), metres = any(ids, 'm') && !yards, sp = U.speed || U.club;
+    if (yards) ids.forEach(function (id) { if (U[id] === 'm') U[id] = ''; });
     ids.forEach(function (id) {
       if (U[id]) return;
       U[id] = metres && FIELD[id].units.indexOf('m') >= 0 ? 'm' : sp && (id === 'speed' || id === 'club') ? sp : FIELD[id].units[0];
@@ -999,17 +1068,22 @@
   // top row first and none before the first shot; or null.
   var NOT_SHOT = /^(AVG|AVERAGE|AVERAGES|MEAN|MEDIAN|MAX|MIN|BEST|STD|STDEV|STDDEV|DEV|SD|DISPERSION|CONSISTENCY)$/;
   function high(b) { return (b.y0 + b.y1) / 2; }
-  function listOf(names, nums, pieces, W) {
+  // Where a number will be, from its dash, which is about a third as wide as a digit's tall.
+  function dashed(b) { var w = b.x1 - b.x0 + 1, y = high(b); return { t: '-', x0: b.x0, y0: y - 1.5 * w, x1: b.x1, y1: y + 1.5 * w, gx0: b.x0, gx1: b.x1, dash: true }; }
+  // dashes: the ones on the screen that are solid bars (see dashesOf).
+  function listOf(names, nums, pieces, W, dashes) {
     var best = null, tried = [];
     names.forEach(function (seed) {
       if (tried.indexOf(seed) >= 0) return;
       var h = hOf(seed.words[0]), ids = {}, G = names.filter(function (q) { var k = hOf(q.words[0]) / h; return k < 1.4 && k > 0.7 && level(q, seed); }).sort(function (a, b) { return mid(a) - mid(b); }).filter(function (q) { var twice = ids[q.id]; ids[q.id] = true; return !twice; });
       tried = tried.concat(G);
       var got = G.length > 2 && under(G, h);
-      if (got && (!best || got.rows.length - best.rows.length || got.cols.length - best.cols.length) > 0) best = got;
+      if (got && (!best || got.rows.length - best.rows.length || smaller(best, got) || got.cols.length - best.cols.length) > 0) best = got;
     });
     return best;
 
+    // (with one ball on it so far, it and the tiles can look alike: a list's numbers are the small ones)
+    function smaller(a, b) { var k = a.rows.length === 1 && b.rows.length === 1 ? a.rows[0].h / b.rows[0].h : 1; return k > 1.4 ? 1 : k < 1 / 1.4 ? -1 : 0; }
     function by(nm, v) { return fit('below', nm, v, W, names) != null || fit('above', nm, v, W, names) != null; }
     function under(G, h) {
       var foot = Math.max.apply(null, G.map(function (q) { return q.y1; })), cells = [], rows = [], n = G.length;
@@ -1051,7 +1125,7 @@
       if (!rows.length) {
         // the names of a list with nothing in it yet: there's no number (or dash) by them (one by one of them can be a
         // speck, and "1" is only a line, which can be a long one)
-        if (cols.filter(function (c) { return nums.some(function (v) { return !/^1+$/.test(v.t) && by(c.nm, v); }); }).length > (n > 3 ? 1 : 0)) return null;
+        if (cols.filter(function (c) { return nums.concat(dashes || []).some(function (v) { return !/^1+$/.test(v.t) && by(c.nm, v.dash ? dashed(v) : v); }); }).length > (n > 3 ? 1 : 0)) return null;
       } else if (rows.length === 1) {
         // one row: a list's, when it's too far under its names to be a tile's, or the tiles have those names too
         var one = rows[0], far = cols.every(function (c) { return !one.of[c.id] || fit('below', c.nm, one.of[c.id], W, names) == null; });
@@ -1064,8 +1138,6 @@
           if (/[A-Z]/.test(q.t) && NOT_SHOT.test(lettersOf(q.t))) r.not = true;
         });
       });
-      // (where he scrolls it across, the side can be how far to the side it carried)
-      if (!cols.some(function (c) { return c.id === 'side'; })) cols.forEach(function (c) { if (c.id === 'sidecarry') { c.id = 'side'; rows.forEach(function (r) { if (r.of.sidecarry) { r.of.side = r.of.sidecarry; delete r.of.sidecarry; } }); } });
       rows.forEach(function (r) { r.d = r.y - high(G[0]); });
       return { h: h, names: G, cols: cols, rows: rows };
     }
@@ -1151,12 +1223,26 @@
     var top = neat(was.slice(1), now.slice(1)), foot = neat(was.slice(0, -1), now.slice(0, -1));
     return top && !foot ? 'top' : foot && !top ? 'foot' : '';
   }
+  // Whether the tiles have gone on to another ball since the last look, going by the numbers only they have. (One number
+  // alone has to have been sure both times: over a live picture it could be the same one misread.)
+  function turned(was, up, rows) {
+    var on = 0, off = 0, sure = 0, only = Object.keys(up).filter(function (id) { return !rows.some(function (r) { return r.of[id]; }); });
+    // (the list had nothing on it then, and nor did they)
+    if (!was.up) return !!was.empty && only.length > 0;
+    only.forEach(function (id) {
+      var a = up[id], b = was.up[id];
+      if (!b) return;
+      if (near(a.val, b.val)) off++; else if (a.p > 0.7 && b.p > 0.7) { on++; sure = Math.min(a.p, b.p); }
+    });
+    return on > off && (on > 1 || sure >= SURE);
+  }
   // Which ball to read, from a list's rows and what the tiles say at a glance (up: { id: number }; the last ball's,
   // big, and some of them over a live picture, so one can be misread). was: { rows, end, avg (averageAt), empty:
   // there were none at the last look, up: what the tiles said then, tiled: it knows where they are, book: all the
   // rows there've been }; base: what's there now was hit before. -> { go: 'row' (row: read that one), 'tiles' (they
   // have a ball the list doesn't show), 'wait' (it can't tell yet) or '' (nothing's new), row, end, avg, base,
-  // rows: the balls on it, fresh, sure: the tiles have this row's numbers on them }
+  // rows: the balls on it, fresh, sure: the tiles are on this row's ball, so what the list hasn't got can be read off
+  // them, late: they aren't, or it can't tell, and a moment later they can be }
   function whichBall(was, rows, up, base) {
     var all = rows.filter(function (r, i) { return !r.not && !rows.slice(0, i).some(function (q) { return !q.not && alike(q, r); }); }), old = was.rows, avg = was.empty && all.length < 2 ? '' : was.avg || '', found;
     if (!avg) { found = avg = averageAt(old, all); }
@@ -1166,7 +1252,10 @@
     if (was.empty && all.length > 1 && !old.length) base = true;
     var came = cameIn(old, all, was.end, was.empty), shown = null, top = 0, a, at;
     var n = Object.keys(up).filter(function (id) { return up[id].p > 0.7 && (!all.length || all.some(function (r) { return r.of[id]; })); }).length;
-    var out = { go: '', row: null, end: was.end || '', avg: avg, base: base, rows: all, fresh: came.fresh, sure: false };
+    var out = { go: '', row: null, end: was.end || '', avg: avg, base: base, rows: all, fresh: came.fresh, sure: false, late: false }, on;
+    // (one that's been there before, and is back in sight now he's scrolled it, is no new ball)
+    function had(r) { return (was.book || []).some(function (b) { return agree(b.of, r.of).same > 1 && alike(b, r); }); }
+    var row = came.row && !had(came.row) ? came.row : null;
     all.forEach(function (r) {
       a = agree(up, r.of);
       var s = a.same > 2 * a.not ? a.same - a.not : 0;
@@ -1174,7 +1263,10 @@
     });
     // (one number alone could be another ball's too, but for a row that's only just come in)
     if (top < 2 && all.length > 1 && old.some(function (r) { return shown && alike(r, shown); })) shown = null;
-    function take(r) { out.go = 'row'; out.row = r; out.sure = r === shown; return out; }
+    // the tiles are on a row's ball when they've a number of its; or, with none of the list's on them that says
+    // otherwise, when they've changed as it came in, or it's the only ball there is
+    on = !base && turned(was, up, all);
+    function take(r) { out.go = 'row'; out.row = r; out.sure = r === shown || (!agree(up, r.of).not && (on || (base && all.length === 1))); out.late = !out.sure && !base; return out; }
     if (base) return shown ? take(shown) : all.length === 1 && n < 2 ? take(all[0]) : Object.assign(out, { go: n ? 'tiles' : '' });
     if (shown) {
       if (!old.some(function (r) { return alike(r, shown); })) {
@@ -1183,20 +1275,30 @@
         return take(shown);
       }
       // the tiles are on a ball that was there before: he's only scrolled it, or they're behind
-      return came.row ? Object.assign(out, { go: 'wait' }) : out;
+      return row ? Object.assign(out, { go: 'wait' }) : out;
     }
     if (n > 1 || (n && !all.length)) {
       a = was.up ? agree(up, was.up) : { same: 0, not: 0 };
-      if (a.same > 1 && a.same > 2 * a.not) return came.row ? Object.assign(out, { go: 'wait' }) : out;
-      if (!came.row) return Object.assign(out, { go: 'tiles' });
+      if (a.same > 1 && a.same > 2 * a.not) return row ? Object.assign(out, { go: 'wait' }) : out;
+      if (!row) return Object.assign(out, { go: 'tiles' });
     }
-    if (came.row) { out.end = came.end; return take(came.row); }
+    if (row) { out.end = came.end; return take(row); }
     // no telling from the last look (he'd scrolled it, say): the one at the end that's never been there before
     if (came.lost && all.length > 1 && was.end) {
-      a = all.filter(function (r) { return !(was.book || []).some(function (b) { return alike(b, r); }); });
+      a = all.filter(function (r) { return !had(r); });
       if (a.length === 1 && a[0] === (was.end === 'top' ? all[0] : all[all.length - 1])) return take(a[0]);
     }
+    // (they've gone on to a ball that no row's come in for: it's not on the list, when their carry's nobody's there)
+    if (on) return Object.assign(out, { go: n && !top ? 'tiles' : 'wait' });
     return came.lost && was.tiled ? Object.assign(out, { go: 'wait' }) : out;
+  }
+  // What the tiles say after a look, for the next one: what couldn't be read this time, or not as well, is what it was,
+  // as long as nothing else on them has changed.
+  function stillUp(was, up) {
+    if (!was || agree(up, was).not) return Object.keys(up).length ? up : was;
+    var out = Object.assign({}, was);
+    Object.keys(up).forEach(function (id) { if (!out[id] || up[id].p >= out[id].p) out[id] = up[id]; });
+    return out;
   }
   // What the next look is set against (whichBall's was): what's on the list now, and none of it's a new ball any
   // more. open: but for the rows that have come in, when it couldn't tell whose they are: the tiles can be on one in
@@ -1205,7 +1307,7 @@
     var rows = pick.rows.filter(function (r) { return !open || pick.fresh.indexOf(r) < 0; }), book = was.book || [];
     rows.forEach(function (r) { if (!book.some(function (b) { return alike(b, r); })) book = book.concat([r]).slice(-80); });
     // (one that's empty for a moment, while it's drawn again, still has them)
-    return { rows: pick.rows.length ? rows : was.rows, end: pick.end, avg: pick.avg, empty: !pick.rows.length, up: Object.keys(up).length > 1 ? up : was.up, tiled: was.tiled, book: book };
+    return { rows: pick.rows.length ? rows : was.rows, end: pick.end, avg: pick.avg, empty: !pick.rows.length, up: stillUp(was.up, up), tiled: was.tiled, book: book };
   }
   function unseen() { return { rows: [], end: '', avg: '', empty: false, up: null, tiled: false, book: [] }; }
   // Reads a whole picture (grey, W by H) and finds each number by its name. A step reads one line, so
@@ -1217,19 +1319,21 @@
   // window's picture, not a camera's, so its lines are level (a small name beside a big number, with their middles in
   // line and not their feet, can look a little downhill all down a screen).
   function finder(g, W, H, reach, heads, flush) {
-    var im = null, lines = null, k = 0, pieces = [], me = { got: null, step: step };
+    var im = null, lines = null, k = 0, pieces = [], big = null, bare = null, bars = [], tilt = null, me = { got: null, step: step };
     var flat = function (b) { return b; };
     function step() {
       if (me.got) return true;
       if (!im) { im = inkOf(g, W, H, reach); return false; }
       if (!lines) {
-        var all = linesOf(blobsOf(im.ink, W, H), W, H, im, flush ? function () { return 0; } : null), s = all.tilt(W / 2, H / 2);
+        var blobs = blobsOf(im.ink, W, H), all = linesOf(blobs, W, H, im, flush ? function () { return 0; } : null), s = all.tilt(W / 2, H / 2);
         // the pieces are laid level before their places are compared: each is moved along its line to
         // the middle of the picture, to see how high it is there
         flat = function (b) { var y = (b.y0 + b.y1) / 2, dx = s * (y - H / 2), dy = -all.tilt(mid(b), y) * (mid(b) - W / 2); return { x0: b.x0 + dx, x1: b.x1 + dx, y0: b.y0 + dy, y1: b.y1 + dy }; };
         lines = all.lines.filter(function (l) { return l.parts.length <= 40 && (l.parts.length > 1 || hOf(l) >= 8); });
         me.lines = lines.length;
         me.view = { im: im, lines: lines, tilt: all.tilt, flat: flat };
+        tilt = all.tilt;
+        bars = dashesOf(blobs, flat);
         return false;
       }
       if (k < lines.length) {
@@ -1237,17 +1341,120 @@
         if (rd && rd.t) pieces = pieces.concat(piecesOf(l, rd, flat));
         return false;
       }
-      me.got = layOut(pieces, W, H, (heads || []).map(function (q) {
+      var got = big && !big.found ? big.got : layOut(pieces, W, H, (heads || []).map(function (q) {
         var words = q.words.map(function (a) { return Object.assign({ at: a }, flat(a)); });
         return Object.assign({ id: q.id, unit: q.unit, words: words }, join(words));
-      }));
-      return true;
+      }), bars);
+      // the names of big numbers: what's over each row of them, or else what's under it, has another look
+      if (!big) {
+        big = bigRows(got, bars); big.got = got;
+        if (!big.length && !bare) {
+          bare = bareRow(got) || {};
+          var seen = bare.of ? within(g, W, H, bare, tilt, flat, pieces) : pieces;
+          if (seen !== pieces) { pieces = seen; big = null; }
+          return false;
+        }
+      }
+      if (!big.length) { me.got = got; return true; }
+      var r = big[0], more;
+      if (!r.seen) { r.seen = true; more = within(g, W, H, r, tilt, flat, pieces); if (more !== pieces) { pieces = more; big.found = true; } return false; }
+      more = beside(g, W, H, r, tilt, flat, pieces);
+      if (more.any || r.under) big.shift(); else r.under = true;
+      if (more.pieces !== pieces) { pieces = more.pieces; big.found = true; }
+      return false;
     }
     return me;
   }
+  // The dashes that are drawn as solid bars, where numbers will be: shapes as wide as a dash is, two or more of a size
+  // on one level (flat lays them level).
+  function dashesOf(blobs, flat) {
+    var bars = blobs.filter(function (b) { var bw = b.x1 - b.x0 + 1, bh = hOf(b); return bh > 3 && bw >= 1.5 * bh && bw <= 5 * bh && b.n > 0.85 * bw * bh; }).map(flat);
+    return bars.filter(function (b) {
+      var w = b.x1 - b.x0 + 1;
+      return bars.some(function (q) { return q !== b && Math.abs(high(q) - high(b)) < 0.2 * w && Math.abs(q.x1 - q.x0 + 1 - w) < 0.2 * w && Math.abs(q.x0 - b.x0) > 3 * w; });
+    }).map(function (b) { return Object.assign({ dash: true, t: '-' }, b); });
+  }
+  // The big numbers on a screen (or the dashes where they'll be), as the rows they're in: [{ y0, y1, h: how tall they
+  // are, n: how many }], level, the likeliest first: shapes in a picture can look like a number, but hardly ever like
+  // a row of them. A list's own numbers aren't any of them. bars: the dashes that are solid (dashesOf).
+  function bigRows(got, bars) {
+    var names = Object.keys(got.labels).map(function (id) { return hOf(got.labels[id]); }), least = names.length ? 2 * middle(names) : 24, rows = [];
+    function add(b) {
+      var h = hOf(b.dash ? dashed(b) : b), y = high(b), row = rows.filter(function (r) { return Math.abs(r.y - y) < 0.3 * Math.max(h, r.h) && Math.max(h, r.h) < 1.4 * Math.min(h, r.h); })[0];
+      if (h < least || h > 0.2 * got.H) return;
+      if (row) row.n++; else rows.push(row = { y: y, h: h, n: 1 });
+      if (h > row.h) { row.y = y; row.h = h; }
+    }
+    got.nums.concat(bars).forEach(add);
+    rows.sort(function (a, b) { return b.n - a.n || b.h - a.h; });
+    return rows.slice(0, names.length ? 3 : 2).map(function (r) { return { y0: r.y - r.h / 2, y1: r.y + r.h / 2, h: r.h, n: r.n }; });
+  }
+  // A strip of the picture along a row of big numbers, cut out level. read(im, least, most, flat): the pieces of the
+  // lines in it that are so many times as tall as the numbers, where they are in the whole picture.
+  function strip(g, W, H, r, tilt, top, tall) {
+    var n = Math.round(tall), s = new Uint8ClampedArray(W * n), x, y;
+    top = Math.round(top);
+    function down(x) { return Math.round(tilt(x, r.y0) * (x - W / 2)) + top; }
+    for (x = 0; x < W; x++) for (y = 0; y < n; y++) s[y * W + x] = g[clamp(y + down(x), 0, H - 1) * W + x];
+    return { g: s, n: n, read: function (im, least, most, flat) {
+      var out = [];
+      // (without what's taller, such as the lines between tiles; and what's as tall as the numbers is most of a strip
+      // that's cut to them)
+      linesOf(blobsOf(im.ink, W, n).filter(function (b) { return hOf(b) < most * r.h; }), W, most > 1 ? 4 * n : n, im, function () { return 0; }).lines.filter(function (l) {
+        return l.parts.length > 1 && l.parts.length <= 40 && hOf(l) > least * r.h && hOf(l) < most * r.h;
+      }).slice(0, 24).forEach(function (l) {
+        var rd = readLine(im, l, 5), to = function (b) { var d = down(mid(b)); return Object.assign({}, b, { y0: b.y0 + d, y1: b.y1 + d }); };
+        if (rd && rd.t) out = out.concat(piecesOf(Object.assign(to(l), { slope: tilt(mid(l), r.y0), parts: l.parts.map(to) }), rd, flat));
+      });
+      return out;
+    } };
+  }
+  // Whether two pieces are in the same place.
+  function on(a, b) { return level(a, b) && Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0.3 * Math.min(a.x1 - a.x0, b.x1 - b.x0); }
+  // Where that row would be, when none of it's been seen: under the names with nothing by them, two or more on a level.
+  function bareRow(got) {
+    var best = [];
+    got.bare.forEach(function (nm) { var l = got.bare.filter(function (q) { return level(q, nm); }); if (l.length > best.length) best = l; });
+    var h = best.length > 1 ? middle(best.map(function (nm) { return hOf(nm.words[0]); })) : 0;
+    return h ? { y0: Math.max.apply(null, best.map(function (nm) { return nm.y1; })) + 1.6 * h, h: 3.6 * h, tall: 9 * h, of: best } : null;
+  }
+  // Another look at the numbers in that row themselves, by their strokes: over a picture, one can run into what's behind
+  // it, or lose a digit there. -> the pieces, with any it hadn't seen, or had seen less of, or wasn't sure of.
+  function within(g, W, H, r, tilt, flat, pieces) {
+    var s = strip(g, W, H, r, tilt, r.y0 - 0.4 * r.h, r.tall || 1.8 * r.h), out = pieces;
+    [true, false].forEach(function (light) {
+      var fresh = s.read(strokesOf(s.g, W, s.n, 0.36 * r.h, light), r.of ? 0.5 : 0.7, r.of ? 2.2 : 1.35, flat);
+      // (with nothing but names to go by, it's a number when there's one of its size on its level under another of them)
+      if (r.of) fresh = fresh.filter(function (q) { return r.of.some(function (a) { return over(a, q) && fresh.some(function (p) { return p !== q && p.kind === 'num' && level(p, q) && Math.abs(hOf(p) - hOf(q)) < 0.2 * hOf(q) && r.of.some(function (b) { return b !== a && over(b, p); }); }); }); });
+      fresh.forEach(function (q) {
+        var had = q.kind === 'num' ? out.filter(function (p) { return p.kind === 'num' && on(p, q); }) : null;
+        if (had && had.every(function (p) { return q.p > p.p + 0.3 || q.x1 - q.x0 > 1.1 * (p.x1 - p.x0); })) out = out.filter(function (p) { return had.indexOf(p) < 0; }).concat(q);
+      });
+    });
+    return out;
+  }
+  // Another look for names over a row of big numbers, or under it. A name's small, and beside something bright it can be
+  // lost when the ground is taken from as far round as big digits need, or lose a word ("Side carry" would be the
+  // carry): here it's from only as far as a name does, and what's lighter than it is kept apart from what's darker, so
+  // a letter can't run into the bar beside it; then by its strokes. -> { pieces: with the names' words among them,
+  // any: it saw a name }
+  function beside(g, W, H, r, tilt, flat, pieces) {
+    var s = strip(g, W, H, r, tilt, r.under ? r.y1 + 0.05 * r.h : r.y0 - 1.7 * r.h, 1.65 * r.h), out = pieces, any = false;
+    [1, -1, 0].forEach(function (only) {
+      var fresh = s.read(only ? inkOf(s.g, W, s.n, 0.22 * r.h, only) : strokesOf(s.g, W, s.n, 0.13 * r.h, true), 0.1, 0.8, flat), had = findNames(out);
+      var names = findNames(fresh);
+      any = any || names.length > 0;
+      // (one that was read before stays, unless there's more of it now)
+      names = names.filter(function (nm) { return !had.some(function (q) { return on(q, nm) && q.x1 - q.x0 > 0.9 * (nm.x1 - nm.x0); }); });
+      if (!names.length) return;
+      names.forEach(function (nm) { out = out.filter(function (q) { return q.kind === 'num' || !on(q, nm); }).concat(nm.words); });
+      out = out.concat(fresh.filter(function (q) { return q.kind === 'unit' && !out.some(function (p) { return on(p, q); }); }));
+    });
+    return { pieces: out, any: any };
+  }
   function find(g, W, H, flush) { var f = finder(g, W, H, 0, null, flush); while (!f.step()); return f.got; }
-  function layOut(pieces, W, H, heads) {
-    var read = findNames(pieces), all = remembered(read, heads || []), every = findNumbers(pieces), list = listOf(all, every, pieces, W), names = read, nums = every, at = {}, labels = {}, waiting = {};
+  function layOut(pieces, W, H, heads, dashes) {
+    var read = findNames(pieces), all = remembered(read, heads || []), every = findNumbers(pieces, all), list = listOf(all, every, pieces, W, dashes), names = read, nums = every, at = {}, labels = {}, waiting = {};
     if (list) {
       // (its names and numbers go together; the rest are tiles)
       names = read.filter(function (nm) { return list.names.indexOf(nm) < 0; });
@@ -1257,27 +1464,59 @@
       list.on = up ? up.on : {};
       list.last = up ? up.row : balls.length === 1 ? balls[0] : null;
     }
-    var p = pair(names, nums, W, H);
+    var p = pair(names, nums, W, H), spots = list ? spotsOf(p.of, list) : {}, named = p.of.map(function (o) { return o.nm.id; }).filter(function (id) { return FIELD[id]; });
     p.of.forEach(function (o) {
       var id = o.nm.id;
-      if (!FIELD[id] && id !== 'sidecarry') return;
+      if (!FIELD[id]) return;
       if (!o.v || o.v.dash) { if (!labels[id]) { labels[id] = o.nm; waiting[id] = !!o.v; } return; }
       // two with one name: the bigger number is this shot's (the other an average, or a list's)
       if (at[id] && hOf(at[id]) >= hOf(o.v)) return;
       at[id] = o.v; labels[id] = o.nm;
     });
-    // "Side carry" is the side when there's no other
-    if (labels.sidecarry && !at.side && (at.sidecarry || !labels.side)) {
-      labels.side = labels.sidecarry;
-      if (at.sidecarry) at.side = at.sidecarry;
-      if (waiting.sidecarry != null) waiting.side = waiting.sidecarry;
-    }
-    [at, labels, waiting].forEach(function (m) { delete m.sidecarry; });
+    if (list) fence(p.of, spots);
     // how tall the words are, as well as they were read: under about 9 pixels is too small to be sure of
     var tiles = Object.assign({}, at), tall = pieces.filter(function (q) { return q.kind === 'word'; }).map(hOf);
-    var got = { W: W, H: H, at: at, labels: labels, waiting: waiting, units: unitsFor(at, labels), side: p.side, list: list, tiles: tiles, names: all.length, tall: tall.length ? middle(tall) : 0, pieces: pieces };
+    var got = { W: W, H: H, at: at, labels: labels, waiting: waiting, units: unitsFor(at, labels), side: p.side, list: list, tiles: tiles, spots: spots, named: named, bare: p.of.filter(function (o) { return !o.v; }).map(function (o) { return o.nm; }), nums: nums, names: all.length, tall: tall.length ? middle(tall) : 0, pieces: pieces };
     // (which row's his can be too much to tell from one picture: then the top one, to know there are shots on it)
     return list ? onRow(got, list.last || list.rows.filter(function (r) { return !r.not; })[0]) : got;
+  }
+  // Tiles side by side (or two over two) are laid out alike, so one whose number's half lost in the picture behind it,
+  // or can't be read at all, is where its name says: as far from that as the others' are from theirs. of: [{ nm, v }],
+  // as pair has them; list: the list they're with.
+  // -> { id: { at: where it is, guess: true } }
+  function spotsOf(of, list) {
+    var out = {}, all = of.map(function (o) { return { id: o.nm.id, nm: o.nm, n: join(o.nm.words.map(function (w) { return w.at; })), v: o.v && !o.v.dash ? o.v.at : null, dash: !!o.v && o.v.dash, slope: o.nm.words[0].at.slope }; });
+    var big = all.filter(function (o) { return o.v && hOf(o.v) > 2 * hOf(o.n) && hOf(o.v) < 8 * hOf(o.n); });
+    // (one of the list's own names has no tile, and which of two that say the same is the tile's can't be told)
+    var own = list.names.map(function (n) { return join(n.words.map(function (w) { return w.at; })); }), c = list.cols, edge = function (k, f) { return f.apply(null, own.map(function (b) { return b[k]; })); };
+    var top = edge('y0', Math.min) - 1.5 * list.h, left = edge('x0', Math.min) - 1.1 * c[0].gap, right = edge('x1', Math.max) + 1.1 * c[c.length - 1].gap;
+    function listed(o) { return high(o.n) > top && mid(o.n) > left && mid(o.n) < right; }
+    all.forEach(function (o) {
+      var rest = big.filter(function (q) { return q !== o; }), row = rest.filter(function (q) { return level(q.nm, o.nm); }), by = row.length > 1 ? row : listed(o) ? [] : rest, usual = function (f) { return middle(by.map(f)); }, across = function (q) { return mid(q.v) - mid(q.n); }, down = function (q) { return high(q.v) - high(q.n); };
+      if (!FIELD[o.id] || o.dash || by.length < 2 || all.some(function (q) { return q !== o && q.id === o.id; })) return;
+      var h = usual(function (q) { return hOf(q.v); }), m = usual(across), y = usual(down), w = Math.max.apply(null, by.map(function (q) { return q.v.x1 - q.v.x0; }));
+      if (usual(function (q) { return Math.abs(across(q) - m); }) > 0.3 * h || (by === rest && usual(function (q) { return Math.abs(down(q) - y); }) > 0.3 * h) || (o.v && Math.abs(across(o) - m) < 0.35 * h && Math.abs(down(o) - y) < 0.3 * h)) return;
+      out[o.id] = { at: { x0: mid(o.n) + m - w / 2, x1: mid(o.n) + m + w / 2, y0: high(o.n) + y - h / 2, y1: high(o.n) + y + h / 2, slope: o.slope }, guess: true };
+    });
+    return out;
+  }
+  // How far each tile's number can reach (from and to, on where it is): no farther than halfway to the ones beside it,
+  // or to where those can begin. (Over a picture, a speck or two between them can make one number of both.)
+  function fence(of, spots) {
+    var all = of.map(function (o) { return { id: o.nm.id, nm: o.nm, n: join(o.nm.words.map(function (w) { return w.at; })), v: o.v && !o.v.dash ? o.v.at : null }; });
+    var big = all.filter(function (o) { return o.v && hOf(o.v) > 2 * hOf(o.n) && hOf(o.v) < 8 * hOf(o.n); });
+    if (!big.length) return;
+    var h = middle(big.map(function (o) { return hOf(o.v); })), m = middle(big.map(function (o) { return mid(o.v) - mid(o.n); }));
+    if (Math.abs(m) > 1.2 * h) return;
+    all.forEach(function (o) {
+      var x = mid(o.n) + m, from = -Infinity, to = Infinity;
+      all.forEach(function (q) {
+        var y = mid(q.n) + m;
+        if (q === o || !level(q.nm, o.nm)) return;
+        if (y > x) to = Math.min(to, Math.max((x + y) / 2, y - 2.2 * h)); else from = Math.max(from, Math.min((x + y) / 2, y + 2.2 * h));
+      });
+      [o.v, spots[o.id] && spots[o.id].at].forEach(function (b) { if (b) { b.from = Math.min(from, b.x0 - 0.6 * h); b.to = Math.max(to, b.x1 + 0.6 * h); } });
+    });
   }
   // The names read at a look, and with them the ones a list had there before (heads): its letters are small, and a
   // name that can't be read at one look in ten would lose its ball a number. Only while most of them are read where
@@ -1314,10 +1553,14 @@
   // ----- Reading the same places again -----
   // Where a number is, to read it there from now on: { x, y, w, h: the part of the picture to cut out
   // (as fractions of it, with room for a longer number), dh: its digits' height, dx, dy: their middle,
-  // dw: how wide they were (all as fractions too), slope }. A box marked by hand has only x, y, w, h.
+  // dw: how wide they were (all as fractions too), slope, and from and to when another number's beside it (fence) }. A
+  // box marked by hand has only x, y, w, h.
   function placeOf(b, W, H) {
     var h = hOf(b), w = b.x1 - b.x0 + 1, room = 3.2 * h, x0 = clamp(b.x0 - room, 0, W), x1 = clamp(b.x1 + room + 1, 0, W), up = 0.7 * h + Math.abs(b.slope || 0) * (room + w / 2), y0 = clamp(b.y0 - up, 0, H), y1 = clamp(b.y1 + up + 1, 0, H);
-    return { x: x0 / W, y: y0 / H, w: (x1 - x0) / W, h: (y1 - y0) / H, dh: h / H, dx: mid(b) / W, dy: (b.y0 + b.y1) / 2 / H, dw: w / W, slope: b.slope || 0 };
+    var p = { x: x0 / W, y: y0 / H, w: (x1 - x0) / W, h: (y1 - y0) / H, dh: h / H, dx: mid(b) / W, dy: (b.y0 + b.y1) / 2 / H, dw: w / W, slope: b.slope || 0 };
+    if (b.from > 0) p.from = b.from / W;
+    if (b.to < W) p.to = b.to / W;
+    return p;
   }
   // A box marked by hand, with room round it: for a longer number than the one he marked, and because
   // what's round a number says which is ink and which is paper.
@@ -1329,15 +1572,17 @@
   function shifted(p, dx, dy) {
     var q = Object.assign({}, p, { x: clamp(p.x + dx, 0, 1 - p.w), y: clamp(p.y + dy, 0, 1 - p.h), dx: p.dx + dx, dy: p.dy + dy });
     if (p.t) { q.mx = p.mx + dx; q.my = p.my + dy; }
+    if (p.from) q.from = p.from + dx;
+    if (p.to) q.to = p.to + dx;
     return q;
   }
   // The line at a place: g, the grey picture of just that part, w by h, cut at `s` of its pixels to
   // one of the picture's (W by H). im: its ink, when that's been worked out. -> { im, ln } or null
   function lineAt(g, w, h, p, W, H, s, im) {
     var by = !p.dh, q = p.box || p, bx = { x0: (q.x - p.x) * W * s, x1: (q.x + q.w - p.x) * W * s, y0: (q.y - p.y) * H * s, y1: (q.y + q.h - p.y) * H * s };
-    var dh = by ? 0.55 * (bx.y1 - bx.y0) : p.dh * H * s, all, bl;
+    var dh = by ? 0.55 * (bx.y1 - bx.y0) : p.dh * H * s, from = p.from ? (p.from - p.x) * W * s : -Infinity, to = p.to ? (p.to - p.x) * W * s : Infinity, all, bl;
     im = im || inkOf(g, w, h, Math.max(8, 1.5 * dh));
-    bl = all = blobsOf(im.ink, w, h);
+    bl = all = blobsOf(im.ink, w, h).filter(function (b) { return mid(b) > from && mid(b) < to; });
     // (only what's in the box he drew, which can take in the edge of its tile too)
     if (by) bl = bl.filter(function (b) { var x = mid(b), y = (b.y0 + b.y1) / 2; return x > bx.x0 && x < bx.x1 && y > bx.y0 && y < bx.y1 && b.x1 - b.x0 < bx.x1 - bx.x0 - 2 && b.y1 - b.y0 < 1.06 * (bx.y1 - bx.y0) && !(b.y1 - b.y0 > 0.94 * (bx.y1 - bx.y0) && b.x1 - b.x0 < 0.12 * h); });
     var cx = by ? (bx.x0 + bx.x1) / 2 : (p.dx - p.x) * W * s, cy = by ? (bx.y0 + bx.y1) / 2 : (p.dy - p.y) * H * s, sl = p.slope || 0, walls = [];
@@ -1378,17 +1623,20 @@
       return stroke(b) && (up > 0.15 * mh && b.y1 > main.y0 + dy || down > 0.15 * mh && b.y0 < main.y1 + dy);
     });
     rest = rest.filter(function (b) { return !stroke(b) || !past.some(function (q) { return Math.abs(mid(q) - mid(b)) <= 0.06 * mh + 1; }); });
-    // (more: how much farther off than that to look)
+    // (more: how much farther off than that to look. Past the line between two tiles it's how far from the digits
+    // themselves, and not from a speck beside them)
+    var core = { x0: main.x0, x1: main.x1 };
     function gather(box, rest, more) {
       for (var took = true; took;) {
         took = rest.some(function (b, i) {
-          var c = (b.y0 + b.y1) / 2 - sl * (mid(b) - (box.x0 + box.x1) / 2), right = b.x0 - box.x1, left = box.x0 - b.x1;
+          var from = !by && bl.indexOf(b) < 0 ? core : box, c = (b.y0 + b.y1) / 2 - sl * (mid(b) - (box.x0 + box.x1) / 2), right = b.x0 - from.x1, left = from.x0 - b.x1;
           if (c < box.y0 - 0.1 * mh || c > box.y1 + 0.15 * mh || hOf(b) > 1.4 * mh || hOf(b) < 0.08 * mh) return false;
           var far = by && bl.indexOf(b) < 0 ? 0.45 : 1;
           if (!(right > -0.5 * mh && right < (1.05 * far + more) * mh) && !(left > -0.3 * mh && left < (0.9 * far + more) * mh)) return false;
           if (b.x0 <= 1 && b.x1 - b.x0 < 0.2 * mh || b.x1 >= w - 2 && b.x1 - b.x0 < 0.2 * mh) return false;
           var was = (box.x0 + box.x1) / 2;
           box.x0 = Math.min(box.x0, b.x0); box.x1 = Math.max(box.x1, b.x1);
+          if (hOf(b) > 0.7 * mh) { core.x0 = Math.min(core.x0, b.x0); core.x1 = Math.max(core.x1, b.x1); }
           var dy = sl * ((box.x0 + box.x1) / 2 - was);
           box.y0 += dy; box.y1 += dy;
           rest.splice(i, 1);
@@ -1405,7 +1653,8 @@
     // how many letters and digits it looks like (two halves of one, over each other, are one)
     var end = -1, big = 0;
     all.filter(function (b) { return hOf(b) >= 0.55 * mh && hOf(b) <= 1.3 * mh && mid(b) >= box.x0 && mid(b) <= box.x1 && (b.y0 + b.y1) / 2 > box.y0 - 0.1 * mh && (b.y0 + b.y1) / 2 < box.y1 + 0.1 * mh; }).sort(function (a, b) { return a.x0 - b.x0; }).forEach(function (b) { if (mid(b) > end) big++; end = Math.max(end, b.x1); });
-    return { im: im, ln: box, main: main, big: big, wide: wide, all: all, walls: walls, dh: dh };
+    // (run: it goes right up to where the next tile's number can begin, so there could be more of it)
+    return { im: im, ln: box, main: main, big: big, wide: wide, all: all, walls: walls, dh: dh, run: main.x0 < from + 0.45 * mh || main.x1 > to - 0.45 * mh };
   }
   // Whether there's a hole in a number, where a digit has been lost in glare. In 77 fonts, two digits side
   // by side are never more than half a digit's height apart (nor a digit and its point, but in one with
@@ -1441,22 +1690,35 @@
   // one was a digit. Anything it isn't sure of gets a second look, a little closer.
   var PLACES = { smash: 3, spin: 3, hang: 2 };   // (how many decimals it can have, when it's more than one)
   function readPlace(g, w, h, p, W, H, s, id) {
-    var im = inkOf(g, w, h, Math.max(8, 1.5 * (p.dh ? p.dh * H * s : 0.55 * (p.box || p).h * H * s))), at = lineAt(g, w, h, p, W, H, s, im), a = readAt(at, id), b = null, on = at && paper(at), bh = 1;
+    var px = p.dh ? p.dh * H * s : 0.55 * (p.box || p).h * H * s, at = lineAt(g, w, h, p, W, H, s, inkOf(g, w, h, Math.max(8, 1.5 * px))), a = readAt(at, id), on = at && paper(at);
     // (with another number's unit beside it, it's another number, whatever its light says)
-    if (!p.dh || p.dh * H * s < BIG || (a && a.another) || (on && on.off < PLAIN && on.hid < PLAIN)) return a;
+    if (!p.dh || px < BIG || (a && a.another) || (on && Math.max(on.off, on.hid, on.by) < PLAIN)) return a;
     // Big numbers can be over what a camera sees, where a digit can melt into what's behind it and leave no gap that
-    // says so. So where the ground isn't plain they're read by their light as well.
-    [false, true].forEach(function (dark) {
-      var by = lightOf(g, w, h, dark), at2 = by && lineAt(g, w, h, p, W, H, s, by), r = readAt(at2, id);
-      if (r && r.v && (!b || r.p > b.p)) { b = r; bh = paper(at2).hid; }
-    });
-    // Never sure of one that a digit could be missing from, whichever way it's read: both ways it can be the same one
-    var ah = on ? on.hid : 1;
-    if (!b) return a && Object.assign(a, { p: ah < PLAIN ? a.p : Math.min(a.p, 0.4) });
+    // says so. So where the ground isn't plain they're read two more ways: by their light, and by their strokes.
+    function by(ims) {
+      var best = null;
+      ims.forEach(function (im) {
+        var l = im && lineAt(g, w, h, p, W, H, s, im), r = readAt(l, id);
+        if (r && r.v && (!best || r.p > best.p)) { best = r; r.hid = paper(l).hid; }
+      });
+      return best;
+    }
+    var b = by([lightOf(g, w, h, false), lightOf(g, w, h, true)]), c = by((on ? [on.light] : [true, false]).map(function (light) { return strokesOf(g, w, h, 0.36 * px, light); }));
+    if (a) a.hid = on.hid;
+    // Its strokes are what to go by. But never sure of one that a digit could be missing from, nor one that another way
+    // of reading it is just as sure is a different number; and when one of them's sure there's more to it, it's that.
+    if (c) {
+      var sure = [a, b].filter(function (q) { return q && q.v && q.p >= SURE && q.hid < PLAIN; });
+      if (c.hid >= PLAIN) c.p = Math.min(c.p, 0.4);
+      if (sure.some(function (q) { return !holds(c.v, q.v) && !holds(q.v, c.v); })) c.p = Math.min(c.p, 0.5);
+      return sure.filter(function (q) { return holds(q.v, c.v) && !holds(c.v, q.v); })[0] || c;
+    }
+    // (whichever way it's read, it can be the same digit that's missing)
+    if (!b) return a && Object.assign(a, { p: a.hid < PLAIN ? a.p : Math.min(a.p, 0.4) });
     // (the decimals, the letter and the unit can be greyer than the rest, and gone from the light's)
-    if (a && a.v && holds(a.v, b.v)) { a.p = Math.min(holds(b.v, a.v) ? Math.max(a.p, b.p) : a.p, Math.min(ah, bh) < PLAIN ? 1 : 0.5); return a; }
+    if (a && a.v && holds(a.v, b.v)) { a.p = Math.min(holds(b.v, a.v) ? Math.max(a.p, b.p) : a.p, Math.min(a.hid, b.hid) < PLAIN ? 1 : 0.5); return a; }
     // when they say different numbers it goes by the light, but not by one look
-    if ((a && a.v) || bh >= PLAIN) b.p = Math.min(b.p, 0.5);
+    if ((a && a.v) || b.hid >= PLAIN) b.p = Math.min(b.p, 0.5);
     return b;
   }
   var BIG = 30, PLAIN = 0.06;
@@ -1489,7 +1751,7 @@
       var more2 = readLine(at.im, at.wide, 8), long = more2 && valuesOf(more2.all, 2)[0];
       if (long && long.digits > v[0].digits) return { v: null, p: 0, t: more2.t };
     }
-    if (v.length && holed(at, a)) return { v: null, p: 0, t: a.t };
+    if (v.length && (holed(at, a) || at.run)) return { v: null, p: 0, t: a.t };
     // a shape it made nothing of could be a digit, or the L that makes it a left: never sure of that one
     if (v.length && at.big > a.t.replace(/[^0-9A-Z<>]/g, '').length) v[0].p = Math.min(v[0].p, 0.4);
     return { v: v[0] || null, p: v.length ? v[0].p : 0, t: a.t };
@@ -1508,18 +1770,26 @@
     return { dx: q.x - lab.mx, dy: q.y - lab.my };
   }
   // Several looks at the same number, put together: { v, p, sure }. Two that agree back each other up,
-  // and two that don't leave it unsure unless one of them is much the clearer.
+  // and two that don't leave it unsure unless one of them is much the clearer. (A look that's a half sure at most is one
+  // that something could be missing from, or that reads as another number another way. However many of those agree,
+  // it's no surer. And one of those by itself doesn't count against three that are sure, unless it has more to it than
+  // they have: a digit, a minus, an L or an R.)
   var SURE = 0.9;
   function settleLooks(looks) {
     var by = [];
     looks.forEach(function (o) {
       if (!o || !o.v) return;
       var k = o.v.v.toFixed(o.v.dec) + o.v.dir + (o.v.minus ? '-' : ''), e = by.filter(function (x) { return x.k === k; })[0];
-      if (!e) by.push({ k: k, v: o.v, miss: 1 - o.p, n: 1 }); else { e.miss *= 1 - o.p; e.n++; }
+      if (!e) by.push(e = { k: k, v: o.v, miss: 1, top: 0, n: 0, clear: 0 });
+      e.miss *= 1 - o.p;
+      e.top = Math.max(e.top, o.p);
+      e.n++;
+      if (o.p >= SURE) e.clear++;
     });
     if (!by.length) return { v: null, p: 0, sure: false };
     by.sort(function (a, b) { return a.miss - b.miss; });
-    var p = 1 - by[0].miss, other = by[1] ? 1 - by[1].miss : 0;
+    by = by.filter(function (e, i) { return !i || by[0].clear < 3 || e.n > 1 || e.top > 0.5 || e.v.digits > by[0].v.digits || holds(e.v, by[0].v); });
+    var p = by[0].top > 0.5 ? 1 - by[0].miss : by[0].top, other = by[1] ? 1 - by[1].miss : 0;
     return { v: by[0].v, p: p * (1 - other), sure: p * (1 - other) >= SURE };
   }
 
@@ -1577,7 +1847,7 @@
     l.names.forEach(function (n) { n.words.forEach(function (w) { at.push(w.at); }); });
     var x0 = clamp((r.x + edge('x0', Math.min) - 1.1 * k * c[0].gap) / W, 0, 1), x1 = clamp((r.x + edge('x1', Math.max) + 1.1 * k * c[c.length - 1].gap) / W, 0, 1), foot = r.y + edge('y1', Math.max) + 0.5 * h;
     function from(y) { y = clamp(y / H, 0, 0.99); return { x: x0, y: y, w: x1 - x0, h: 1 - y }; }
-    [l.on, got.tiles].forEach(function (o) { Object.keys(o || {}).forEach(function (id) { if (FIELD[id]) tiles[id] = inWhole(placeOf(o[id].at, got.W, got.H), r, W, H); }); });
+    [l.on, got.tiles, got.spots].forEach(function (o) { Object.keys(o || {}).forEach(function (id) { if (FIELD[id]) tiles[id] = inWhole(placeOf(o[id].at, got.W, got.H), r, W, H); }); });
     return { box: from(r.y + edge('y0', Math.min) - 1.5 * h), under: from(foot), strips: clamp(Math.round((H - foot) / (3.2 * h)), 2, 40), tiles: tiles, order: c.map(function (q) { return q.id; }) };
   }
   // How far round each spot to look for the paper on a list whose names are h tall, in a picture of W by H.
@@ -1586,7 +1856,7 @@
   // round it is worked out again: the part can end close beside a number, or partway along it.
   function inWhole(p, r, W, H) {
     var x = r.x + p.dx * r.w, y = r.y + p.dy * r.h, w = (p.dw * r.w - 1) / 2, h = (p.dh * r.h - 1) / 2;
-    return Object.assign(placeOf({ x0: x - w, x1: x + w, y0: y - h, y1: y + h, slope: p.slope }, W, H), p.guess ? { guess: true } : {});
+    return Object.assign(placeOf({ x0: x - w, x1: x + w, y0: y - h, y1: y + h, slope: p.slope, from: p.from && r.x + p.from * r.w, to: p.to && r.x + p.to * r.w }, W, H), p.guess ? { guess: true } : {});
   }
   // Enough found to read shots by: the carry, and another name that says it's a launch monitor.
   function enough(got) { return !!got.at.carry && got.names >= 2; }
@@ -1594,13 +1864,13 @@
   function expecting(got) { return !got.at.carry && !!got.labels.carry && got.names >= 2; }
 
   // Whether a reading is a shot it's had already. The launch monitor can fill in its numbers one
-  // at a time: the same carry, total and side is the same shot whatever else has changed, and so is
+  // at a time: the same carry, total and side (either one) is the same shot whatever else has changed, and so is
   // the same carry and ball speed.
   function sameShot(a, b) {
     if (!a || !b) return false;
     function m(k) { return isNum(a[k]) && isNum(b[k]) ? Math.abs(a[k] - b[k]) < 0.05 : null; }
     if (!m('carry')) return false;
-    return (m('total') !== false && m('side') !== false) || m('speed') === true;
+    return (m('total') !== false && m('side') !== false && m('sidecarry') !== false) || m('speed') === true;
   }
 
   // ----- In the browser: the shared window, or the camera -----
@@ -1654,8 +1924,9 @@
   var SIG_W = 32, SIG_H = 12, LIST_W = 96, FIND_W = 2000, SMALL = 9;
   function reader(opts) {
     opts = opts || {};
-    var video = document.createElement('video'), stream = null, timer = 0, busy = false, held = false, paused = false, gen = 0;
+    var video = document.createElement('video'), stream = null, timer = 0, busy = false, held = false, paused = false, quiet = false, gen = 0;
     var state = 'look', by = null, places = {}, names = {}, units = {}, own = {}, signed = false, texts = {}, had = {};
+    // (quiet: what's being read came up while it was paused)
     // a list: where it is (listParts), and { now: its rows at this look, up: what its tiles say, pick: which ball that
     // makes it (whichBall), tries }; kept: what whichBall needs to know of the look before
     var tab = null, kept = unseen();
@@ -1671,7 +1942,7 @@
     function ids(at) { return FIELDS.map(function (f) { return f.id; }).filter(function (id) { return (at || places)[id]; }); }
     function unit(id) { return unitOf(id, own[id] || units[id]); }
     function say(s, info) { var was = state; state = s; if (opts.onState && (was !== s || info)) opts.onState(s, info || {}); }
-    function fail(e) { busy = false; if (opts.onError) opts.onError(e); }
+    function fail(e) { busy = quiet = false; if (opts.onError) opts.onError(e); }
     // the whole frame, copied, so every number is read from the same moment
     function grab() {
       if (!ready()) return null;
@@ -1724,9 +1995,9 @@
       var W = full.width, H = full.height;
       return (tab ? tab.heads : []).map(function (h) { return Object.assign({}, h, { words: h.words.map(function (a) { return { x0: (a.x0 * W - r.x) * k, y0: (a.y0 * H - r.y) * k, x1: (a.x1 * W - r.x) * k, y1: (a.y1 * H - r.y) * k, slope: a.slope }; }) }); });
     }
-    // What one of the tiles says, or null.
-    function tileSays(fr, id) {
-      var q = cut(fr, tab.tiles[id]), v = readPlace(q.g, q.w, q.h, q.p, fr.width, fr.height, q.s, id);
+    // What one of the tiles says, or null. (at: where it is, if not where it's known to be)
+    function tileSays(fr, id, at) {
+      var q = cut(fr, at || tab.tiles[id]), v = readPlace(q.g, q.w, q.h, q.p, fr.width, fr.height, q.s, id);
       return v && v.v && v.p > 0.25 ? { val: v.v, p: v.p } : null;
     }
     function look() {
@@ -1751,8 +2022,9 @@
         } else if (expecting(got)) {
           // nothing hit yet. With an empty list, what's under its names is what's watched, and all of it's gone over
           // only now and then, in case the first ball comes up on the tiles alone
-          base = false;
-          if (l) { listAt(got, g); kept.empty = true; nextFind = now() + 2500; } else tab = null;
+          base = quiet = false;
+          kept.empty = true;
+          if (l) { listAt(got, g); nextFind = now() + 2500; } else tab = null;
           say('wait');
         } else say('look', { small: got.tall > 0 && got.tall < SMALL, names: got.names });
       });
@@ -1760,26 +2032,38 @@
     // A list, where a look at it all found it.
     function listAt(got, g) {
       var old = tab;
-      tab = Object.assign({ tries: 0, learnt: 0, spare: 0, heads: headings(got, { x: 0, y: 0, w: full.width, h: full.height }, full.width, full.height) }, listParts(got));
+      tab = Object.assign({ tries: 0, learnt: 0, spare: 0, sought: 0, good: {}, lost: {}, named: got.named, heads: headings(got, { x: 0, y: 0, w: full.width, h: full.height }, full.width, full.height) }, listParts(got));
       // (while the list's where it was, so are the tiles that were found before)
-      if (old && Math.abs(old.box.x - tab.box.x) + Math.abs(old.box.y - tab.box.y) < 0.01) tab.tiles = Object.assign({}, old.tiles, tab.tiles);
-      names = placesFrom(got, g).names;
+      if (old && Math.abs(old.box.x - tab.box.x) + Math.abs(old.box.y - tab.box.y) < 0.01) { tab.tiles = Object.assign({}, old.tiles, tab.tiles); tab.named = both(old.named, tab.named); tab.good = old.good; tab.lost = old.lost; }
+      var p = placesFrom(got, g);
+      names = p.names;
+      units = Object.assign({}, units, p.units);
       det.reset();
       det.keep(sample(full));
       missed = noCarry = 0;
       checked = now();
     }
-    // Where its tiles are, when there's been a ball and they aren't known yet.
-    function findTiles() {
+    function both(a, b) { return a.concat(b.filter(function (id) { return a.indexOf(id) < 0; })); }
+    // The numbers that are only on its tiles: of all the names seen up there, or of the ones whose places are known.
+    function only(l) { return l.filter(function (id) { return tab.order.indexOf(id) < 0; }); }
+    // Where its tiles are, when there's been a ball and they aren't all known yet. first: that ball hasn't been read
+    // yet, and is once they've been looked for.
+    function findTiles(first) {
       whole(function (got) {
-        if (!tab || !got.list) return;
-        var t = listParts(got).tiles, up = {};
-        if (!Object.keys(t).length) return;
-        tab.tiles = Object.assign({}, tab.tiles, t);
-        ids(tab.tiles).forEach(function (id) { var v = tileSays(full, id); if (v) up[id] = v; });
-        if (Object.keys(up).length > 1) kept.up = up;
-        det.keep(sample(full));
+        if (!tab) return;
+        var t = got.list ? listParts(got).tiles : {}, up = {};
+        if (got.list) tab.named = both(tab.named, got.named);
+        if (Object.keys(t).length) {
+          // (one that's been read where it is stays there, unless it's been lost since and can be read where it is now)
+          Object.keys(t).forEach(function (id) { if (!tab.tiles[id] || !tab.good[id] || (tab.lost[id] && tileSays(full, id, t[id]))) tab.tiles[id] = t[id]; });
+          only(Object.keys(t)).forEach(function (id) { units[id] = got.units[id]; });
+          if (!first) ids(tab.tiles).forEach(function (id) { var v = tileSays(full, id); if (v) up[id] = v; });
+          kept.up = stillUp(kept.up, up);
+          det.keep(sample(full));
+        }
+        if (first) readAll();
       });
+      if (first && !busy) later(0);
     }
     // ----- reading them
     // The names are where they were: true, with everything moved along when the picture has moved a
@@ -1801,6 +2085,7 @@
       return true;
     }
     function readAll() {
+      if (paused) quiet = true;
       if (busy) { again = true; return; }
       var fr = grab();
       if (!fr) return;
@@ -1840,13 +2125,24 @@
       ['box', 'under'].forEach(function (k) { var a = tab[k], b = more[k], x = Math.min(a.x, b.x); tab[k] = { x: x, y: a.y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: a.h }; });
       tab.order = more.order;
       // a minus by one of them: this app writes left that way, so one with nothing by it went right
-      if (rows.some(function (r) { return ['side', 'start'].some(function (id) { var v = r.of[id]; return v && v.val && v.val.minus && v.p >= SURE; }); })) signed = true;
+      if (rows.some(function (r) { return ['side', 'sidecarry', 'start', 'axis'].some(function (id) { var v = r.of[id]; return v && v.val && v.val.minus && v.p >= SURE; }); })) signed = true;
       if (rows.length || Object.keys(up).length) say('read');
       kept.tiled = ids(tab.tiles).length > 1;
       pick = whichBall(kept, rows, up, base);
       base = pick.base;
       tab.up = up; tab.pick = pick;
-      if (pick.go === 'row') {
+      if (pick.go === 'row' && !base && !last && tab.sought < 2 && only(tab.named).some(function (id) { return !tab.tiles[id]; })) {
+        // the first ball, on a screen that had none: some of its numbers are only on the tiles, so where those are comes
+        // first (with a second look for any that didn't turn up at the first)
+        tab.sought++;
+        nextFind = 0;
+        busy = false;
+        findTiles(true);
+      } else if (pick.go === 'row' && pick.late && tab.tries < 2 && only(ids(tab.tiles)).length) {
+        // the tiles can be a moment behind the list
+        tab.tries++;
+        later(500);
+      } else if (pick.go === 'row') {
         p = placesFrom(onRow(got, pick.row));
         ids(p.places).forEach(function (id) { at[id] = inWhole(p.places[id], part, W, H); });
         units = Object.assign({}, units, p.units);
@@ -1860,13 +2156,13 @@
       } else if (pick.go && !base && tab.tries < 2) { tab.tries++; later(500); } else {
         // nothing new: what's there was hit before now
         known(pick.go === 'wait');
-        if (base && opts.onRead) opts.onRead(null, { first: true, same: false, texts: texts, paused: paused, unsure: [], clash: null });
+        if (base && opts.onRead) opts.onRead(null, { first: true, same: false, texts: texts, paused: paused || quiet, unsure: [], clash: null });
         base = false;
         over();
       }
     }
     // Done with this look. (Something changed meanwhile: another.)
-    function over() { busy = false; if (again) { again = false; later(250); } }
+    function over() { busy = false; if (again) { again = false; later(250); } else quiet = false; }
     function later(ms) { var me = gen; busy = false; setTimeout(function () { if (me === gen && !held && state !== 'look') readAll(); }, ms); }
     // What's on the list now is what the next look at it is set against (looked), and has been hit.
     function known(open) {
@@ -1897,7 +2193,7 @@
     // ----- the numbers themselves
     function readPlaces(fr) {
       var list = ids(), me = gen, looks = {}, turn = 0, todo = [], t0 = 0, W = fr.width, H = fr.height;
-      if (!list.length) { busy = false; return; }
+      if (!list.length) { busy = quiet = false; return; }
       busy = true;
       list.forEach(function (id) { looks[id] = []; });
       function take(which, then) {
@@ -1917,7 +2213,7 @@
         return o.v && o.sure ? fieldValue(id, o.v, unit(id), signed) : null;
       }
       // a camera's picture is never quite still: when the carry and one more are the last shot's, it's only that
-      var two = ['carry', 'speed', 'total', 'side', 'launch'].filter(function (id) { return places[id] && last && isNum(last[id]); }).slice(0, 2);
+      var two = ['carry', 'speed', 'total', 'side', 'sidecarry', 'launch'].filter(function (id) { return places[id] && last && isNum(last[id]); }).slice(0, 2);
       if (opts.camera && two.length === 2 && !base && !tab) {
         take(two, function () {
           if (me !== gen || held) { busy = false; return; }
@@ -1927,15 +2223,20 @@
           take(list, next);
         });
       } else { turn = 1; take(list, next); }
-      // a second look at them all, from a frame a moment later; then only at what isn't sure yet
+      // a second look at them all, from a frame a moment later; then only at what isn't sure yet, and longest at how far
+      // left or right it went: nothing else on the screen says that, and what's behind it on a tile can be moving
       function next() {
         if (me !== gen || held) { busy = false; return; }
-        var open = turn < 2 ? list : list.filter(function (id) { var o = settleLooks(looks[id]); return !o.sure && (o.v || had[id]); });
-        if (!open.length || turn >= 4 || (turn >= 3 && open.indexOf('carry') < 0)) { done(); return; }
+        var open = turn < 2 ? list : list.filter(function (id) {
+          var o = settleLooks(looks[id]), side = id === 'side' || id === 'sidecarry';
+          return !o.sure && turn < (id === 'carry' || (side && !o.v) ? 4 : side ? 6 : 3) && (o.v || had[id] || side);
+        });
+        if (!open.length) { done(); return; }
         setTimeout(function () { if (me !== gen || held || !grab()) { busy = false; return; } turn++; take(open, next); }, Math.max(0, 170 - (now() - t0)));
       }
       function done() {
         var got = {}, unsure = [], blank = [];
+        list.forEach(value);   // (a minus by any of them says how this screen writes left, for the others)
         list.forEach(function (id) {
           got[id] = value(id);
           if (got[id] != null) return;
@@ -1955,6 +2256,12 @@
         if (tab && !first && (rd ? !same && tab.pick.go === 'tiles' : true) && tab.tries < 3) { tab.tries++; later(600); return; }
         blanks = 0;
         if (tab) {
+          // (what was read off the tiles is what they said, however it looked at a glance; one that couldn't be read
+          // may not be where it was thought to be)
+          list.forEach(function (id) {
+            var o = places[id] === tab.tiles[id] && settleLooks(looks[id]);
+            if (o && o.sure) { tab.up[id] = { val: o.v, p: o.p }; tab.good[id] = true; delete tab.lost[id]; } else if (o && rd) tab.lost[id] = true;
+          });
           if (rd && tab.pick.sure) learn();
           tab.spare = 0;
           known(!rd && tab.pick.go === 'tiles');
@@ -1967,10 +2274,10 @@
           rd.left = rd.left.concat(unsure.filter(function (id) { return rd.left.indexOf(id) < 0; }));
           list.forEach(function (id) { if (isNum(got[id])) { had[id] = true; delete places[id].guess; } });
           // the shot on the screen while it's paused is taken as played
-          if (first || paused || !same) { last = rd; seen = seen.concat([rd]).slice(-60); }
+          if (first || paused || quiet || !same) { last = rd; seen = seen.concat([rd]).slice(-60); }
         }
-        if (opts.onRead) opts.onRead(rd, { first: first, same: same, texts: texts, paused: paused, unsure: unsure, clash: clash });
-        if (rd && !first && !same && !paused && opts.onShot) opts.onShot(rd);
+        if (opts.onRead) opts.onRead(rd, { first: first, same: same, texts: texts, paused: paused || quiet, unsure: unsure, clash: clash });
+        if (rd && !first && !same && !paused && !quiet && opts.onShot) opts.onShot(rd);
         // no carry where it was, twice: look for it again. One that doesn't go with the other numbers gets that
         // once, in case its place was cut short; after that it's left until something on the screen changes.
         if (!rd && by !== 'hand' && !tab && !(clash && clashed)) {
@@ -1995,12 +2302,12 @@
       if (det.feed(sample(), now())) { checked = now(); clashed = false; readAll(); return; }
       if (tab && !det.waiting() && now() - checked > 700 && now() > nextFind) {
         if (state === 'wait') { look(); return; }
-        if (kept.rows.length && ids(tab.tiles).length < 2 && tab.spare < 2 && spent < 12) { tab.spare++; spent++; findTiles(); return; }
+        if (kept.rows.length && (ids(tab.tiles).length < 2 || only(tab.named).some(function (id) { return !tab.tiles[id] || tab.lost[id]; })) && tab.spare < 2 && spent < 12) { tab.spare++; spent++; findTiles(); return; }
       }
       // a camera can be knocked with nothing on the screen changing
       if (opts.camera && by !== 'hand' && !det.waiting() && now() - checked > 2500) { checked = now(); var fr = grab(); if (fr && !inPlace(fr)) lost(); else missed = 0; }
     }
-    function fresh() { gen++; busy = again = clashed = false; stale = null; missed = blanks = noCarry = 0; nextFind = 0; det.reset(); }
+    function fresh() { gen++; busy = again = clashed = quiet = false; stale = null; missed = blanks = noCarry = 0; nextFind = 0; det.reset(); }
     // a reading without its carry
     function bare(r) { return Object.assign({}, r, { carry: 0 }); }
     return {
@@ -2049,14 +2356,14 @@
       setUnits: function (u) { own = u || {}; },
       unit: unit,
       // what it's reading: the numbers it found, in order
-      found: function () { return tab ? FIELDS.map(function (f) { return f.id; }).filter(function (id) { return places[id] || tab.tiles[id] || tab.order.indexOf(id) >= 0; }) : ids(); },
+      found: function () { return tab ? FIELDS.map(function (f) { return f.id; }).filter(function (id) { return places[id] || tab.tiles[id] || tab.order.indexOf(id) >= 0 || tab.named.indexOf(id) >= 0; }) : ids(); },
       // what's in each of the places now, as text (for showing him what it read)
       texts: function () { return texts; },
       // the names are too small in the picture to be sure of every number
       small: function () { return tall > 0 && tall < SMALL; },
       // the next reading only sets what's on the screen now: it isn't played
       rebase: function () { base = true; det.reset(); if (state === 'look' || (state === 'wait' && !tab)) return; if (!busy && !held && ready()) readAll(); else again = true; },
-      pause: function (on) { paused = !!on; },
+      pause: function (on) { if (paused && det.waiting()) quiet = true; paused = !!on; },
       // no reading while the page is somewhere else, or boxes are being marked
       hold: function (on) { held = !!on; fresh(); },
       paused: function () { return paused; },
@@ -2088,7 +2395,7 @@
     toShot: toShot, toRecord: toRecord, readingText: readingText, factor: factor, unitOf: unitOf,
     evened: evened, changed: changed, detector: detector, grey: grey, inkOf: inkOf, onStroke: onStroke, drawn: drawn, blobsOf: blobsOf, linesOf: linesOf, tiltOf: tiltOf,
     look: look, stripOf: stripOf, beam: beam, alignAt: alignAt, readLine: readLine, valuesOf: valuesOf,
-    nameOf: nameOf, piecesOf: piecesOf, findNames: findNames, findNumbers: findNumbers, pair: pair, unitsFor: unitsFor, listOf: listOf, onTiles: onTiles, onRow: onRow, near: near, lineUp: lineUp, cameIn: cameIn, averageAt: averageAt, whichBall: whichBall, looked: looked, unseen: unseen, lightOf: lightOf, paper: paper, finder: finder, find: find, layOut: layOut,
+    nameOf: nameOf, piecesOf: piecesOf, findNames: findNames, findNumbers: findNumbers, pair: pair, unitsFor: unitsFor, listOf: listOf, onTiles: onTiles, onRow: onRow, near: near, lineUp: lineUp, cameIn: cameIn, averageAt: averageAt, turned: turned, whichBall: whichBall, looked: looked, unseen: unseen, lightOf: lightOf, strokesOf: strokesOf, paper: paper, finder: finder, find: find, layOut: layOut,
     placeOf: placeOf, roomy: roomy, placesFrom: placesFrom, listParts: listParts, inWhole: inWhole, headings: headings, remembered: remembered, listReach: listReach, shifted: shifted, readPlace: readPlace, nameAt: nameAt, readName: readName, rectOf: rectOf, settleLooks: settleLooks, enough: enough, expecting: expecting, cut: cut,
     boxFrom: boxFrom, okBox: okBox, reader: reader
   };

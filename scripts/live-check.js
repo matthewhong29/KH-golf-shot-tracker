@@ -3,7 +3,8 @@
 // monitor's screen"): a pretend launch monitor stands in for the shared window, and for what a phone's
 // camera sees (turned a little, soft, grainy, knocked, moved back, closed). It checks that the numbers are
 // found by their names and each new shot plays once with the numbers on the screen, on one with big tiles and on
-// one that lists the balls with the last one's numbers over a picture that moves; the big screen, hands
+// one that lists the balls with the last one's numbers over a picture that moves (the same numbers as the list's, or
+// ones it hasn't got: how far left or right it landed, how high it went and how steeply it came down); the big screen, hands
 // free, over whole holes: putts counted, on to the next hole or the next player, a ball hit early, one taken
 // back; a camera that's refused; a carry that can't be right; marking the numbers by hand; a game online, with
 // two of them on this screen and somebody at home; the shots on Sessions, saved with a pretend GitHub
@@ -35,6 +36,7 @@ function ok(cond, msg, more) {
 // cam({...}) moves the camera, no = 'NotAllowedError' refuses it. Six dark tiles, each with its name, a big
 // number and its unit, as a range app shows them (this isn't a copy of any one). list: another kind of app, with a
 // ball a row, the newest on top, and the last one's numbers over what its own camera sees; show() adds a ball to it.
+// ('more': three of those are ones the list hasn't got.)
 function screen({ tiles, share, step, full, list }) {
   if (!full) Element.prototype.requestFullscreen = undefined; // (an iPhone hasn't got it)
   const W = 1280, H = 800, c = document.createElement('canvas'), cam = document.createElement('canvas'), grain = document.createElement('canvas');
@@ -65,7 +67,7 @@ function screen({ tiles, share, step, full, list }) {
       d.addColorStop(0, `rgba(${v},${v},${v - 8},1)`); d.addColorStop(1, `rgba(${v},${v},${v - 8},0)`);
       x.fillStyle = d; x.fillRect(px - r, py - r, 2 * r, 2 * r);
     }
-    [['carry', 'CARRY'], ['speed', 'BALL SPEED'], ['launch', 'LAUNCH'], ['total', 'TOTAL']].forEach(([id, name], i) => {
+    [['carry', 'CARRY']].concat(list === 'more' ? [['sidecarry', 'SIDE CARRY'], ['apex', 'APEX'], ['descent', 'DESCENT ANG.']] : [['speed', 'BALL SPEED'], ['launch', 'LAUNCH'], ['total', 'TOTAL']]).forEach(([id, name], i) => {
       const tx = 130 + (i % 2) * 260, ty = 150 + Math.floor(i / 2) * 380;
       put(name, tx, ty, '700 22px', '#ffffff'); put(balls[0] ? balls[0][id].replace('°', '') : '-', tx, ty + 108, '700 74px', '#ffffff');
     });
@@ -163,8 +165,9 @@ async function open(browser, { w = 1280, h = 800, player = 'dad', last, first = 
     // how high that goes). Each is a little different from the last, because the same numbers again would be
     // the same shot still up there.
     ball: (carry, side = 'R') => {
-      const k = me.k = (me.k || 0) + 1, c = carry + 0.1 * (k % 9), up = 34 - c / 12, a = up * Math.PI / 180;
-      return { carry: c.toFixed(1), total: (c + 5 + 0.1 * (k % 7)).toFixed(1), side: `${1 + k % 4}.${k % 10} ${side}`, start: `${1 + k % 5}.${(3 * k) % 10}${side}`, speed: Math.sqrt(c / (0.018 * Math.sin(2 * a))).toFixed(1), launch: up.toFixed(1) + '°', apex: (1.1 * c * Math.tan(a) + 1).toFixed(1) };
+      const k = me.k = (me.k || 0) + 1, c = carry + 0.1 * (k % 9), up = 34 - c / 12, a = up * Math.PI / 180, start = `${1 + k % 5}.${(3 * k) % 10}`;
+      return { carry: c.toFixed(1), total: (c + 5 + 0.1 * (k % 7)).toFixed(1), side: `${1 + k % 4}.${k % 10} ${side}`, start: start + side, speed: Math.sqrt(c / (0.018 * Math.sin(2 * a))).toFixed(1), launch: up.toFixed(1) + '°', apex: (1.1 * c * Math.tan(a) + 1).toFixed(1),
+        sidecarry: (c * Math.tan(start * Math.PI / 180) + 2.4).toFixed(1) + side, descent: (up + 19 + 0.3 * (k % 5)).toFixed(1) };
     },
     // Hits one, and waits until it's been read (a second or two; longer when this computer's busy). What it's
     // down as, or null.
@@ -172,9 +175,9 @@ async function open(browser, { w = 1280, h = 800, player = 'dad', last, first = 
       const n = (await me.log(who)).length, b = me.ball(carry, side), way = parseFloat(b.start) * (side === 'L' ? -1 : 1);
       await me.screen('show', b);
       if (!(await me.until(async () => (await me.log(who)).length > n, ms))) return null;
-      const l = (await me.log(who)).pop();
-      ok(Math.abs(l.r.carry_yds - b.carry) < 0.05 && Math.abs(l.r.ball_speed_mph - b.speed) < 0.05 && (list ? Math.abs(l.r.launch_dir_deg - way) < 0.06 && l.r.offline_ft === null : Math.abs(l.r.offline_ft - parseFloat(b.side) * 3) < 0.06), 'the ball is down with the numbers on the screen', { b, r: l.r });
-      return l;
+      const l = (await me.log(who)).pop(), is = (k, v) => Math.abs(l.r[k] - v) < 0.06, over = 3 * parseFloat(b.sidecarry) * (side === 'L' ? -1 : 1);
+      ok(is('carry_yds', b.carry) && is('ball_speed_mph', b.speed) && (list ? is('launch_dir_deg', way) && (list === 'more' ? is('offline_ft', over) && is('apex_ft', b.apex) && is('landing_deg', b.descent) : l.r.offline_ft === null) : is('offline_ft', parseFloat(b.side) * 3)), 'the ball is down with the numbers on the screen', { b, r: l.r });
+      return Object.assign(l, { b });
     },
     down: async () => { if (step) { await me.skip(); await me.until(async () => !(await me.has('.card.game.air, .card.game.rolling')), 20000); await me.run(3); } else await p.waitForTimeout(350); },
     // Plays until the ball's on the green: each ball the length that's left, a little short.
@@ -354,6 +357,11 @@ const CHECKS = {
     ok((await g.log()).length === n, 'paused, nothing plays');
     await g.act('lv-pause'); await g.p.waitForTimeout(2600);
     ok((await g.log()).length === n, 'and going on again, the one hit meanwhile isn’t played', await g.card());
+    // (gone on again just as its numbers came up, and while they were being read)
+    for (const [ms, carry] of [[300, 126], [950, 122]]) {
+      await g.act('lv-pause'); await g.screen('show', g.ball(carry)); await g.p.waitForTimeout(ms); await g.act('lv-pause');
+      ok(await g.until(async () => new RegExp(`\\b${carry}\\b`).test(await g.card()), 9000) && (await g.log()).length === n, `nor when he goes on again ${ms / 1000} s after it came up`, [(await g.log()).length - n, await g.card()]);
+    }
     await g.click('nav.tabs [data-tab="stats"]'); await g.p.waitForTimeout(200);
     await g.screen('show', g.ball(133)); await g.p.waitForTimeout(1500);
     await g.click('nav.tabs [data-tab="game"]'); await g.p.waitForTimeout(2600);
@@ -390,11 +398,33 @@ const CHECKS = {
     await g.screen('show', g.ball(118, 'L')); await g.screen('show', g.ball(143));
     await g.watch('screen');
     ok(await g.until(g.big, 15000) && await g.until(async () => /^143.* already on the screen.*Play that one/.test(await g.foot()), 9000) && !(await g.log()).length, 'two on it already: neither plays, and it knows which was the last', await g.foot());
-    for (const [yds, side] of [[172, 'L'], [96, 'R'], [58, 'L']]) { ok(await g.hit(yds, 'dad', 20000, side), `one that starts ${side === 'L' ? 'left' : 'right'} plays`); await g.down(); }
+    for (const [yds, side] of [[172, 'L'], [96, 'R'], [58, 'L']]) {
+      ok(await g.hit(yds, 'dad', 20000, side), `one that starts ${side === 'L' ? 'left' : 'right'} plays`); await g.down();
+      if (yds !== 172) continue;
+      const m = await g.p.evaluate(() => { const e = document.querySelector('#toast'), r = e.getBoundingClientRect(); return [e.classList.contains('show') && e.textContent, Math.round(r.bottom), Math.round(document.querySelector('.sm-foot').getBoundingClientRect().top), Math.round(r.left + r.width / 2), innerWidth / 2]; });
+      ok(/^For truer shots, have side carry, apex and descent angle/.test(m[0]) && m[1] < m[2] && Math.abs(m[3] - m[4]) < 2, 'with that one down it says what else to have on the screen, over his numbers and not on them', m);
+      await g.snap('list-tip');
+    }
     ok((await g.log()).length === 3 && (await g.log()).every((x) => x.r.curve_ft === null && x.r.total_yds > x.r.carry_yds), 'three balls, each played once, with nothing down that wasn’t on the screen', (await g.log()).map((x) => x.r));
     await g.snap('list');
     await g.act('sm-close');
     ok(/started 1\.5° left/.test(await g.card()), 'and the page says which way the last one started', await g.card());
+    ok(/have side carry, apex and descent angle on the screen too, if the app can show them\. For now each ball plays straight, the way it started\./.test(await g.card()) && ((await g.kept('live')) || {}).told === 'sidecarry apex descent', 'and what it could do with seeing, as it said once', [await g.card(), await g.kept('live')]);
+    await g.done();
+  },
+  // the three that count most are only on the big ones, the list hasn't got them, and they come up with the ball
+  'a list of balls, with other numbers on the big tiles': async (browser) => {
+    const g = await open(browser, { list: 'more', last: { holes: 'front' } });
+    await g.begin();
+    await g.watch('screen');
+    ok(await g.until(g.big, 20000) && /Hit your/.test(await g.foot()), 'it’s found with nothing on it yet', await g.foot());
+    let last;
+    for (const [yds, side] of [[171, 'R'], [119, 'L'], [64, 'R'], [41, 'L']]) { last = await g.hit(yds, 'dad', 25000, side); ok(last, `one that lands ${side === 'L' ? 'left' : 'right'} plays`); await g.down(); }
+    ok((await g.log()).length === 4, 'each once', (await g.log()).length);
+    await g.snap('list-more');
+    await g.act('sm-close');
+    await g.click('.gm-lv-seen summary');
+    ok(last && (await g.card()).includes(`${last.b.carry} carry · ${last.b.total} total · ${last.b.sidecarry.slice(0, -1)} yds left`) && /That’s everything the hole needs\./.test(await g.card()) && !/For truer shots/.test(await g.card()) && !((await g.kept('live')) || {}).told, 'the page says how far left the last one landed, and that it can see all it needs', await g.card());
     await g.done();
   },
   'a list of balls, through a camera': async (browser) => {
@@ -409,12 +439,12 @@ const CHECKS = {
 
   // the steps to set it up are for the computer, or the phone, he's on
   'how to set it up': async (browser) => {
-    for (const [computer, w, h, yes, no] of [['Win32', 1280, 800, /Reflector or AirServer.*Screen Mirroring.*With a phone instead/, /QuickTime|Dock/], ['MacIntel', 1280, 800, /QuickTime Player.*Screen Mirroring.*With a phone instead/, /Reflector/], ['iPhone', 390, 844, /same way up as the iPad.*Watch the screen with the camera/, /Reflector|QuickTime/]]) {
+    for (const [computer, w, h, yes, no] of [['Win32', 1280, 800, /Reflector or AirServer.*Screen Mirroring.*With a phone instead/, /QuickTime|Dock/], ['MacIntel', 1280, 800, /with its cable.*QuickTime Player.*New Movie Recording.*pick the QuickTime window.*With a phone instead/, /Reflector|Screen Mirroring/], ['iPhone', 390, 844, /same way up as the iPad.*Watch the screen with the camera/, /Reflector|QuickTime/]]) {
       const g = await open(browser, { computer, w, h, share: w > 1000 });
       await g.begin();
       await g.click('.gm-lv-how summary');
       const t = await g.text('.gm-lv-how'), a = await g.p.evaluate(audit, w), here = (l) => l.filter((x) => /gm-lv|details|gmLv/.test(x[0]));
-      ok(yes.test(t) && !no.test(t) && /keep the iPad upright/.test(t), `${computer}: its own steps`, t);
+      ok(yes.test(t) && !no.test(t) && /Which numbers to show.*Carry: .*Side carry: .*Apex: .*Descent angle: .*Launch direction: .*Total: .*keep the iPad upright/.test(t), `${computer}: its own steps, and which numbers to show`, t);
       ok(a.scroll <= 1 && !here(a.small).length && !here(a.contrast).length, `${computer}: they fit, and are easy to read`, { small: here(a.small), contrast: here(a.contrast), scroll: a.scroll });
       if (computer === 'Win32') {
         await g.screen('no', 'NotAllowedError'); await g.watch('screen');

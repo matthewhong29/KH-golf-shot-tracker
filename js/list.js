@@ -1685,7 +1685,7 @@
     return { g: out, w: w, h: h, s: s, p: Object.assign({}, p, { x: r.x / W, y: r.y / H }) };
   }
   // What the range game calls each number, as the tracker's table has it.
-  var SHOT = { carry: ['carry_yds', 'carry'], total: ['total_yds', 'total'], side: ['offline_ft', 'offline'], speed: ['ball_speed_mph', 'ball speed'], club: ['club_speed_mph', 'club speed'], smash: ['smash_factor', 'smash factor'], launch: ['launch_deg', 'launch angle'], start: ['launch_dir_deg', 'launch direction'], apex: ['apex_ft', 'apex'], descent: ['landing_deg', 'landing angle'], spin: ['spin_rpm', 'spin rate'], hang: ['hang_time_s', 'hang time'] };
+  var SHOT = { carry: ['carry_yds', 'carry'], total: ['total_yds', 'total'], side: ['offline_ft', 'offline'], sidecarry: ['offline_ft', 'side carry'], speed: ['ball_speed_mph', 'ball speed'], club: ['club_speed_mph', 'club speed'], smash: ['smash_factor', 'smash factor'], launch: ['launch_deg', 'launch angle'], start: ['launch_dir_deg', 'launch direction'], apex: ['apex_ft', 'apex'], descent: ['landing_deg', 'landing angle'], spin: ['spin_rpm', 'spin rate'], hang: ['hang_time_s', 'hang time'] };
   // A screen with one shot on it, each number by its name, in tiles or down the page (or a few shots, each with the same
   // names): found the way the range game does it, then each number read again by itself. out gets a list of them, with
   // one: true.
@@ -1699,6 +1699,8 @@
     // (the same name twice is another shot's, further down, when they've all come twice)
     var N = (by.carry || []).length, ids = Object.keys(by).filter(function (id) { return by[id].length === N; }), shots = [];
     if (N < 2 || ids.length < 2) { N = 1; ids = Object.keys(f.got.at).filter(function (id) { return SHOT[id]; }); ids.forEach(function (id) { by[id] = [{ nm: f.got.labels[id], v: f.got.at[id] }]; }); }
+    // (where it finished, and where it landed: the tracker keeps one side, and it's the first)
+    if (ids.indexOf('side') >= 0) ids = ids.filter(function (id) { return id !== 'sidecarry'; });
     if (ids.length < (least || 0)) return;
     ids.forEach(function (id) { by[id].sort(function (a, b) { return a.v.y0 - b.v.y0; }); });
     function place(id) { var v = by[id][0].v; return v.y0 + 0.1 * v.x0; }

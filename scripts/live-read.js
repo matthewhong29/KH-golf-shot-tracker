@@ -64,7 +64,7 @@ if (!file) { console.log('Usage: node scripts/live-read.js IMAGE [--out PICTURE.
       console.log(`  ${name(r.id).padEnd(17)} ${v.padEnd(14)} ${(r.sure ? 'sure' : 'NOT SURE') + ` ${Math.round(r.p * 100)}%`}  “${r.t}” at ${r.box.map(Math.round).join(',')}${r.hand ? ' (your box)' : ''}`);
     });
     if (got.list) {
-      const l = got.list, cols = l.cols.map((id) => (LV.FIELD[id] ? name(id) : 'Side')), wide = cols.map((c, i) => Math.max(c.length, ...l.rows.map((r) => r.of[i].length)) + 2), line = (cells) => cells.map((c, i) => c.padStart(wide[i])).join('');
+      const l = got.list, cols = l.cols.map((id) => (LV.FIELD[id] ? name(id) : `(${id.slice(1)})`)), wide = cols.map((c, i) => Math.max(c.length, ...l.rows.map((r) => r.of[i].length)) + 2), line = (cells) => cells.map((c, i) => c.padStart(wide[i])).join('');
       console.log(`  a list${l.rows.length ? '' : ' with nothing on it yet'}${l.tiles.length ? `, with ${l.tiles.map((id) => name(id).toLowerCase()).join(', ')} on tiles` : ''}:`);
       console.log(`    ${line(cols)}`);
       l.rows.forEach((r) => console.log(`    ${line(r.of)}${r.not ? '   (not a ball)' : r.one ? `   ← read above${l.last ? ': the last ball' : ''}` : ''}`));

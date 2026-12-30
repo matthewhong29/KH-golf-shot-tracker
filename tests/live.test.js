@@ -1,10 +1,11 @@
 // Tests for reading a launch monitor's screen (js/live.js). Loaded by tests/core.test.js, which runs them
 // all: node tests/core.test.js
-// The seven pictures in tests/fixtures/live-*.png are made up: invented shots on screens drawn by a program,
-// ten dark tiles (three shots of it: none yet, one, and the next), a light list of one shot's numbers, and a
+// The ten pictures in tests/fixtures/live-*.png are made up: invented shots on screens drawn by a program,
+// ten dark tiles (three shots of it: none yet, one, and the next), a light list of one shot's numbers, a
 // list of balls, a row each, with the last one's numbers big over a (painted) camera's picture (none yet, three
-// balls, and a fourth). No picture of a real app belongs in this public repo. The camera is made up here too: it
-// films those pictures at an angle.
+// balls, and a fourth), and another with numbers up there that its list hasn't got (none yet, one ball, and a
+// second). No picture of a real app belongs in this public repo. The camera is made up here too: it films those
+// pictures at an angle.
 'use strict';
 const { eq, ok, section } = global.T;
 const fs = require('fs');
@@ -31,11 +32,11 @@ section('Reading the launch monitor’s screen (js/live.js)');
   const fv = (id, t, unit, signed) => r2(L.fieldValue(id, L.valueOf(t), unit, signed));
   eq([fv('carry', '152.3', 'yds'), fv('carry', '139.3', 'm'), fv('side', '4.2 R', 'yds'), fv('side', 'L 7.4', 'yds'), fv('side', '-3.1', 'ft'), fv('side', '0.0', 'yds'), fv('speed', '180', 'km/h'), fv('apex', '25', 'yds'), fv('spin', '5,432', 'rpm')],
     [152.3, 152.34, 12.6, -22.2, -3.1, 0, 111.85, 75, 5432], 'each in the game’s units: yards, feet for the side and the height, mph; left is negative; a comma in the thousands');
-  eq([fv('carry', '1523', 'yds'), fv('speed', '1124', 'mph'), fv('launch', '75', '°'), fv('carry', '-152.3', 'yds'), fv('carry', '12 L', 'yds'), fv('side', '4.2', 'yds'), fv('side', '4.2', 'yds', true)],
-    [null, null, null, null, null, null, 12.6], 'nothing impossible gets through: too big, a carry to one side, or a side with no L or R (unless this screen writes left as a minus)');
+  eq([fv('carry', '1523', 'yds'), fv('speed', '1124', 'mph'), fv('launch', '75', '°'), fv('carry', '-152.3', 'yds'), fv('carry', '12 L', 'yds'), fv('side', '4.2', 'yds'), fv('side', '4.2', 'yds', true), fv('sidecarry', '4.2 L', 'yds'), fv('sidecarry', '4.2', 'yds'), fv('axis', '5.1 R', '°'), fv('axis', '5.1', '°')],
+    [null, null, null, null, null, null, 12.6, -12.6, null, 5.1, null], 'nothing impossible gets through: too big, a carry to one side, or a side with no L or R (unless this screen writes left as a minus)');
   // names, as different launch monitors write them
-  eq(['CARRY', 'Carry Distance', 'Flat carry', 'Total', 'Ball Speed', 'BALLSPEED', 'Club Speed', 'Club Head Speed', 'Smash Factor', 'Launch Angle', 'Launch Direction', 'HLA', 'Apex', 'Height', 'Descent Angle', 'Landing', 'Offline', 'Deviation', 'Hang time', 'Spin Rate', 'Side Carry', 'Spin Axis', 'Club Path', 'Curve'].map((t) => (L.nameOf(t) || {}).id),
-    ['carry', 'carry', 'carry', 'total', 'speed', 'speed', 'club', 'club', 'smash', 'launch', 'start', 'start', 'apex', 'apex', 'descent', 'descent', 'side', 'side', 'hang', 'spin', 'sidecarry', '-axis', '-path', '-curve'],
+  eq(['CARRY', 'Carry Distance', 'Flat carry', 'Total', 'Ball Speed', 'BALLSPEED', 'Club Speed', 'Club Head Speed', 'Smash Factor', 'Launch Angle', 'Launch Direction', 'HLA', 'Apex', 'Height', 'Descent Angle', 'Landing', 'Offline', 'Deviation', 'Hang time', 'Spin Rate', 'Side Carry', 'Side travel', 'Spin Axis', 'Side Spin', 'Club Path', 'Curve'].map((t) => (L.nameOf(t) || {}).id),
+    ['carry', 'carry', 'carry', 'total', 'speed', 'speed', 'club', 'club', 'smash', 'launch', 'start', 'start', 'apex', 'apex', 'descent', 'descent', 'side', 'side', 'hang', 'spin', 'sidecarry', 'sidecarry', 'axis', '-sidespin', '-path', '-curve'],
     'the names Rapsodo, Toptracer, Garmin and others print, each to its number; ones it doesn’t keep are known too, so their numbers aren’t taken for another’s');
   eq(['BA11 SPEED', 'CARPY', 'T0TAL', 'LAUNOH ANGLE', 'SESSION', 'PRACTICE', 'Home'].map((t) => (L.nameOf(t) || {}).id), ['speed', 'carry', 'total', 'launch', undefined, undefined, undefined], 'a letter or two misread in a long name is let go; other words aren’t names');
 }
@@ -45,8 +46,8 @@ section('Reading the launch monitor’s screen (js/live.js)');
   const good = L.checkReading({ carry: 152.3, total: 160.1, side: 12.6, speed: 112.4, launch: 18.7, apex: 82.5, club: 84.5, smash: 1.33 });
   eq([good.carry, good.total, good.side, good.speed, good.club, good.smash, good.left], [152.3, 160.1, 12.6, 112.4, 84.5, 1.33, []], 'a reading that adds up is kept whole');
   const real = { carry: 152.3, total: 160.1, side: 12.6, speed: 112.4, launch: 18.7, apex: 82.5, descent: 44.1, hang: 6.1, club: 84.5, smash: 1.33 }, but = (o) => L.checkReading(Object.assign({}, real, o));
-  eq([but({ total: 101.2 }), but({ side: 900 }), but({ speed: 12.4 }), but({ apex: 8.2 }), but({ apex: 280 }), but({ hang: 11 }), but({ descent: 4.1 }), but({ club: 45 }), but({ smash: 1.13 })].map((g) => [g.carry].concat(g.left).join(' ')),
-    ['152.3 total', '152.3 side', '152.3 speed', '152.3 apex', '152.3 launch apex', '152.3 hang', '152.3 descent', '152.3 club', '152.3 smash'],
+  eq([but({ total: 101.2 }), but({ side: 900 }), but({ sidecarry: -900 }), but({ speed: 12.4 }), but({ apex: 8.2 }), but({ apex: 280 }), but({ hang: 11 }), but({ descent: 4.1 }), but({ club: 45 }), but({ smash: 1.13 })].map((g) => [g.carry].concat(g.left).join(' ')),
+    ['152.3 total', '152.3 side', '152.3 sidecarry', '152.3 speed', '152.3 apex', '152.3 launch apex', '152.3 hang', '152.3 descent', '152.3 club', '152.3 smash'],
     'one that can’t go with the carry is left out and named, and the shot still plays: a total shorter than it, a side, a ball speed, a height, a time or a landing no such shot has, a smash factor that isn’t the ball’s speed over the club’s');
   eq([but({ total: 101.2 }).total, but({ speed: 12.4 }).speed, but({ speed: 12.4 }).total], [undefined, undefined, 160.1], 'and it’s the odd one that goes, not the rest');
   eq([L.checkReading({ total: 160 }), L.checkReading({ carry: 0.2 })], [null, null], 'no carry, no shot');
@@ -63,7 +64,7 @@ section('Reading the launch monitor’s screen (js/live.js)');
   const through = cutOff.filter((r) => r.carry >= 1 && L.checkReading(r)).length;
   ok(cutOff.length > 1000 && through <= cutOff.length * 0.002, `and with the first or last digit of the carry gone, ${through} of ${cutOff.length} would play`);
   eq([L.sameReading(good, { carry: 152.8, total: 160.1, side: 12.6 }), L.sameReading(good, Object.assign({}, good, { side: -12.6 })), L.sameReading(good, null), L.sameReading(good, { carry: 152.3, total: 160.1 })], [false, false, false, true], 'a new shot when any number changed; one the first reading missed doesn’t make it new');
-  eq([L.sameShot(good, { carry: 152.3, speed: 112.4, total: 163 }), L.sameShot(good, { carry: 152.3, total: 160.1, side: 12.6, speed: 99 }), L.sameShot(good, { carry: 152.3, speed: 99, total: 163 }), L.sameShot(good, { carry: 151, total: 160.1, side: 12.6 })], [true, true, false, false],
+  eq([L.sameShot(good, { carry: 152.3, speed: 112.4, total: 163 }), L.sameShot(good, { carry: 152.3, total: 160.1, side: 12.6, speed: 99 }), L.sameShot(good, { carry: 152.3, speed: 99, total: 163 }), L.sameShot(good, { carry: 151, total: 160.1, side: 12.6 }), L.sameShot({ carry: 152.3, total: 160.1, sidecarry: 9 }, { carry: 152.3, total: 160.1, sidecarry: -9 })], [true, true, false, false, false],
     'the launch monitor can fill its numbers in one at a time: the same carry and ball speed, or carry, total and side, is the same ball');
   // the shot it hands the game flies the way the screen says
   const sh = L.toShot({ carry: 150, total: 162, side: -15, start: 2.5, speed: 110, launch: 19, apex: 80, descent: 44 }, '7i'), tr = FL.trajectory(sh, { kind: 'iron' });
@@ -76,17 +77,52 @@ section('Reading the launch monitor’s screen (js/live.js)');
   ok(on.curve_ft === 0 && Math.abs(on.offline_ft + 3 * Math.tan(2.5 * Math.PI / 180) * 157.2) < 0.06 && Math.abs(fl.start + Math.tan(2.5 * Math.PI / 180)) < 2e-4, 'or, with the direction it started in, straight on from there', on);
   const kept = L.toRecord({ carry: 150, total: 162, start: -2.5 }, '7i', '10:42');
   eq([kept.offline_ft, kept.curve_ft, kept.launch_dir_deg], [null, null, -2.5], 'and what’s kept is only that direction: the screen never said where it finished');
+  // side carry is where it landed: the curve's what took it there, and it rolls on the way it was heading
+  const deg = (v) => Math.atan(v) * 180 / Math.PI, sc = { carry: 150, total: 162, start: 2.5, sidecarry: -15, speed: 110, launch: 19 }, down = L.toShot(sc, '7i'), fd = FL.trajectory(down, { kind: 'iron' });
+  ok(Math.abs(fd.land.x * 3 + 15) < 0.1 && Math.abs(deg(fd.start) - 2.5) < 0.05 && fd.rest.x < fd.land.x - 0.3 && Math.abs(fd.rest.x * 3 - down.offline_ft) < 1e-6, `with side carry, the ball starts 2.5° right, lands 15 ft left and runs on to ${-down.offline_ft} ft left`, [fd.land.x * 3, deg(fd.start), fd.rest.x * 3]);
+  const far = L.toShot({ carry: 150, total: 162, sidecarry: 30 }, '7i'), ff = FL.trajectory(far, { kind: 'iron' });
+  ok(far.curve_ft === null && Math.abs(ff.land.x * 3 - 30) < 0.1 && ff.rest.x > ff.land.x, 'with nothing about how it started, straight at where it landed', [far, ff.land.x * 3]);
+  const wild = FL.trajectory(L.toShot({ carry: 150, total: 162, start: -20, sidecarry: 150 }, '7i'), { kind: 'iron' });
+  ok(Math.abs(wild.land.x * 3 - 150) < 0.1 && Math.abs(wild.curveY) <= 50, 'one that bent more than any ball does still lands where it did');
+  eq([L.toShot(Object.assign({ side: -21 }, sc), '7i').offline_ft, L.toShot(Object.assign({ side: -21 }, sc), '7i').curve_ft], [-21, L.toShot({ carry: 150, total: 162, start: 2.5, side: -21 }, '7i').curve_ft], 'where it finished is what counts when the screen has both');
+  eq([L.toRecord(sc, '7i').offline_ft, L.toRecord(Object.assign({ side: -21 }, sc), '7i').offline_ft, L.toRecord(sc, '7i').curve_ft], [-15, -21, null], 'what’s kept for his sessions is the side the screen showed, as a launch monitor’s own file has it');
+  // the direction and the tilt of its spin: the site's own ball flight says how far that bends it
+  const tilt = (a, more) => L.toShot(Object.assign({ carry: 150, total: 158, start: 0, speed: 105, launch: 19, axis: a }, more), '7i').curve_ft / 3;
+  ok(tilt(5) > 4 && tilt(5) < 9 && Math.abs(tilt(-5) + tilt(5)) < 0.1 && tilt(10) > 1.8 * tilt(5) && tilt(0) === 0, `with a spin axis and no side, a 150-yd 7 iron tilted 5° right curves ${Math.round(tilt(5) * 10) / 10} yds right`, [tilt(-5), tilt(5), tilt(10)]);
+  eq(L.toShot({ carry: 150, total: 162, start: 2.5, sidecarry: -15, axis: 12, speed: 110, launch: 19 }, '7i').curve_ft, down.curve_ft, 'where it landed is measured, so it goes before the tilt');
+  eq(Object.keys(L.toRecord({ carry: 150, start: 1, axis: 5 }, '7i')).filter((k) => /axis|curve/.test(k)).map((k) => L.toRecord({ carry: 150, start: 1, axis: 5 }, '7i')[k]), [null], 'and no curve worked out from it is kept');
+  // how high it went and how it came down, when the screen doesn't say: closer to what the family's own shots did than
+  // the replay's rule of thumb is, and never kept
+  const hit = [], out = { launch: [[], []], apex: [[], []], land: [[], []] }, half = (l) => l.sort((x, y) => x - y)[l.length >> 1];
+  ['dad', 'matthew', 'brother'].forEach((p) => JSON.parse(fs.readFileSync(path.join(root, 'data', p + '_golf_data.json'), 'utf8')).sessions.forEach((q) => (q.shots || []).forEach((x) => { if (/[iW]$/.test(x.club) && [x.carry_yds, x.total_yds, x.ball_speed_mph, x.launch_deg, x.apex_ft, x.landing_deg].every(Number.isFinite) && x.carry_yds > 40 && x.launch_deg > 6) hit.push(x); })));
+  hit.forEach((x) => {
+    const r = { carry: x.carry_yds, total: x.total_yds, speed: x.ball_speed_mph, launch: x.launch_deg }, k = { kind: 'iron' }, rule = (more) => FL.trajectory(Object.assign({ club: x.club, carry_yds: x.carry_yds, total_yds: x.total_yds, launch_deg: x.launch_deg }, more), k);
+    out.apex[0].push(Math.abs(L.toShot(r, x.club).apex_ft - x.apex_ft)); out.apex[1].push(Math.abs(rule({}).apex * 3 - x.apex_ft));
+    out.land[0].push(Math.abs(L.toShot(Object.assign({ apex: x.apex_ft }, r), x.club).landing_deg - x.landing_deg)); out.land[1].push(Math.abs(rule({ apex_ft: x.apex_ft }).landing - x.landing_deg));
+    if (/i$/.test(x.club)) { out.launch[0].push(Math.abs(L.toShot({ carry: x.carry_yds, apex: x.apex_ft }, x.club).launch_deg - x.launch_deg)); out.launch[1].push(Math.abs(20 - x.launch_deg)); }
+  });
+  ok(hit.length > 300 && half(out.land[0]) < 1.5 && half(out.land[0]) < 0.5 * half(out.land[1]) && half(out.apex[0]) < half(out.apex[1]) && half(out.launch[0]) < half(out.launch[1]), `worked out for ${hit.length} real irons and wedges, half are within ${half(out.land[0]).toFixed(1)}° coming down (by the rule of thumb, ${half(out.land[1]).toFixed(1)}°) and ${half(out.apex[0]).toFixed(1)} ft in height (${half(out.apex[1]).toFixed(1)})`, [out.launch.map(half), out.apex.map(half), out.land.map(half)]);
+  eq([L.toShot({ carry: 210, speed: 140, launch: 13 }, 'Driver').apex_ft, L.toShot({ carry: 150 }, '7i').apex_ft, L.toShot({ carry: 80, apex: 70 }, 'SW').launch_deg], [null, null, null], 'not where the rule of thumb does as well, or with too little to go by');
+  const bare = L.toRecord({ carry: 150, total: 158, speed: 105, launch: 19 }, '7i');
+  eq([bare.apex_ft, bare.landing_deg, bare.launch_deg, L.toRecord({ carry: 150, apex: 80 }, '7i').launch_deg, Object.keys(bare)], [null, null, 19, null, ['time', 'club', 'carry_yds', 'total_yds', 'ball_speed_mph', 'launch_deg', 'apex_ft', 'landing_deg', 'hang_time_s', 'curve_ft', 'offline_ft']], 'and none of it’s kept');
+  eq([L.toShot({ carry: 150, speed: 105, launch: 19, apex: 80, descent: 44 }, '7i').landing_deg, L.toShot({ carry: 150, speed: 105, launch: 19, apex: 80 }, '7i').apex_ft], [44, 80], 'what the screen does show is what it goes by');
   // as it's kept: only what the screen showed
   eq(L.toRecord({ carry: 98.6, total: 101.9, side: -35.1, start: -5.3, speed: 81, club: 70.8, smash: 1.14 }, 'PW', '10:42'),
     { time: '10:42', club: 'PW', carry_yds: 98.6, total_yds: 101.9, ball_speed_mph: 81, launch_deg: null, apex_ft: null, landing_deg: null, hang_time_s: null, curve_ft: null, offline_ft: -35.1, club_speed_mph: 70.8, smash_factor: 1.14, launch_dir_deg: -5.3 },
     'what’s saved for his sessions is only what the screen showed: the curve worked out for the game isn’t there, and what it didn’t show is null');
   eq(L.toRecord({ carry: 98.6 }, 'PW', '10:42').offline_ft, null, 'nor is a side it never saw');
-  eq([L.readingText({ carry: 152.3, total: 160.12, side: 12.6, speed: 112.4 }, {}), L.readingText({ carry: 50, side: -3 }, { side: 'ft' }), L.readingText({ carry: 50, side: 0 }, {}), L.readingText({ carry: 50, start: -2.34, speed: 61 }, {}), L.readingText({ carry: 50, start: 0 }, {})],
-    ['152.3 carry · 160.1 total · 4.2 yds right · 112.4 mph', '50 carry · 3 ft left', '50 carry · straight', '50 carry · started 2.3° left · 61 mph', '50 carry · started straight'], 'the reading in words, in the screen’s units');
+  eq([L.readingText({ carry: 152.3, total: 160.12, side: 12.6, speed: 112.4 }, {}), L.readingText({ carry: 50, side: -3 }, { side: 'ft' }), L.readingText({ carry: 50, side: 0 }, {}), L.readingText({ carry: 50, start: -2.34, speed: 61 }, {}), L.readingText({ carry: 50, start: 0 }, {}), L.readingText({ carry: 50, sidecarry: 9, start: 1 }, {})],
+    ['152.3 carry · 160.1 total · 4.2 yds right · 112.4 mph', '50 carry · 3 ft left', '50 carry · straight', '50 carry · started 2.3° left · 61 mph', '50 carry · started straight', '50 carry · 3 yds right'], 'the reading in words, in the screen’s units');
   // two looks at each number
   const at = (v, p, dir) => ({ v: { v, dec: 1, dir: dir || '', minus: false }, p });
   eq([L.settleLooks([at(152.3, 0.8), at(152.3, 0.8)]).sure, L.settleLooks([at(152.3, 0.8), at(152.8, 0.8)]).sure, L.settleLooks([at(4.2, 0.95, 'L'), at(4.2, 0.95, 'R')]).sure, L.settleLooks([null, null]).v], [true, false, false, null],
     'two looks that agree back each other up; two that don’t, by a digit or by an L and an R, leave it unsure, and an unsure number is left out');
+  eq([L.settleLooks(Array(6).fill(at(5.5, 0.4))).sure, L.settleLooks(Array(4).fill(at(152.3, 0.5))).sure, L.settleLooks([at(5.5, 0.4), at(5.5, 0.4), at(5.5, 0.97)]).sure], [false, false, true],
+    'one that something could be hidden from is no surer for being seen again, until a look that hides nothing says the same');
+  const says = (t, p) => ({ v: L.valueOf(t), p }), four = (t, odd, p) => { const o = L.settleLooks([says(t, 0.99), says(odd, p), says(t, 0.99), says(t, 0.99)]); return o.sure ? o.v.t : '?'; };
+  eq([four('5.4L', '5.1L', 0.3), four('5.4L', '5', 0.34), four('5.4L', '5.4R', 0.4), four('5.4L', '5.1L', 0.7), four('52.1', '152.1', 0.4), four('5.4', '-5.4', 0.4), four('5.4', '5.4L', 0.4)], ['5.4L', '5.4L', '5.4L', '?', '?', '?', '?'],
+    'one faint look that says something else doesn’t spoil three clear ones, unless there’s more to it than to them: a digit, a minus or an L they haven’t seen');
+  eq(L.settleLooks([says('5.4L', 0.99), says('5.1L', 0.3), says('5.4L', 0.99)]).sure, false, 'two aren’t enough for that');
 }
 
 // ----- spotting a new shot -----
@@ -272,6 +308,31 @@ function film(f, o) {
   // the tiles have a ball that the list doesn't show
   eq(trip([[[]], [[A], A], [[A, B], B], [[A, B], X], [[A, B], X], [[B, X], X], [[X, Y], Y]]), ['', '146.3', '151.7', 'tiles', '', '', '138.2'].map((v, i) => (i === 5 ? '129.4' : v)), 'one that’s only up on the tiles is read off them (when its row turns up it has the same numbers, so it isn’t another)');
   eq(trip([[[]], [[A], A], [[B, A], A], [[B, A], B]]), ['', '146.3', 'wait', '151.7'], 'and when the tiles are a moment behind the list, it waits for them');
+  // he can put numbers on the tiles that the list hasn't got: side carry, apex, descent. They're the new ball's once
+  // they've changed as its row came in. + when they are, … when they're worth another look, - when it's read without them
+  const big = (t) => Object.fromEntries((t ? t.split(' ') : []).map((v) => { const [id, n] = v.split(':'); return [id, { val: L.valueOf(n.replace('?', '')), p: /\?/.test(n) ? 0.6 : 0.97 }]; }));
+  const also = (looks) => {
+    let was = L.unseen();
+    return looks.map(([l, up]) => {
+      was.tiled = true;
+      const p = L.whichBall(was, l.map(row), big(up), false), out = p.go === 'row' ? `${p.row.of.carry.val.v}${p.sure ? ' +' : p.late ? ' …' : ' -'}` : p.go;
+      if (!p.late || p.go !== 'row') was = L.looked(was, p, big(up), p.go === 'wait');
+      return out;
+    });
+  };
+  const a1 = 'sidecarry:5.2R apex:62 descent:44', b1 = 'sidecarry:11.4L apex:71 descent:47', x1 = 'sidecarry:0.8R apex:48 descent:47';
+  eq(also([[[], ''], [[A], a1], [[B, A], b1], [[X, B], x1]]), ['', '146.3 +', '151.7 +', '129.4 +'], 'numbers only the tiles have go with the row that came in as they changed, whether or not one of them is the same as before');
+  eq(also([[[], ''], [[A], a1], [[B, A], a1], [[B, A], b1], [[X, B], b1], [[X, B], b1]]), ['', '146.3 +', '151.7 …', '151.7 +', '129.4 …', '129.4 …'], 'while they still say what they said, they’re the last ball’s: it looks again');
+  eq(also([[[], ''], [[A], a1], [[B, A], 'sidecarry:6.2R? apex:62 descent:44']]), ['', '146.3 +', '151.7 …'], 'one of them misread isn’t a change');
+  eq(also([[[], ''], [[A], 'carry:146.3 ' + a1], [[B, A], 'carry:146.3 ' + a1], [[B, A], 'carry:151.7 ' + b1], [[X, B], 'carry:151.7 ' + x1]]), ['', '146.3 +', '151.7 …', '151.7 +', '129.4 …'], 'a carry up there as well says whose they are, before anything else does');
+  eq(also([[[], ''], [[A], 'carry:146.3 ' + a1], [['146.3 109.2 18.0 151.6', A], 'carry:146.3 ' + b1], [['146.3 113.0 21.1 150.2', '146.3 109.2 18.0 151.6'], 'carry:146.3 ' + b1]]), ['', '146.3 +', '146.3 +', '146.3 …'], 'two balls that carried the same are told apart by the rest');
+  eq(also([[[], ''], [[A], a1], [[A], b1], [[B, A], b1]]), ['', '146.3 +', 'wait', '151.7 …'], 'when they change with no new row it waits for one, and they’re never put with a row they didn’t come in with');
+  const y1 = 'sidecarry:4.9L apex:55 descent:45';
+  eq(also([[[], ''], [[A], a1], [[B, A], b1], [[X, B], x1], [[B, A], x1], [[X, B], x1], [[Y, X], y1]]), ['', '146.3 +', '151.7 +', '129.4 +', '', '', '138.2 +'], 'a ball that’s back in sight when he’s scrolled the list isn’t taken for a new one, so what the tiles say next goes with the ball that’s hit next');
+  eq(also([[[], ''], [[A], a1], [[B, A], b1], [[X, B], x1], [[B, A], x1], [[X, B], y1]]).pop(), 'wait', 'nor does it get the numbers of a ball that’s on its way');
+  eq(also([[[], ''], [[A], 'carry:146.3 ' + a1], [[A], 'carry:151.7 ' + b1]]), ['', '146.3 +', 'tiles'], 'and a carry of nobody’s there is a ball the list doesn’t show');
+  eq([L.turned({ up: null, empty: true }, big(a1), []), L.turned({ up: null }, big(a1), []), L.turned({ up: big(a1) }, big('sidecarry:9.9L'), []), L.turned({ up: big(a1) }, big('sidecarry:9.9L?'), []), L.turned({ up: big(a1) }, {}, [])], [true, false, true, false, false], 'on tiles that were bare any number’s new; one number alone has to be sure');
+  eq(Object.keys(L.looked({ rows: [], up: big(a1) }, { rows: [], fresh: [] }, big('apex:62'))['up']).length + '/' + Object.keys(L.looked({ rows: [], up: big(a1) }, { rows: [], fresh: [] }, big('apex:71'))['up']).length, '3/1', 'one that can’t be read for a moment is what it was, unless the others have changed');
   eq(['147 146.7', '147 146.4', '146.7 146.7', '146.7 146.8'].map((t) => t.split(' ').map((v) => L.valueOf(v))).map(([a, b]) => L.near(a, b)), [true, false, true, false], 'a tile can show a number to the nearest whole one');
 
   // the same on pictures of one
@@ -319,8 +380,57 @@ function film(f, o) {
   };
   const soft = over(5, (rnd, cx) => ({ x: cx + (rnd() - 0.5) * 300, y: 90 + rnd() * 190, rx: 30 + rnd() * 90, ry: 30 + rnd() * 90, v: rnd() < 0.7 ? 120 + rnd() * 55 : 20 + rnd() * 40, soft: 0.25 }));
   const hard = over(4, (rnd, cx) => ({ x: cx + (rnd() - 0.5) * 300, y: 90 + rnd() * 190, rx: 8 + rnd() * 110, ry: 20 + rnd() * 110, v: rnd() < 0.75 ? 110 + rnd() * 145 : 20 + rnd() * 40, sq: rnd() < 0.4, soft: 0.04 }));
-  ok(soft.right >= 30 && !soft.wrong.length, `over a picture that changes, ${soft.right} of ${soft.n} looks at a big number are sure of it, and none of a wrong one`, soft.wrong);
-  ok(hard.right >= 8 && !hard.wrong.length, `with things as bright as the digits behind them, ${hard.right} of ${hard.n}, and still none of a wrong one`, hard.wrong);
+  ok(soft.right >= 34 && !soft.wrong.length, `over a picture that changes, ${soft.right} of ${soft.n} looks at a big number are sure of it, and none of a wrong one`, soft.wrong);
+  ok(hard.right >= 12 && !hard.wrong.length, `with things as bright as the digits behind them, ${hard.right} of ${hard.n}, and still none of a wrong one`, hard.wrong);
+}
+// ----- numbers the list has no room for, up on the big tiles -----
+// A list has room for six or so on an iPad held upright, and the big tiles for four more: a side carry, a height. Their
+// names are close under a pale bar there, over a (painted) picture, with a thin line between two tiles.
+{
+  const e = png('live-more-0.png'), a = png('live-more-1.png'), b = png('live-more-2.png'), films = [{ turn: 0.02, lean: 0.03, seed: 6, k: 1.1 }, { turn: -0.035, lean: 0.06, seed: 9, k: 1.2 }];
+  const text = (r) => ['total', 'carry', 'speed', 'start'].map((id) => { const v = r.of[id]; return v ? v.val.v.toFixed(v.val.dec) + (v.dir || v.val.dir) : '-'; }).join(' ');
+  const rd = (f, p, id) => { const q = cut(f, p), r = L.readPlace(q.g, q.w, q.h, q.p, f.W, f.H, q.s, id); return r && r.v && r.p >= L.SURE ? r.v.v.toFixed(r.v.dec) + r.v.dir : '?'; };
+  const look = (f) => { const got = L.find(f.g, f.W, f.H), at = got.list ? L.listParts(got).tiles : {}; return { got, at, says: sorted(Object.fromEntries(Object.keys(at).map((id) => [id, rd(f, at[id], id)]))), rows: got.list && got.list.rows.map(text) }; };
+  const A = sorted({ descent: '46.3', sidecarry: '6.8R', carry: '128.7', apex: '74' }), B = sorted({ descent: '47.9', sidecarry: '11.4L', carry: '134.1', apex: '81' }), LA = '134.2 128.7 101.4 0.9R', LB = '139.8 134.1 104.9 2.6L';
+  const la = [a].concat(films.map((o) => film(a, o))).map(look), lb = [b].concat(films.map((o) => film(b, o))).map(look), le = [e].concat(films.map((o) => film(e, o))).map(look);
+  eq([la.map((q) => q.says), lb.map((q) => q.says)], [[A, A, A], [B, B, B]], 'each number on the tiles goes by its own name, with its L or R, on a shared window and through a phone: “Side carry” isn’t the carry');
+  eq([la.map((q) => q.rows), lb.map((q) => q.rows)], [[[LA], [LA], [LA]], [[LB, LA], [LB, LA], [LB, LA]]], 'and the list’s are the list’s, one ball on it or two');
+  // nothing hit yet: a solid dash on each tile, where its number will be, and nothing at all on the list
+  eq(le.map((q) => [Object.keys(q.got.at).length, q.says.length, q.got.list && q.got.list.cols.map((c) => c.id).join(' '), q.rows, q.got.named.slice().sort().join(' ')]), le.map(() => [0, 0, 'total carry speed start', [], 'apex carry descent sidecarry']), 'before the first ball the names over the dashes are the tiles’, and the ones with nothing under them the list’s');
+  // two tiles' numbers can be close together: the next one's isn't part of this one's
+  const p = lb[0].at.sidecarry, near = new Uint8ClampedArray(b.g), [x0, x1, y0, y1] = [491, 632, 98, 150], to = 430;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) near[y * b.W + to + x - x0] = b.g[y * b.W + x];
+  const f = { g: near, W: b.W, H: b.H }, half = (x) => Object.assign({}, p, { to: x / b.W });
+  ok(p.from * b.W > 172 && p.from * b.W < 262 && p.to * b.W > 410 && p.to * b.W < 487, 'how far each tile’s number can go is from the names’ places', [p.from * b.W, p.to * b.W]);
+  eq([rd(f, half(427), 'sidecarry'), rd(f, Object.assign({}, p, { to: null }), 'sidecarry'), rd(f, half(350), 'sidecarry')], ['11.4L', '?', '?'], 'with the next one’s close by, it’s left out; and one that goes right up to there could have more to it, so it isn’t believed');
+}
+// what's told from what in the pieces of a picture
+{
+  const P = (kind, t, x0, y0, x1, y1, more) => Object.assign({ kind, t, x0, y0, x1, y1, p: 1 }, more), num = (t, x0, y0, x1, y1, more) => P('num', t, x0, y0, x1, y1, Object.assign({ val: L.valueOf(t), gx0: x0, gx1: x1 }, more));
+  const says = (l) => l.map((v) => v.t).join(' ');
+  // a number whose point has faded is two, close together; and so are two tiles' numbers, with a name over each
+  const two = [num('146', 100, 60, 190, 104), num('3', 215, 60, 245, 104)], tiles = [num('105.4', 40, 60, 190, 104), num('20.3', 224, 60, 340, 104)], heads = L.findNames([P('word', 'CARRY', 92, 20, 136, 32), P('word', 'APEX', 262, 20, 300, 32)]);
+  eq([says(L.findNumbers(two, heads)), says(L.findNumbers(tiles, heads)), says(L.findNumbers(tiles))], ['', '105.4 20.3', ''], 'two numbers close together are one with something missing, unless there’s a name over each of them');
+  // one ball on the list so far, with two of its names on the tiles as well
+  const small = (t, x) => num(t, x - 20, 250, x + 20, 264), big = (t, x) => num(t, x - 60, 60, x + 60, 88), nm = (t, x, y) => P('word', t, x - 25, y, x + 25, y + 12);
+  const one1 = [nm('CARRY', 100, 20), nm('TOTAL', 320, 20), nm('APEX', 540, 20), nm('DESCENT', 760, 20), nm('CARRY', 130, 200), nm('TOTAL', 400, 200), nm('SPEED', 670, 200)].map((q) => (q.t === 'SPEED' ? Object.assign(q, { t: 'BALLSPEED' }) : q)).concat([big('146.3', 100), big('152.1', 320), big('81.0', 540), big('44.2', 760), small('146.3', 130), small('152.1', 400), small('111.0', 670)]);
+  const got = L.layOut(one1.map((q) => Object.assign({ at: q }, q)), 900, 700);
+  eq([got.list.cols.map((c) => c.id).join(' '), Object.keys(got.tiles).sort().join(' ')], ['carry total speed', 'apex carry descent total'], 'with one ball on it, the list is the one with the small numbers');
+  // two tiles over two, laid out alike: where the fourth one's number is when it can't be read, or when something tall in
+  // the picture beside it looks like one
+  const four = [nm('CARRY', 100, 20), nm('SIDE', 320, 20), nm('APEX', 100, 180), nm('DESCENT', 320, 180), big('146.3', 100), big('5.4', 320)], third = num('81.0', 40, 220, 160, 248), last4 = num('44.2', 260, 220, 380, 248);
+  const below = [nm('CARRY', 130, 400), nm('TOTAL', 400, 400), Object.assign(nm('SPEED', 670, 400), { t: 'BALLSPEED' }), num('146.3', 110, 450, 150, 464), num('152.1', 380, 450, 420, 464), num('111.0', 650, 450, 690, 464)];
+  const spot = (...more) => { const s = L.layOut(below.concat(four, more).map((q) => Object.assign({ at: q }, q)), 900, 700).spots; return Object.keys(s).map((id) => `${id} ${['x0', 'x1', 'y0', 'y1'].map((k) => Math.round(s[id].at[k])).join(' ')}`).join(', '); };
+  eq([spot(third), spot(third, num('4', 420, 150, 446, 300)), spot(third, num('4', 395, 200, 421, 330)), spot(third, last4)], ['descent 260 380 220 249', 'descent 260 380 220 249', 'descent 260 380 220 249', ''], 'with two big numbers over two, one that can’t be read is where it is under its name in the others, and one that can is where it was found');
+  eq([spot(third, last4, nm('LAUNCH', 850, 414)), spot(third, last4, nm('APEX', 535, 414)), spot(third, last4, nm('APEX', 760, 20)), spot(third, last4, nm('LAUNCH', 760, 20))], ['', '', '', 'launch 700 820 60 89'], 'a name by the list’s own, or a second one that says the same as a tile’s, hasn’t one of its own');
+  // an R that looks like an M isn't metres, on a screen that's in yards
+  const at = (list) => Object.fromEntries(list.map(([id, t, unit]) => [id, Object.assign(num(t, 0, 0, 9, 9), { unit })])), units = (l) => { const u = L.unitsFor(at(l), {}); return l.map(([id]) => u[id]).join(' '); };
+  eq([units([['carry', '142.1', 'yds'], ['sidecarry', '16.6', 'm']]), units([['carry', '130.1', 'm'], ['sidecarry', '5.2', 'm']])], ['yds yds', 'm m'], 'nor is one number in metres when the rest are in yards');
+  // only strokes: a white bar over the edge between a dark patch and a light one, and a black one
+  const W = 60, H = 40, g = new Uint8ClampedArray(W * H), dark = new Uint8ClampedArray(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const on = y > 15 && y < 21 && x > 9 && x < 50, side = x < 30 ? 60 : 150; g[y * W + x] = on ? 250 : side; dark[y * W + x] = on ? 5 : side; }
+  const ink = (im) => { const b = L.blobsOf(im.ink, W, H).filter((q) => q.n > 3); return b.map((q) => [q.x0, q.x1, q.y0, q.y1].join(' ')).join(' / '); };
+  eq([ink(L.strokesOf(g, W, H, 11, true)), ink(L.strokesOf(dark, W, H, 11, false))], ['10 49 16 20', '10 49 16 20'], 'a stroke across the edge of a patch of light is all there is, whichever way round it stands out');
 }
 // ----- names it can't be sure of -----
 {
