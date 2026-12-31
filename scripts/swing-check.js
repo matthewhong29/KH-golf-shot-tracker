@@ -5,8 +5,10 @@
 // again, two side by side, the shot it was, and what happens with no sound, slow motion, a video that
 // won't open, a private window, a full phone, Back with a swing not kept, and another player. Then Club:
 // the swing and the club found in one, with the real body tracker, and drawn where the club was; kept,
-// compared, stopped, two swings, moments of his own, no signal and an old phone. In every one: nothing
-// is ever sent anywhere. Needs Playwright (preinstalled in Claude's cloud sessions).
+// compared, stopped, two swings, moments of his own, no signal and an old phone. And a swing made into a video,
+// with its lines on it (js/movie.js): each of its pictures the right one, saved, sent from an iPhone, stopped,
+// and where one can't be made. In every one: nothing is ever sent anywhere. Needs Playwright (preinstalled in
+// Claude's cloud sessions).
 // Usage: node scripts/swing-check.js [dir for screenshots]   (PORT=8815 to choose the port, ONLY=back
 // for the checks with that in their name; ONLY=Club for those)
 'use strict';
@@ -15,7 +17,7 @@ const http = require('http');
 const path = require('path');
 const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
-const S = require('../js/swing.js'), G = require('../tests/golfer.js'), { ours, asking } = require('./hub.js');
+const S = require('../js/swing.js'), M = require('../js/movie.js'), K = require('../js/track.js'), G = require('../tests/golfer.js'), { ours, asking } = require('./hub.js');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`;
 const OUT = process.argv[2] || '';
@@ -53,11 +55,12 @@ function slowed() {
 const file = (name, buffer) => ({ name, mimeType: 'video/mp4', buffer });
 
 // A phone: its own storage, with a range session of made-up shots from the day it was filmed.
-async function phone(browser, { player = 'dad', width = 390, height = 844, init = null, ctx = null } = {}) {
+async function phone(browser, { player = 'dad', width = 390, height = 844, init = null, ctx = null, calm = false } = {}) {
   const touch = width < 1000;
   const c = ctx || await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, serviceWorkers: 'block', isMobile: touch, hasTouch: touch });
   const p = await c.newPage(), errors = [], sent = [];
   p.setDefaultTimeout(8000);
+  if (calm) await p.emulateMedia({ reducedMotion: 'reduce' });
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('console', (m) => { if (m.type() === 'error' && !/ERR_FAILED|ERR_ABORTED/.test(m.text())) errors.push(m.text()); });
   p.on('dialog', (d) => d.accept());
@@ -95,8 +98,9 @@ async function to(p, frame) {
 }
 async function mark(p, k, frame) { await p.waitForFunction(() => !/Looking for/.test(document.querySelector('#fvSay').textContent)); await to(p, frame); await act(p, 'fv-mom', k); }
 async function markAll(p, m) { for (const k of ['hit', 'top', 'start']) await mark(p, k, m[k]); }
-async function keep(p, { club, view, note } = {}) {
+async function keep(p, { club, view, note, who } = {}) {
   await p.click('#fvKeepBtn');
+  if (who !== undefined) await p.selectOption('#fvWho', who);
   if (club) await p.selectOption('#fvClub', club);
   if (view && !(await p.locator(`[data-action="fv-view"][data-v="${view}"][aria-pressed="true"]`).count())) await act(p, 'fv-view', view); // (chosen already for a second swing in the same video)
   if (note) await p.fill('#fvNote', note);
@@ -136,6 +140,28 @@ const inked = (p, k, spot, by = 24, n = 0) => p.evaluate(([ink, spot, by, n, W, 
   for (let i = 0, j = 0; j < d.length; i++, j += 4) if (d[j + 3] > 250 && Math.abs(d[j] - ink[0]) + Math.abs(d[j + 1] - ink[1]) + Math.abs(d[j + 2] - ink[2]) < 40 && (!spot || Math.hypot(i % w - x, Math.floor(i / w) - y) < by * k)) got++;
   return got;
 }, [INK[k], spot, by, n, CLUB.w, CLUB.h]);
+// A swing that's been made into a video: its size and length, whether it's playing, and what it says it is.
+const made = (p) => p.evaluate(async () => {
+  const v = document.querySelector('video.fv-made');
+  if (v.readyState < 2) await new Promise((yes) => v.addEventListener('loadeddata', yes, { once: true }));
+  return { w: v.videoWidth, h: v.videoHeight, long: v.duration, plays: !v.paused, of: v.getAttribute('aria-label') };
+});
+// Its picture `k`: small and grey, and how many dots of a colour are within `by` of each of some spots in it.
+const pictured = (p, k, ink, spots, by) => p.evaluate(async ([t, ink, spots, by, W, H]) => {
+  const v = document.querySelector('video.fv-made'), c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
+  v.pause();
+  await new Promise((yes) => { v.addEventListener('seeked', yes, { once: true }); v.currentTime = t; });
+  c.width = v.videoWidth; c.height = v.videoHeight; x.drawImage(v, 0, 0);
+  const d = x.getImageData(0, 0, c.width, c.height).data, got = spots.map(() => 0);
+  for (let i = 0, j = 0; j < d.length; i++, j += 4) if (Math.abs(d[j] - ink[0]) + Math.abs(d[j + 1] - ink[1]) + Math.abs(d[j + 2] - ink[2]) < 60) spots.forEach((s, n) => { if (Math.hypot(i % c.width - s[0], Math.floor(i / c.width) - s[1]) < by) got[n]++; });
+  c.width = W; c.height = H; x.drawImage(v, 0, 0, W, H);
+  const e = x.getImageData(0, 0, W, H).data, grey = [];
+  for (let j = 0; j < e.length; j += 4) grey.push(0.3 * e[j] + 0.59 * e[j + 1] + 0.11 * e[j + 2]);
+  return { got, grey };
+}, [(k + 0.5) / M.FPS, ink, spots, by, 45, 80]);
+const grey = (p) => p.evaluate(() => { const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = 45; c.height = 80; x.drawImage(document.querySelector('#fv .fv-pic video'), 0, 0, 45, 80); const e = x.getImageData(0, 0, 45, 80).data, out = []; for (let j = 0; j < e.length; j += 4) out.push(0.3 * e[j] + 0.59 * e[j + 1] + 0.11 * e[j + 2]); return out; });
+const unlike = (a, b) => a.reduce((t, v, i) => t + Math.abs(v - b[i]), 0) / a.length;
+const readFilm = (b) => { const at = b.indexOf('moov') - 4; return at > 0 && S.readFilm(b.subarray(at + 8, at + b.readUInt32BE(at))); };
 const drawing = async (p) => { await p.evaluate(() => new Promise((y) => requestAnimationFrame(() => requestAnimationFrame(y)))); };
 const near = (a, b, by) => Math.abs(a - b) <= by;
 
@@ -537,14 +563,45 @@ const CHECKS = {
     await act(p, 'fv-mode', 'club');
     ok(/Swing plane/.test(await text(p, '#fvSay')) && !(await p.locator('.fv-look').count()), 'a moment moved on Tempo: it goes by that, and doesn’t look again', await text(p, '#fvSay'));
     ok(await keep(p, { club: '7i' }), 'kept');
+    // the whole of it as a video, with the lines drawn in: at real speed, then slowly
+    await p.click('#fvSay [data-action="fv-sheet"]');
+    await act(p, 'mv-film');
+    ok(/^7 iron ?Drawing the lines on it…$/.test(await text(p, '.fv-sheet')), 'a video of it: it says what it’s doing', await text(p, '.fv-sheet'));
+    ok(await until(() => p.locator('video.fv-made').count(), 60000), 'and then it’s up', await text(p, '.fv-sheet'));
+    const rec = (await store(p)).swings[0], sw = S.whole(rec.marks, rec.slow, rec.dur), times = readFilm(fs.readFileSync(SLOW.film)).times, plan = M.plan(sw, K.reel(sw), times, rec.slow), film = await made(p), big = 720 / CLUB.w;
+    ok(film.w === 720 && film.h === 1280 && near(film.long, plan.length / M.FPS, 0.05) && film.long > 11 && film.long < 18 && film.plays && film.of === '7 iron, at real speed and then slowly, with the way the club went', 'the whole swing, big enough for a phone, and playing', film);
+    // some of its pictures: each the one it should be, with the line as far as his club in it, and no farther
+    const seen = [];
+    for (const [f, k, slowly] of [[190, 'back', false], [170, 'back', true], [204, 'back', true], [236, 'down', true], [250, 'down', true], [256, 'down', false]]) {
+      const at = plan.findIndex((q) => !q.real === slowly && Math.abs(q.i - f) < 4 && !q.done), i = plan[at].i, spots = [i, i + (k === 'back' ? 4 : 3)].map((n) => headAt(SLOW, n).map((v) => v * big));
+      seen.push(Object.assign({ i, k, slowly }, await pictured(p, at, INK[k], spots, 13 * big)));
+    }
+    const [mp4] = await Promise.all([p.waitForEvent('download'), act(p, 'mv-save')]), bytes = fs.readFileSync(await mp4.path()), read = readFilm(bytes);
+    ok(mp4.suggestedFilename() === `swing-${rec.date}.mp4` && read && read.w === 720 && read.silent && read.times.length === plan.length && read.times.every((t, i) => near(t, i / M.FPS, 0.001)), 'one to save, 30 pictures a second, with no sound', [mp4.suggestedFilename(), bytes.length, read && read.times.length, plan.length]);
+    if (OUT) await mp4.saveAs(path.join(OUT, 'club-video.mp4'));
+    await p.waitForTimeout(OUT ? 300 : 0); await snap(p, 'club-video');
+    await p.click('.fv-sheet .fv-x');
+    for (const q of seen) {
+      const say = `the video, frame ${q.i} of his, ${q.slowly ? 'slowly' : 'at real speed'}`, off = [];
+      for (const n of [0, -5, 5]) { await to(p, q.i + n); await drawing(p); await until(async () => near(await p.evaluate(() => document.querySelector('#fvView video').currentTime) * 30, q.i + n + 0.5, 0.6)); await drawing(p); off.push(unlike(q.grey, await grey(p))); }
+      ok(off[0] < off[1] && off[0] < off[2], `${say}: the right picture`, off);
+      ok(q.got[0] > 60 && (q.k === 'down' && !q.slowly || q.got[1] < q.got[0] / 2), 'with the line as far as his club', q.got);
+    }
     await shut(p);
     await p.done(true);
+    // opened again by somebody who's asked for less motion: it waits at impact
+    const still = await phone(b, { ctx: p.phone, calm: true });
+    await until(async () => await still.locator('.fv-item').count() === 1);
+    await still.click('.fv-item'); await still.waitForSelector('#fv.ready'); await still.waitForTimeout(400);
+    ok(await still.locator('#fvPlay[aria-label="Play"]').count() === 1 && near(await at(still), Math.round(rec.marks.hit * 30), 1), 'opened again by somebody who’s asked for less motion, it waits at impact', await at(still));
+    await still.done(true);
     // the page opened again, with no signal: its lines were kept with it
     const q = await phone(b, { ctx: p.phone }); let asked = 0;
     await q.route(/vendor\/mediapipe/, (r) => { asked++; r.abort(); });
     await until(async () => await q.locator('.fv-item').count() === 1);
     await q.click('.fv-item'); await q.waitForSelector('#fv.ready');
     ok(await q.locator('[data-action="fv-mode"][data-v="club"][aria-pressed="true"]').count() === 1 && /Swing plane/.test(await text(q, '#fvSay')), 'opened again another day, it’s on Club, with what it said', await text(q, '#fvSay'));
+    ok(await until(() => q.locator('#fvPlay[aria-label="Pause"]').count(), 3000), 'and it plays by itself, lines and all');
     await to(q, 243); await drawing(q);
     ok(await inked(q, 'down', headAt(SLOW, 243)) > 12 && !asked, 'and its lines are there, without looking again', asked);
     ok(near((await moments(q)).top, t.top - 6, 0), 'by the moment he moved');
@@ -615,6 +672,91 @@ const CHECKS = {
     await act(q, 'fv-mode', 'time'); await markAll(q, { hit: 68, top: 59, start: 33 });
     ok(/s back, 0\.30 s down/.test(await text(q, '.fv-tempo')), 'and the rest works as it did', await text(q, '.fv-tempo'));
     await q.done();
+  },
+
+  async 'a swing as a video, and whose it is'(b) {
+    const p = await phone(b);
+    await open(p);
+    await markAll(p, MARKS[0]);
+    // a line of his own, in green, then a video from the tempo's sheet
+    await act(p, 'fv-mode', 'lines'); await act(p, 'fv-tool', 'line');
+    const v = await p.locator('#fvView').boundingBox(), k0 = Math.min(v.width / 270, v.height / 480), mid = [v.x + v.width / 2, v.y + v.height / 2];
+    await p.mouse.move(mid[0] - 60, mid[1] + 80); await p.mouse.down(); await p.mouse.move(mid[0], mid[1], { steps: 3 }); await p.mouse.move(mid[0] + 60, mid[1] - 80, { steps: 3 }); await p.mouse.up();
+    await act(p, 'fv-kind', 'fix');
+    await act(p, 'fv-mode', 'time'); await to(p, 50);
+    await p.click('.fv-tempo');
+    ok(/^Your tempo/.test(await text(p, '.fv-sheet')) && await p.locator('.fv-sheet .btn:not(.ghost)').count() === 1 && (await text(p, '.fv-sheet .btn:not(.ghost)')) === 'Make a video of it', 'the tempo’s sheet offers a video of it');
+    await act(p, 'mv-film');
+    await p.waitForFunction(() => { const i = document.querySelector('#mvBar'); return i && parseFloat(i.style.getPropertyValue('--at')) > 12; }, null, { timeout: 20000 });
+    await p.click('.fv-sheet .fv-x');
+    ok(await until(async () => await at(p) === 50) && await until(async () => near(await p.evaluate(() => document.querySelector('#fvView video').currentTime) * 30, 50.5, 0.6)), 'closed half-way: it stops, and he’s back at the picture he was on', await at(p));
+    await p.waitForTimeout(500);
+    ok(!(await p.locator('.fv-sheet').count()) && !(await p.locator('video.fv-made').count()), 'and it doesn’t come up later');
+    await p.click('.fv-tempo'); await act(p, 'mv-film');
+    ok(await until(() => p.locator('video.fv-made').count(), 40000), 'then made to its end', await text(p, '.fv-sheet'));
+    const film = await made(p), sw = S.whole({ start: 33 / 30, top: 57 / 30, hit: 65 / 30 }, 1, 9), long = K.reel(sw).len;
+    ok(film.w === 720 && film.h === 1280 && film.plays && film.long > long + 3 && film.long < long + 6 && film.of === 'Swing, at real speed and then slowly, with its lines', 'the whole swing twice, bigger than the video he opened', [film, long]);
+    const c = [360, 640], got = await pictured(p, 40, [52, 209, 125], [c, [c[0] + 90 / k0 * 720 / 270, c[1]]], 60);
+    ok(got.got[0] > 200 && got.got[1] < 20, 'with the line he drew, where he drew it', got.got);
+    const [dl] = await Promise.all([p.waitForEvent('download'), act(p, 'mv-save')]);
+    ok(dl.suggestedFilename() === `swing-${DAY}.mp4` && (readFilm(fs.readFileSync(await dl.path())) || {}).w === 720, 'saved under the day it was filmed', dl.suggestedFilename());
+    await p.waitForTimeout(OUT ? 300 : 0); await snap(p, 'swing-video');
+    await p.goBack();
+    ok(await until(async () => !(await p.locator('.fv-sheet').count())) && await p.locator('#fv').count() === 1, 'Back closes it, and he’s still in the swing');
+    // whose it is: his to start with
+    await p.click('#fvKeepBtn');
+    ok((await p.locator('#fvWho option').allTextContents()).join() === 'Me,M2,M3,Someone else' && await p.inputValue('#fvWho') === '' && await p.locator('#fvShot').count() === 1, 'whose swing is it: his, or anybody he plays with', await p.locator('#fvWho option').allTextContents());
+    await p.click('.fv-sheet .fv-x');
+    ok(await keep(p, { club: '7i', view: 'face-on' }), 'the first one’s his');
+    await p.click('.fv-tempo'); await act(p, 'fv-another');
+    await until(async () => near(await at(p), TRUE[1].hit, 1.6));
+    await markAll(p, MARKS[1]);
+    await p.click('#fvKeepBtn'); await p.selectOption('#fvWho', 'M3');
+    ok(!(await p.locator('#fvShot').count()), 'M3’s: his own shots aren’t offered');
+    await p.click('.fv-sheet .fv-x');
+    ok(await keep(p, { club: '7i', view: 'face-on', who: 'M3' }), 'and it’s kept');
+    await p.click('.fv-tempo');
+    ok(/^M3’s tempo/.test(await text(p, '.fv-sheet')), 'its sheet says whose', await text(p, '.fv-sheet'));
+    await p.click('.fv-sheet .fv-x');
+    await shut(p);
+    const names = async () => (await p.locator('.fv-item strong').allTextContents()).sort().join();
+    ok(await names() === '7 iron,M3’s 7 iron' && !(await p.locator('.fv-avg').count()), 'in the list by M3’s name, and left out of his average', [await names(), await text(p, '#fvCard')]);
+    await snap(p, 'swing-whose');
+    await p.click('.fv-item:has-text("M3’s")'); await p.waitForSelector('#fvWait', { state: 'hidden' });
+    await p.click('#fvKeepBtn'); await p.selectOption('#fvWho', ''); await act(p, 'fv-save');
+    await until(async () => !(await p.locator('.fv-sheet').count()));
+    await shut(p);
+    ok(await names() === '7 iron,7 iron' && /averages 2\.9 to 1 over 2 swings/.test(await text(p, '.fv-avg')), 'put right, it’s his again, and counts', [await names(), await text(p, '.fv-avg')]);
+    await p.done();
+    // an iPhone hands it to the share screen, where Save Video puts it in Photos
+    const i = await phone(b, { init: () => {
+      Object.defineProperty(navigator, 'standalone', { value: true });
+      Object.defineProperty(navigator, 'canShare', { value: (d) => !!(d && d.files && d.files.length) });
+      Object.defineProperty(navigator, 'share', { value: (d) => { window.gave = { name: d.files[0].name, type: d.files[0].type, size: d.files[0].size, more: Object.keys(d).join() }; return Promise.reject(new DOMException('no', 'AbortError')); } });
+    } });
+    await open(i);
+    await markAll(i, MARKS[0]);
+    await i.click('.fv-tempo'); await act(i, 'mv-film');
+    await until(() => i.locator('video.fv-made').count(), 40000);
+    ok((await i.locator('.fv-sheet .btn').allTextContents()).join() === 'Save to Photos or send' && /tap Save Video on the next screen/.test(await text(i, '.fv-sheet')), 'on an iPhone: one button, and how to get it into Photos', await text(i, '.fv-sheet'));
+    await i.waitForTimeout(OUT ? 300 : 0); await snap(i, 'swing-iphone');
+    await act(i, 'mv-share');
+    const gave = await i.evaluate(() => window.gave);
+    ok(gave && gave.name === `swing-${DAY}.mp4` && gave.type === 'video/mp4' && gave.size > 1e5 && gave.more === 'files', 'which hands over the video, and nothing else', gave);
+    await i.done();
+    // a browser that can't make one, and one that says it can't once it's asked
+    const q = await phone(b, { init: () => { delete window.VideoEncoder; } });
+    await open(q);
+    await markAll(q, MARKS[0]);
+    await q.click('.fv-tempo');
+    ok(!(await q.locator('[data-action="mv-film"]').count()) && (await text(q, '.fv-sheet .btn:not(.ghost)')) === 'Make a picture of it', 'an older browser: a picture’s offered, and no video', await text(q, '.fv-sheet'));
+    await q.done();
+    const r = await phone(b, { init: () => { VideoEncoder.isConfigSupported = async () => ({ supported: false }); } });
+    await open(r);
+    await markAll(r, MARKS[0]);
+    await r.click('.fv-tempo'); await act(r, 'mv-film');
+    ok(await until(async () => /couldn’t be made on this phone/.test(await text(r, '.fv-sheet')), 15000) && !(await r.locator('.mv-wait').count()), 'one that turns out not to: it says so', await text(r, '.fv-sheet'));
+    await r.done();
   }
 };
 

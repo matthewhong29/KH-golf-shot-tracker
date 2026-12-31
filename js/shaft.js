@@ -871,6 +871,16 @@
     return { line: r.line && { x: r.line.x, y: r.line.y, c: r.line.c, z: r.line.z, len: r.line.len }, left: r.left, hit: r.hit, gone: r.gone, out: r.out, shake: r.shake, twins: r.twins, plane: to ? plane(r, timed(r, sw), to) : null,
       heads: r.heads.map(function (v, i) { var q = r.list[i], l = r.path[i], g = l ? [l.ox, l.oy] : q.O; return v && { t: v.t, x: v.x, y: v.y, a: g[0] + q.s[0], b: g[1] + q.s[1] }; }), none: r.list.filter(function (q, i) { return !r.heads[i]; }).map(function (q) { return q.t; }) };
   }
+  // The same with its times moved on by d seconds (GolfTrack.later).
+  function later(c, d) {
+    var out = {}, k, on = function (t) { return t == null ? t : t + d; }; for (k in c) out[k] = c[k];
+    out.left = on(c.left); out.hit = on(c.hit);
+    out.shake = c.shake && c.shake.map(function (q) { return { t: on(q.t), s: q.s }; });
+    out.twins = c.twins && c.twins.map(function (x) { return x.map(on); });
+    out.heads = c.heads.map(function (v) { return v && { t: on(v.t), x: v.x, y: v.y, a: v.a, b: v.b }; });
+    out.none = c.none && c.none.map(on);
+    return out;
+  }
   // How far the phone had moved at a moment of it.
   function moved(c, t) {
     var l = c.shake, i = 0; if (!l || !l.length) return [0, 0];
@@ -950,7 +960,7 @@
       now: now && { head: [now.x - off[0], now.y - off[1]], grip: [now.a - off[0], now.b - off[1]] } };
   }
 
-  var api = { hands: hands, body: body, clear: clear, shakes: shakes, still: still, finder: finder, chain: chain, settle: settle, trail: trail, whole: whole, hand: hand, side: side, quiet: quiet, rest: rest, left: left, ball: ball, passed: passed, timed: timed, wanted: wanted, spread: spread, besides: besides, twins: twins, film: film, read: read, plane: plane, told: told, moved: moved, way: way, clubAt: clubAt, near: near, drawn: drawn, IN: IN };
+  var api = { hands: hands, body: body, clear: clear, shakes: shakes, still: still, finder: finder, chain: chain, settle: settle, trail: trail, whole: whole, hand: hand, side: side, quiet: quiet, rest: rest, left: left, ball: ball, passed: passed, timed: timed, wanted: wanted, spread: spread, besides: besides, twins: twins, film: film, read: read, plane: plane, told: told, later: later, moved: moved, way: way, clubAt: clubAt, near: near, drawn: drawn, IN: IN };
 
   // ----- As its own worker -----
   // In: { id, pics: [{ t, blob (a JPEG), p: his points }] in time order, sw, to }. Out: { id, out: told(), ms }, or

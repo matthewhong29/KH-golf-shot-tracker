@@ -77,7 +77,7 @@
   // not to be Toptracer's). (sw.js keeps them all, so after a visit with signal they're here without any.)
   // Until a part's in, its names here are null.
   // ---------------------------------------------------------------------------
-  let SC = null, GC = null, PHOTO = null, FILES = null, LIVE = null, LIST = null, SWING = null, TRACK = null, SHAFT = null, BODY = null, PAIRS = null, DAY = null, CD = null;
+  let SC = null, GC = null, PHOTO = null, FILES = null, LIVE = null, LIST = null, SWING = null, TRACK = null, SHAFT = null, BODY = null, PAIRS = null, MOVIE = null, DAY = null, CD = null;
   const PARTS = {
     scene: [['scene'], () => { SC = window.GolfScene; return SC; }],
     club: [['club'], () => { GC = window.GolfClub; return GC; }],
@@ -87,7 +87,7 @@
     screen: [['photo-net', 'photo', 'live-net', 'live'], () => { LIVE = window.GolfLive; return LIVE; }],
     day: [['day'], () => { DAY = window.GolfDay; return DAY; }],
     caddie: [['caddie'], () => { CD = window.GolfCaddie; return CD; }],
-    swing: [['swing', 'track', 'shaft', 'tracker', 'pairs'], () => { SWING = window.GolfSwing; TRACK = window.GolfTrack; SHAFT = window.GolfShaft; BODY = window.GolfTracker; PAIRS = window.GolfPairs; return SWING && TRACK && SHAFT && BODY && PAIRS; }]
+    swing: [['swing', 'track', 'shaft', 'tracker', 'pairs', 'movie'], () => { SWING = window.GolfSwing; TRACK = window.GolfTrack; SHAFT = window.GolfShaft; BODY = window.GolfTracker; PAIRS = window.GolfPairs; MOVIE = window.GolfMovie; return SWING && TRACK && SHAFT && BODY && PAIRS && MOVIE; }]
   };
   const partFiles = new Map(), partsIn = new Map();
   function partFile(f) {
@@ -5366,20 +5366,22 @@
     const off = C.isNum(x.offline_ft) ? Math.round(x.offline_ft / 3) : null;
     return [C.isNum(x.carry_yds) ? C.fmtRaw(x.carry_yds) + ' carry' : C.isNum(x.total_yds) ? C.fmtRaw(x.total_yds) + ' total' : '', off == null ? '' : off ? dirU(off, 'yds') : 'dead straight'].filter(Boolean).join(', ');
   }
-  function fvName(s) { return s.club ? C.clubName(s.club, data.clubs) : 'Swing'; }
+  // (who: whose it is, when it isn't his: "Dad’s 7 iron")
+  function fvName(s) { const what = s.club ? C.clubName(s.club, data.clubs) : `swing${s.n ? ' ' + s.n : ''}`; return s.who ? `${s.who}’s ${what}` : cap(what); }
+  function fvTitle(s) { return `${s && s.who || playerName()}: ${s && s.club ? C.clubName(s.club, data.clubs) : 'swing'}`; }
 
   // ----- Its card on Practice's Swing page -----
   function fvCard() {
-    const list = fvMine(), shown = fvAllShown ? list : list.slice(0, 4), times = SWING && SWING.tempos(list.map(fvTempo)), whole = list.filter(fvWhole).length;
+    const list = fvMine(), shown = fvAllShown ? list : list.slice(0, 4), times = SWING && SWING.tempos(list.filter((s) => !s.who).map(fvTempo)), whole = list.filter(fvWhole).length;
     const files = {}; list.forEach((s) => { files[s.video] = s.size || 0; });
     const room = Object.keys(files).reduce((t, k) => t + files[k], 0);
     return `<div class="card" id="fvCard"><div class="card-head"><span class="head-ico">${icon('play')}</span><h3 class="card-title">Your swing on video</h3></div>
       <p class="note">${list.length ? 'Open another, or go back to one you’ve kept.' : 'Film a swing, or pick one you have. Step through it frame by frame, time your tempo, see the way your club went, and compare it with your next one.'}</p>
       <button type="button" class="btn block fv-pick" data-action="fv-pick">${icon('camera')}Open a swing video</button>
       ${shown.length ? `<ul class="fv-list">${shown.map((s) => {
-        const t = fvTempo(s), shot = fvShot(s), say = [t ? SWING.tempoTitle(t) : '', shot ? fvShotWords(shot) : ''].filter(Boolean).join(' · ');
+        const t = fvTempo(s), shot = fvShot(s), line = (...of) => { const say = of.filter(Boolean).join(' · '); return say ? `<span>${esc(say)}</span>` : ''; };
         return `<li><button type="button" class="fv-item" data-action="fv-kept" data-id="${esc(s.id)}">${s.still ? `<img class="fv-thumb" src="${esc(s.still)}" alt="">` : `<span class="fv-thumb">${icon('play')}</span>`}
-          <span class="fv-it"><strong>${esc(fvName(s))}</strong><span>${esc([C.fmtDate(s.date), SR && SR.VIEWS[s.view]].filter(Boolean).join(' · '))}</span>${say ? `<span>${esc(say)}</span>` : ''}${s.note ? `<span class="fv-note">${esc(s.note)}</span>` : ''}</span>${icon('chevron', 'chev')}</button></li>`;
+          <span class="fv-it"><strong>${esc(fvName(s))}</strong>${line(C.fmtDate(s.date), s.live && s.time ? C.clockTime(s.time.slice(0, 5)) : '')}${line(SR && SR.VIEWS[s.view], t && SWING.tempoTitle(t))}${line(shot && fvShotWords(shot))}${s.note ? `<span class="fv-note">${esc(s.note)}</span>` : ''}</span>${icon('chevron', 'chev')}</button></li>`;
       }).join('')}</ul>
         ${list.length > shown.length ? `<button type="button" class="link-btn" data-action="fv-all">Show all ${list.length}</button>` : ''}
         ${times ? `<p class="fv-avg">${esc(SWING.temposSay(times))}</p>` : ''}
@@ -5640,7 +5642,7 @@
     fvSheet(stay);
   }
   function fvShut() {
-    if (fv) { fvPause(); fvLookStop(); fvSaveNow(); if (fv.ro) fv.ro.disconnect(); if (fv.eyes) fv.eyes(); vpShut(fv.p); if (fv.pic) URL.revokeObjectURL(fv.pic.url); }
+    if (fv) { fvPause(); fvLookStop(); fvSaveNow(); if (fv.ro) fv.ro.disconnect(); if (fv.eyes) fv.eyes(); mvDrop(fv); vpShut(fv.p); if (fv.pic) URL.revokeObjectURL(fv.pic.url); }
     if (duo) { duoPause(); if (duo.ro) duo.ro.disconnect(); duo.s.forEach((x) => { if (x) vpShut(x.p); }); if (duo.pic) URL.revokeObjectURL(duo.pic.url); }
     if (lt) ltEnd();
     const { back, next } = fvOn() || {}, tracked = !!lt;
@@ -5655,7 +5657,7 @@
   }
   // A sheet over it: keeping it, the tempo, what to check, a picture, or leaving without keeping it.
   const FV_SHEETS = {
-    keep: () => fvKeepSheet(), tempo: () => fvTempoSheet(), check: () => fvCheckSheet(), pic: () => fvPicSheet(), saw: () => fvSawSheet(), ltswing: () => ltSwingSheet(), ltdone: () => ltDoneSheet(),
+    keep: () => fvKeepSheet(), tempo: () => fvTempoSheet(), check: () => fvCheckSheet(), pic: () => fvPicSheet(), film: () => mvSheet(), saw: () => fvSawSheet(), ltswing: () => ltSwingSheet(), ltdone: () => ltDoneSheet(),
     leave: () => `${fvSheetTop('Keep this swing?')}<p class="note">If you close it now, the moments and lines you marked are gone.</p>
       <div class="row-actions"><button type="button" class="btn" data-action="fv-sheet" data-v="keep">Keep it</button><button type="button" class="btn ghost" data-action="fv-drop">Close without keeping</button></div>`
   };
@@ -5664,6 +5666,7 @@
     const o = fvOn(), box = $('#fvSheet');
     if (!o || !box) return;
     if (fv) fvPause(); else if (duo) duoPause();
+    if (name !== 'film') mvDrop(o);
     const was = o.sheet;
     o.sheet = name || null;
     if (!name && fv) { fv.form = null; if (!fv.gone) fv.next = null; }
@@ -5676,9 +5679,10 @@
   // One swing in it: its moments (in the film's seconds), how many times slowed down it is, its lines
   // (js/review.js's marks) and, once kept, what's saved of it.
   // (slow: the same as his last one's until it's worked out, as he'll likely film the same way)
-  function fvNew() { const last = fvMine()[0]; return { marks: {}, slow: last && !(last.fps > 100) && last.slow || 1, lines: [], undo: [], kept: null }; }
+  function fvNew() { const last = fvMine().find((x) => !x.live); return { marks: {}, slow: last && !(last.fps > 100) && last.slow || 1, lines: [], undo: [], kept: null }; }
   function fvCur() { return fv.swings[fv.at]; }
   function fvHas(k) { return SWING.has(fvCur().marks, k); }
+  function fvWho() { const k = fvCur().kept; return k && k.who || ''; } // (whose the one that's up is, when it isn't his)
   function fvUnkept() { return fv.swings.some((s) => !s.kept && (Object.keys(s.marks).length || s.lines.length)); }
   function fvAtFrame(t) { return SWING.frameAt(fv.p.times, t); }
 
@@ -5739,9 +5743,10 @@
       fv.only = !!SWING.whole(s.marks, s.slow, p.dur);
       p.lines = s.lines;
       fv.swings.forEach((x) => { x.saw = x.kept && sawBack(x.kept.saw, x.marks, p.times); });
-      if (s.saw) fv.mode = 'club';
-      fvPaint();
-      fvGo(fvAtFrame(SWING.has(s.marks, 'start') ? s.marks.start : 0));
+      if (s.saw) { fv.mode = 'club'; fvShows.body = !!s.kept.live || !s.saw.club; fvRound(s); } else {
+        fvPaint();
+        fvGo(fvAtFrame(SWING.has(s.marks, 'start') ? s.marks.start : 0));
+      }
       // an iPhone can hold back a video's first picture until it's played: a nudge, if it hasn't come
       setTimeout(() => { if (fv === me && !fv.playing && p.v.readyState < 2) { const r = p.v.play(); if (r) r.then(() => { if (fv === me && !fv.playing) { p.v.pause(); fvGo(fv.i); } }, () => {}); } }, 1500);
       return fvListen(file, p.film, p.dur).catch(() => []).then((heard) => {
@@ -6158,12 +6163,12 @@
   // ----- The sheets -----
   function fvTempoSheet() {
     const s = fvCur(), t = SWING.tempo(s.marks, s.slow, fv.p.fps), others = fvMine().filter((x) => fvWhole(x) && (!s.kept || x.id !== s.kept.id)).length;
-    return `${fvSheetTop('Your tempo')}
+    return `${fvSheetTop(`${fvWho() ? fvWho() + '’s' : 'Your'} tempo`)}
       <p class="fv-big">${esc(SWING.tempoTitle(t))}</p><p class="note">${esc(SWING.tempoTimes(t))}. ${esc(SWING.tempoTrust(t))}</p>
       <p class="note">${esc(SWING.TOUR)}</p>
       <div class="field"><span class="label" id="fvSlowL">Is the video slowed down?</span><div class="chips" role="group" aria-labelledby="fvSlowL">${SWING.SLOWS.map((k) => `<button type="button" class="chip" data-action="fv-slow" data-v="${k}" aria-pressed="${k === s.slow}">${k === 1 ? 'Normal speed' : k + '× slower'}</button>`).join('')}</div>
         <p class="hint">${fv.p.fps > 100 ? 'It has ' + Math.round(fv.p.fps) + ' frames a second and plays at real speed.' : s.slow === 1 ? 'It looks like normal speed. Slow motion from a phone is usually 4 or 8 times slower.' : 'If your phone slowed down only part of the swing, the tempo is off: in Photos, stretch the slow part over the whole swing, then open it again.'}</p></div>
-      <div class="row-actions"><button type="button" class="btn" data-action="fv-pic">Make a picture of it</button>
+      <div class="row-actions">${mvBtn()}<button type="button" class="btn${mvCan() ? ' ghost' : ''}" data-action="fv-pic">Make a picture of it</button>
         ${s.kept && others ? '<button type="button" class="btn ghost" data-action="fv-duo">Compare it with another</button>' : ''}
         <button type="button" class="btn ghost" data-action="fv-another">Time another swing in this video</button></div>`;
   }
@@ -6183,14 +6188,15 @@
   function fvForm() {
     if (fv.form) return fv.form;
     const s = fvCur(), k = s.kept, sib = fv.swings.map((x) => x.kept).filter(Boolean)[0], at = fvFilmed(), hit = SWING.has(s.marks, 'hit') ? s.marks.hit : 0;
-    fv.form = k ? { club: k.club || '', view: k.view || '', date: k.date, time: k.time || '', shot: k.shot ? k.shot.session + '|' + k.shot.id : '', note: k.note || '' }
-      : { club: sib ? sib.club || '' : fvLastClub && data.clubs[fvLastClub] ? fvLastClub : '', view: sib && sib.view || s.saw && { face: 'face-on', line: 'down-the-line' }[s.saw.m.view] || '', date: at.date, time: at.time ? SWING.later(at.time, hit) : '', shot: '', note: '' };
+    fv.form = k ? { club: k.club || '', view: k.view || '', date: k.date, time: k.time || '', shot: k.shot ? k.shot.session + '|' + k.shot.id : '', note: k.note || '', who: k.who || '' }
+      : { who: sib && sib.who || '', club: sib ? sib.club || '' : fvLastClub && data.clubs[fvLastClub] ? fvLastClub : '', view: sib && sib.view || s.saw && { face: 'face-on', line: 'down-the-line' }[s.saw.m.view] || '', date: at.date, time: at.time ? SWING.later(at.time, hit) : '', shot: '', note: '' };
     return fv.form;
   }
   function fvKeepSheet() {
     const s = fvCur(), f = fvForm(), clubs = C.sortClubs(Object.keys(data.clubs));
     return `${fvSheetTop(s.kept ? 'This swing' : 'Keep this swing')}
       ${s.kept ? '' : `<p class="note">It’s saved on this phone only, with its moments and lines (${esc(mb(fv.file.size))}).</p>${fvSafari() ? '<p class="note">Safari clears it if you don’t open this page for a week. To hold on to your swings, tap Share, then Add to Home Screen, and open and keep them there.</p>' : ''}`}
+      <div class="field"><label for="fvWho">Whose swing is it?</label><select id="fvWho" data-change="fv-form" data-k="who">${mvWhose(f.who)}</select></div>
       <div class="grid2"><div class="field"><label for="fvClub">Club</label><select id="fvClub" data-change="fv-form" data-k="club"><option value="">Not sure</option>${clubs.map((c) => `<option value="${esc(c)}"${c === f.club ? ' selected' : ''}>${esc(C.clubName(c, data.clubs))}</option>`).join('')}</select></div>
         <div class="field"><label for="fvDate">Day</label><input type="date" id="fvDate" data-change="fv-form" data-k="date" value="${esc(f.date)}" max="${todayISO()}"></div></div>
       <div class="field"><span class="label" id="fvViewL">Filmed from</span><div class="seg fv-views" role="group" aria-labelledby="fvViewL">${[['face-on', 'Face-on'], ['down-the-line', 'Down the line']].map(([v, name]) => `<button type="button" data-action="fv-view" data-v="${v}" aria-pressed="${f.view === v}">${name}</button>`).join('')}</div></div>
@@ -6200,7 +6206,7 @@
   }
   // Which range shot it was, when there's a session that day: the ones hit about then first.
   function fvShotsHtml() {
-    const f = fvForm(), day = data.sessions.filter((s) => s.date === f.date && C.sessionShots(s).length);
+    const f = fvForm(), day = f.who ? [] : data.sessions.filter((s) => s.date === f.date && C.sessionShots(s).length);
     if (!day.length) return '';
     const near = SWING.shotsNear(day, { date: f.date, time: f.time }), is = new Set(near.map((n) => n.shot));
     const opt = (s, x) => { const v = s.id + '|' + x.id; return `<option value="${esc(v)}"${v === f.shot ? ' selected' : ''}>${esc([x.time, x.club, fvShotWords(x)].filter(Boolean).join(' · '))}</option>`; };
@@ -6214,7 +6220,7 @@
   function fvShotOf(f) { const i = f.shot.indexOf('|'); return i > 0 ? { session: f.shot.slice(0, i), id: f.shot.slice(i + 1) } : null; }
   function fvRecord(s, f) {
     const p = fv.p, k = s.kept || {}, now = new Date().toISOString();
-    return { id: k.id || fvId(), player: k.player || playerId, video: fv.video || fvId(), name: fv.file.name || k.name || '', size: fv.file.size, club: f.club || null, view: f.view || null, date: f.date, time: f.time || '', shot: fvShotOf(f), note: f.note.trim(),
+    return { id: k.id || fvId(), player: k.player || playerId, video: fv.video || fvId(), name: fv.file.name || k.name || '', size: fv.file.size, club: f.club || null, view: f.view || null, date: f.date, time: f.time || '', shot: f.who ? null : fvShotOf(f), note: f.note.trim(), who: f.who, live: k.live || 0,
       marks: Object.assign({}, s.marks), slow: s.slow, slowSet: !!s.slowSet, lines: s.lines, saw: sawKeep(s.saw), w: p.w, h: p.h, dur: p.dur, fps: p.fps, still: k.still || '', added: k.added || now, updated: now };
   }
   function fvPut(rec, video) {
@@ -6231,6 +6237,7 @@
   async function fvSave() {
     const me = fv, s = fvCur(), f = fvForm(), was = fv.i;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date)) { toast('Pick the day you filmed it'); return; }
+    if (s.saw && (s.kept && s.kept.who || '') !== f.who) sawTall(s, f.who ? mvTall(f.who) : undefined);
     const rec = fvRecord(s, f), first = !fv.video;
     if (!rec.still || !s.kept || s.kept.marks.hit !== rec.marks.hit) { rec.still = await fvStill(SWING.has(rec.marks, 'hit') ? fvAtFrame(rec.marks.hit) : was); if (fv !== me) return; fvGo(was); }
     try {
@@ -6315,7 +6322,7 @@
       else if (m.type === 'angle') stroke(m, () => { to(m.vertex, m.a); to(m.vertex, m.b); });
     });
     x.restore();
-    if (saw) { const c = document.createElement('canvas'); c.width = W; c.height = H; ltDraw(c.getContext('2d'), c.width, Object.assign(sawOn(saw), { flip, u: Math.max(0.8, W / 300) })); x.drawImage(c, X, Y); }
+    if (saw) { x.save(); x.beginPath(); x.rect(X, Y, W, H); x.clip(); x.translate(X, Y); ltDraw(x, W, Object.assign(sawOn(saw), { flip, u: Math.max(0.8, W / 300) })); x.restore(); }
     lines.filter((m) => m.type === 'angle').forEach((m) => {
       const a = SWING.inside(m, H / 14 / k), at = [X + (flip ? W - a[0] * k : a[0] * k), Y + a[1] * k], t = SR.degrees(m) + '°', s = Math.max(12, Math.round(H / 24));
       x.font = `700 ${s}px Inter, system-ui, sans-serif`;
@@ -6324,6 +6331,14 @@
       x.fillStyle = 'rgba(16,24,40,.88)'; x.fillRect(at[0] - w / 2, at[1] - s * 0.72, w, s * 1.44);
       x.fillStyle = '#fff'; x.fillText(t, at[0], at[1]);
     });
+  }
+  // The mark: the green tile, its H and flag, as in favicon.svg, S wide.
+  function fvBadge(x, X, Y, S) {
+    x.save(); x.translate(X, Y); x.scale(S / 48, S / 48);
+    x.fillStyle = '#0b7a4b'; x.beginPath(); if (x.roundRect) x.roundRect(0, 0, 48, 48, 12); else x.rect(0, 0, 48, 48); x.fill();
+    x.fillStyle = '#fff'; x.fill(new Path2D('M12.5 14h5.2v8.3h9.2V14h5.2v21h-5.2v-8.2h-9.2V35h-5.2z')); x.fill(new Path2D('M32 5.6l7.4 3-7.4 3z'));
+    x.setLineDash([]); x.strokeStyle = '#fff'; x.lineWidth = 2; x.lineCap = 'round'; x.stroke(new Path2D('M31.2 14.6V6.2'));
+    x.restore();
   }
   // rows: [{ p, marks, slow, lines, fps, flip, title, sub, saw and show (its club's way, and what of it) }], or from the live tracker { p: its size, sw: its
   // moments, tempo, times, still(moment) → a canvas of it, title, sub } → a JPEG
@@ -6351,13 +6366,7 @@
       }
       y += rowH[r] + 26;
     }
-    // the mark: the green tile, its H and flag, as in favicon.svg
-    const L = 40 / 48;
-    x.save(); x.translate(pad, H - foot + 4); x.scale(L, L);
-    x.fillStyle = '#0b7a4b'; x.beginPath(); if (x.roundRect) x.roundRect(0, 0, 48, 48, 12); else x.rect(0, 0, 48, 48); x.fill();
-    x.fillStyle = '#fff'; x.fill(new Path2D('M12.5 14h5.2v8.3h9.2V14h5.2v21h-5.2v-8.2h-9.2V35h-5.2z')); x.fill(new Path2D('M32 5.6l7.4 3-7.4 3z'));
-    x.strokeStyle = '#fff'; x.lineWidth = 2; x.lineCap = 'round'; x.stroke(new Path2D('M31.2 14.6V6.2'));
-    x.restore();
+    fvBadge(x, pad, H - foot + 4, 40);
     text('The H Golf', pad + 54, H - foot + 34, '750 28px', '#0d1117');
     // what its colours are, from the right
     let kx = W - pad;
@@ -6565,9 +6574,10 @@
   // over, js/shaft.js (SHAFT) goes over the same pictures for his club: when it left the ball and when it hit
   // it, the line up its shaft at address, which stays on the picture, and the club head's way against it, going
   // back and coming down. Then he's told his tempo, what his head, hips and back did, and what to work on.
-  // No picture ever leaves the phone, and none is kept once the window's closed: only what each session came
-  // to, in numbers, on this phone (key('track'), and each swing's in key('swings')), and those aren't in the data files or
-  // the backup.
+  // No picture ever leaves the phone, and once the window's closed there are none but the videos he's kept ("a swing as a
+  // video", below). What each session came to is kept in numbers, on this phone (key('track'), and each swing's in
+  // key('swings')), and those aren't in the data files or the backup. When it's somebody else swinging (lt.who), nothing's
+  // counted as his.
   let lt = null; // the window, when it's open
   // The camera's last few seconds are kept, small, so that a swing can be gone back to once it's over.
   const LT_LONG = 3.4, LT_MOST = 210, LT_SIDE = 324, LT_CLIPS = 10, LT_SESSIONS = 30;
@@ -6584,7 +6594,7 @@
   };
   const LT_IDLE = 240; // seconds with nobody there before it's turned off
   // The club's lines: up his shaft, and its head's way back and down.
-  const LT_CLUB = { line: '#ffffff', back: '#5fb4ff', down: '#ffd23f' }, LT_KEY = [[LT_CLUB.line, 'Up the shaft'], [LT_CLUB.back, 'Going back'], [LT_CLUB.down, 'Coming down']];
+  const LT_CLUB = { line: '#ffffff', back: '#5fb4ff', down: '#ffd23f' }, LT_KEY = [[LT_CLUB.line, 'Up the shaft'], [LT_CLUB.back, 'Going back'], [LT_CLUB.down, 'Coming down']], LT_WAY = { 'Going back': 'back', 'Coming down': 'down', Impact: 'down' };
 
   // ----- What this phone remembers of it -----
   function ltSaved() {
@@ -6614,8 +6624,8 @@
     return `<div class="card" id="ltCard"><div class="card-head"><span class="head-ico">${icon('body')}</span><h3 class="card-title">Track your swing live</h3></div>
       <p class="note">Stand your phone where it can see you, and swing. After each one it tells you your tempo, what your head and hips did, and what to work on, with lines on your body and, from down the line, along your shaft. Add the day’s shots afterwards, and it finds what your good ones share.</p>
       ${no ? `<p class="hint">${esc(LT_CANT[no])}</p>` : `<button type="button" class="btn block fv-pick" data-action="lt-open">${icon('body')}Track my swing</button>`}
-      ${past.length ? `<ul class="lt-past">${past.map((s) => `<li>${esc(ltPast(s))}</li>`).join('')}</ul>` : ''}
-      <p class="hint">It all happens on this phone. Nothing is sent, and no picture is kept.</p></div>`;
+      ${past.length ? `<ul class="lt-past">${past.map((s) => `<li><span>${esc(ltPast(s))}</span><button type="button" class="fv-x" data-action="lt-forget" data-id="${esc(s.id)}" aria-label="Take out ${esc(C.fmtDate(s.date))}: ${plural(s.n, 'swing')}">${icon('bin')}</button></li>`).join('')}</ul>` : ''}
+      <p class="hint">It all happens on this phone, and nothing is sent. ${mvCan() ? 'A swing’s video is kept only when you tap Keep.' : 'No picture is kept.'}</p></div>`;
   }
   function ltCardPaint() {
     const el = $('#ltCard');
@@ -6629,7 +6639,7 @@
   function ltOpen() {
     if (fvOn() || ltCan()) return;
     if (!BODY) { withPart('swing', 'the swing tracker', () => { if ($('#ltCard')) ltOpen(); }); return; }
-    const back = focusSpot(document.activeElement), saved = ltSaved();
+    const back = focusSpot(document.activeElement), saved = ltSaved(), who = saved.whoOn === todayISO() && typeof saved.who === 'string' ? saved.who : '';
     const el = fvShell('Track your swing live', `<div class="fv-top">
         <button type="button" class="fv-x" data-action="fv-close" aria-label="Close the tracker">${icon('close')}</button>
         <h2 id="ltTitle">Swing tracker</h2>
@@ -6641,7 +6651,7 @@
         <p class="fv-wait" id="ltWait" role="status">Starting the camera…</p></div>
       <div class="fv-panel lt-panel" id="ltPanel" aria-live="polite"></div>`);
     el.classList.add('lt', 'setup', 'ready');
-    lt = { el, back, id: Date.now(), sheet: null, pic: null, gone: false, next: null, v: $('#ltVideo'), tall: ltTall(), sound: LT_SOUNDS.some((x) => x[0] === saved.sound) ? saved.sound : 'beeps', cam: saved.cam === 'environment' ? 'environment' : 'user',
+    lt = { el, back, id: Date.now(), player: playerId, sheet: null, pic: null, gone: false, next: null, v: $('#ltVideo'), who, tall: mvTall(who), film: null, making: null, all: null, sound: LT_SOUNDS.some((x) => x[0] === saved.sound) ? saved.sound : 'beeps', cam: saved.cam === 'environment' ? 'environment' : 'user',
       on: false, turn: 0, stream: null, flip: true, camBad: '', eng: null, club: null, got: 0, bad: '', ring: [], pool: [], live: [], vw: 0, vh: 0, w: 0, h: 0, px: null, hold: false, asking: false, asked: 0, after: 0,
       words: null, nextIs: '', nextAt: 0, set: null, offAt: 0, beeped: -9, to: 0, swings: [], count: 0, show: null, shownAt: 0, rep: null, ac: null, lock: null, turned: 0, up: 0, left: 0, still: null, talk: 0 };
     lt.v.muted = true;
@@ -6650,6 +6660,7 @@
     if (window.ResizeObserver) { lt.ro = new ResizeObserver(() => ltFit()); lt.ro.observe($('#ltStage')); }
     ltTouch();
     ltSetup();
+    mvFetch();
   }
   function ltSetup() {
     const way = (i, name, text) => `<li><span class="lt-way" aria-hidden="true">${DA ? DA.render(FILM_ART, i, { thumb: true }) : ''}</span><span><strong>${name}</strong> ${text}</span></li>`;
@@ -6657,10 +6668,12 @@
       <p class="note">Stand the phone up 8 to 10 feet from you, screen toward you, leaning on your bag or a chair. It works from either side:</p>
       <ul class="lt-ways">${way(0, 'Face-on', 'looks at your chest. Best for tempo, and it follows your head and hips. Start with this one.')}${way(2, 'Down the line', 'looks past your hands at the target. Best for your swing plane: it draws the line up your shaft, and your club’s way against it. It checks your back’s angle too.')}</ul>
       <p class="hint">Down the line, stand it straight behind your hands and as high as they are, with room for your club behind your back and over your head. It sees your club best in good light.</p>
-      <div class="field"><label for="ltTall">How tall are you?</label><select id="ltTall" data-change="lt-tall">${ltTalls(lt.tall)}</select><p class="hint">It measures how far you move by your height.</p></div>
+      <div class="grid2 lt-who"><div class="field"><label for="ltWho">Who’s swinging?</label><select id="ltWho" data-change="lt-who">${mvWhose(lt.who)}</select></div>
+        <div class="field"><label for="ltTall" id="ltTallL">${esc(mvTallAsk(lt.who))}</label><select id="ltTall" data-change="lt-tall">${ltTalls(lt.tall)}</select></div></div>
+      <p class="hint" id="ltWhoH">${esc(mvWhoSay(lt.who))}</p>
       <div class="field"><span class="label" id="ltSoundL">Sound</span><div class="seg fv-views" role="group" aria-labelledby="ltSoundL">${LT_SOUNDS.map((x) => `<button type="button" data-action="lt-sound" data-v="${x[0]}" aria-pressed="${lt.sound === x[0]}">${x[1]}</button>`).join('')}</div><p class="hint" id="ltSoundH">${esc(ltSoundSay())}</p></div>
       <p class="hint">Your numbers stay up for about 10 seconds after each swing. Then the camera’s back by itself, ready for the next one, so you can stay where you are. To look at a swing for longer, tap it.</p>
-      <p class="hint">Every swing counts, practice ones too. It all happens on this phone: nothing is sent, and the pictures are gone when you close it. The first time, it fetches the body tracker (${mb(BODY.SIZE)}).</p>
+      <p class="hint">Every swing counts, practice ones too. It all happens on this phone: nothing is sent, and the pictures are gone when you close it${mvCan() ? ', but for the videos you keep' : ''}. The first time, it fetches the body tracker (${mb(BODY.SIZE)}).</p>
       <div class="lt-go"><button type="button" class="btn block" data-action="lt-go">Start the camera</button></div></div>`;
   }
   function ltGo() {
@@ -6764,7 +6777,7 @@
     if (lt.vw !== v.videoWidth || lt.vh !== v.videoHeight) ltSize();
     const wait = $('#ltWait');
     if (!wait.hidden) wait.hidden = true;
-    if (!lt.hold) ltKeep(t, !meta ? null : meta.captureTime != null ? meta.captureTime / 1000 : meta.mediaTime);
+    if (!lt.hold && !(lt.making && lt.sheet)) ltKeep(t, !meta ? null : meta.captureTime != null ? meta.captureTime / 1000 : meta.mediaTime);
     ltTurn(t);
     ltLook();
   }
@@ -6921,12 +6934,12 @@
     Object.assign(me, { ring: [], live: [], hold: false, after: last });
     if (bad > 3) { ltEngBad(); return; }
     if (!r) { ltPaint(); return; } // it wasn't one after all: on to the next
-    const w = r.swing, s = { n: ++me.count, m: r.m, checks: r.checks, fixes: r.fixes, sw: ltTimes(w), day: ltDay(), whole: w, frames: w.frames.map((f) => ({ t: f.t, p: f.p })), w: me.w, h: me.h, clip: null };
+    const w = r.swing, s = { n: ++me.count, m: r.m, checks: r.checks, fixes: r.fixes, sw: ltTimes(w), day: ltDay(), whole: w, frames: w.frames.map((f) => ({ t: f.t, p: f.p })), w: me.w, h: me.h, clip: null, at: Date.now(), date: todayISO(), kept: null, keep: null };
     const pics = clip.map((x) => ({ t: ts[all.indexOf(x.e)], blob: x.blob })).sort((a, b) => a.t - b.t), list = pics.filter((x) => x.t > w.start - 0.7 && x.t < w.end + 0.25);
     if (list.length > 5) s.clip = list;
     if (r.m.view === 'face' && r.m.address) me.to = r.m.address.to;
     me.swings.push(s);
-    me.swings.slice(0, -LT_CLIPS).forEach((x) => { x.clip = null; });
+    me.swings.slice(0, -LT_CLIPS).forEach((x) => { x.clip = null; if (x.club !== 'wait') x.whole = null; });
     ltClub(s, pics.filter((x) => x.t > w.start - 0.7));
     ltNumbers();
     ltShow(s);
@@ -6958,7 +6971,7 @@
         Object.assign(s, { m: r.m, checks: r.checks, fixes: r.fixes, sw: ltTimes(r.swing) });
         if (me.swings.includes(s)) ltNumbers();
       }
-      s.whole = null;
+      if (!s.clip) s.whole = null; // (one that can still be kept needs it)
       if (me.show !== s) { ltTold(me, s); return; }
       if (me.rep) {
         // (it plays on from where it was, or stays at the moment it's stopped at)
@@ -6994,6 +7007,7 @@
   }
   // What the session's come to, kept as it goes in case the page is shut under it.
   function ltNumbers() {
+    if (lt.who) return; // (somebody else's: they're not his)
     const s = TRACK.session(lt.swings), rest = ltSaved().sessions.filter((x) => x.id !== lt.id), t = s.tempo, r1 = (v) => Math.round(v * 100) / 100;
     if (s.n) rest.push({ id: lt.id, date: lt.date = lt.date || todayISO(), n: s.n, timed: s.timed, tempo: t && { mean: r1(t.mean), low: r1(t.low), high: r1(t.high) }, most: s.most, rows: s.rows });
     ltSave({ sessions: rest.slice(-LT_SESSIONS) });
@@ -7154,7 +7168,7 @@
     ltWhen(s, t);
   }
   // Where the replay is, in words, with the colour of the club's way when it's drawing it.
-  function ltWhen(s, t) { const k = TRACK.moment(s.sw, t); ltTag(`Swing ${s.n}: ${k}`, false, ltHas(s) && { 'Going back': 'back', 'Coming down': 'down', Impact: 'down' }[k]); }
+  function ltWhen(s, t) { const k = TRACK.moment(s.sw, t); ltTag(`Swing ${s.n}: ${k}`, false, ltHas(s) && LT_WAY[k]); }
   // His points at a moment of a swing, which lines he was outside then (up to the strike: after it, his head and
   // hips are free to go), and his club's lines.
   function ltOn(s, t) {
@@ -7288,16 +7302,16 @@
       ${s.clip ? `<div class="lt-stills">${moments.map(([k, name]) => `<figure><canvas data-k="${k}" width="${Math.round(b.w * 1.2)}" height="${Math.round(b.h * 1.2)}" role="img" aria-label="You at ${name.toLowerCase()}"></canvas><figcaption>${name}</figcaption></figure>`).join('')}</div>${ltHas(s) ? `<p class="lt-key">${LT_KEY.map(([ink, words]) => `<span><i style="--k:${ink}" aria-hidden="true"></i>${words}</span>`).join('')}</p>` : ''}` : ''}
       <p class="fv-big">${m.slow ? 'Slow swing' : esc(TRACK.ratio(m))}</p><p class="note">${m.slow ? esc(TRACK.tempoSay(m)) : `${esc(TRACK.tempoTimes(m))}. ${esc(TRACK.tempoTrust(m))}`}</p>${m.slow ? '' : `<p class="note">${esc(TRACK.tempoSay(m))}</p>`}
       ${ltWords(s)}
-      <div class="row-actions">${s.clip ? '<button type="button" class="btn" data-action="lt-pic">Make a picture of it</button>' : ''}<button type="button" class="btn ghost" data-action="lt-drop">Leave this one out</button></div>`;
+      <div class="row-actions">${s.clip && mvCan() ? `<button type="button" class="btn" data-action="mv-keep">${icon('play')}${s.kept ? 'Watch the video' : 'Keep the video'}</button>` : ''}${s.clip ? `<button type="button" class="btn${mvCan() ? ' ghost' : ''}" data-action="lt-pic">Make a picture of it</button>` : ''}<button type="button" class="btn ghost" data-action="lt-drop">Leave this one out</button></div>`;
   }
   // What to fix in a swing and the drills for it, the rest of what it saw, and how far to trust it. (film: it's a video he's
   // opened, so it isn't watching him now.)
   function ltWords(s, film) {
-    const rest = s.checks.filter((c) => !s.fixes.some((f) => f.id === c.id));
+    const whose = (film ? fvWho() : lt.who) ? 'their' : 'your', rest = s.checks.filter((c) => !s.fixes.some((f) => f.id === c.id));
     return `${s.fixes.map((f) => `<div class="lt-fix"><h3>${esc(f.title)}</h3><p>${esc(f.text)} ${esc(f.why)}</p><p><strong>${esc(film ? f.go.replace(' here', ' on the live tracker') : f.go)}</strong></p>${ltDrillBtns(f.drills)}</div>`).join('')}
       ${rest.length ? `<h3 class="fv-chk-h">${s.fixes.length ? 'The rest of it' : 'What it saw'}</h3><ul class="lt-saw">${rest.map((c) => `<li class="${c.tone}">${icon(LT_ICO[c.tone])}<span><strong>${esc(c.name)}</strong> ${esc(c.text)}</span></li>`).join('')}</ul>` : ''}
       ${s.m.view === 'line' && ltHas(s) && s.club.out ? `<p class="hint">Some of your club’s way was out of the picture. Next time, leave more room ${s.club.out === 'side' ? 'behind you' : 'over your head'}.</p>` : ''}
-      ${s.checks.length ? `<p class="hint">${ltTall() ? 'Its inches are usually good to about one either way.' : 'Without your height, its inches can be 15% out.'} It can’t see how far you turn.${ltClubSay(s)}</p>` : ''}`;
+      ${s.checks.length ? `<p class="hint">${(film ? sawHigh(s) : lt.tall) ? 'Its inches are usually good to about one either way.' : `Without ${whose === 'your' ? 'your' : 'their'} height, its inches can be 15% out.`} It can’t see how far you turn.${ltClubSay(s)}</p>` : ''}`;
   }
   // What there is to know about how well it saw his club.
   function ltClubSay(s) {
@@ -7316,14 +7330,14 @@
     return createImageBitmap(x.blob).then((pic) => Object.assign(ltOn(s, x.t), { pic }));
   }
   function ltDoneSheet() {
-    const s = TRACK.session(lt.swings), f = s.most && TRACK.WHY[s.most.k];
-    return `${fvSheetTop('Your session')}
-      <p class="fv-big">${s.tempo ? esc(s.tempo.mean.toFixed(1)) + ' to 1' : s.n + (s.n === 1 ? ' swing' : ' swings')}</p><p class="note">${s.tempo ? `${s.n === 1 ? 'One swing' : `Your average over ${s.timed === s.n ? s.n : s.timed + ' of ' + s.n} swings`}. ${s.timed > 1 ? esc(s.say) : ''}` : 'All slow ones, so there’s no tempo.'}</p>
+    const s = TRACK.session(lt.swings), f = s.most && TRACK.WHY[s.most.k], who = lt.who, free = mvFree();
+    return `${fvSheetTop(who && who !== MV_OTHER ? `${who}’s session` : who ? 'This session' : 'Your session')}
+      <p class="fv-big">${s.tempo ? esc(s.tempo.mean.toFixed(1)) + ' to 1' : s.n + (s.n === 1 ? ' swing' : ' swings')}</p><p class="note">${s.tempo ? `${s.n === 1 ? 'One swing' : `${who ? 'The' : 'Your'} average over ${s.timed === s.n ? s.n : s.timed + ' of ' + s.n} swings`}. ${s.timed > 1 ? esc(s.say) : ''}` : 'All slow ones, so there’s no tempo.'}</p>
       ${s.rows.length ? `<ul class="lt-rows">${s.rows.map((r) => `<li><span>${esc(r.name)}</span><i aria-hidden="true"><b style="width:${Math.round(100 * r.good / r.of)}%"></b></i><strong>${r.good} of ${r.of}</strong></li>`).join('')}</ul>` : ''}
       ${f ? `<div class="lt-fix"><h3>${esc(f[0])}: ${s.most.n} of ${s.most.of}</h3><p>${esc(f[1])}</p><p><strong>${esc(f[2])}</strong></p>${ltDrillBtns(f[3])}</div>` : s.rows.length ? '<p class="note">Nothing came up more than once.</p>' : ''}
-      ${sbShots(todayISO()).length ? '' : '<p class="note">Add today’s shots to the site, and it matches each swing to the ball it hit.</p>'}
-      <p class="hint">These numbers stay on this phone, on Practice’s Swing page. The pictures go when you close it.</p>
-      <div class="row-actions"><button type="button" class="btn" data-action="lt-done">Done</button><button type="button" class="btn ghost" data-action="fv-sheet" data-v="">Keep going</button></div>`;
+      ${who || sbShots(todayISO()).length ? '' : '<p class="note">Add today’s shots to the site, and it matches each swing to the ball it hit.</p>'}
+      <p class="hint">${who ? `These are ${who === MV_OTHER ? 'somebody else’s' : esc(who) + '’s'}, so they aren’t added to yours.` : 'These numbers stay on this phone, on Practice’s Swing page.'}<span id="ltGo">${mvGoes()}</span></p>
+      <div class="row-actions" id="ltEnds">${mvAllBtn()}<button type="button" class="btn${free.length && mvCan() ? ' ghost' : ''}" data-action="lt-done">Done</button><button type="button" class="btn ghost" data-action="fv-sheet" data-v="">Keep going</button></div>`;
   }
   function ltEnd() {
     const me = lt;
@@ -7336,6 +7350,7 @@
     if (me.ac) me.ac.close().catch(() => {});
     if (window.speechSynthesis) window.speechSynthesis.cancel();
     if (me.pic && me.pic.url) URL.revokeObjectURL(me.pic.url);
+    mvDrop(me);
     ltDrop(me.ring.map((e) => e.c).concat(me.pool, me.px));
   }
 
@@ -7472,7 +7487,8 @@
   // in some of them, js/track.js the swing (film), and js/shaft.js his club. What's found of a swing is its `saw`, made like
   // one of the live tracker's swings, so ltDraw and the rest work on it: { k (how many times slower than real the video plays:
   // its times are the video's over this), w, h (its pictures' size), whole (find()'s answer), club (what js/shaft.js told; null
-  // when it couldn't make the club out; not there when it didn't look), auto (the moments it marked for him) }, and from
+  // when it couldn't make the club out; not there when it didn't look), auto (the moments it marked for him), tall
+  // (how tall whoever's swinging is, when it isn't him) }, and from
   // sawNow() m, checks, fixes, sw and frames. Nothing of it leaves the phone, and it's kept only with a swing he keeps.
   const FV_SHOWS = [['line', 'Shaft', LT_CLUB.line], ['back', 'Back', LT_CLUB.back], ['down', 'Down', LT_CLUB.down], ['body', 'Body', FV_INK.fix]], fvShows = { line: true, back: true, down: true, body: false };
   const FV_LONG = 60; // seconds: in a longer one than this, it only looks round where he is
@@ -7485,15 +7501,18 @@
     broken: 'This phone couldn’t run the body tracker. Closing other apps and tabs can help.'
   };
 
+  // The height its inches go by: his, unless the swing's somebody else's (q.tall: theirs, or null when it isn't known).
+  function sawHigh(q) { return q.tall === undefined ? ltTall() : q.tall; }
+  function sawTall(s, tall) { Object.assign(s.saw, { tall, small: null }); sawNow(s.saw, s.marks, fv.p.times); }
   // What it comes to: by the club's own times, or by his where he's marked a moment somewhere else. (times: the video's frames'.)
   function sawNow(q, marks, times) {
-    const w = Object.assign({}, q.club ? SHAFT.timed(q.club, q.whole) : q.whole), at = (t) => SWING.frameAt(times, t), o = { height: ltTall() };
+    const w = Object.assign({}, q.club ? SHAFT.timed(q.club, q.whole) : q.whole), at = (t) => SWING.frameAt(times, t), o = { height: sawHigh(q) };
     SWING.MOMENTS.forEach((k) => { if (SWING.has(marks, k) && at(marks[k]) !== at(w[k] * q.k)) { w[k] = marks[k] / q.k; if (k === 'start') w.club = true; } });
     const a = TRACK.measure(w, o).address, to = a && a.view === 'line' ? a.to : 0, r = TRACK.judge(w, o, q.club && to ? SHAFT.plane(q.club, w, to) : null);
     return Object.assign(q, { m: r.m, checks: r.checks, fixes: r.fixes, sw: ltTimes(w), frames: w.frames });
   }
   // As it's kept with a swing, and back.
-  function sawKeep(q) { return q ? q.small || (q.small = { k: q.k, w: q.w, h: q.h, club: q.club, auto: q.auto, whole: TRACK.pack(q.whole) }) : null; }
+  function sawKeep(q) { return q ? q.small || (q.small = { k: q.k, w: q.w, h: q.h, club: q.club, auto: q.auto, whole: TRACK.pack(q.whole), tall: q.tall }) : null; }
   function sawBack(o, marks, times) {
     try { return o ? sawNow(Object.assign({}, o, { whole: TRACK.unpack(o.whole), small: o }), marks, times) : null; } catch (e) { return null; }
   }
@@ -7576,7 +7595,7 @@
     job.eng = await BODY.start((k) => { if (job.on()) fvLookAt(k); }).then((eng) => { if (job.on()) return eng; eng.stop(); throw new Error('stopped'); });
     fvLookStep(job, 'swing');
     // his own marks say where to look, when he's made any; and when all of it's his, there's nothing to look for but his body
-    const own = fvOwn(s), all = ['start', 'top', 'hit'].every((k) => own.includes(k)), at = own.length ? s.marks[own[own.length - 1]] : job.hit != null ? job.hit : p.dur > FV_LONG ? now : null, last = fvMine().find((x) => !(x.fps > 100));
+    const own = fvOwn(s), all = ['start', 'top', 'hit'].every((k) => own.includes(k)), at = own.length ? s.marks[own[own.length - 1]] : job.hit != null ? job.hit : p.dur > FV_LONG ? now : null, last = fvMine().find((x) => !x.live && !(x.fps > 100));
     const r = await TRACK.film(times, (l) => fvSee(job, l), Object.assign({ fps: p.fps, from: at == null ? null : at - 14, to: at == null ? null : at + 9, mark: own.includes('hit') ? s.marks.hit : own.length ? null : job.hit, marks: all ? SWING.whole(s.marks, s.slow, p.dur) : null,
       heard: me.heard.map((h) => h.t), slow: s.slowSet ? s.slow : 0, usual: last ? last.slow : 0, speed: (m) => SWING.slowOf(m, p.fps) }, o));
     if (!job.on()) throw new Error('stopped');
@@ -7615,7 +7634,12 @@
     p.lines = s.lines;
     p.sel = -1;
     if (s.kept) fvChanged();
-    fvSpeed = q.k > 1 ? 1 : 0.25;
+    fvRound(s);
+  }
+  // One with its lines plays slowly, round and round.
+  function fvRound(s) {
+    const me = fv;
+    fvSpeed = s.slow > 1 ? 1 : 0.25;
     fvPaint();
     const first = fvAtFrame(fvSpan()[0]), end = fvAtFrame(s.marks.hit);
     if (REDUCED) { fvGo(end); return; }
@@ -7657,9 +7681,194 @@
     return `${fvSheetTop(q.club === null ? 'Couldn’t see your club' : ltVerdict(q))}
       ${ltWords(q, true)}
       ${q.checks.length ? '' : '<p class="note">Film it looking straight at your chest, or straight down your target line, and it can check your body and find your club too.</p>'}
-      ${ltFileTall() || !q.checks.length ? '' : `<div class="field"><label for="fvTall">How tall are you?</label><select id="fvTall" data-change="fv-tall">${ltTalls(ltTall())}</select></div>`}
+      ${mvFileTall(fvWho()) || !q.checks.length ? '' : `<div class="field"><label for="fvTall">${esc(mvTallAsk(fvWho()))}</label><select id="fvTall" data-change="fv-tall">${ltTalls(sawHigh(q))}</select></div>`}
       <p class="hint">It marked your Start, Top, Impact and Finish too. If one’s off, move it on Tempo, and this goes by yours.</p>
-      <div class="row-actions"><button type="button" class="btn" data-action="fv-pic">Make a picture of it</button>${s.kept && others ? '<button type="button" class="btn ghost" data-action="fv-duo">Compare it with another</button>' : ''}</div>`;
+      <div class="row-actions">${mvBtn()}<button type="button" class="btn${mvCan() ? ' ghost' : ''}" data-action="fv-pic">Make a picture of it</button>${s.kept && others ? '<button type="button" class="btn ghost" data-action="fv-duo">Compare it with another</button>' : ''}</div>`;
+  }
+
+  // ----- Practice: a swing as a video -----
+  // js/movie.js (MOVIE) makes a video file from pictures, on the phone itself, and two kinds are made here. One is a swing of
+  // the live tracker's, plain, from the camera's pictures of it (mvKeep): it's kept on this phone as one he's opened is, so its
+  // lines are drawn over it whenever he looks, and each can be switched off. The other is for his Photos, or to send (mvFilm):
+  // the whole swing at real speed and then slowly, with its lines drawn in. None is kept or sent unless he taps for it.
+  function mvCan() { return typeof VideoEncoder === 'function' && typeof VideoFrame === 'function'; } // (an iPhone, from iOS 16.4)
+
+  // ----- Whose swing it is -----
+  // '' for his own, or the name of whoever he's filming: one of the family, somebody who's joined him, or somebody else.
+  const MV_OTHER = 'Someone else';
+  function mvOthers() { return tgPeople().filter((p) => p.id !== playerId); }
+  function mvWhose(now) {
+    const names = mvOthers().map((p) => p.name), all = names.concat(now && now !== MV_OTHER && names.indexOf(now) < 0 ? now : [], MV_OTHER);
+    return [['', 'Me']].concat(all.map((n) => [n, n])).map(([v, name]) => `<option value="${esc(v)}"${v === (now || '') ? ' selected' : ''}>${esc(name)}</option>`).join('');
+  }
+  function mvWhoSay(who) { return who ? `It measures how far they move by their height. These won’t count in your numbers.` : 'It measures how far you move by your height.'; }
+  // How tall they are: what's been picked for them on this phone, until the one in their data file changes.
+  function mvFileTall(who) {
+    if (!who) return ltFileTall();
+    const p = mvOthers().find((x) => x.name === who), d = p && tgData(p.id), h = d && d.file && d.file.player && d.file.player.height_in;
+    return C.isNum(h) ? h : null;
+  }
+  function mvTall(who) {
+    if (!who) return ltTall();
+    const s = (ltSaved().talls || {})[who], of = mvFileTall(who);
+    return s && (s.of || null) === of ? s.tall || null : of;
+  }
+  function mvTallPut(who, tall) { ltSave(who ? { talls: Object.assign({}, ltSaved().talls, { [who]: { tall, of: mvFileTall(who) } }) } : { tall, of: ltFileTall() }); }
+  function mvTallAsk(who) { return who === MV_OTHER ? 'How tall are they?' : who ? `How tall is ${who}?` : 'How tall are you?'; }
+  // (theirs are in their data files, which may not be on this phone yet)
+  function mvFetch() {
+    players.forEach((p) => tgFetch(p.id, () => {
+      if (!lt || !$('#ltTall') || lt.who !== p.name || lt.tall) return;
+      lt.tall = mvTall(lt.who);
+      $('#ltTall').innerHTML = ltTalls(lt.tall);
+    }));
+  }
+
+  // ----- One of the live tracker's, kept -----
+  // → a promise of its record. It's made once however often it's asked for, and goes on to its end if the tracker's closed.
+  function mvKeep(s) {
+    if (s.kept) return Promise.resolve(s.kept);
+    if (!s.keep) s.keep = mvKept(s, lt).then((rec) => { s.kept = rec; s.keep = null; return rec; }, (e) => { s.keep = null; throw e; });
+    return s.keep;
+  }
+  async function mvKept(s, me) {
+    const l = s.clip, whole = s.whole, by = Date.now() + 8000; // (ten more swings meanwhile, and it's let go of them)
+    while (s.club === 'wait' && lt === me && Date.now() < by) await fvWait(150); // (its club's still being looked for)
+    const n = l.length, t0 = l[0].t, gap = (l[n - 1].t - t0) / (n - 1), w = 2 * Math.round(s.w / 2), h = 2 * Math.round(s.h / 2), c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const x = c.getContext('2d', { alpha: false }), film = await MOVIE.make({ w, h, fps: Math.round(1 / gap), bits: 4e6, every: 8, n, made: s.at,
+      pic: (k) => createImageBitmap(l[k].blob).then((b) => { x.drawImage(b, 0, 0, w, h); b.close(); return { c, t: l[k].t - t0, d: k + 1 < n ? l[k + 1].t - l[k].t : gap }; }) });
+    // everything about it by the video's own time, which starts at nothing
+    const blob = new Blob(film.parts, { type: 'video/mp4' }), now = new Date().toISOString(), marks = {}, club = s.club === 'wait' ? undefined : s.club && SHAFT.later(s.club, -t0);
+    SWING.MOMENTS.forEach((k) => { marks[k] = Math.max(0, s.sw[k] - t0); });
+    const rec = { id: fvId(), player: me.player, video: fvId(), name: '', size: blob.size, club: null, view: { face: 'face-on', line: 'down-the-line' }[s.m.view] || null, date: s.date, time: SWING.later('00:00:00', s.day + s.sw.hit), shot: null, note: '', who: me.who, live: 1, n: s.n,
+      marks, slow: 1, slowSet: true, lines: [], saw: { k: 1, w: s.w, h: s.h, club, auto: Object.assign({}, marks), whole: TRACK.later(TRACK.pack(whole), -t0), tall: me.who ? me.tall : undefined }, w, h, dur: film.dur, fps: 1 / gap, still: await mvStill(Object.assign({}, s, { clip: l })), added: now, updated: now };
+    await fvPut(rec, { id: rec.video, blob });
+    await fvReadBack(rec);
+    keepStorage();
+    await fvLoad();
+    fvKept = (fvKept || []).filter((y) => y.id !== rec.id).concat(rec);
+    fvCardPaint();
+    return rec;
+  }
+  // Him at impact with his lines on, for the list.
+  function mvStill(s) {
+    return ltStill(s, 'hit').then((o) => { const b = ltBox(s, 0.725), c = document.createElement('canvas'); c.width = 174; c.height = Math.round(174 * b.h / b.w); ltDraw(c.getContext('2d'), c.width, Object.assign(o, { box: b, u: 0.9, bare: true })); return c.toDataURL('image/jpeg', 0.75); }).catch(() => '');
+  }
+  function mvWhy(e) { return e && e.name === 'QuotaExceededError' ? 'This phone hasn’t the room to keep it here. Delete a swing you don’t need, then try again.' : e && e.message === 'cant' ? 'This phone couldn’t make a video of it.' : 'This browser won’t keep videos here. A private window won’t.'; }
+
+  // All of the session's at once, from the sheet it ends on: the ones that still have their pictures. (all: how it's going)
+  function mvFree() { return lt.swings.filter((s) => s.clip && !s.kept); }
+  function mvGoes() {
+    const kept = lt.swings.filter((s) => s.kept).length, free = mvFree().length, had = lt.swings.some((s) => s.clip);
+    if (!mvCan()) return had ? ' The pictures go when you close it.' : '';
+    return `${kept ? ` ${kept === 1 ? 'One video is' : `${kept} videos are`} kept, under Your swing on video.` : ''}${free ? ` ${kept ? 'The rest of the' : 'The'} videos go when you close this, unless you keep them.` : ''}${lt.all && lt.all.bad ? ' ' + lt.all.bad : ''}`;
+  }
+  function mvAllBtn() {
+    const n = mvFree().length, k = lt.all, more = lt.swings.some((s) => s.kept), some = lt.swings.some((s) => !s.clip && !s.kept);
+    if (!mvCan() || !n) return '';
+    return `<button type="button" class="btn" data-action="mv-all"${k && k.on ? ' disabled' : ''}>${k && k.on ? `Keeping ${k.at + 1} of ${k.n}…` : more ? (n === 1 ? 'Keep the other video' : `Keep the other ${n} videos`) : some ? `Keep the last ${n === 1 ? 'video' : n + ' videos'}` : n === 1 ? 'Keep the video' : n === 2 ? 'Keep both videos' : `Keep all ${n} videos`}</button>`;
+  }
+  function mvEndPaint() {
+    if (!lt || lt.sheet !== 'ltdone') return;
+    const box = $('#ltEnds'), first = box.firstElementChild, btn = mvAllBtn(), spot = focusSpot(document.activeElement);
+    if (first.dataset.action === 'mv-all') first.remove();
+    box.insertAdjacentHTML('afterbegin', btn);
+    $('[data-action="lt-done"]', box).classList.toggle('ghost', !!btn);
+    $('#ltGo').textContent = mvGoes();
+    keepFocus(spot);
+  }
+
+  // ----- One with its lines drawn in -----
+  // It's made on a sheet over what it's of, which shows it before anything's saved or sent. Closing that stops it.
+  function mvBtn() { return mvCan() ? `<button type="button" class="btn" data-action="mv-film">${icon('play')}Make a video of it</button>` : ''; }
+  function mvStart(o, about) {
+    const job = Object.assign({ at: 0, off: false, say: 'Drawing the lines on it…', url: '', blob: null, file: null, bad: '', note: '' }, about);
+    mvDrop(o);
+    o.film = job;
+    fvSheet('film');
+    return job;
+  }
+  function mvDrop(o) { const f = o.film; if (!f) return; o.film = null; f.off = true; if (f.url) URL.revokeObjectURL(f.url); }
+  function mvSheet() {
+    const f = fvOn().film, can = f.file && navigator.canShare && navigator.canShare({ files: [f.file] }), iphone = 'standalone' in navigator && navigator.maxTouchPoints > 0;
+    if (f.bad) return `${fvSheetTop(f.title)}<p class="note">${esc(f.bad)}</p>${f.note ? `<p class="note">${esc(f.note)}</p>` : ''}`;
+    if (!f.url) return `${fvSheetTop(f.title)}<div class="mv-wait"><p class="note" role="status">${esc(f.say)}</p><i class="lt-bar" id="mvBar" aria-hidden="true" style="--at:${(100 * f.at).toFixed(1)}%"></i></div>`;
+    return `${fvSheetTop(f.title)}<video class="fv-made" src="${f.url}" muted loop playsinline controls aria-label="${esc(f.alt)}"></video>
+      ${f.note ? `<p class="note">${esc(f.note)}</p>` : ''}
+      <div class="row-actions">${can ? `<button type="button" class="btn" data-action="mv-share">${iphone ? 'Save to Photos or send' : 'Share'}</button>` : ''}${can && iphone ? '' : `<button type="button" class="btn${can ? ' ghost' : ''}" data-action="mv-save">Save it</button>`}</div>
+      ${can && iphone ? '<p class="hint">To put it in your Photos, tap Save Video on the next screen.</p>' : ''}`;
+  }
+  function mvPaint(o, job) {
+    const box = fvOn() === o && o.film === job && o.sheet === 'film' && $('.fv-sheet', o.el);
+    if (!box) return;
+    box.innerHTML = mvSheet();
+    $('#fvShT').focus({ preventScroll: true });
+    const v = $('video', box);
+    if (v) { v.muted = true; if (!REDUCED) v.play().catch(() => { /* it has its own button */ }); }
+  }
+  // src: { w, h: its size, sw: the swing's moments, times: when each picture's from, in its own seconds, slow: how many times slower than real that is, made: when
+  // it was filmed, club: whether its way's drawn, tempo, draw(x, i): puts picture i on the canvas with its lines (a promise), shut() }
+  async function mvFilm(o, job, src) {
+    const { w, h } = src, plan = MOVIE.plan(src.sw, TRACK.reel(src.sw), src.times, src.slow), c = document.createElement('canvas'), from = job.at;
+    let was = '', lock = null;
+    c.width = w; c.height = h;
+    const x = c.getContext('2d', { alpha: false }), at = (f) => { const b = $('#mvBar'); job.at = from + (1 - from) * f; if (b && !job.off) b.style.setProperty('--at', (100 * job.at).toFixed(1) + '%'); };
+    o.making = job;
+    try { lock = navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => null); } catch (e) { /* not offered here */ }
+    try {
+      if (document.fonts && document.fonts.load) await document.fonts.load('700 20px Inter').catch(() => {});
+      const r = await MOVIE.make({ w, h, fps: MOVIE.FPS, bits: 5.5 * w * h, every: MOVIE.FPS, n: plan.length, made: src.made, off: () => job.off, went: at,
+        pic: async (k) => {
+          const q = plan[k], say = q.done && src.tempo ? `Tempo ${src.tempo}` : q.real ? 'Real speed' : TRACK.moment(src.sw, q.t);
+          // (the same picture and the same words as the one before: it's on the canvas already)
+          if (q.i + say !== was) { await src.draw(x, q.i); mvWords(x, w, h, say, src.club && !q.real && !q.done ? LT_CLUB[LT_WAY[say]] : ''); was = q.i + say; }
+          return { c, t: k / MOVIE.FPS, d: 1 / MOVIE.FPS };
+        } });
+      if (job.off) return;
+      job.blob = new Blob(r.parts, { type: 'video/mp4' });
+      try { job.file = new File([job.blob], job.name, { type: 'video/mp4' }); } catch (e) { /* an older browser: save only */ }
+      job.url = URL.createObjectURL(job.blob);
+    } catch (e) {
+      if (!job.off) job.bad = 'The video couldn’t be made on this phone.';
+    } finally {
+      if (o.making === job) o.making = null;
+      if (lock) lock.then((l) => { if (l) l.release().catch(() => {}); });
+      if (src.shut) src.shut();
+    }
+    mvPaint(o, job);
+  }
+  // What's happening, in the bottom corner, with the colour of the club's way then; and the mark in the other.
+  function mvWords(x, w, h, say, ink) {
+    const u = Math.min(w, h) / 390, s = 17 * u, H = 1.9 * s, X = 14 * u, Y = h - X - H, dot = ink ? 1.2 * s : 0;
+    x.save();
+    x.setLineDash([]);
+    x.font = `700 ${s}px Inter, system-ui, sans-serif`;
+    x.textAlign = 'left'; x.textBaseline = 'middle';
+    const W = x.measureText(say).width + 1.6 * s + dot, pill = (a, b, c, d, r) => { x.beginPath(); if (x.roundRect) x.roundRect(a, b, c, d, r); else x.rect(a, b, c, d); x.fill(); };
+    x.fillStyle = 'rgba(16,24,40,.8)'; pill(X, Y, W, H, H / 2);
+    if (ink) { x.fillStyle = ink; pill(X + 0.8 * s, Y + H / 2 - 0.14 * s, 0.9 * s, 0.28 * s, 0.14 * s); }
+    x.fillStyle = '#fff'; x.fillText(say, X + 0.8 * s + dot, Y + H / 2 + 0.05 * s);
+    fvBadge(x, w - X - H, Y, H);
+    x.restore();
+  }
+  // From one of the live tracker's: the part of the picture he's in, as its replay has it.
+  function mvLive(s) {
+    const l = s.clip, b = ltBox(s, s.w > s.h ? 1 : 9 / 16), k = 720 / Math.min(b.w, b.h), w = 2 * Math.round(b.w * k / 2), h = 2 * Math.round(b.h * k / 2);
+    let at = -1, pic = null;
+    return { w, h, sw: s.sw, times: l.map((p) => p.t), slow: 1, made: s.at, club: !!ltHas(s), tempo: s.m.slow ? '' : TRACK.ratio(s.m),
+      draw: async (x, i) => {
+        if (i !== at) { if (pic) pic.close(); pic = null; pic = await createImageBitmap(l[i].blob); at = i; }
+        ltDraw(x, w, Object.assign(ltOn(s, l[i].t), { pic, box: b, u: Math.min(w, h) / 390 }));
+      }, shut: () => { if (pic) pic.close(); } };
+  }
+  // From the video that's open: all of its picture, with what's switched on and what he's drawn.
+  function mvOpened() {
+    const p = fv.p, me = fv, s = fvCur(), z = MOVIE.size(p.w, p.h, 720, 1080), saw = fv.mode === 'club' && s.saw || null, show = Object.assign({}, fvShows), lines = s.lines, was = fv.i, f = s.kept || fvFilmed(), made = new Date(`${f.date}T${f.time || '12:00:00'}`).getTime();
+    let at = -1;
+    return { w: z.w, h: z.h, sw: SWING.whole(s.marks, s.slow, p.dur), times: p.times, slow: s.slow, made: made || Date.now(), club: !!(saw && saw.club), tempo: SWING.tempoTitle(SWING.tempo(s.marks, s.slow, p.fps)),
+      draw: async (x, i) => { if (i !== at) { await vpGet(p, i); at = i; } fvDrawOn(x, p, 0, 0, z.w, z.h, lines, false, saw && { q: saw, t: p.times[i], show }); },
+      shut: () => { if (fv === me && !me.playing && !me.look) fvGo(was); } };
   }
 
   function tipPart(f, i) {
@@ -17632,7 +17841,7 @@
     'lt-swing'(b) { const s = lt.swings.find((x) => x.n === +b.dataset.n); if (s) { ltShow(s); ltTouched(); } },
     'lt-more'() { const s = lt.show; if (!s) return; fvSheet('ltswing'); return ltStills(s); },
     'lt-pic'() {
-      const s = lt.show, title = `${playerName()}: swing`, sub = `${C.fmtDate(todayISO())} · ${ltVerdict(s)}`, slow = s.m.slow, box = ltBox(s, 0.6);
+      const s = lt.show, title = fvTitle({ who: lt.who }), sub = `${C.fmtDate(todayISO())} · ${ltVerdict(s)}`, slow = s.m.slow, box = ltBox(s, 0.6);
       const still = (k) => ltStill(s, k).then((o) => { const c = document.createElement('canvas'); c.width = 540; c.height = Math.round(540 * box.h / box.w); ltDraw(c.getContext('2d'), c.width, Object.assign(o, { box, u: 2, bare: true })); return c; });
       return fvMakePic([{ p: { w: box.w, h: box.h }, sw: s.sw, tempo: slow ? 'Slow swing' : TRACK.ratio(s.m), times: TRACK.tempoTimes(s.m), still, title, sub, key: ltHas(s) ? LT_KEY : null }], `swing-${playerId}-${todayISO()}-${s.n}.jpg`, `${title}, ${sub}: the start, the top, impact and the finish, with lines on the body${ltHas(s) ? ' and the way the club went' : ''}`, () => {});
     },
@@ -17645,6 +17854,46 @@
       ltNumbers();
       ltShow(null);
       toast(`Swing ${s.n} left out`);
+    },
+    // ----- A swing as a video -----
+    // one of the tracker's: kept on this phone, and then made with its lines in it, to look at, save or send
+    'mv-keep'() {
+      const me = lt, s = me.show;
+      if (!s || !s.clip) return;
+      const whose = me.who ? me.who + '’s' : 'Your', had = !!s.kept, job = mvStart(me, { title: `${me.who ? whose + ' swing' : 'Swing'} ${s.n}`, say: had ? 'Drawing the lines on it…' : 'Keeping it on this phone…', name: `swing-${s.date}-${s.n}.mp4`, alt: `${whose} swing, at real speed and then slowly, with lines on the body${ltHas(s) ? ' and the way the club went' : ''}` });
+      return mvKeep(s).then(() => 'It’s kept on this phone, under Your swing on video, where you can switch its lines on and off.', mvWhy).then((note) => {
+        if (job.off) { if (!had) toast(s.kept ? 'Kept on this phone' : note); return; }
+        Object.assign(job, { note, say: 'Drawing the lines on it…', at: had ? 0 : 0.2 });
+        mvPaint(me, job);
+        return mvFilm(me, job, mvLive(s));
+      });
+    },
+    // the video that's open
+    'mv-film'() {
+      const s = fvCur(), k = s.kept, src = mvOpened(), what = fvName(k || {});
+      return mvFilm(fv, mvStart(fv, { title: what, say: src.club || s.lines.length ? 'Drawing the lines on it…' : 'Making the video…', name: `swing-${(k || fvFilmed()).date}.mp4`, alt: `${what}, at real speed and then slowly${src.club ? ', with the way the club went' : s.lines.length ? ', with its lines' : ''}` }), src);
+    },
+    // every one of the session's that's still here
+    'mv-all'() {
+      const me = lt, list = mvFree(), k = me.all = { n: list.length, at: 0, on: true, bad: '' };
+      let got = 0;
+      mvEndPaint();
+      return list.reduce((was, s) => was.then(() => (k.bad ? null : mvKeep(s).then(() => { got++; }, (e) => { k.bad = mvWhy(e); }))).then(() => { k.at++; if (lt === me && k.at < k.n) mvEndPaint(); }), Promise.resolve()).then(() => {
+        k.on = false;
+        if (lt === me && me.sheet === 'ltdone') mvEndPaint(); else toast(k.bad || `${plural(got, 'video')} kept on this phone`);
+      });
+    },
+    'mv-share'() { const f = fvOn().film; navigator.share({ files: [f.file] }).catch(() => { /* he changed his mind */ }); },
+    'mv-save'() { const f = fvOn().film; download(f.name, f.blob, 'video/mp4'); },
+    // a whole session: somebody else's, or one that was only trying it out
+    'lt-forget'(b) {
+      const all = ltSaved().sessions, s = all.find((x) => String(x.id) === b.dataset.id);
+      if (!s || !window.confirm(`Take out ${s.n === 1 ? 'the swing' : `the ${s.n} swings`} from ${C.fmtDate(s.date)}? They won’t count in your numbers any more. A video you’ve kept stays.`)) return;
+      ltSave({ sessions: all.filter((x) => x !== s) });
+      saveJSON(key('swings'), { runs: sbSaved().filter((r) => r.id !== s.id) });
+      sbDay = '';
+      toast('Taken out');
+      renderTips();
     },
     'lt-done'() { lt.gone = true; fvLeave(); },
     // (a video he hasn't kept yet is asked about first)
@@ -17740,7 +17989,7 @@
     },
     'fv-slow'(b) { const s = fvCur(); s.slow = +b.dataset.v; s.slowSet = true; if (s.saw && s.saw.k !== s.slow) s.saw = null; fvChanged(); fvPaint(); fvSheet('tempo'); },
     'fv-pic'() {
-      const s = fvCur(), k = s.kept, at = k || fvFilmed(), was = fv.i, title = `${playerName()}: ${k && k.club ? C.clubName(k.club, data.clubs) : 'swing'}`, saw = fv.mode === 'club' && s.saw || null;
+      const s = fvCur(), k = s.kept, at = k || fvFilmed(), was = fv.i, title = fvTitle(k), saw = fv.mode === 'club' && s.saw || null;
       return fvMakePic([{ p: fv.p, marks: s.marks, slow: s.slow, lines: s.lines, fps: fv.p.fps, title, sub: fvSub(at), saw, show: Object.assign({}, fvShows), key: saw && saw.club ? LT_KEY.filter((x, i) => fvShows[FV_SHOWS[i][0]]) : null }], `swing-${playerId}-${at.date}.jpg`, `${title}, ${fvSub(at)}: the start, the top, impact and the finish, with a tempo of ${SWING.tempoTitle(SWING.tempo(s.marks, s.slow, fv.p.fps))}${saw && saw.club ? ', and the way the club went' : ''}`, () => fvGo(was));
     },
     'fv-duo'() { const id = fvCur().kept.id; fvShut(); duoOpen(id); },
@@ -17770,7 +18019,7 @@
     'duo-pic'() {
       if (!duo.ready) return;
       const was = duo.i, names = duo.s.map((x) => fvName(x.rec) + ', ' + C.fmtDate(x.rec.date));
-      return fvMakePic(duo.s.map((x) => ({ p: x.p, marks: x.rec.marks, slow: x.rec.slow, lines: x.rec.lines || [], fps: x.rec.fps, flip: x.p.flip, title: `${playerName()}: ${fvName(x.rec)}`, sub: fvSub(x.rec), saw: duo.club && x.saw || null, show: { line: true, back: true, down: true }, key: duo.club && x.saw && x.saw.club ? LT_KEY : null })), `swings-${playerId}.jpg`, `Two swings, one over the other: ${names.join(' and ')}, each at the start, the top, impact and the finish`, () => duoGo(was));
+      return fvMakePic(duo.s.map((x) => ({ p: x.p, marks: x.rec.marks, slow: x.rec.slow, lines: x.rec.lines || [], fps: x.rec.fps, flip: x.p.flip, title: fvTitle(x.rec), sub: fvSub(x.rec), saw: duo.club && x.saw || null, show: { line: true, back: true, down: true }, key: duo.club && x.saw && x.saw.club ? LT_KEY : null })), `swings-${playerId}.jpg`, `Two swings, one over the other: ${names.join(' and ')}, each at the start, the top, impact and the finish`, () => duoGo(was));
     },
     'rv-frame'(b) {
       const r = reviewById(b.dataset.id), i = +b.dataset.i;
@@ -18231,8 +18480,22 @@
       acMeDraw();
     },
     'sb-day'(el) { sbDay = el.value; sbAll = false; sbPaint(); },
-    'lt-tall'(el) { lt.tall = +el.value || null; ltSave({ tall: lt.tall, of: ltFileTall() }); },
-    'fv-tall'(el) { ltSave({ tall: +el.value || null, of: ltFileTall() }); fv.swings.forEach((s) => { if (s.saw) sawNow(s.saw, s.marks, fv.p.times); }); fvPaint(); fvSheet('saw'); $('#fvTall').focus(); },
+    'lt-tall'(el) { lt.tall = +el.value || null; mvTallPut(lt.who, lt.tall); },
+    // whose swing it's going to be: for today
+    'lt-who'(el) {
+      lt.who = el.value;
+      lt.tall = mvTall(lt.who);
+      ltSave({ who: lt.who, whoOn: todayISO() });
+      $('#ltTallL').textContent = mvTallAsk(lt.who);
+      $('#ltTall').innerHTML = ltTalls(lt.tall);
+      $('#ltWhoH').textContent = mvWhoSay(lt.who);
+    },
+    'fv-tall'(el) {
+      const who = fvWho(), tall = +el.value || null;
+      mvTallPut(who, tall);
+      fv.swings.forEach((s) => { if (!s.saw || (s.kept && s.kept.who || '') !== who) return; sawTall(s, who ? tall : undefined); if (who && s.kept) { fvSaveNow(); fv.dirty = s; fvSaveNow(); } });
+      fvPaint(); fvSheet('saw'); $('#fvTall').focus();
+    },
     'goal-check'(el) { setGoalCheck(el.dataset.id, el.checked); },
     // keeping a swing: another day or club changes which shots it could have been
     'fv-form'(el) {

@@ -383,6 +383,13 @@
     [[s.frames, 'p', p], [l, 'w', w]].forEach(function (x) { x[0].forEach(function (f, i) { f[x[1]].forEach(function (q, j) { for (var c = 0; c < 3; c++) x[2][(i * 33 + j) * 3 + c] = q[c]; }); }); });
     return { start: s.start, top: s.top, hit: s.hit, end: s.end, still: s.still, ppi: s.ppi, high: s.high, t: s.frames.map(function (f) { return f.t; }), p: p, w: w };
   }
+  // What pack() made, with its times moved on by d seconds: a swing kept as a video goes by the video's own, from its start.
+  function later(o, d) {
+    var out = {}, k, on = function (t) { return t + d; }; for (k in o) out[k] = o[k];
+    ['start', 'top', 'hit', 'end'].forEach(function (x) { out[x] = o[x] + d; });
+    out.still = o.still.map(on); out.t = o.t.map(on);
+    return out;
+  }
   function unpack(o) {
     var get = function (a, i) { var out = [], j; for (j = i * 99; j < i * 99 + 99; j += 3) out.push([a[j], a[j + 1], a[j + 2]]); return out; }, n = 0;
     var s = { start: o.start, top: o.top, hit: o.hit, end: o.end, still: o.still, ppi: o.ppi, high: o.high, frames: o.t.map(function (t, i) { return { t: t, p: get(o.p, i) }; }) }, l = s.frames.filter(function (f) { return stood(s, f); });
@@ -695,5 +702,5 @@
     return l.map(function (x) { return x.cam + off; });
   }
 
-  return { BONES: BONES, scale: scale, fit: fit, run0: run0, med: med, mid: mid, find: find, swung: swung, wanted: wanted, skim: skim, closer: closer, spot: spot, film: film, marked: marked, pack: pack, unpack: unpack, viewOf: viewOf, address: address, moved: moved, measure: measure, checks: checks, toFix: toFix, tempoSay: tempoSay, tempoTrust: tempoTrust, tempoTimes: tempoTimes, WHY: WHY, setUp: setUp, cue: cue, stance: stance, live: live, judge: judge, read: read, ratio: ratio, speak: speak, session: session, reel: reel, moment: moment, between: between, clock: clock };
+  return { BONES: BONES, scale: scale, fit: fit, run0: run0, med: med, mid: mid, find: find, swung: swung, wanted: wanted, skim: skim, closer: closer, spot: spot, film: film, marked: marked, pack: pack, later: later, unpack: unpack, viewOf: viewOf, address: address, moved: moved, measure: measure, checks: checks, toFix: toFix, tempoSay: tempoSay, tempoTrust: tempoTrust, tempoTimes: tempoTimes, WHY: WHY, setUp: setUp, cue: cue, stance: stance, live: live, judge: judge, read: read, ratio: ratio, speak: speak, session: session, reel: reel, moment: moment, between: between, clock: clock };
 });
