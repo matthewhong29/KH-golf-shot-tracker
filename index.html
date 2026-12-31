@@ -38,9 +38,9 @@
 <script defer src="js/book.js?v=3ecb9f44"></script>
 <script defer src="js/goals.js?v=e94bb531"></script>
 <script defer src="js/year.js?v=d0a469e9"></script>
-<script defer src="js/wind.js?v=59085537"></script>
+<script defer src="js/wind.js?v=49d5fe61"></script>
 <script defer src="js/shape.js?v=4a685ab7"></script>
-<script defer src="js/app.js?v=5dc5a051"></script>
+<script defer src="js/app.js?v=a952da91"></script>
 <!-- The big ones, which most visits don't use: a browser leaves these alone, and app.js loads each the first time
      it's wanted ("The big parts"). The second hash is of the whole file, so that a page opened before an update
      never runs a newer one. -->
@@ -2067,6 +2067,11 @@ body.sm-on .toast{left:50%;bottom:calc(var(--sm-foot,170px) + 12px)}
 .bk-fmb .k{font-size:16px;color:var(--muted)}
 .bk-fmb .v{font-size:1.9rem;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums;color:var(--ink)}
 .bk-fmb .mid .v{font-size:2.3rem;color:var(--accent-ink)}
+.bk-fmb .p{font-size:16px;color:var(--ink-2);white-space:nowrap;font-variant-numeric:tabular-nums}
+.bk-fmb .mid .p{font-weight:700;color:var(--accent-ink)}
+.bk-fmb .p:empty{display:none}
+@media (max-width:359px){.bk-fmb{gap:5px}.bk-fmb>div{padding:8px 0}.bk-fmb .p{letter-spacing:-.02em}}
+.bk-why{margin:0 0 10px;font-size:16px;color:var(--ink)}
 .bk-gps-s{margin:6px 0 0;font-size:16px;color:var(--muted)}
 .bk-gps-use{margin-top:2px}
 .bk-gps-m{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
@@ -2079,6 +2084,25 @@ body.sm-on .toast{left:50%;bottom:calc(var(--sm-foot,170px) + 12px)}
 .bk-cy-t thead th{font-size:16px;font-weight:600;color:var(--muted)}
 .bk-cy-t tbody th span{display:block;font-size:16px;font-weight:400;color:var(--muted)}
 .bk-cy-t td .bk-cy-c{display:block;font-size:16px;font-weight:400;color:var(--muted)}
+/* The wind on a hole's page: a line, or the dial it opens (the hole in the middle, the compass round it) */
+.wd-l{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0}
+.wd-l p{display:flex;align-items:center;gap:10px;margin:0;min-width:0;font-size:16px;font-weight:650;line-height:1.3}
+.wd-l .ico{flex:none;width:22px;height:22px;color:var(--g600)}
+.wd-l .btn{flex:none}
+.wd-i{display:inline-flex;flex:none}
+.wd{position:relative;width:min(300px,100%);aspect-ratio:1;margin:14px auto 12px}
+.wd-map{position:absolute;left:21%;top:21%;width:58%;height:58%;border-radius:50%;background:var(--fairway);box-shadow:0 0 0 1px var(--line-2),var(--shadow-sm)}
+.wd-blow{position:absolute;left:35%;top:35%;width:30%;height:30%;display:flex;pointer-events:none;color:#fff;filter:drop-shadow(0 0 1.5px rgba(8,24,15,.9)) drop-shadow(0 0 3px rgba(8,24,15,.6))}
+.wd-blow .ico{width:100%;height:100%}
+.wd-p{position:absolute;width:46px;height:46px;margin:-23px 0 0 -23px;padding:0;border-radius:50%;border:1.5px solid var(--border-strong);background:var(--surface);color:var(--ink-2);font:inherit;font-size:16px;font-weight:700;cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.05)}
+.wd-p[aria-pressed="true"]{background:var(--g600);border-color:var(--g600);color:#fff}
+@media (hover:hover){.wd-p:not([aria-pressed="true"]):hover{border-color:var(--g500);color:var(--g700)}}
+.wd-mph{display:grid;grid-template-columns:1.35fr repeat(5,minmax(0,1fr));gap:6px;max-width:460px;margin:0 auto 10px}
+.wd-mph .chip{min-width:0;padding:8px 0;font-size:16px;font-variant-numeric:tabular-nums}
+@media (max-width:359px){.wd-mph{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.wd-tip{margin:0 0 4px}
+.wd-plain{align-items:flex-start;margin-top:14px}
+.wd-plain small{display:block;margin-top:2px;font-size:16px;font-weight:450;color:var(--muted)}
 .bk-gps-clear{margin-top:8px}
 .bk-sum-t{font-family:var(--display);font-size:1.45rem;font-weight:800;letter-spacing:-.03em;line-height:1.2;margin:4px 0 6px}
 .bk-sum-t span{font-family:var(--font);font-size:1rem;font-weight:600;color:var(--ink-2)}
@@ -2144,7 +2168,7 @@ body.sm-on .toast{left:50%;bottom:calc(var(--sm-foot,170px) + 12px)}
 .bk-fam-m{color:var(--ink-2)}
 @media (min-width:1180px){
   .bk-page{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:32px;align-items:start}
-  .bk-page>.bk-ph,.bk-page>.bk-hnote,.bk-page>.bk-setpar,.bk-page>.bk-fix,.bk-page>.bk-nav,.bk-page>.gm-src{grid-column:1/-1}
+  .bk-page>.bk-ph,.bk-page>.bk-hnote,.bk-page>.wd-box,.bk-page>.bk-setpar,.bk-page>.bk-fix,.bk-page>.bk-nav,.bk-page>.gm-src{grid-column:1/-1}
   .bk-page>.bk-sec{align-self:stretch}
   .bk-page.bk-all{display:block}
   .bk-all .bk-said{max-width:640px}

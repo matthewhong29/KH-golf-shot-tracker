@@ -573,6 +573,7 @@
     into: '<path d="M12 4v16"/><path d="M6.5 14.5 12 20l5.5-5.5"/>',
     behind: '<path d="M12 20V4"/><path d="M6.5 9.5 12 4l5.5 5.5"/>',
     across: '<path d="M4 12h16"/><path d="M14.5 6.5 20 12l-5.5 5.5"/>',
+    blow: '<path d="M12 21.5V4"/><path d="M8 8l4-4 4 4"/><path d="M4 19V10.5"/><path d="M1.5 13 4 10.5 6.5 13"/><path d="M20 19V10.5"/><path d="M17.5 13l2.5-2.5 2.5 2.5"/>',
     close: '<path d="M6 6l12 12M18 6 6 18"/>',
     stepback: '<path d="M17 5.5 10 12l7 6.5"/><path d="M6.5 5.5v13"/>',
     stepon: '<path d="M7 5.5l7 6.5-7 6.5"/><path d="M17.5 5.5v13"/>',
@@ -14859,9 +14860,11 @@
   // The club for a yardage: the one whose typical carry (with the course's thin air) is nearest,
   // within 20 yds: { c, carry } with the carry it plays there. Between full wedges, a wedge swing
   // to 7:30, 9:00 or 10:30 whose carry is nearer (within 4 yds) is suggested instead: { swing }.
-  function bkSuggest(yds, r) {
-    if (!C.isNum(yds) || yds <= 0) return null;
-    const carries = bkCarries(), air = bkAir(r);
+  // play: what those yards play (bkHere: the hill, the wind and the thin air), where the hole's on the map.
+  function bkSuggest(yds, r, play) {
+    if (!C.isNum(yds) || yds <= 0 || bkPlain(r)) return null;
+    const carries = bkCarries(), air = C.isNum(play) ? 1 : bkAir(r);
+    if (C.isNum(play)) yds = play;
     let best = null;
     Object.keys(carries).forEach((c) => {
       if (c === 'Driver' && yds < 200) return;
@@ -14905,11 +14908,12 @@
       if (F) { bkGpsStop(); el.innerHTML = bkFamHtml(F, ui.book.fam); return; }
       ui.book.fam = null;
     }
-    if (ui.book.yards) { bkGpsStop(); el.innerHTML = wyHtml(cur); return; }
+    if (ui.book.yards) { bkGpsStop(); el.innerHTML = wyHtml(cur); wdDraw(); return; }
     if (cur && !ui.book.home) {
       const pg = bkPage();
       el.innerHTML = pg.html;
       if (pg.r) bkThumb(pg.r);
+      wdDraw();
       bkClubsInView();
       if (ui.book.gps) { bkGpsStart(); bkGpsPaint(); } else bkGpsStop();
       return;
@@ -15093,13 +15097,16 @@
   const WIND = window.GolfWind;
   const WY_DIRS = [['calm', 'Calm', 'Calm: no wind'], ['into', 'Into', 'Into you'], ['behind', 'Behind', 'Behind you'], ['across', 'Across', 'Across you']];
   const WY_MPH = [5, 10, 15, 20, 25];
+  const WD_FROM = [[0, 'N', 'north'], [45, 'NE', 'northeast'], [90, 'E', 'east'], [135, 'SE', 'southeast'], [180, 'S', 'south'], [225, 'SW', 'southwest'], [270, 'W', 'west'], [315, 'NW', 'northwest']];
   const WY_KEEP_MS = 6 * 3600 * 1000;
   // What was picked, kept on this phone for every player's page: the wind for 6 hours (a round's
-  // worth, so an old wind isn't still blowing next time), and whose clubs to show.
+  // worth, so an old wind isn't still blowing next time), and whose clubs to show. dir is the wind against
+  // a shot, on this page by itself; from is where it's coming from on the course (degrees from north), picked
+  // on a hole's page and turned to every hole after it.
   let wyMem = null;
   function wyState() {
     const w = wyMem || loadJSON(LS + '.wind') || {}, now = WIND && Date.now() - (Number(w.at) || 0) < WY_KEEP_MS;
-    return { dir: now && WY_DIRS.some((d) => d[0] === w.dir) ? w.dir : 'calm', mph: WY_MPH.indexOf(w.mph) >= 0 ? w.mph : 10, who: players.some((p) => p.id === w.who) ? w.who : 'all' };
+    return { dir: now && WY_DIRS.some((d) => d[0] === w.dir) ? w.dir : 'calm', from: now && WD_FROM.some((d) => d[0] === w.from) ? w.from : null, mph: WY_MPH.indexOf(w.mph) >= 0 ? w.mph : 10, who: players.some((p) => p.id === w.who) ? w.who : 'all' };
   }
   function wySet(change) { wyMem = Object.assign(wyState(), change, { at: Date.now() }); saveJSON(LS + '.wind', wyMem); }
   // A player's clubs, from his data (tgData's): { club: { carry, roll, flight, chart, n, last } }.
@@ -15142,9 +15149,16 @@
         <button type="button" data-action="wy-close" aria-pressed="${!ui.book.yards}">Stat book</button>
         <button type="button" data-action="wy-open" aria-pressed="${!!ui.book.yards}">Yardages &amp; wind</button></div>`;
   }
+  // From a hole on the map, the wind is the course's, on that hole's dial, so it can be at a slant: into him and from the left.
   function wyHtml(cur) {
-    const w = wyState(), hole = cur && !ui.book.home ? cur.cards[bkClamp(cur.idx | 0, 0, cur.cards.length - 1)].n : null;
-    const course = cur && cur.course && COURSES ? COURSES.get(cur.course) : null, more = bkAir(cur), wind = WIND ? WIND.windOf(w.dir, w.mph, WIND.thinAt(course ? course.altitudeFt : 0)) : null;
+    const card = cur && !ui.book.home ? cur.cards[bkClamp(cur.idx | 0, 0, cur.cards.length - 1)] : null, hole = card ? card.n : null, g = card && WIND ? bkGpsHole(cur, card) : null;
+    const course = cur && cur.course && COURSES ? COURSES.get(cur.course) : null, more = bkAir(cur), air = WIND ? WIND.thinAt(course ? course.altitudeFt : 0) : 1, w = wyState();
+    let wind = WIND ? WIND.windOf(w.dir, w.mph, air) : null;
+    if (g) {
+      const hd = wdHead(g), x = w.from === null ? { way: 'calm', off: '' } : WIND.wayOf(w.from, hd);
+      Object.assign(w, { hd, dir: x.way, slant: x.way !== 'across' && x.off });
+      wind = Object.assign({ air }, w.from === null ? null : WIND.blowing(w.from, hd, w.mph));
+    }
     const all = players.map((p) => {
       const d = tgData(p.id), clubs = wyClubs(d), now = {};
       if (clubs) Object.keys(clubs).forEach((c) => { const x = clubs[c]; now[c] = WIND ? WIND.play(x, wind, more) : { carry: Math.round(x.carry), roll: C.isNum(x.roll) ? Math.round(x.roll) : null, total: C.isNum(x.roll) ? Math.round(x.carry) + Math.round(x.roll) : null }; });
@@ -15155,13 +15169,13 @@
     return `${hole ? `<button class="back" data-action="wy-close">${icon('chevron')}Hole ${hole}</button>` : wyTabsHtml()}
       <div class="wy">
         ${WIND ? `<div class="card wy-wind">
-          <div class="card-head"><span class="head-ico">${icon('wind')}</span><h3 class="card-title">The wind</h3></div>
-          <div class="pv four wy-dir" role="group" aria-label="Which way the wind is blowing">${WY_DIRS.map(([v, l, full]) => `<button type="button" data-action="wy-dir" data-v="${v}" aria-pressed="${w.dir === v}" aria-label="${full}">${icon(v)}<span>${l}</span></button>`).join('')}</div>
-          ${windy ? `<div class="wy-sp" role="group" aria-labelledby="wySpL"><span class="label" id="wySpL">How strong (mph)</span><div class="chips wy-mph">${WY_MPH.map((v) => `<button type="button" class="chip" data-action="wy-mph" data-v="${v}" aria-pressed="${w.mph === v}">${v}</button>`).join('')}</div></div>` : ''}
+          <div class="card-head"><span class="head-ico">${icon('wind')}</span><h3 class="card-title">The wind${g ? ` on hole ${hole}` : ''}</h3></div>
+          ${g ? wdHtml(w, w.hd, true) : `<div class="pv four wy-dir" role="group" aria-label="Which way the wind is blowing">${WY_DIRS.map(([v, l, full]) => `<button type="button" data-action="wy-dir" data-v="${v}" aria-pressed="${w.dir === v}" aria-label="${full}">${icon(v)}<span>${l}</span></button>`).join('')}</div>
+          ${windy ? `<div class="wy-sp" role="group" aria-labelledby="wySpL"><span class="label" id="wySpL">How strong (mph)</span><div class="chips wy-mph">${WY_MPH.map((v) => `<button type="button" class="chip" data-action="wy-mph" data-v="${v}" aria-pressed="${w.mph === v}">${v}</button>`).join('')}</div></div>` : ''}`}
           <p class="wy-say" aria-live="polite">${wySay(w, one || all.find((p) => p.id === playerId))}</p>
         </div>` : ''}
         <div class="card wy-yards">
-          <div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title">${w.dir === 'into' ? `Into ${w.mph} mph` : windy ? `${w.mph} mph ${w.dir}` : 'How far each club goes'}</h3></div>
+          <div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title">${g && windy ? `${w.mph} mph ${wdWay(w.from, w.hd)}` : w.dir === 'into' ? `Into ${w.mph} mph` : windy ? `${w.mph} mph ${w.dir}` : 'How far each club goes'}</h3></div>
           ${all.length < 2 ? '' : `<div class="pv wy-who" style="--n:${players.length + 1}" role="group" aria-label="Whose clubs">${[{ id: 'all', name: 'All' }].concat(players).map((p) => `<button type="button" data-action="wy-who" data-v="${esc(p.id)}" aria-pressed="${w.who === p.id}"${p.id === 'all' ? ' aria-label="All players"' : ''}>${esc(p.name)}</button>`).join('')}</div>`}
           ${more > 1.005 ? `<p class="note">For ${esc(course.name)}: up in its thin air the ball carries about ${Math.round((more - 1) * 100)}% farther than at the range, so that’s in every number here.</p>` : ''}
           <p class="wy-key">${wyKey(w, !one, shown)}</p>
@@ -15173,6 +15187,7 @@
   // Over the table: what its numbers are.
   function wyKey(w, every, shown) {
     const under = w.dir === 'calm' ? '' : ', and under it what the wind costs or adds';
+    if (!every && w.slant) return 'Yards, and under them what the wind costs or adds. Push is how far it moves the ball sideways.';
     if (!every && !wyRolls(shown[0]) && w.dir !== 'across') return `Yards in the air${under}.`;
     if (every) return `${w.dir === 'across' ? 'Carry in yards, and how far the wind pushes it sideways (↔)' : `Carry in yards${under}`}. Tap a name for the roll and the total.`;
     return w.dir === 'across' ? 'Yards. Push is how far the wind moves the ball sideways; it hardly changes the carry.' : w.dir === 'calm' ? 'Yards in the air, the roll after it lands, and both together.' : 'Yards, and under each what the wind costs or adds.';
@@ -15188,9 +15203,9 @@
   // Everyone: a column each with the carry. One player: his carry, roll and total (in a crosswind,
   // the carry, the total and how far it's pushed). Longest club first, as in the stat book.
   function wyTableHtml(w, shown, every) {
-    const have = C.sortClubs([...new Set([].concat(...shown.map((p) => Object.keys(p.clubs || {}))))]).reverse(), windy = w.dir !== 'calm', across = w.dir === 'across';
+    const have = C.sortClubs([...new Set([].concat(...shown.map((p) => Object.keys(p.clubs || {}))))]).reverse(), windy = w.dir !== 'calm', across = w.dir === 'across', push = across || w.slant;
     if (!have.length) return `<p class="empty">${shown.some((p) => !p.d) ? 'These numbers load the first time this phone has a signal.' : shown.length === 1 && shown[0].id === playerId && SETUP ? 'These come from your range sessions, or from what you say in Your clubs until you have one.' : 'No range sessions yet: the yardages come from them.'}</p>${shown.length === 1 && shown[0].id === playerId && shown[0].d && SETUP ? '<div class="row-actions"><button type="button" class="btn small ghost" data-action="bag-open">Pick your clubs</button></div>' : ''}`;
-    const rolls = every || wyRolls(shown[0]), cols = every ? shown.map((p) => p.name) : across ? (rolls ? ['Carry', 'Total', 'Push'] : ['Carry', 'Push']) : rolls ? ['Carry', 'Roll', 'Total'] : ['Carry'];
+    const rolls = every || wyRolls(shown[0]), cols = every ? shown.map((p) => p.name) : push ? (rolls ? ['Carry', 'Total', 'Push'] : ['Carry', 'Push']) : rolls ? ['Carry', 'Roll', 'Total'] : ['Carry'];
     const cell = (html, cls) => `<td${cls ? ` class="${cls}"` : ''}>${html}</td>`, me = (p) => (every && p.id === playerId ? 'me' : ''); // his own column, tinted
     const rows = have.map((c) => {
       const tds = every ? shown.map((p) => {
@@ -15200,7 +15215,7 @@
       }) : (() => {
         const x = shown[0].now[c], old = wyOld(shown[0].clubs[c]) ? 'wy-old' : '';
         const f = (v, d) => cell(wyNum(v, windy && !across ? d : null), old);
-        return across ? [f(x.carry), rolls ? f(x.total) : '', f(x.side)] : [f(x.carry, x.dCarry), rolls ? f(x.roll, x.dRoll) + f(x.total, x.dTotal) : ''];
+        return push ? [f(x.carry, x.dCarry), rolls ? f(x.total, x.dTotal) : '', f(x.side)] : [f(x.carry, x.dCarry), rolls ? f(x.roll, x.dRoll) + f(x.total, x.dTotal) : ''];
       })();
       return `<tr><th scope="row">${esc(c)}</th>${tds.join('')}</tr>`;
     }).join('');
@@ -15233,12 +15248,13 @@
     const x = p.now[c], was = x.carry - x.dCarry, mine = p.id === playerId, name = (k) => { const n = C.clubName(k, p.d.clubs); return esc(n.charAt(0).toLowerCase() + n.slice(1)); };
     const whose = mine ? 'your' : `${esc(p.name)}’s`;
     if (w.dir === 'across') return `${w.mph} mph across pushes ${whose} ${name(c)} about <strong>${plural(x.side, 'yd')} sideways</strong>, so aim that far into the wind. It carries ${x.dCarry ? `${x.carry}, not ${was}` : `its usual ${x.carry}`}.`;
-    const lead = w.dir === 'into' ? `Into ${w.mph} mph` : `With ${w.mph} mph behind${mine ? ' you' : ''}`;
-    if (!x.dCarry && !x.dRoll) return `${lead}, ${whose} ${name(c)} goes about as far as ever.`;
+    const lead = C.isNum(w.hd) ? `With ${w.mph} mph ${wdWay(w.from, w.hd)}` : w.dir === 'into' ? `Into ${w.mph} mph` : `With ${w.mph} mph behind${mine ? ' you' : ''}`;
+    const aside = w.slant && x.side ? ` It’s pushed about ${plural(x.side, 'yd')} ${w.slant === 'left' ? 'right' : 'left'} too.` : '';
+    if (!x.dCarry && !x.dRoll) return `${lead}, ${whose} ${name(c)} goes about as far as ever.${aside}`;
     const roll = x.roll === null ? '' : x.dRoll ? `, and rolls ${x.roll}, not ${x.roll - x.dRoll}` : `, and rolls the same ${x.roll}`;
     const d = x.dTotal === null ? x.dCarry : x.dTotal, out = x.dCarry ? `carries ${x.carry}, not ${was}` : `still carries ${x.carry}`;
     const swap = wySwap(p, c, was);
-    return `${lead}, ${whose} ${name(c)} ${out}${roll}: <strong>${plural(Math.abs(d), 'yd')} ${d < 0 ? 'shorter' : 'longer'}</strong>${x.dTotal === null ? '' : ' in all'}.${swap ? ` To carry the usual ${was}, it’s now ${mine ? 'your' : 'the'} ${name(swap)}.` : ''}`;
+    return `${lead}, ${whose} ${name(c)} ${out}${roll}: <strong>${plural(Math.abs(d), 'yd')} ${d < 0 ? 'shorter' : 'longer'}</strong>${x.dTotal === null ? '' : ' in all'}.${swap ? ` To carry the usual ${was}, it’s now ${mine ? 'your' : 'the'} ${name(swap)}.` : ''}${aside}`;
   }
   // The club whose carry in this wind is nearest a yardage, when it isn't the usual club for it.
   function wySwap(p, c, yds) {
@@ -15686,6 +15702,7 @@
           ${course ? '<canvas class="bk-thumb" aria-hidden="true"></canvas>' : ''}
         </header>
         ${def && def.note ? `<p class="bk-hnote">${esc(def.note)}</p>` : ''}
+        ${bkWindHtml(r, c)}
         ${bkGpsHtml(r, c)}
         ${course && !course.by ? '' : bkSetParHtml(c, bkCourse(r.course))}
         ${c.par >= 4 ? bkTeeHtml(r, c) : ''}
@@ -15747,6 +15764,7 @@
             <p class="bk-par">Par ${c.par}</p>${facts.length ? `<p class="bk-yd">${facts.map((t, k) => `<span>${t}${k < facts.length - 1 ? ' ·' : ''}</span>`).join(' ')}</p>` : ''}
           </div>
         </header>
+        ${bkWindHtml(r, c)}
         ${bkGpsHtml(r, c, true)}
         ${listed && !listed.by ? '' : bkSetParHtml(c, listed, true)}
         ${team.map((x) => bkSaidHtml(x, i)).join('')}
@@ -15775,7 +15793,7 @@
   }
   function bkFixed(c, r) { const def = bkListedHole(r, c.n); if (def) BK.fixHole(c, def); }
   function bkTeeHtml(r, c) {
-    const t = c.tee || {}, clubs = bkClubs(), club = t.club || '', pen = BK.teePen(c) ? t.pen : null, sug = club ? null : bkTeeClub(r, c);
+    const t = c.tee || {}, clubs = bkClubs(), club = t.club || '', pen = BK.teePen(c) ? t.pen : null, sug = club || bkPlain(r) ? null : bkTeeClub(r, c);
     const res = bkShotRes(t);
     return `<section class="bk-sec" aria-labelledby="bkTeeH">
       <h4 id="bkTeeH">Off the tee</h4>
@@ -15836,7 +15854,8 @@
     </svg>`;
   }
   function bkAppHtml(c, r) {
-    const a = c.app || {}, yds = bkAppYds(c), club = a.club || '', clubs = bkClubs(), sug = club ? null : bkSuggest(yds, r), air = bkAir(r);
+    const a = c.app || {}, yds = bkAppYds(c), club = a.club || '', clubs = bkClubs(), h = club ? null : bkHere(r, c, bkSpot(r, c, yds)), play = h ? h.play(yds).yds : null;
+    const sug = club ? null : bkSuggest(yds, r, play), air = h ? 1 : bkAir(r), why = h && h.why(yds) ? `<strong>Plays ${Math.round(play)}</strong>: ${h.why(yds)}. ` : '';
     const miss = !!a.to && a.to !== 'green', fringe = miss && !(c.chips || 0) && !(c.sand || 0) && c.putts > 0, inn = miss && bkHoledOut(c);
     const res = a.holed ? (c.par === 3 ? 'A hole in one!' : 'Holed it!') : a.to === 'green' ? 'On the green' : a.to === 'miss' ? `Missed the green${a.sand ? ', in a bunker' : ''}${inn ? ' · holed it from there!' : ' · tap the side it missed'}`
       : a.to ? `Missed ${a.to.replace('-', ' and ')}${a.sand ? ', in a bunker' : ''}${inn ? (a.sand ? ' · holed from the bunker!' : ' · chipped in!') : fringe ? ' · putted from the fringe, so it counts as on' : ''}` : '';
@@ -15847,7 +15866,7 @@
         <label class="bk-ydsv"><input type="number" inputmode="numeric" min="0" max="700" value="${C.isNum(yds) ? yds : ''}" placeholder="–" data-input="bk-ayds" data-live="ayds" aria-label="The ${c.par === 3 ? 'tee shot’s' : 'approach’s'} yardage"><span>yds</span></label>
         <button type="button" class="bk-sb" data-action="bk-ayds" data-d="5" aria-label="5 yds more">+</button>
       </div>
-      <p class="bk-hint" data-live="sug">${sug ? `Suggested: ${esc(sug.c)}${sug.swing ? ` with a ${sug.swing} swing, which carries` : sug.chart ? `, ${bkYour()} yardage chart says` : `, ${bkYour()} typical carry`} ${sug.base} yds${air > 1.005 ? ` (about ${sug.carry} here, in the thin air)` : ''}. Tap the club ${bkYou()} hit.` : `Tap the club ${bkYou()} hit.`}</p>
+      <p class="bk-hint" data-live="sug">${why}${sug ? `Suggested: ${esc(sug.c)}${sug.swing ? ` with a ${sug.swing} swing, which carries` : sug.chart ? `, ${bkYour()} yardage chart says` : `, ${bkYour()} typical carry`} ${sug.base} yds${air > 1.005 ? ` (about ${sug.carry} here, in the thin air)` : ''}. Tap the club ${bkYou()} hit.` : `Tap the club ${bkYou()} hit.`}</p>
       <div class="chips bk-clubs" role="group" aria-label="Club">${clubs.map((k) => bkPick('bk-aclub', k, esc(k), club === k, sug && sug.c === k ? ' data-sug="1"' : '')).join('')}</div>
       ${bkGreenSvg(c)}
       <p class="bk-res" aria-live="polite">${res ? esc(res) + (club && !a.holed ? ` · ${esc(club)}` : '') : 'Tap where it finished: on the green, or off it.'}</p>
@@ -15922,11 +15941,11 @@
   // it shows the yards to the front, the middle and the back of this hole's green (and puts
   // the middle into the approach when he taps it); anywhere, Mark my ball and then walking to
   // where it stopped measures the shot, saved as the drive or a par 5's second shot (tee.yds,
-  // sec.yds, with gps: 1). Only those yards are saved: bkG keeps the last fix and the mark in
-  // memory, and they go when the page closes.
+  // sec.yds, with gps: 1). Only those yards are saved: bkG keeps the last fix, the mark and the spot
+  // whose yards he used in memory, and they go when the page closes.
   // denied: location is off for the page (it waits for Try again); failed: the course whose map
   // didn't load (tried again when the phone is back online).
-  const bkG = { watch: null, fix: null, err: null, mark: null, hole: null, loading: null, denied: false, failed: null, tick: 0 };
+  const bkG = { watch: null, fix: null, err: null, mark: null, used: null, hole: null, loading: null, denied: false, failed: null, tick: 0 };
   // A fix counts for the yards, a mark and a measured shot when it's within 15 yds and under 10 s
   // old (the phone may stop sending them while it's locked in a pocket).
   const BK_GPS_GOOD = 15, BK_GPS_STALE = 10000, BK_GPS_MAX = 450, BK_GPS_NEAR = 700;
@@ -15954,7 +15973,7 @@
     bkG.watch = null;
     bkG.fix = null;
   }
-  window.addEventListener('online', () => { if (bkG.failed) { bkG.failed = null; bkGpsPaint(); } });
+  window.addEventListener('online', () => { if (bkG.failed) { bkG.failed = null; bkMapIn(); } });
   // This hole's green on a mapped course: its outline and middle in the map's yards, and the
   // map's origin (null on a course he typed in, or until the map is here: it's fetched then).
   function bkGpsHole(r, c) {
@@ -15963,23 +15982,103 @@
     if (bkG.hole && bkG.hole.key === key) return bkG.hole;
     if (!COURSES.loaded(r.course)) {
       if (bkG.failed === r.course) return null;
-      if (bkG.loading !== r.course) { bkG.loading = r.course; COURSES.load(r.course).then(() => { bkG.loading = null; bkGpsPaint(); }, () => { bkG.loading = null; bkG.failed = r.course; bkGpsPaint(); }); }
+      if (bkG.loading !== r.course) { bkG.loading = r.course; COURSES.load(r.course).then(() => { bkG.loading = null; bkMapIn(); }, () => { bkG.loading = null; bkG.failed = r.course; bkMapIn(); }); }
       return null;
     }
     const course = COURSES.get(r.course), H = GM.buildHole(course, c.n, r.tee || course.tees[0].id);
     if (!H || !course.map.origin) return null;
-    bkG.hole = { key, poly: H.green.poly, mid: { x: H.green.x, z: H.green.z }, origin: course.map.origin };
+    bkG.hole = { key, H, poly: H.green.poly, mid: { x: H.green.x, z: H.green.z }, origin: course.map.origin };
     return bkG.hole;
   }
-  // The yards to this hole's green from the last fix: { front, middle, back, ok } (ok: near
-  // enough, and a fix good enough, to use), { on: true } on the green, { far } miles off, or null.
+  // The course's map has come (or won't): the page has its hills and its wind from here on.
+  function bkMapIn() {
+    if (ui.tab !== 'rounds') return;
+    if (ui.book.yards) { if (!userBusy()) renderRounds(); return; }
+    bkLive();
+    bkGpsPaint();
+  }
+
+  // ----- What a shot plays on a hole: its hills and the wind (README, "What it plays") -----
+  // On a mapped course the yards to the green come with what they play: what he'd have to carry at the range, on level ground
+  // with no wind. The climb is the ground's (the heights the game has) from where he stands to the middle of the green, the wind
+  // is the one he set, turned to this hole, and GolfWind.playing flies his own clubs through both. Plain yards, for a
+  // tournament, turns all of it off for that round, and the club the page suggests with it: the Rules of Golf allow neither.
+  const BK_THIN = 'the thin air';
+  function bkPlain(r) { return !!r && loadJSON(LS + '.plain') === (r.group || r.id); }
+  // The spot a shot of that many yards is played from: where the phone was when he used its yards, a par 3's tee, or that
+  // far out from the green on the hole's line of play.
+  function bkSpot(r, c, yds) {
+    const g = bkGpsHole(r, c), u = bkG.used;
+    if (!g || !C.isNum(yds) || yds <= 0) return null;
+    if (u && u.rid === r.id && u.n === c.n && u.yds === yds) return u.p;
+    const path = g.H.path;
+    if (c.par > 3) for (let k = path.length - 1; k > 0; k--) if (GM.dist(path[k], g.mid) >= yds) return path[k];
+    return g.H.start;
+  }
+  // From p to this hole's green: { play (what a shot's yards play: GolfWind.playing's), why (of a shot's yards, what makes them play
+  // that: “21 ft uphill and 10 mph from the left, which moves it 6 yds right”, or '' on level ground with no wind) }. Null with no
+  // map here, or on plain yards.
+  function bkHere(r, c, p) {
+    const g = p && WIND ? bkGpsHole(r, c) : null;
+    if (!g || bkPlain(r)) return null;
+    const ground = g.H.ground, w = wyState(), course = COURSES.get(r.course), hd = GM.headingTo(p, g.mid) * 180 / Math.PI;
+    const up = GM.heightAt(ground, g.mid.x, g.mid.z) - GM.heightAt(ground, p.x, p.z), ft = Math.abs(Math.round(up)), more = bkAir(r);
+    const h = Object.assign({ up, air: WIND.thinAt(course.altitudeFt), more }, w.from === null ? null : WIND.blowing(w.from, hd, w.mph));
+    const play = WIND.playing(Object.values(wyClubs(bkData()) || {}), h), hill = ft >= 3 ? `${ft} ft ${up > 0 ? 'uphill' : 'downhill'}` : '', thin = more > 1.005 ? BK_THIN : '';
+    return { play, why: (yds) => {
+      const side = Math.round(play(yds).side), aside = Math.abs(side) >= 3 ? `, which moves it ${Math.abs(side)} yds ${side > 0 ? 'right' : 'left'}` : '';
+      return andList([hill, thin, w.from === null ? '' : `${w.mph} mph ${wdWay(w.from, hd)}${aside}`].filter(Boolean));
+    } };
+  }
+  // The wind against a shot, in words: “into you from the left”, “from the right”, “behind you”.
+  function wdWay(from, hd) {
+    const x = WIND.wayOf(from, hd), lead = x.way === 'into' ? 'into you' : x.way === 'behind' ? 'behind you' : '';
+    return [lead, x.off ? `from the ${x.off}` : ''].filter(Boolean).join(' ');
+  }
+  // The way a hole's drawn: from its tee to the middle of its green, in degrees from north.
+  function wdHead(g) { return GM.headingTo(g.H.start, g.mid) * 180 / Math.PI; }
+  // The dial: the hole as he plays it, its green at the top, with the compass round it and the wind across it. A tap on the side
+  // it's blowing from sets it, and he can do that by feel or from a forecast. bare: without the line that says it in words.
+  function wdHtml(w, hd, bare) {
+    const at = (deg) => { const t = (deg - hd) * Math.PI / 180; return `left:${(50 + 42 * Math.sin(t)).toFixed(1)}%;top:${(50 - 42 * Math.cos(t)).toFixed(1)}%`; };
+    return `<div class="wd" role="group" aria-label="Where the wind is coming from">
+        <canvas class="wd-map" aria-hidden="true"></canvas>
+        ${w.from === null ? '' : `<span class="wd-blow" style="transform:rotate(${Math.round(w.from - hd + 180)}deg)" aria-hidden="true">${icon('blow')}</span>`}
+        ${WD_FROM.map(([v, l, full]) => `<button type="button" class="wd-p" style="${at(v)}" data-action="wd-from" data-v="${v}" aria-pressed="${w.from === v}" aria-label="From the ${full}: ${wdWay(v, hd)}">${l}</button>`).join('')}
+      </div>
+      ${w.from === null ? '<p class="bk-hint wd-tip">Tap the side it’s blowing from. The green’s at the top, the way you play the hole.</p>'
+        : `<div class="wd-mph" role="group" aria-label="How strong it is, in miles an hour"><button type="button" class="chip" data-action="wd-calm">Calm</button>${WY_MPH.map((v) => `<button type="button" class="chip" data-action="wy-mph" data-v="${v}" aria-pressed="${w.mph === v}">${v}<span class="sr"> mph</span></button>`).join('')}</div>${bare ? '' : `
+        <p class="bk-hint wd-tip" aria-live="polite">${w.mph} mph from the ${WD_FROM.find((d) => d[0] === w.from)[2]}: on this hole that’s ${wdWay(w.from, hd)}. It’s turned to each hole as you go.</p>`}`}`;
+  }
+  // The hole drawn in the dial's middle.
+  function wdDraw() {
+    const cv = $('#view-rounds .wd-map'), g = bkG.hole;
+    if (cv && g) try { bkPaintHole(cv, g.H, 0.13); } catch (e) { cv.hidden = true; }
+  }
+  // On a hole's page: the wind in a line, or, opened, the dial.
+  function bkWindHtml(r, c) {
+    const g = WIND ? bkGpsHole(r, c) : null, w = wyState(), plain = bkPlain(r), hd = g ? wdHead(g) : 0;
+    const line = (ico, say, btn) => `<section class="bk-sec wd-l"><p>${ico}<span>${say}</span></p><button type="button" class="btn small ghost" data-action="bk-wind" aria-expanded="false">${btn}</button></section>`;
+    return `<div class="wd-box" data-live="wind">${!g ? ''
+      : !ui.book.wind ? (plain ? line(icon('flag'), 'Plain yards for this round', 'Change') : w.from === null ? line(icon('wind'), 'No wind set', 'Set the wind')
+        : line(`<span class="wd-i" style="transform:rotate(${Math.round(w.from - hd + 180)}deg)">${icon('behind')}</span>`, `${w.mph} mph ${wdWay(w.from, hd)}`, 'Change'))
+      : `<section class="bk-sec wd-open" aria-labelledby="wdH"><div class="bk-gps-top"><h4 id="wdH">${plain ? 'Plain yards' : 'The wind'}</h4><button type="button" class="btn small" data-action="bk-wind" aria-expanded="true">Done</button></div>
+        ${plain ? '' : wdHtml(w, hd)}
+        <label class="gm-check wd-plain"><input type="checkbox" data-change="bk-plain"${plain ? ' checked' : ''}><span>Plain yards for this round<small>The Rules of Golf don’t let a phone allow for hills or pick a club, so tick this in a tournament.</small></span></label>
+        ${plain ? '' : `<details class="more"><summary>How it works out what a shot plays</summary>
+          <p class="hint">The climb is the ground’s, from the USGS’s survey: from where you’re standing (by GPS, or the hole’s line of play) to the middle of the green. The wind is the one you set here. Your own clubs are flown again through both by the ball’s physics, so a low hitter and a high one get their own answer.</p>
+          <p class="hint">Use it as a guide: it can’t feel a gust, or tell that the trees are keeping the wind off you.</p></details>`}</section>`}</div>`;
+  }
+  // The yards to this hole's green from the last fix: { front, middle, back, ok, p } (ok: near
+  // enough, and a fix good enough, to use; p: where that is on the map), { on: true } on the green, { far }
+  // miles off, or null.
   function bkGpsGreen() {
     const r = bkShown(bkPid(), bkState(bkPid())), c = r && r.cards[r.idx], f = bkGpsFresh(), g = bkGpsHole(r, c);
     if (!f || !g) return null;
-    const y = BK.greenYds(g.poly, g.mid, BK.gpsLocal(g.origin, f));
+    const p = BK.gpsLocal(g.origin, f), y = BK.greenYds(g.poly, g.mid, p);
     if (!y) return { on: true };
     if (y.middle > BK_GPS_NEAR) return { far: y.middle };
-    return Object.assign(y, { ok: f.acc <= BK_GPS_GOOD });
+    return Object.assign(y, { ok: f.acc <= BK_GPS_GOOD, p });
   }
   // all: everyone's page, with just the yards to the green (a shot measured is one player's, so
   // that's on his own page).
@@ -15989,7 +16088,7 @@
     if (all && !mapped) return '';
     if (!ui.book.gps) {
       return `<section class="bk-sec bk-gps-off"><button type="button" class="btn small" data-action="bk-gps">${icon('target')}<span>${mapped ? 'GPS yardages' : 'Measure with GPS'}</span></button>
-        <p class="bk-hint">${mapped ? `The yards to the front, middle and back of the green${all ? '' : `, and how far ${bkMine() ? 'your' : 'the'} drives go`},` : `How far ${bkMine() ? 'your' : 'the'} drives go,`} from your phone’s location. ${all ? 'Where you were is never kept.' : 'Only the yards are kept, never where you were.'}</p></section>`;
+        <p class="bk-hint">${mapped ? `The yards to the front, middle and back of the green, what they play${all ? '' : `, and how far ${bkMine() ? 'your' : 'the'} drives go`},` : `How far ${bkMine() ? 'your' : 'the'} drives go,`} from your phone’s location. ${all ? 'Where you were is never kept.' : 'Only the yards are kept, never where you were.'}</p></section>`;
     }
     const top = `<div class="bk-gps-top"><h4 id="bkGpsH">GPS</h4><button type="button" class="btn small ghost" data-action="bk-gps-off">Turn off</button></div>`;
     if (bkG.denied) {
@@ -16004,9 +16103,8 @@
     return `<section class="bk-sec bk-gps" aria-labelledby="bkGpsH">
       ${top}
       ${mapped ? `<div class="bk-fmb">
-        <div><span class="k">Front</span><span class="v" data-gps="front">–</span></div>
-        <div class="mid"><span class="k">Middle</span><span class="v" data-gps="middle">–</span></div>
-        <div><span class="k">Back</span><span class="v" data-gps="back">–</span></div></div>
+        ${[['front', 'Front'], ['middle', 'Middle'], ['back', 'Back']].map(([k, l]) => `<div${k === 'middle' ? ' class="mid"' : ''}><span class="k">${l}</span><span class="v" data-gps="${k}">–</span><span class="p" data-gps="${k}-p"></span></div>`).join('')}</div>
+      <p class="bk-why" data-gps="why" hidden></p>
       ${all ? '' : `<button type="button" class="btn small bk-gps-use" data-action="bk-gps-use" hidden><span>Use <span data-gps="use">–</span> yds for the ${c.par === 3 ? 'tee shot' : 'approach'}</span></button>`}` : ''}
       <p class="bk-gps-s" data-gps="status">Finding you…</p>
       ${all ? '' : `<div class="bk-gps-m">${marked ? `<p class="bk-gps-d"><span data-gps="walk">–</span> from your mark</p>
@@ -16024,7 +16122,14 @@
     let status = bkG.err || 'Finding you…';
     if (f) status = f.acc > BK_GPS_GOOD ? `Waiting for a better fix: accurate to about ${Math.round(f.acc)} yds now` : `Accurate to about ${Math.max(1, Math.round(f.acc))} yds`;
     else if (bkG.fix) status = 'Lost the GPS signal: waiting for a fresh fix';
-    ['front', 'middle', 'back'].forEach((k) => set(k, y && y.ok ? String(Math.round(y[k])) : '–'));
+    const c = r && r.cards[r.idx], h = y && y.ok && c ? bkHere(r, c, y.p) : null, why = box.querySelector('[data-gps="why"]');
+    ['front', 'middle', 'back'].forEach((k) => { set(k, y && y.ok ? String(Math.round(y[k])) : '–'); set(k + '-p', h ? `plays ${Math.round(h.play(Math.round(y[k])).yds)}` : ''); });
+    if (why) {
+      const mid = h ? Math.round(y.middle) : 0, sug = h && use ? bkSuggest(mid, r, h.play(mid).yds) : null, says = h ? h.why(mid) : '';
+      const say = h ? `${says === BK_THIN ? 'About level, in the thin air' : cap(says) || 'About level, and no wind set'}.${sug ? ` Suggested: ${sug.c}${sug.swing ? ` with a ${sug.swing} swing` : ''}.` : ''}` : '';
+      why.hidden = !say;
+      if (why.textContent !== say) why.textContent = say;
+    }
     if (y && y.on) status = 'On the green';
     else if (y && y.far) status = `You’re ${y.far >= 1760 ? (y.far / 1760).toFixed(1) + ' miles' : Math.round(y.far) + ' yds'} from this green: the yards show once you’re on the hole`;
     else if (f && !y && fmb && r && bkG.failed === r.course) status = 'The course map didn’t load, so there are no green yards; Mark my ball still works.';
@@ -16046,20 +16151,22 @@
       <p class="hint">On the course is the average, to where the ball stopped, roll and all, so Range is the club’s typical total too (carry and roll), from your recent range sessions${list.some((x) => pools[x.club] && pools[x.club].chart) ? ', or your yardage chart’s (marked chart) until a range session has the club' : ''}.${high ? ' At Edgewood the ball goes about 7% farther in the thin air.' : ''}</p></div>`;
   }
 
+  function bkPaintHole(cv, H, margin) {
+    const dpr = window.devicePixelRatio || 1, w = cv.clientWidth || 92, h = cv.clientHeight || 132, ctx = cv.getContext('2d');
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const g = { x: H.green.x, z: H.green.z }, hd = GM.headingTo(H.start, g), pts = [H.start, g];
+    H.path.forEach((q) => pts.push(FL.offsetPoint(q.x, q.z, q.h, 0, -26), FL.offsetPoint(q.x, q.z, q.h, 0, 26)));
+    FL.drawHole(ctx, FL.fitTop(pts, w, h, hd, margin), H, g, {});
+  }
   function bkThumb(r) {
     const cv = $('.bk-thumb');
     if (!cv || !r.course || !COURSES || !GM || !FL) return;
     const draw = () => {
       if (!cv.isConnected) return;
       try {
-        const course = COURSES.get(r.course), c = r.cards[r.idx], H = GM.buildHole(course, c.n, r.tee || course.tees[0].id);
-        const dpr = window.devicePixelRatio || 1, w = cv.clientWidth || 92, h = cv.clientHeight || 132;
-        cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
-        const ctx = cv.getContext('2d');
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        const g = { x: H.green.x, z: H.green.z }, hd = GM.headingTo(H.start, g), pts = [H.start, g];
-        H.path.forEach((q) => pts.push(FL.offsetPoint(q.x, q.z, q.h, 0, -26), FL.offsetPoint(q.x, q.z, q.h, 0, 26)));
-        FL.drawHole(ctx, FL.fitTop(pts, w, h, hd, 0.04), H, g, {});
+        const course = COURSES.get(r.course), c = r.cards[r.idx];
+        bkPaintHole(cv, GM.buildHole(course, c.n, r.tee || course.tees[0].id), 0.04);
       } catch (e) { cv.hidden = true; }
     };
     if (COURSES.loaded(r.course)) draw(); else COURSES.load(r.course).then(draw, () => { cv.hidden = true; });
@@ -16227,6 +16334,7 @@
       const nu = t.content.querySelector(`.bk-clubs [data-action="${b.dataset.action}"][data-v="${CSS.escape(b.dataset.v)}"]`);
       if (nu) b.toggleAttribute('data-sug', nu.hasAttribute('data-sug'));
     });
+    wdDraw();
   }
   // A tap on a drawing, in its own units.
   function bkTap(svg, e, W, H) {
@@ -16260,6 +16368,7 @@
     if (!on.length) return;
     const at = on[0].r.cards[on[0].r.idx], late = on.filter((x) => bkNoPutts(x.r.cards[x.r.idx]));
     on.forEach((x) => { x.r.idx = bkClamp(i, 0, x.r.cards.length - 1); bkStore(x.s, x.id); });
+    ui.book.wind = false;
     renderRounds();
     const p = $('.bk-page');
     if (p) p.scrollIntoView({ block: 'start' });
@@ -16539,6 +16648,9 @@
     'bk-sgo'() { bkEdit((c) => BK.setSec(c, { go: !(c.sec && c.sec.go) })); },
     'bk-tclub'(b) { bkEdit((c) => { c.tee = Object.assign({}, c.tee, { club: (c.tee || {}).club === b.dataset.v ? null : b.dataset.v }); }); },
     'bk-tpen'(b) { bkEdit((c) => BK.setTeePen(c, b.dataset.v)); },
+    'bk-wind'() { ui.book.wind = !ui.book.wind; renderRounds(); if (ui.book.wind) { const el = $('#view-rounds .wd-open'); if (el) el.scrollIntoView({ block: 'nearest', behavior: REDUCED ? 'auto' : 'smooth' }); } },
+    'wd-from'(b) { const v = +b.dataset.v; wySet({ from: wyState().from === v ? null : v }); renderRounds(); },
+    'wd-calm'() { wySet({ from: null }); renderRounds(); },
     'bk-gps'() { ui.book.gps = true; bkG.err = null; renderRounds(); },
     'bk-gps-off'() { ui.book.gps = false; bkG.mark = null; bkG.denied = false; bkGpsStop(); renderRounds(); },
     'bk-gps-retry'() { bkG.denied = false; bkG.err = null; renderRounds(); },
@@ -16569,7 +16681,7 @@
     'bk-gps-use'() {
       const y = bkGpsGreen();
       if (!y || !y.ok) return;
-      bkEdit((c) => { c.app = Object.assign({}, c.app, { yds: Math.round(y.middle) }); });
+      bkEdit((c, r) => { const yds = Math.round(y.middle); bkG.used = { rid: r.id, n: c.n, yds, p: y.p }; c.app = Object.assign({}, c.app, { yds }); });
     },
     'bk-ayds'(b) {
       const d = +b.dataset.d;
@@ -17865,6 +17977,7 @@
     }
   };
   const changes = {
+    'bk-plain'(el) { const r = bkShown(bkPid(), bkState(bkPid())); if (!r) return; saveJSON(LS + '.plain', el.checked ? r.group || r.id : null); renderRounds(); },
     'bag-guess'(el) { ui.bag.bag.guess = el.checked; bagGuesses(); },
     'ac-weekly'(el) {
       const on = el.checked, line = $('.ac-stopped');

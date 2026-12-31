@@ -1,6 +1,7 @@
 /*
  * What the wind does to a club: how much carry and roll it costs or adds, and how far it
- * pushes the ball sideways. Used by the Rounds tab's Yardages page.
+ * pushes the ball sideways. Used by the Rounds tab's Yardages page, and with the hills by the
+ * pages of a round's holes: "148 yds, plays 157" (playing).
  *
  * Nothing at the range measures wind, so these are worked out, not measured. The ball is flown
  * by its physics (gravity, drag, and the lift its backspin gives it) through still air first,
@@ -33,14 +34,15 @@
   function isNum(v) { return typeof v === 'number' && isFinite(v); }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 
-  // Flies a ball until it's back at the height it left from.
+  // Flies a ball until it's back at the height it left from, or down to ground that's `rise` ft above
+  // that (- below it). Ground higher than it climbs stops it at its highest.
   //   f: { ball (mph), launch (deg), spin (rpm), drag (1 is a new ball), tilt (deg, + leaning right: how far over its
   //        spin's axis is, which is what curves a ball. Left out, it's level) }
   //   wind: { along (mph, + behind him, - into him), across (mph, + pushing it right),
   //           air (how thick the air is, 1 by the sea) }, each 0, 0 and 1 when left out
   // → { carry (yds), side (yds, + right), apex (ft), land (deg), speed (mph, as it lands), time (s) }
-  function fly(f, wind) {
-    var w = wind || {}, a = f.launch * DEG, vx = f.ball * MPH * Math.cos(a), vy = f.ball * MPH * Math.sin(a), vz = 0, x = 0, y = 0, z = 0, t = 0, top = 0;
+  function fly(f, wind, rise) {
+    var w = wind || {}, level = (rise || 0) * FT, a = f.launch * DEG, vx = f.ball * MPH * Math.cos(a), vy = f.ball * MPH * Math.sin(a), vz = 0, x = 0, y = 0, z = 0, t = 0, top = 0;
     var wx = (w.along || 0) * MPH, wz = (w.across || 0) * MPH, turn = f.spin * RPM * RADIUS, k = 0.5 * AIR * (w.air || 1) * AREA / MASS, more = f.drag || 1, up = Math.cos((f.tilt || 0) * DEG), over = Math.sin((f.tilt || 0) * DEG);
     // The air pushes on the ball by how fast it moves through the air, not over the ground:
     // that's all a wind does.
@@ -56,9 +58,9 @@
       vx += q[0] * STEP; vy += q[1] * STEP; vz += q[2] * STEP;
       t += STEP;
       if (y > top) top = y;
-      if (y <= 0 && vy < 0) {
+      if (y <= level && vy < 0) {
         // back to the moment it landed, part of the way through this step
-        var part = y0 > y ? y0 / (y0 - y) : 0;
+        var part = y0 > y ? clamp((y0 - level) / (y0 - y), 0, 1) : 0;
         x = x0 + (x - x0) * part; z = z0 + (z - z0) * part;
         vx = ux + (vx - ux) * part; vy = uy + (vy - uy) * part; vz = uz + (vz - uz) * part;
         t -= STEP * (1 - part);
@@ -163,5 +165,69 @@
     };
   }
 
-  return { fly: fly, usual: usual, match: match, bend: bend, rolls: rolls, effect: effect, windOf: windOf, thinAt: thinAt, play: play };
+  // ----- A shot on a real hole -----
+  // The wind against the way he's hitting, both in degrees clockwise from north (from: where it's coming from): how much
+  // of it is along the shot and how much across it, as fly has them.
+  function blowing(from, heading, mph) {
+    var a = (from - heading) * DEG;
+    return { along: -mph * Math.cos(a), across: -mph * Math.sin(a) };
+  }
+  // The same for words: way is 'into', 'behind' or 'across', and off the side it comes from ('left' or 'right') when it isn't
+  // straight up or down the shot.
+  function wayOf(from, heading) {
+    var r = ((from - heading) % 360 + 540) % 360 - 180, a = Math.abs(r);
+    return { way: a < 67.5 ? 'into' : a > 112.5 ? 'behind' : 'across', off: a < 22.5 || a > 157.5 ? '' : r < 0 ? 'left' : 'right' };
+  }
+
+  // A golfer with no clubs of his own here yet: about an average man's carries, with each club's usual flight. Only for what a
+  // hill or a wind does to a shot of that length, never shown.
+  var MIDDLING = null;
+  function middling() {
+    if (!MIDDLING) MIDDLING = [['LW', 60], ['SW', 75], ['PW', 102], ['9i', 114], ['8i', 126], ['7i', 138], ['6i', 148], ['5hy', 164], ['5w', 178], ['3w', 190], ['Driver', 210]].map(function (c) { return { carry: c[1], flight: match({ club: c[0], carry: c[1] }) }; });
+    return MIDDLING;
+  }
+
+  // How far a shot plays: what he'd have to carry at the range (level ground, no wind, by the sea) to carry it here.
+  // Each of his clubs is flown again from where he stands to ground as high as the green's, through the wind and the air
+  // there, and what that takes from the ones that go about as far as the shot (or gives them) is what it plays longer or shorter.
+  // A club that doesn't fly that high has little to say, or nothing, unless none of them do.
+  //   clubs: [{ carry, flight }], as play has them (none: an average golfer's)
+  //   h: { up (ft the green's above him, - below), along, across (mph), air (1 by the sea), more (how much farther it all goes there) }
+  // → a function: of a shot's yards, { yds, hill, wind, air, side }. hill, wind and air are each one's part of the
+  //   difference, in yds, and side is how far the wind pushes it (yds, + right).
+  // A wind behind him never makes it play longer, nor one into him shorter. The sums can say so for a low shot up a steep hill (a
+  // wind behind keeps it lower still, so it meets the hill sooner), by a few yards nobody should pick a club on.
+  var ABOUT = 14;                        // clubs within about this many yards of the shot say most about it
+  var CLEAR = 15;                        // and a club that flies at least this many ft above the green is one he could hit there
+  var ACROSS = Math.tan(22.5 * DEG);     // a wind nearer square than this is across, as wayOf says it
+  function playing(clubs, h) {
+    var m = isNum(h.more) && h.more > 0 ? h.more : 1, up = isNum(h.up) ? h.up : 0, still = { air: h.air }, windy = !!(h.along || h.across), lo = Infinity, hi = 0;
+    var helps = !windy || Math.abs(h.along || 0) < ACROSS * Math.abs(h.across || 0) ? 0 : h.along > 0 ? 1 : -1;
+    var own = (clubs || []).filter(function (c) { return c && c.flight && c.carry > 0; });
+    var list = (own.length ? own : middling()).map(function (c) {
+      var base = fly(c.flight, still), hill = up ? fly(c.flight, still, up) : base, all = windy ? fly(c.flight, h, up) : hill, far = helps ? helps * Math.max(helps * all.carry, helps * hill.carry) : all.carry;
+      var x = { can: clamp((base.apex - up) / CLEAR, 0, 1), need: c.carry, hill: c.carry * m + hill.carry - base.carry, all: c.carry * m + far - base.carry, side: all.side };
+      return x;
+    });
+    list = list.some(function (c) { return c.can; }) ? list.filter(function (c) { return c.can; }) : list.map(function (c) { c.can = 1; return c; });
+    list.forEach(function (c) { lo = Math.min(lo, c.all); hi = Math.max(hi, c.all); });
+    // what f says for the clubs whose carry in column k is about d yds, the nearest counting most
+    function about(d, k, f) {
+      var near = Infinity, s = 0, t = 0;
+      list.forEach(function (c) { near = Math.min(near, Math.abs(c[k] - d)); });
+      list.forEach(function (c) { var q = Math.abs(c[k] - d), w = c.can * Math.exp((near * near - q * q) / (ABOUT * ABOUT)); s += w * f(c); t += w; });
+      return s / t;
+    }
+    return function (d) {
+      var hill = up ? about(d, 'hill', function (c) { return c.need - c.hill / m; }) : 0;
+      // past his longest club, or inside his shortest, the wind has that much more or less time to work
+      var reach = d > hi ? d / hi : d < lo ? d / lo : 1;
+      var wind = windy ? (about(d, 'all', function (c) { return c.need - c.all / m; }) - hill) * reach : 0;
+      if (helps * wind > 0) wind = 0;
+      return { yds: d / m + hill + wind, hill: hill, wind: wind, air: d / m - d, side: windy ? about(d, 'all', function (c) { return c.side; }) * reach : 0 };
+    };
+  }
+
+  return { fly: fly, usual: usual, match: match, bend: bend, rolls: rolls, effect: effect, windOf: windOf, thinAt: thinAt, play: play,
+    blowing: blowing, wayOf: wayOf, middling: middling, playing: playing };
 });

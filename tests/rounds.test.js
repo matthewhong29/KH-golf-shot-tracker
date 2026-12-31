@@ -483,7 +483,7 @@ section('Rounds: review fixes (the index’s caps, paired nines, saved rounds, G
     && (app.match(/bkGpsFresh\(\)/g) || []).length >= 5 && !/BK_GPS_ROUGH/.test(app), 'the yards, a mark and a measured shot use only a fresh fix (under 10 s old)');
   ok(/'bk-gps-save'\(b\) \{[\s\S]{0,300}if \(!f \|\| f\.acc > BK_GPS_GOOD\)/.test(app), 'a measured shot needs a close fix, as a mark does');
   ok(/if \(e && e\.code === 1\) \{ bkG\.denied = true;/.test(app) && /bkG\.watch != null \|\| !bkGpsOk\(\) \|\| bkG\.denied/.test(app) && /'bk-gps-retry'\(\)/.test(app), 'location turned off: GPS waits for Try again instead of asking on every tap');
-  ok(/bkG\.failed = r\.course; bkGpsPaint\(\);/.test(app) && /addEventListener\('online', \(\) => \{ if \(bkG\.failed\)/.test(app), 'a map that didn’t load says so, and is tried again back online');
+  ok(/bkG\.failed = r\.course; bkMapIn\(\);/.test(app) && /addEventListener\('online', \(\) => \{ if \(bkG\.failed\) \{ bkG\.failed = null; bkMapIn\(\);/.test(app), 'a map that didn’t load says so, and is tried again back online');
   ok(/tc \? \{ club: tc\.c \} : \{\}/.test(app) && /Save as the drive\$\{tc \? ` \(\$\{tc\.c\}\)` : ''\}/.test(app), 'a measured drive is saved with the club named on its button, so it shows in Your clubs on the course');
   ok(/Math\.min\(C\.isNum\(t\.yds\) \? t\.yds : 230, F\.yds\)/.test(app), 'a drive past the drawing’s 320 yds sits at its top');
   ok(/p\.chart \? '<span class="bk-cy-c">chart<\/span>' : ''/.test(app), 'Range says when the number is the yardage chart’s');

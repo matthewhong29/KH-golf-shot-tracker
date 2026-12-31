@@ -1,5 +1,5 @@
 // A pretend GitHub for the browser checks (photo-check.js, file-check.js, list-check.js, cards-check.js, short-check.js, home-check.js,
-// live-check.js, fold-check.js, account-check.js, friends-check.js): the players' data files as they are here, their versions, what was
+// live-check.js, fold-check.js, account-check.js, friends-check.js, yards-check.js): the players' data files as they are here, their versions, what was
 // saved, and a switch for each way a save can fail. again() makes a day at the range out of a real one, for a check of the week's challenge (ui-check.js too).
 // ours() signs a browser in as one of the family, for every check of their pages, and asking() knows what such a page asks Google as
 // it opens. firebase() puts the pretend Firebase (tests/cloud.js) behind a page, and person(), stranger() and together() make the
