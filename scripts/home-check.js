@@ -160,7 +160,7 @@ const CHECKS = {
   },
 
   async 'something to try'(b) {
-    const h = hub(), where = { putt: '#sg-putt', chip: '#sg-chip', tracker: '#ltCard', wind: '.wy-yards', game: '#view-game .card', video: '#fvCard', combine: '#combineCard', year: '#yrCard', clubs: '#bagTitle', courses: '#fold-courses', cards: '.bk-setup .bk-who' }, seen = {};
+    const h = hub(), where = { putt: '#sg-putt', chip: '#sg-chip', tracker: '#ltCard', wind: '.wy-yards', plan: '.cp-for', game: '#view-game .card', video: '#fvCard', combine: '#combineCard', year: '#yrCard', clubs: '#bagTitle', courses: '#fold-courses', cards: '.bk-setup .bk-who' }, seen = {};
     const p = await phone(b, h, { at: '2026-12-20T10:00:00' });
     const id = () => p.evaluate(() => { const e = document.querySelector('[data-action="hm-try"]'); return e ? e.dataset.id : null; });
     const n = HOME.tries({}, { month: 12 }).length;
@@ -174,7 +174,7 @@ const CHECKS = {
       ok(await until(() => inView(p, where[t]), 5000), `${t}: goes to it`, await at(p));
       await tab(p, 'home');
       await until(() => isAt(p, 'home', '#home'));
-      if (t === 'wind') ok(await id() !== 'wind', 'once he’s seen what the wind does, it’s something else', await id());
+      if (t === 'wind' || t === 'plan') ok(await id() !== t, `${t}: once he’s seen it, it’s something else`, await id());
     }
     // (Dad's own page: what he's used already isn't there)
     const used = await p.evaluate(() => JSON.parse(localStorage.getItem('golfTracker.v3.dad.seen') || '{}'));

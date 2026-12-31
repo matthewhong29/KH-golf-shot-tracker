@@ -531,6 +531,18 @@ if (require.main !== module) return;
             await check(page, w, `${pid} rounds (yardages, a crosswind) @${w}`);
             if (!(await table()).every((r) => r.cells[2].v > 0)) say('a crosswind didn’t push every club');
             await wind('calm', 0, 'all');
+            // the page beside it, the game plan: with another course being picked, then every hole worked out,
+            // with one open and How it works too
+            await click('.wy-tabs [data-action="cp-open"]');
+            await click('[data-action="cp-pick"]');
+            await click('[data-action="cp-set"][data-k="course"][data-v="crystal-springs"]');
+            await check(page, w, `${pid} rounds (game plan, picking a course) @${w}`);
+            await click('[data-action="cp-pick"]');
+            try { await page.waitForSelector('.cp-notes summary', { timeout: 60000 }); } catch (e) { say('the game plan was never worked out'); }
+            for (const sel of ['[data-action="cp-hole"][data-n="5"]', '.cp-notes summary']) await click(sel);
+            await page.waitForTimeout(150);
+            if (!(await page.$('.cp-cmp td')) || (await page.$$('.cp-c')).length !== 18) say('the game plan hasn’t a club for every hole');
+            await check(page, w, `${pid} rounds (game plan) @${w}`);
             await click('[data-action="wy-close"]');
           }
           // the Rounds tab with a round started at Harding Park: a hole's page, with GPS on (this

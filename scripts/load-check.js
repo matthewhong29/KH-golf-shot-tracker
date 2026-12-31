@@ -105,6 +105,9 @@ const CHECKS = {
     ok(/15 shots read/.test(await read(p)), 'photos picked straight away are read as soon as the reader’s in');
     await now(['photo-net', 'photo'], 'picking photos brings the photo reader');
     await p.click('[data-action="pic-close"]');
+    await p.click('nav.tabs [data-tab="rounds"]');
+    await p.click('.wy-tabs [data-action="cp-open"]');
+    await now(['caddie'], 'Rounds’ Game plan brings what works it out');
     await p.click('nav.tabs [data-tab="game"]');
     await now(['club'], 'the Game tab brings the swing clip');
     await p.click('[data-action="gm-start"]');

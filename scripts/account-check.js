@@ -587,6 +587,17 @@ const CHECKS = {
     await p.fill('#acEmail', RAY.email); await p.click('#acGo'); await until(async () => await text(p, '.door-h') === 'Check your email'); await look('the link’s on its way');
     await p.click(A('ac-view', { v: 'in' })); await p.click(A('ac-view', { v: 'new' }));
     await join(p, RAY);
+    // the game plan for a real course: what it needs first, or all of it worked out with a hole open (a made-up course has no map)
+    const plan = async (when) => {
+      await p.click('#view-rounds .wy-tabs ' + A('cp-open')); await p.click(A('cp-pick')); await p.click(A('crs-more', { at: 'plan' }));
+      await look(`the game plan, picking a course, ${when}`);
+      await p.locator(A('cp-set', { k: 'course', v: 'sharp-park' })).first().click(); await p.click(A('cp-pick'));
+      const has = () => shown(p, '.cp-notes summary');
+      if (!(await until(async () => await has() || await shown(p, '.cp .empty'), 30000)) || (when === 'nothing yet') === await has()) found.push(`the game plan, ${when}: ${await text(p, '.cp')}`);
+      if (await has()) { await p.click(A('cp-hole', { n: 5 })); await p.click('.cp-notes summary'); }
+      await look(`the game plan, ${when}`);
+      await picture(p, `${w}-game-plan-${when.replace(/\W+/g, '-')}`);
+    };
     const tabs = async (when) => {
       for (const t of ['home', 'stats', 'progress', 'sessions', 'tips', 'rounds', 'game']) {
         await p.evaluate((x) => { window.location.hash = x === 'stats' ? 'numbers' : x; }, t);
@@ -599,7 +610,7 @@ const CHECKS = {
           for (const v of ['swing', 'short', 'drills', 'range']) { await p.click(A('practice-view', { view: v })); await open('#view-tips .fold > summary'); await open('#view-tips details.more > summary, #view-tips details.how > summary'); await look(`Practice, ${v}, ${when}`); if (v !== 'range') await picture(p, `${w}-${v}-${when.replace(/\W+/g, '-')}`); }
           if (await shown(p, A('pl-open'))) { await p.click(A('pl-open')); await look(`the range plan, ${when}`); await picture(p, `${w}-plan-${when.replace(/\W+/g, '-')}`); await p.click(A('pl-close')); }
         }
-        if (t === 'rounds') { await p.click('#view-rounds ' + A('wy-open')); await look(`yardages, ${when}`); await p.click(A('wy-close')); await p.click(A('bk-new')); await look(`a new round, ${when}`); await p.click(A('bk-cancel')); }
+        if (t === 'rounds') { await p.click('#view-rounds ' + A('wy-open')); await look(`yardages, ${when}`); await plan(when); await p.click(A('wy-close')); await p.click(A('bk-new')); await look(`a new round, ${when}`); await p.click(A('bk-cancel')); }
         if (t === 'sessions' && await shown(p, A('open-session'))) { await p.click(A('open-session')); await open('#view-sessions details.more > summary'); await look('a session'); await picture(p, `${w}-session`); await p.click(A('close-session')); }
       }
     };

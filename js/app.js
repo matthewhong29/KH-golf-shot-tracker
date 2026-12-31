@@ -77,7 +77,7 @@
   // not to be Toptracer's). (sw.js keeps them all, so after a visit with signal they're here without any.)
   // Until a part's in, its names here are null.
   // ---------------------------------------------------------------------------
-  let SC = null, GC = null, PHOTO = null, FILES = null, LIVE = null, LIST = null, SWING = null, TRACK = null, SHAFT = null, BODY = null, PAIRS = null, DAY = null;
+  let SC = null, GC = null, PHOTO = null, FILES = null, LIVE = null, LIST = null, SWING = null, TRACK = null, SHAFT = null, BODY = null, PAIRS = null, DAY = null, CD = null;
   const PARTS = {
     scene: [['scene'], () => { SC = window.GolfScene; return SC; }],
     club: [['club'], () => { GC = window.GolfClub; return GC; }],
@@ -86,6 +86,7 @@
     list: [['photo-net', 'photo', 'live-net', 'live', 'files', 'list'], () => { PHOTO = window.GolfPhoto; LIVE = window.GolfLive; FILES = window.GolfFiles; LIST = window.GolfList; return PHOTO && LIVE && FILES && LIST; }],
     screen: [['photo-net', 'photo', 'live-net', 'live'], () => { LIVE = window.GolfLive; return LIVE; }],
     day: [['day'], () => { DAY = window.GolfDay; return DAY; }],
+    caddie: [['caddie'], () => { CD = window.GolfCaddie; return CD; }],
     swing: [['swing', 'track', 'shaft', 'tracker', 'pairs'], () => { SWING = window.GolfSwing; TRACK = window.GolfTrack; SHAFT = window.GolfShaft; BODY = window.GolfTracker; PAIRS = window.GolfPairs; return SWING && TRACK && SHAFT && BODY && PAIRS; }]
   };
   const partFiles = new Map(), partsIn = new Map();
@@ -266,7 +267,7 @@
       game: { setup: false, card: false, dir: null, tg: null },
       plan: { hole: 1, club: null, off: 0 }, bag: null, crs: crsShut(),
       trip: { open: going, done: null, ending: false },
-      book: { setup: false, open: null, set: null, home: false, kept: null, gps: false, yards: false, fix: false, as: null, fam: null, from: null, who: false },
+      book: { setup: false, open: null, set: null, home: false, kept: null, gps: false, yards: false, cp: null, fix: false, as: null, fam: null, from: null, who: false },
       goalsEdit: false, goalsAll: false, goalSrc: 'me', practiceClub: null, check: {}, practiceView: 'range', sgFold: {}, year: null, rvFrame: {}, rvMarks: true,
       sessionsView: 'list', sessionId: null, newSession: false, addMode: null, editNotes: false,
       entry: { club: null, other: false, swing: '', target: null, dir: { curve_ft: null, offline_ft: null } },
@@ -2172,12 +2173,12 @@
 
   // ----- The courses he plays (README, "Your courses") -----
   // He picks them once, and they come first wherever a course is picked: the rest are a tap away, with a
-  // search once there are a lot. `at` is where: 'game' (it needs a map), 'book' (a scorecard's enough) or
+  // search once there are a lot. `at` is where: 'game' and 'plan' (it needs a map), 'book' (a scorecard's enough) or
   // 'mine' (Rounds → Your courses, where he picks them). They're my_courses in his data file: the ids, in
   // the order he picked them.
   const CRS_FEW = 6, CRS_SEARCH = 8;   // how many show until he's picked any; a list longer than this has a search
   function crsShut() { return { at: null, q: '', ids: null }; }   // ui.crs: whose list is open, what's in its search, and his picks when it opened
-  function crsAll(at) { return !COURSES ? [] : at === 'game' ? COURSES.list : COURSES.list.concat(COURSES.cards); }
+  function crsAll(at) { return !COURSES ? [] : at === 'game' || at === 'plan' ? COURSES.list : COURSES.list.concat(COURSES.cards); }
   function crsMine(at) { return SETUP ? SETUP.mine(data.myCourses, crsAll(at)) : []; }
   // The one a first round starts on.
   function crsFirst(at) { return crsMine(at)[0] || crsAll(at)[0]; }
@@ -2186,11 +2187,12 @@
     const all = crsAll(at), mine = crsMine(at), few = mine.length ? mine : all.slice(0, CRS_FEW), now = all.find((c) => c.id === cur);
     return now && few.indexOf(now) < 0 ? few.concat(now) : few;
   }
-  function crsNow(at) { return at === 'game' ? gmSettings(gmState(), gmPools()).course : at === 'book' ? bkSet(bkState()).course : ''; }
+  function crsNow(at) { return at === 'game' ? gmSettings(gmState(), gmPools()).course : at === 'book' ? bkSet(bkState()).course : at === 'plan' ? cpPick(null).id : ''; }
   // (in the Game a lone one would only say the heading over it again)
   function crsChips(at, cur) {
     const few = crsFew(at, cur);
     return at === 'game' ? (few.length < 2 ? '' : few.map((c) => gmChip('course', c.id, esc(c.name), cur)).join(''))
+      : at === 'plan' ? few.map((c) => cpChip('course', c.id, esc(c.name), cur)).join('')
       : few.map((c) => bkChip('course', c.id, esc(c.name), cur)).join('') + bkChip('course', '', 'Another course', bkCourse(cur) ? 'x' : '');
   }
   // Under them: the button for the rest, and the list when it's open.
@@ -2209,11 +2211,11 @@
     const row = (c) => {
       const what = `<span class="crs-n">${esc(c.name)}<small>${esc(c.place)} · <span class="nb">par ${COURSES.par(c)}</span></small></span>`, star = `data-action="crs-star" data-id="${esc(c.id)}" aria-pressed="${mine.has(c.id)}"`;
       return at === 'mine' ? `<li><button type="button" class="crs-row" ${star}>${what}<span class="crs-star">${icon('star')}</span></button></li>`
-        : `<li><button type="button" class="crs-row" data-action="${at === 'game' ? 'gm' : 'bk'}-set" data-k="course" data-v="${esc(c.id)}"${c.id === cur ? ' aria-current="true"' : ''}>${what}</button><button type="button" class="crs-star" ${star} aria-label="${esc(c.name)}: one I play">${icon('star')}</button></li>`;
+        : `<li><button type="button" class="crs-row" data-action="${at === 'game' ? 'gm' : at === 'plan' ? 'cp' : 'bk'}-set" data-k="course" data-v="${esc(c.id)}"${c.id === cur ? ' aria-current="true"' : ''}>${what}</button><button type="button" class="crs-star" ${star} aria-label="${esc(c.name)}: one I play">${icon('star')}</button></li>`;
     };
     return (q ? `<p class="sr" role="status">${found.length ? plural(found.length, 'course') : 'No courses'}</p>` : '')
       + (found.length ? SETUP.areas(found, ui.crs.ids || data.myCourses).map((g) => `<h4 class="crs-area">${esc(g.area)}</h4><ul class="crs-list">${g.courses.map(row).join('')}</ul>`).join('')
-        : `<p class="empty">“${esc(q)}” isn’t here yet.${at === 'game' ? ' Rounds can still keep a card for it: start a round there and pick “Another course”.' : ''}</p>${at === 'book' ? '<div class="row-actions"><button type="button" class="btn small ghost" data-action="crs-typed">Keep a card for it</button></div>' : ''}`);
+        : `<p class="empty">“${esc(q)}” isn’t here yet.${at === 'game' ? ' Rounds can still keep a card for it: start a round there and pick “Another course”.' : at === 'plan' ? ' A game plan needs its map.' : ''}</p>${at === 'book' ? '<div class="row-actions"><button type="button" class="btn small ghost" data-action="crs-typed">Keep a card for it</button></div>' : ''}`);
   }
   // Rounds → Your courses.
   function crsPart() {
@@ -2256,7 +2258,7 @@
   // What he's used already, or can't on this phone, so it isn't something to try.
   function hmUsed() {
     const s = hmSeen(), g = gmState(), test = (k) => !SG || data.tests.some((t) => t.test === k), fresh = hmSetup(), bag = (data.equipment && data.equipment.bag) || {};
-    return { putt: test('putt'), chip: test('chip'), tracker: !!ltCan() || ltSaved().sessions.length > 0, wind: !!s.wind || (!data.sessions.length && !data.yardageChart),
+    return { putt: test('putt'), chip: test('chip'), tracker: !!ltCan() || ltSaved().sessions.length > 0, wind: !!s.wind || (!data.sessions.length && !data.yardageChart), plan: !!s.plan || !GM || (!data.sessions.length && !data.yardageChart),
       game: !GM || !!g.round || (g.history || []).length > 0, video: !!s.video, combine: !data.sessions.length || C.combines(data.sessions).length > 0, year: !yrNow() || !!s.year, cards: !BK || !tgCan() || bkState().rounds.some((r) => r.group),
       // every club he carries has its loft, and every one he hits is in the bag; and his courses are picked
       clubs: !SETUP || fresh || (bagListed() && Object.keys(bag).every((c) => C.isNum(bag[c].loft_deg)) && Object.keys(practiceClubs()).every((c) => bag[c])), courses: !SETUP || fresh || data.myCourses.length > 0 };
@@ -8073,14 +8075,18 @@
     }
   }
   function gpResize() { if ($('#gpBox .gp-canvas')) gpMount(); }
-  // The hole from above, out past the farthest shot he has with any club (or just past the
-  // green, if that's nearer), 40 yds either side of the line of play, drawn once.
-  function gpHole(k, course, n, tee, pools, w, h, dpr) {
-    const H = GM.buildHole(course, n, tee), st = H.start, air = H.air || 1, s0 = GM.toHole(H, st.x, st.z).s;
+  // The farthest shot he has with any club, on a course where the ball goes `air` times as far.
+  function gpFar(pools, air) {
     let far = 0;
     Object.keys(pools).forEach((c) => (pools[c].ranked || []).concat(pools[c].mis || []).forEach((x) => {
       if (C.isNum(x.carry_yds) && x.carry_yds > 0) far = Math.max(far, GM.totalOf(x) * air);
     }));
+    return far;
+  }
+  // The hole from above, out past the farthest shot to show on it (or just past the green, if that's
+  // nearer), 40 yds either side of the line of play, drawn once. (A real round's game plan shows its holes this way too.)
+  function gpHole(k, course, n, tee, far, w, h, dpr) {
+    const H = GM.buildHole(course, n, tee), st = H.start, s0 = GM.toHole(H, st.x, st.z).s;
     const reach = Math.min(H.L + 24, s0 + far + 30), hd = GM.headingTo(st, GM.planAim(H, Math.min(far, H.L), 0));
     const pts = [st, FL.offsetPoint(st.x, st.z, hd, -12, 0)];
     H.path.forEach((q) => { if (q.s >= s0 - 8 && q.s <= reach) pts.push(FL.offsetPoint(q.x, q.z, q.h, 0, -40), FL.offsetPoint(q.x, q.z, q.h, 0, 40)); });
@@ -8119,13 +8125,14 @@
   }
   function gpAimText() { const o = Math.round(ui.plan.off); return o === 0 ? 'Aimed down the middle' : `Aimed ${gmYds(Math.abs(o))} ${o < 0 ? 'left' : 'right'} of the middle`; }
   function gpBad(x) { return GM.PLAN_TROUBLE.indexOf(x.lie) >= 0; }
-  function gpPaint(ctx, plan) {
+  // gp: gpHole's; plan: { res: { heading, shots }, typ (how far it's aimed), zone (gpZone's, or null for no oval) }.
+  function gpPaint(ctx, gp, plan) {
     const cam = gp.cam, st = gp.H.start, z = plan.zone, ring = [];
     ctx.clearRect(0, 0, gp.w, gp.h);
     ctx.drawImage(gp.bg, 0, 0, gp.w, gp.h);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    for (let i = 0; i < 48; i++) {
+    for (let i = 0; z && i < 48; i++) {
       const a = 2 * Math.PI * i / 48, q = FL.offsetPoint(z.c.x, z.c.z, z.hd, z.rz * Math.sin(a), z.rx * Math.cos(a)), sc = FL.project(cam, q.x, 0, q.z);
       if (sc) ring.push(sc);
     }
@@ -8219,13 +8226,13 @@
     const w = Math.max(240, Math.floor(canvas.parentElement.getBoundingClientRect().width));
     const h = Math.round(Math.min(480, Math.max(280, w), Math.max(220, (window.innerHeight || 800) * 0.7)));
     const dpr = Math.min(2, window.devicePixelRatio || 1), k = [playerId, course.id, set.tee, n, w, h, dpr, s3.worlds.has(course.id) && !s3.off, Object.keys(pools).map((c) => c + ':' + (pools[c].ranked || []).length + '/' + (pools[c].mis || []).length).join()].join('|');
-    if (!gp || gp.k !== k) gp = gpHole(k, course, n, set.tee, pools, w, h, dpr);
+    if (!gp || gp.k !== k) gp = gpHole(k, course, n, set.tee, gpFar(pools, gpAir(course)), w, h, dpr);
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     canvas.style.height = h + 'px';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const plan = gpPlan(club, pool);
-    gpPaint(ctx, plan);
+    gpPaint(ctx, gp, plan);
     canvas.setAttribute('aria-label', gpLabel(n, def, club, plan));
     $('.gp-aim-t', box).textContent = gpAimText();
     $('.gp-out', box).innerHTML = gpOutHtml(plan, pools, club, def, set.tee, gp.H.air || 1);
@@ -14897,6 +14904,7 @@
     const el = $('#view-rounds');
     if (!BK) { el.innerHTML = '<div class="card"><p class="empty">The stat book didn’t load. Reload the page to try again.</p></div>'; return; }
     const s = bkState(), cur = bkCur(s);
+    cpWork(null);
     if (ui.book.setup) { bkGpsStop(); el.innerHTML = bkSetupHtml(s); return; }
     if (ui.book.open) {
       const r = bkRound(s, ui.book.open);
@@ -14908,6 +14916,7 @@
       if (F) { bkGpsStop(); el.innerHTML = bkFamHtml(F, ui.book.fam); return; }
       ui.book.fam = null;
     }
+    if (ui.book.yards === 'plan') { bkGpsStop(); cpShow(el, cur); return; }
     if (ui.book.yards) { bkGpsStop(); el.innerHTML = wyHtml(cur); wdDraw(); return; }
     if (cur && !ui.book.home) {
       const pg = bkPage();
@@ -14916,6 +14925,7 @@
       wdDraw();
       bkClubsInView();
       if (ui.book.gps) { bkGpsStart(); bkGpsPaint(); } else bkGpsStop();
+      if (pg.r && cpCan(pg.r)) cpWork(cpGet(bkPid(), pg.r.course, pg.r.tee), pg.r.cards[pg.r.idx].n);
       return;
     }
     ui.book.as = null;
@@ -15143,11 +15153,11 @@
     // the others' files, when this phone hasn't loaded them since the page opened
     bkFetchAll();
   }
-  // The tab's two pages: the stat book, and everyone's yardages.
+  // The tab's three pages: the stat book, everyone's yardages (ui.book.yards: true), and his game plan ('plan').
   function wyTabsHtml() {
-    return `<div class="pv two wy-tabs" role="group" aria-label="Rounds pages">
-        <button type="button" data-action="wy-close" aria-pressed="${!ui.book.yards}">Stat book</button>
-        <button type="button" data-action="wy-open" aria-pressed="${!!ui.book.yards}">Yardages &amp; wind</button></div>`;
+    const tab = (at, action, name) => `<button type="button" data-action="${action}" aria-pressed="${ui.book.yards === at}">${name}</button>`, plan = GM && COURSES;
+    return `<div class="pv${plan ? '' : ' two'} wy-tabs" role="group" aria-label="Rounds pages">
+        ${tab(false, 'wy-close', 'Stat book')}${tab(true, 'wy-open', 'Yardages<span class="wy-w"> &amp; wind</span>')}${plan ? tab('plan', 'cp-open', 'Game plan') : ''}</div>`;
   }
   // From a hole on the map, the wind is the course's, on that hole's dial, so it can be at a slant: into him and from the left.
   function wyHtml(cur) {
@@ -15262,6 +15272,201 @@
     const off = (k) => Math.abs(p.now[k].carry - yds);
     Object.keys(p.now).forEach((k) => { if (off(k) < off(best)) best = k; });
     return best !== c && off(best) <= 8 ? best : null;
+  }
+
+  // ----- The game plan: which club to hit off each tee of a course, and where to aim it (README, "Game plan") -----
+  // GolfCaddie (js/caddie.js) plays each hole over and over with his own shots, to see which club costs the fewest strokes. Eighteen
+  // holes take it a few seconds, so it's done a slice at a time while a page with it is up, the hole he's on first: each one shows
+  // once it's worked out, and doesn't change after that. A plan's kept until the page closes or his clubs change, and
+  // never saved or sent. In a round it's for whoever's card is up; plain yards (bkPlain) takes it off the holes' pages.
+  const CP_SLICE = 24, CP_KEEP = 4, CP_LIE = ['fairway', 'rough', 'bunker', 'trees', 'green', 'water', 'ob'];
+  const cpPlans = new Map(), cpBags = new Map(), cpSigs = new WeakMap();
+  let cpOn = null, cpTimer = 0, cpG = null;   // the plan on the screen, its next slice, and the hole that's drawn
+  // The plan's page: { set (the course and tees picked on it), pick (they're being picked), n (the hole that's open), club (whose
+  // shots its picture shows), from ('setup' when it was opened from there) }.
+  function cpUi() { return ui.book.cp || (ui.book.cp = { set: null, pick: false, n: null, club: null, from: '' }); }
+  function cpCan(r) { return !!(GM && COURSES && r && r.tee && COURSES.get(r.course)) && !bkPlain(r); }
+  // His clubs, chart and shots as one number, so a plan's made again only when they've really changed.
+  function cpSig(d) {
+    let v = cpSigs.get(d);
+    if (v === undefined) {
+      const t = JSON.stringify([d.equipment, d.yardageChart, d.sessions]);
+      v = 5381;
+      for (let i = 0; i < t.length; i++) v = (v * 33 ^ t.charCodeAt(i)) | 0;
+      cpSigs.set(d, v);
+    }
+    return v;
+  }
+  function cpKeep(map, k, v) { map.set(k, v); if (map.size > CP_KEEP) map.delete(map.keys().next().value); return v; }
+  // A player's plan for a course's tees: { who, d (his data), sig, id, tee, by (each hole's plan, by its number; null: it couldn't be worked
+  // out), job, at (the hole he's on), none (no clubs to plan with), gone (why there's no plan) }.
+  function cpGet(who, id, tee) {
+    const d = who === playerId ? data : tgData(who), sig = who + '|' + (d ? cpSig(d) : ''), k = [sig, id, tee].join('|');
+    return cpPlans.get(k) || cpKeep(cpPlans, k, { who, d, sig, id, tee, by: {}, job: null, at: 0, none: !d, gone: '' });
+  }
+  function cpBag(P) {
+    if (cpBags.has(P.sig)) return cpBags.get(P.sig);
+    const d = P.d, clubs = CD.bag(GM.playPools(d.sessions, d.equipment, d.yardageChart, (l) => C.recentSessions(l)), GM.clubPools(d.sessions, d.equipment), d.equipment);
+    return cpKeep(cpBags, P.sig, { clubs, flat: clubs.length ? CD.plain(clubs) : null });
+  }
+  // Goes on with a plan for as long as it's on the screen, from the hole he's on (null: there's none up).
+  function cpWork(P, at) {
+    clearTimeout(cpTimer);
+    cpOn = P;
+    if (!P || P.none || P.gone) return;
+    P.at = at || 0;
+    const up = () => cpOn === P && ui.tab === 'rounds', course = COURSES.get(P.id), ns = course.holes.map((h) => h.n), i = Math.max(0, ns.indexOf(P.at)), order = ns.slice(i).concat(ns.slice(0, i));
+    if (!CD || !COURSES.loaded(P.id)) {
+      Promise.all([part('caddie'), COURSES.load(P.id)]).then(() => { if (up()) cpWork(P, at); },
+        (e) => { P.gone = e && e.message !== 'part' ? e.message : 'The game plan didn’t load'; if (up()) cpSay(P); });
+      return;
+    }
+    const more = () => {
+      const n = order.find((x) => P.by[x] === undefined);
+      if (n === undefined || !up()) return;
+      try {
+        const b = cpBag(P);
+        if (!b.clubs.length) { P.none = true; cpSay(P); return; }
+        if (!P.job || P.job.n !== n) P.job = { n, go: CD.job(GM.buildHole(course, n, P.tee), b.clubs, b.flat) };
+        if (P.job.go.step(CP_SLICE)) { P.by[n] = P.job.go.plan; P.job = null; cpSay(P, n); }
+      } catch (e) { console.warn('No game plan for hole ' + n + ': ' + e.message); P.by[n] = null; P.job = null; cpSay(P, n); }
+      cpTimer = setTimeout(more, 8);
+    };
+    cpTimer = setTimeout(more, 30);
+  }
+  // A hole of it is worked out (or none can be): the page that's up catches up where it is.
+  function cpSay(P, n) {
+    if (!$('#view-rounds .cp')) { if (!n || n === P.at) bkLive(); return; }   // (a hole's page: the line on it)
+    if (!n) { if (!userBusy()) renderRounds(); return; }
+    const holes = cpHoles(P), left = holes.filter((h) => P.by[h.n] === undefined).length, count = $('.cp-count');
+    cpRow(P, n);
+    if (left && count) { count.textContent = cpCount(holes, left); return; }
+    $('.cp-top').innerHTML = cpTopHtml(P, holes);
+    $('.cp-notes').innerHTML = cpNotesHtml(P, holes);
+  }
+  function cpHoles(P) { return COURSES.get(P.id).holes.filter((h) => !P.only || P.only.indexOf(h.n) >= 0); }
+  function cpCount(holes, left) { return `Hole ${holes.length - left + 1} of ${holes.length}`; }
+  // A club's name in the middle of a sentence, and at the start of a line. (p: the share of a full swing, on a hole too short for one.)
+  function cpName(P) { return (c) => { const n = C.clubName(c, (P.d && P.d.clubs) || {}); return n.charAt(0).toLowerCase() + n.slice(1); }; }
+  function cpHit(P, x) { return (x.p < 0.97 ? 'easy ' : '') + cpName(P)(x.club); }
+  function cpAt(x) { return x.at.replace(/^the /, ''); }
+
+  // Whose plan, and for which course and tees: in a round, the card that's up; else his own, for what he's picked here, the round
+  // he's setting up, or his last one.
+  function cpPick(cur) {
+    const r = cur && !ui.book.home ? bkShown(bkPid(), bkState(bkPid())) : null;
+    if (r && r.tee && COURSES.get(r.course)) return { who: bkPid(), id: r.course, tee: r.tee, r };
+    const set = bkSet(bkState(), cpUi().set), course = COURSES.get(set.course) || crsFirst('plan');
+    return { who: playerId, id: course.id, tee: bkTeeOf(course, set.tee), r: null };
+  }
+  function cpOpen(n, from) {
+    hmSaw('plan');
+    const set = from ? bkSet(bkState()) : null;
+    Object.assign(cpUi(), { pick: false, n: n || null, club: null, from: from || '' }, set ? { set: { course: set.course, tee: set.tee } } : null);
+    Object.assign(ui.book, { yards: 'plan', open: null, fam: null, setup: false });
+    if (ui.tab !== 'rounds') { ui.tab = 'rounds'; hideTip(); render(); } else renderRounds();
+    const t = n ? $('#cp-h-' + n) : $('#view-rounds');
+    if (t && (n || t.getBoundingClientRect().top < 0)) t.scrollIntoView({ block: 'start' });
+  }
+  function cpChip(k, v, label, cur) { return `<button type="button" class="chip" data-action="cp-set" data-k="${k}" data-v="${esc(v)}" aria-pressed="${String(v) === String(cur)}">${label}</button>`; }
+  function cpShow(el, cur) {
+    const u = cpUi(), at = cpPick(cur), course = COURSES.get(at.id), P = cpGet(at.who, at.id, at.tee), mine = at.who === playerId, who = esc(tgName(at.who));
+    const hole = cur && !ui.book.home ? cur.cards[bkClamp(cur.idx | 0, 0, cur.cards.length - 1)].n : null;
+    P.only = at.r ? at.r.cards.map((c) => c.n) : null;
+    const holes = cpHoles(P), lists = holes.length > 9 ? [holes.slice(0, 9), holes.slice(9)] : [holes];
+    const tee = course.tees.find((x) => x.id === at.tee), yds = tee ? `${esc(tee.name)} tees · ${tee.yds.toLocaleString('en-US')} yds` : '';
+    el.innerHTML = `${hole ? `<button class="back" data-action="wy-close">${icon('chevron')}Hole ${hole}</button>` : u.from ? `<button class="back" data-action="cp-back">${icon('chevron')}Start a round</button>` : wyTabsHtml()}
+      <div class="cp"><div class="card">
+        <div class="cp-for"><div><p class="bk-kick">${mine ? 'Your' : `${who}’s`} game plan</p><h3>${esc(course.name)}</h3><p>${yds}</p></div>
+          ${at.r ? '' : `<button type="button" class="btn small ghost" data-action="cp-pick" aria-expanded="${!!u.pick}">${u.pick ? 'Done' : 'Change'}</button>`}</div>
+        ${u.pick && !at.r ? `<div class="cp-pick"><div class="field"><span class="label" id="cpCourseL">Course</span><div class="chips" id="crsChips-plan" role="group" aria-labelledby="cpCourseL">${crsChips('plan', at.id)}</div>${crsMoreHtml('plan', at.id)}</div>
+          <div class="field"><span class="label" id="cpTeeL">Tees</span><div class="chips" role="group" aria-labelledby="cpTeeL">${course.tees.map((x) => cpChip('tee', x.id, `${esc(x.name)} · ${x.yds.toLocaleString('en-US')} yds`, at.tee)).join('')}</div></div></div>` : ''}
+        ${P.none ? `<p class="empty">${!mine ? P.d ? `${who} has no clubs to plan with yet.` : `${who}’s clubs load the first time this phone has a signal.` : 'It needs to know how far you hit each club: from your range sessions, or from what you say in Your clubs.'}</p>${mine && SETUP ? '<div class="row-actions"><button type="button" class="btn small" data-action="bag-open">Pick your clubs</button></div>' : ''}`
+        : P.gone ? `<p class="empty">${esc(P.gone)}. Check the connection, then try again.</p><div class="row-actions"><button type="button" class="btn small" data-action="cp-retry">Try again</button></div>`
+          : `<p class="cp-say">For a real round: the club to hit off each tee and where to aim it, from ${mine ? 'your' : 'their'} own shots.</p>
+          <div class="cp-top" aria-live="polite">${cpTopHtml(P, holes)}</div>
+          <div class="cp-lists${lists.length > 1 ? ' two' : ''}">${lists.map((l) => `<ol class="cp-list">${l.map((x) => cpRowHtml(P, x)).join('')}</ol>`).join('')}</div>
+          <div class="cp-notes">${cpNotesHtml(P, holes)}</div>
+          ${at.r ? '' : `<div class="row-actions"><button type="button" class="btn small" data-action="cp-start">${icon('flag')}<span>Start a round here</span></button></div>`}
+          ${gmCredit(course)}`}
+      </div></div>`;
+    cpWork(P, u.n || hole);
+    cpDraw();
+  }
+  // The plan in a line or two, for the longer holes: the club for most of them, and where it isn't.
+  function cpTopHtml(P, holes) {
+    const left = holes.filter((h) => P.by[h.n] === undefined).length;
+    if (left) return `<h4>Working it out…</h4><p aria-hidden="true" class="cp-count">${cpCount(holes, left)}</p>`;
+    const h = CD.headline(holes.map((x) => P.by[x.n])), nm = cpName(P), out = [];
+    if (!h) return '<h4>Hole by hole</h4>';
+    const one = h.on * 2 >= h.of, most = h.most.slice(0, 3).map((x) => `${nm(x[0])} on ${x[1]}`), saves = Math.round(2 * h.saves) / 2;
+    if (one && h.not.length) out.push(`${h.shorter ? 'Something shorter' : 'Another club'} on ${h.not.length > 1 ? '' : 'hole '}${CD.and(h.not)}.`);
+    if (one && h.also) out.push(`The ${nm(h.also.club)} is about as good on ${h.also.on === h.on ? 'every one' : `${h.also.on} of them`}.`);
+    if (saves >= 1) out.push(`Hitting the ${nm(h.long)} off all of them would cost about ${saves === 1 ? 'a stroke' : `${saves} strokes`} more.`);
+    return `<h4>${esc(!one ? cap(CD.and(most)) : `${cap(nm(h.main))} off ${h.on < h.of ? `${h.on} of the ${h.of} longer holes` : h.of > 1 ? `all ${h.of} longer holes` : 'the longer hole'}`)}</h4>${out.length ? `<p>${esc(out.join(' '))}</p>` : ''}`;
+  }
+  // A hole's row: the club (and one that's as good), and where to aim. Tapped, it opens on why, a picture, and the other clubs.
+  function cpRowHtml(P, h) {
+    const p = P.by[h.n], u = cpUi(), open = !!p && u.n === h.n, x = p && p.list[0], or = p && CD.level(p)[1];
+    const say = p === undefined ? '<span class="cp-a">…</span>' : !p ? '<span class="cp-a">No plan for this one</span>'
+      : `<span class="cp-c">${esc(cap(cpHit(P, x)))}${or ? ` <small>or ${esc(cpHit(P, or))}</small>` : ''}</span><span class="cp-a">${esc(cap(cpAt(x)))}</span>`;
+    return `<li class="cp-h" id="cp-h-${h.n}"><button type="button" class="cp-r" data-action="cp-hole" data-n="${h.n}"${p ? ` aria-expanded="${open}"` : ' disabled'}><span class="cp-n"><span class="sr">Hole </span>${h.n}</span><span class="cp-t">${say}</span><span class="cp-d">Par ${h.par}<br>${h.yds[P.tee]} yds</span>${icon('chevron')}</button><div class="cp-b">${open ? cpHoleHtml(P, p) : ''}</div></li>`;
+  }
+  function cpRow(P, n) {
+    const li = n && $('#cp-h-' + n);
+    if (!li) return;
+    li.outerHTML = cpRowHtml(P, COURSES.get(P.id).holes.find((h) => h.n === n));
+    if (cpUi().n === n) cpDraw();
+  }
+  // The clubs set side by side, longest first: the one to hit, the next best few, and the one he'd have reached for (on a par 3
+  // the one that goes the distance, else his longest).
+  function cpClubs(p) {
+    const out = p.list.slice(0, 4), usual = p.par === 3 ? p.list.reduce((m, x) => (Math.abs(x.b.T - p.plays) < Math.abs(m.b.T - p.plays) ? x : m)) : CD.longest(p);
+    return out.concat(out.indexOf(usual) < 0 ? [usual] : []).sort((a, b) => b.b.T - a.b.T);
+  }
+  function cpClub(p) { return p.list.find((x) => x.club === cpUi().club) || p.list[0]; }
+  function cpHoleHtml(P, p) {
+    const x = cpClub(p), three = p.par === 3, same = CD.level(p), nm = cpName(P), tens = (v) => (CD.tens(v) ? `${CD.tens(v)} in 10` : 'rare');
+    const score = (q) => (q === p.list[0] ? '<span class="good">Best</span>' : same.indexOf(q) >= 0 ? '<span class="good">Same</span>' : `+${Math.max(0.1, q.e - p.least).toFixed(1)}`);
+    const clubs = cpClubs(p);
+    return `<p class="cp-why">${esc(CD.why(p, nm).join(' '))}</p>
+      <div class="gm-stage gp-stage"><canvas class="gm-canvas cp-canvas" role="img" aria-label="${esc(`Hole ${p.n} from above, with where the ${nm(x.club)} finishes, aimed ${/^(the|about) /.test(x.at) ? 'at ' : ''}${x.at}`)}"></canvas></div>
+      <p class="hint">Shots like ${P.who === playerId ? 'yours' : `${esc(tgName(P.who))}’s`} with the ${esc(nm(x.club))}: amber in trouble, a ring for a mis-hit. The cross is where to aim.</p>
+      ${clubs.length < 2 ? '' : `<table class="gp-cmp cp-cmp"><caption class="sr">The clubs side by side on this hole</caption><thead><tr><th scope="col">Club</th>${three ? '<th scope="col">Green</th>' : ''}<th scope="col">Trouble</th>${three ? '' : '<th scope="col">Leaves</th>'}<th scope="col">Strokes</th></tr></thead>
+      <tbody>${clubs.map((q) => `<tr${q === x ? ' class="cur"' : ''}><th scope="row"><button type="button" class="gp-pick" data-action="cp-club" data-v="${esc(q.club)}" aria-pressed="${q === x}">${esc(q.club)}</button></th>${three ? `<td>${tens(q.what.w[CD.GREEN])}</td>` : ''}<td>${tens(q.what.bad)}</td>${three ? '' : `<td>${5 * Math.round(q.what.leave / 5)}<span class="cp-u"> yds</span></td>`}<td>${score(q)}</td></tr>`).join('')}</tbody></table>`}`;
+  }
+  // The open hole from above, as the game's planner draws one, with where a club's shots finish.
+  function cpDraw() {
+    const P = cpOn && cpOn.id === cpPick(bkCur(bkState())).id ? cpOn : null, n = cpUi().n, p = P && P.by[n], cv = $('#view-rounds .cp-canvas'), ctx = cv && p ? cv.getContext('2d') : null;
+    if (!ctx) return;
+    const w = Math.max(220, Math.floor(cv.parentElement.getBoundingClientRect().width)), h = Math.round(Math.min(460, Math.max(300, w * 1.1))), dpr = Math.min(2, window.devicePixelRatio || 1), k = [P.sig, P.id, P.tee, n, w, h, dpr, s3.worlds.has(P.id) && !s3.off].join('|');
+    if (!cpG || cpG.k !== k) cpG = gpHole(k, COURSES.get(P.id), n, P.tee, Math.max(...cpClubs(p).map((x) => x.y)) * 1.08, w, h, dpr);
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.height = h + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const x = cpClub(p), st = cpG.H.start, [a, b] = [0, 20].map((d) => FL.project(cpG.cam, st.x + d, 0, st.z)), px = Math.hypot(b.x - a.x, b.y - a.y) / 20;   // (px: a yard on the picture)
+    gpPaint(ctx, cpG, { typ: x.y, zone: null, res: { heading: GM.headingTo(st, x.aim), shots: CD.apart(CD.dots(cpG.H, x), 7 / px).map((d) => ({ x: d.x, z: d.z, mis: d.mis, lie: CP_LIE[d.lie] })) } });
+  }
+  // Under the plan: how sure it is of each club it names, what isn't in it, and how it works.
+  function cpNotesHtml(P, holes) {
+    if (!CD || holes.some((h) => P.by[h.n] === undefined)) return '';
+    const mine = P.who === playerId, whose = mine ? 'Your' : `${esc(tgName(P.who))}’s`, course = COURSES.get(P.id), bag = cpBag(P).clubs, nm = (x) => esc(cpName(P)(x)), said = new Set(), out = [];
+    holes.forEach((h) => { const p = P.by[h.n]; if (p) CD.level(p).slice(0, 2).forEach((x) => said.add(x.club)); });
+    const few = bag.filter((b) => said.has(b.club) && !b.chart && b.n < CD.ENOUGH), chart = P.d.yardageChart, off = C.sortClubs(Object.keys((P.d.equipment && P.d.equipment.bag) || {})).filter((c) => /^(driver|wood|hybrid)$/.test(C.clubKind(c)) && !bag.some((b) => b.club === c));
+    if (off.length) out.push(`${whose} ${CD.and(off.map(nm))} ${off.length > 1 ? 'aren’t in it yet: they need' : 'isn’t in it yet: it needs'} a few shots at the range first.`);
+    if (few.length) out.push(`${whose} ${CD.and(few.map((b) => `${nm(b.club)} has only ${plural(b.n, 'shot')}`))} to go by, so that part is partly a guess.`);
+    if (bag.some((b) => said.has(b.club) && b.chart)) out.push(`The distances are ${chart && chart.typed ? `the ones ${mine ? 'you' : esc(tgName(P.who))} typed in` : `from ${mine ? 'your' : 'the'} yardage chart`}, and how the shots spread is ${bag.some((b) => b.n) ? 'from the range' : 'an ordinary golfer’s until there are some from the range'}.`);
+    out.push(`It’s for a calm day, with the pin in the middle of the green.${course.surveyed ? '' : ` The trees at ${esc(course.name)} are put about where the real ones stand, so trust your eyes on the tee.`}`);
+    return `${out.map((t) => `<p class="hint">${t}</p>`).join('')}
+      ${moreHtml('plan', 'How it works', `<p class="hint">Every club that fits a hole is hit from its tee at a row of spots across it, 180 shots at each: ${mine ? 'your' : 'their'} own, solid ones and mis-hits, over the real ground, trees, sand and water. Where each one stops is worth the strokes it would take from there with the same clubs, all the way to the green, and the fewest wins. Two clubs within a tenth of a stroke count as the same, and the longer one goes first.</p>
+        <p class="hint">“+0.4” means 4 more strokes every 10 times you play the hole. Nobody’s chipping or putting is in it: that part is an ordinary golfer’s, the same whichever club goes first.</p>
+        <p class="hint">The Rules of Golf let you use a plan made before you tee off. In a tournament, look at it first: “Plain yards” takes it off the holes’ pages.</p>`)}`;
+  }
+  // On a hole's page, for whoever's card is up: what the plan says off this tee. It opens the plan there.
+  function cpLineHtml(r, c) {
+    const P = cpCan(r) ? cpGet(bkPid(), r.course, r.tee) : null, p = P && P.by[c.n];
+    if (!P || P.none || P.gone || p === null) return '';
+    return p ? `<button type="button" class="cp-l" data-action="cp-open" data-n="${c.n}">${icon('target')}<span><strong>Game plan:</strong> ${esc(cpHit(P, p.list[0]))}, ${esc(cpAt(p.list[0]))}</span>${icon('chevron')}</button>`
+      : `<p class="cp-l">${icon('target')}<span><strong>Game plan:</strong> working it out…</span></p>`;
   }
 
   // ----- Copies: the rounds in a saved copy of the data file, and back in from one -----
@@ -15456,8 +15661,8 @@
   // The setup's choices: the last round's course, tees and holes, then any picked just now. A
   // course picked just now starts with the tees he last played there, or the ones most like the last
   // round's.
-  function bkSet(s) {
-    const last = s.last || {}, now = ui.book.set || {}, out = { course: COURSES && COURSES.list.length ? crsFirst('book').id : '', tee: 'white', holes: 'all', name: '', date: todayISO() };
+  function bkSet(s, picked) {
+    const last = s.last || {}, now = picked || ui.book.set || {}, out = { course: COURSES && COURSES.list.length ? crsFirst('book').id : '', tee: 'white', holes: 'all', name: '', date: todayISO() };
     ['course', 'tee', 'holes', 'name'].forEach((k) => { if (typeof last[k] === 'string') out[k] = last[k]; });
     Object.assign(out, now);
     const from = bkCourse(last.course), to = bkCourse(now.course);
@@ -15534,7 +15739,8 @@
         <div class="field"><span class="label" id="bkCourseL">Course</span><div class="chips" id="crsChips-book" role="group" aria-labelledby="bkCourseL">
           ${crsChips('book', set.course)}</div>${crsMoreHtml('book', set.course)}</div>
         ${course ? `<div class="field"><span class="label" id="bkTeeL">Tees</span>${many ? bkTeesHtml(course, ids, (id) => bkTeeFor(id, set, course)) : `<div class="chips" role="group" aria-labelledby="bkTeeL">${course.tees.map((x) => bkChip('tee', x.id, `${esc(x.name)} · ${x.yds.toLocaleString('en-US')} yds`, tee)).join('')}</div>`}
-          <p class="hint">${course.by ? `${esc(course.place)}, par ${COURSES.par(course)}. Pars and yardages from <a href="${esc(course.sources[0].url)}" target="_blank" rel="noopener">${esc(course.by)}’s scorecard</a>: if the card you’re handed says something else, change it on the hole’s page.` : 'Pars and yardages from the course’s scorecard.'}</p></div>`
+          <p class="hint">${course.by ? `${esc(course.place)}, par ${COURSES.par(course)}. Pars and yardages from <a href="${esc(course.sources[0].url)}" target="_blank" rel="noopener">${esc(course.by)}’s scorecard</a>: if the card you’re handed says something else, change it on the hole’s page.` : 'Pars and yardages from the course’s scorecard.'}</p>
+          ${GM && COURSES.get(course.id) && (data.sessions.length || data.yardageChart) ? '<button type="button" class="link-btn" data-action="cp-open" data-from="setup">See your game plan for these tees</button>' : ''}</div>`
         : `${bkTyped(s).length ? `<div class="field"><span class="label" id="bkMineL">Courses you’ve played</span><div class="chips" role="group" aria-labelledby="bkMineL">${bkTyped(s).slice(0, 6).map((r) => `<button type="button" class="chip" data-action="bk-set" data-k="name" data-v="${esc(r.name)}" aria-pressed="${r.name.trim().toLowerCase() === String(set.name || '').trim().toLowerCase()}">${esc(r.name)}</button>`).join('')}</div></div>` : ''}
           <div class="field"><label for="bkName">Course name</label><input id="bkName" type="text" autocomplete="off" data-input="bk-name" value="${esc(set.name || '')}" placeholder="Where you’re playing"></div>
           <p class="hint">${bkTyped(s).length ? 'A course you’ve played before keeps its pars and yardages from your last round there. A new one starts' : 'Every hole starts'} as a par 4: set each one’s par, and its yardage and handicap (Hcp) if you like, on its page.</p>`}
@@ -15797,7 +16003,8 @@
     const res = bkShotRes(t);
     return `<section class="bk-sec" aria-labelledby="bkTeeH">
       <h4 id="bkTeeH">Off the tee</h4>
-      ${sug ? `<p class="bk-hint">Tap the club ${bkYou()} hit${C.isNum(sug.n) ? ` (${esc(sug.c)} on hole ${sug.n})` : ` (${esc(sug.c)}?)`}.</p>` : ''}
+      <div data-live="plan">${cpLineHtml(r, c)}</div>
+      ${sug ? `<p class="bk-hint" data-live="tsug">Tap the club ${bkYou()} hit${sug.plan ? '' : C.isNum(sug.n) ? ` (${esc(sug.c)} on hole ${sug.n})` : ` (${esc(sug.c)}?)`}.</p>` : ''}
       <div class="chips bk-clubs" role="group" aria-label="Club off the tee">${clubs.map((k) => bkPick('bk-tclub', k, esc(k), club === k, sug && sug.c === k ? ' data-sug="1"' : '')).join('')}</div>
       ${bkDriveSvg(c)}
       <p class="bk-res" aria-live="polite">${res || pen ? `${esc(res || 'Off the tee')}${club ? ` · ${esc(club)}` : ''}${pen ? ` · ${BK_PEN[pen] || 'a penalty'}` : ''}` : 'Tap where the drive finished.'}</p>
@@ -15973,7 +16180,7 @@
     bkG.watch = null;
     bkG.fix = null;
   }
-  window.addEventListener('online', () => { if (bkG.failed) { bkG.failed = null; bkMapIn(); } });
+  window.addEventListener('online', () => { if (bkG.failed) { bkG.failed = null; bkMapIn(); } if (cpOn && cpOn.gone && ui.tab === 'rounds') actions['cp-retry'](); });
   // This hole's green on a mapped course: its outline and middle in the map's yards, and the
   // map's origin (null on a course he typed in, or until the map is here: it's fetched then).
   function bkGpsHole(r, c) {
@@ -16108,7 +16315,7 @@
       ${all ? '' : `<button type="button" class="btn small bk-gps-use" data-action="bk-gps-use" hidden><span>Use <span data-gps="use">–</span> yds for the ${c.par === 3 ? 'tee shot' : 'approach'}</span></button>`}` : ''}
       <p class="bk-gps-s" data-gps="status">Finding you…</p>
       ${all ? '' : `<div class="bk-gps-m">${marked ? `<p class="bk-gps-d"><span data-gps="walk">–</span> from your mark</p>
-        <div class="row-actions">${saves.map(([k, l]) => `<button type="button" class="btn small primary" data-action="bk-gps-save" data-v="${k}">${l}</button>`).join('')}<button type="button" class="btn small ghost" data-action="bk-gps-mark">Mark again</button></div>`
+        <div class="row-actions">${saves.map(([k, l]) => `<button type="button" class="btn small primary" data-action="bk-gps-save" data-v="${k}" data-live="save-${k}">${l}</button>`).join('')}<button type="button" class="btn small ghost" data-action="bk-gps-mark">Mark again</button></div>`
         : `<button type="button" class="btn small" data-action="bk-gps-mark">Mark my ball</button>
         <p class="bk-hint">Mark it before you hit, then walk to where it stopped to see how far it went.</p>`}</div>`}
     </section>`;
@@ -16342,9 +16549,11 @@
     if (!b.width || !b.height) return null;
     return { x: (e.clientX - b.left) / b.width * W, y: (e.clientY - b.top) / b.height * H };
   }
-  // The club to suggest off the tee (shown, not saved till he taps it): the one he hit off the
-  // last tee before this hole, or the driver.
+  // The club to suggest off the tee (shown, not saved till he taps it): his game plan's, once it's worked
+  // out, else the one he hit off the last tee before this hole, or the driver.
   function bkTeeClub(r, c) {
+    const plan = cpCan(r) ? cpGet(bkPid(), r.course, r.tee).by[c.n] : null;
+    if (plan) return { c: plan.list[0].club, plan: true };
     const last = r.cards.slice(0, r.idx).reverse().find((x) => x.par >= 4 && x.tee && x.tee.club);
     return last ? { c: last.tee.club, n: last.n } : bkClubs().indexOf('Driver') >= 0 ? { c: 'Driver' } : null;
   }
@@ -16509,6 +16718,7 @@
       else if (id === 'clubs') bagOpen('home');
       else if (id === 'courses') crsGo();
       else if (id === 'cards') { tab('rounds'); actions['bk-new'](); }
+      else if (id === 'plan') { ui.book.home = true; cpOpen(); }
     },
     // the pinned goal: all of them, on Home (with the box for the next one when they're all done)
     'goals-go'() {
@@ -16601,6 +16811,34 @@
     'wy-dir'(b) { wySet({ dir: b.dataset.v }); renderRounds(); },
     'wy-mph'(b) { wySet({ mph: +b.dataset.v }); renderRounds(); },
     'wy-who'(b) { wySet({ who: b.dataset.v }); renderRounds(); },
+    // the game plan
+    'cp-open'(b) { cpOpen(+b.dataset.n || null, b.dataset.from); },
+    'cp-back'() { cpUi().from = ''; Object.assign(ui.book, { yards: false, setup: true }); renderRounds(); window.scrollTo(0, 0); },
+    'cp-pick'() { const u = cpUi(); u.pick = !u.pick; ui.crs = crsShut(); renderRounds(); },
+    'cp-set'(b) {
+      const list = !!b.closest('.crs');
+      Object.assign(cpUi(), { set: b.dataset.k === 'course' ? { course: b.dataset.v } : { course: cpPick(null).id, tee: b.dataset.v }, n: null, club: null });
+      if (list) ui.crs = crsShut();
+      renderRounds();
+      if (list) crsPicked('plan');
+    },
+    'cp-hole'(b) {
+      const u = cpUi(), n = +b.dataset.n, was = u.n, y = b.getBoundingClientRect().top;
+      Object.assign(u, { n: was === n ? null : n, club: null });
+      if (was !== n) cpRow(cpOn, was);
+      cpRow(cpOn, n);
+      window.scrollBy(0, $(`#cp-h-${n}`).getBoundingClientRect().top - y);   // (it stays under his thumb when one above it shuts)
+    },
+    'cp-club'(b) { cpUi().club = b.dataset.v; cpRow(cpOn, cpUi().n); },
+    'cp-retry'() { if (cpOn) cpOn.gone = ''; renderRounds(); },
+    'cp-start'() {
+      const at = cpPick(null), set = Object.assign({ date: todayISO() }, cpUi().from ? ui.book.set : null);
+      if (set.course !== at.id || set.tee !== at.tee) ['rating', 'slope', 'rated', 'tees'].forEach((k) => { delete set[k]; });
+      Object.assign(ui.book, { yards: false, setup: true, set: Object.assign(set, { course: at.id, tee: at.tee }) });
+      cpUi().from = '';
+      renderRounds();
+      window.scrollTo(0, 0);
+    },
     'bk-new'() { ui.crs = crsShut(); fr.add = false; Object.assign(ui.book, { setup: true, set: { date: todayISO() }, open: null, fam: null, from: null }); renderRounds(); window.scrollTo(0, 0); frTick(); },
     'bk-cancel'() { ui.crs = crsShut(); fr.add = false; ui.book.setup = false; ui.book.set = null; renderRounds(); window.scrollTo(0, 0); },
     'bk-set'(b) {
@@ -18411,7 +18649,7 @@
       lastW = window.innerWidth;
       hideTip();
       fitTabs();
-      if (ui.tab === 'stats') renderStats(); else if (ui.tab === 'progress') renderProgress(); else if (ui.tab === 'game') { gmResize(); gpResize(); }
+      if (ui.tab === 'stats') renderStats(); else if (ui.tab === 'progress') renderProgress(); else if (ui.tab === 'game') { gmResize(); gpResize(); } else if (ui.tab === 'rounds') cpDraw();
     }, 150);
   });
 

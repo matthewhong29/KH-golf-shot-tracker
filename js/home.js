@@ -82,6 +82,7 @@
     { id: 'putt', icon: 'flag', title: 'Take the putting test', text: '35 putts from 3 to 9 ft, on a mat or a green, and it says which golfers putt like you.' },
     { id: 'tracker', icon: 'body', title: 'Track your swing live', text: 'It times each swing, watches your body and club, and finds what your good ones share.' },
     { id: 'wind', icon: 'wind', title: 'See what the wind does', text: 'How far each of your clubs goes into a wind, or with one behind you.' },
+    { id: 'plan', icon: 'target', title: 'Make a game plan', text: 'For a real course: the club to hit off each tee, and where to aim it.' },
     { id: 'game', icon: 'flag', title: 'Play a real course', text: 'Harding Park, Sharp Park or four more, with your own shots from the range.', fresh: 'Harding Park, Sharp Park or four more, with clubs that go as far as yours.' },
     { id: 'clubs', icon: 'club', title: 'Fill in your clubs', text: 'What’s in your bag, and its lofts: they set the launch to aim for.' },
     { id: 'video', icon: 'play', title: 'Step through a swing video', text: 'Frame by frame, with your tempo, and the way your club went.' },

@@ -92,7 +92,7 @@ section('The four courses near home: on the page');
   const credit = new Function((/  function gmCredit\(course\) \{[\s\S]*?\n {2}\}\n/.exec(app) || [''])[0] + 'return gmCredit;')(), plain = (c) => credit(c).replace(/<[^>]+>/g, '');
   eq([plain(CO.HARDING), plain(FOUR[0])], ['Course map © OpenStreetMap contributors · Elevation: USGS 3DEP', 'Course map © OpenStreetMap contributors, Overture Maps Foundation · Elevation and trees: USGS 3DEP'],
     'each map says whose it is');
-  ok((credit(FOUR[0]).match(/<a href="https:\/\/[^"]+" target="_blank" rel="noopener">/g) || []).length === 3 && (app.match(/gmCredit\(course\)/g) || []).length === 5 && !/GM_MAP_CREDIT/.test(app), 'wherever a map shows: the setup, the planner, a round and a hole’s page');
+  ok((credit(FOUR[0]).match(/<a href="https:\/\/[^"]+" target="_blank" rel="noopener">/g) || []).length === 3 && (app.match(/gmCredit\(course\)/g) || []).length === 6 && !/GM_MAP_CREDIT/.test(app), 'wherever a map shows: the setup, the planner, a round, the game plan and a hole’s page');
   // the tees he starts on when he picks another course: as far back as he plays now
   const like = (from, to, tee) => CO.teeLike(CO.get(from), CO.get(to), tee);
   eq([like('harding-park', 'poplar-creek', 'white'), like('poplar-creek', 'harding-park', 'gold'), like('harding-park', 'lincoln-park', 'gold'), like('crystal-springs', 'sharp-park', 'red'), like('harding-park', 'edgewood-tahoe', 'blue'), like('harding-park', 'sharp-park', 'silver')],

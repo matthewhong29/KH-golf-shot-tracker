@@ -26,21 +26,21 @@
 <script defer src="js/setup.js?v=0939ffbd"></script>
 <script defer src="js/tips.js?v=8c992dc2"></script>
 <script defer src="js/plan.js?v=98d37335"></script>
-<script defer src="js/home.js?v=01ee3cae"></script>
+<script defer src="js/home.js?v=a7e95c61"></script>
 <script defer src="js/short.js?v=da233d9f"></script>
 <script defer src="js/week.js?v=aa4b84a9"></script>
 <script defer src="js/drillart.js?v=3969f498"></script>
 <script defer src="js/review.js?v=c7bf5c85"></script>
 <script defer src="js/flight.js?v=f801968d"></script>
 <script defer src="js/courses.js?v=686cbd38"></script>
-<script defer src="js/game.js?v=f8ef86a6"></script>
+<script defer src="js/game.js?v=632db09a"></script>
 <script defer src="js/group.js?v=8fc4bb5e"></script>
 <script defer src="js/book.js?v=3ecb9f44"></script>
 <script defer src="js/goals.js?v=e94bb531"></script>
 <script defer src="js/year.js?v=d0a469e9"></script>
 <script defer src="js/wind.js?v=49d5fe61"></script>
 <script defer src="js/shape.js?v=4a685ab7"></script>
-<script defer src="js/app.js?v=a952da91"></script>
+<script defer src="js/app.js?v=0557ab62"></script>
 <!-- The big ones, which most visits don't use: a browser leaves these alone, and app.js loads each the first time
      it's wanted ("The big parts"). The second hash is of the whole file, so that a page opened before an update
      never runs a newer one. -->
@@ -58,6 +58,7 @@
 <script type="later" data-src="js/shaft.js?v=e683cc5a" data-sri="sha384-nN3Ux7/7V1OKYmFbhWphgdaEbT7tG3BCyjUDz6J6zh4uRb94Bt9yLUQWed1Y/SYD"></script>
 <script type="later" data-src="js/tracker.js?v=90de2881" data-sri="sha384-ZQBTd1xpP2eMUf0MZLvfvZvmudm+/EdBMHmktJ0omlTFfT3f2LaGaR35iRz1vN56"></script>
 <script type="later" data-src="js/pairs.js?v=ab89dbcd" data-sri="sha384-LZHI/0sNB9wR3TFhxblG6dfILvpUuzRroaiqQFBp1TjL5QUOwZOwYCjKOPrqkJ0Q"></script>
+<script type="later" data-src="js/caddie.js?v=e6023f67" data-sri="sha384-yNZIL3TvOou0GbAvJbYTei0IxJSWVll3qn6ut2jXA0RLuO7s3FSYDpRxXLHKpBTm"></script>
 <style>
 /* ===== The H Golf: design system ("Modern") =====
    Clean and professional, the way today's golf and sports-stats apps look, and all white:
@@ -1889,7 +1890,9 @@ body.sm-on .toast{left:50%;bottom:calc(var(--sm-foot,170px) + 12px)}
 .ico.flip{transform:scaleX(-1)}
 /* ----- Rounds: everyone's yardages, and the wind ----- */
 .wy-tabs{margin:18px 0 14px}
-@media (max-width:359px){.pv.wy-tabs{grid-template-columns:minmax(0,5fr) minmax(0,6fr)}}
+.wy-tabs button{padding:0 2px}
+@media (max-width:519px){.wy-w{display:none}}
+@media (max-width:359px){.wy-tabs button{font-size:16px}}
 .wy{display:grid;gap:14px;margin-top:14px}
 .wy>.card{margin:0;min-width:0}
 .wy-dir{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:10px}
@@ -1913,6 +1916,51 @@ body.sm-on .toast{left:50%;bottom:calc(var(--sm-foot,170px) + 12px)}
 .wy-t .wy-old .v{color:var(--muted)}
 .wy-t+.hint{margin-top:14px}
 @media (min-width:900px){.wy{grid-template-columns:minmax(300px,360px) minmax(0,1fr);align-items:start}.wy-wind{position:sticky;top:20px}}
+/* ----- Rounds: the game plan ----- */
+.cp{display:grid;gap:14px;margin-top:14px}
+.cp>.card{margin:0;min-width:0}
+.cp-for{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.cp-for>div{min-width:0}
+.cp-for h3{font-family:var(--display);font-size:1.5rem;font-weight:750;line-height:1.2;letter-spacing:-.025em;margin:4px 0 2px}
+.cp-for p{margin:0}
+.cp-for p:last-child{color:var(--ink-2)}
+.cp-for .btn{flex:none}
+.cp-pick{margin-top:14px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+.cp-say{margin:14px 0 0;color:var(--ink-2)}
+.cp-top{margin-top:16px}
+.cp-top h4{font-family:var(--display);font-size:1.45rem;font-weight:780;line-height:1.2;letter-spacing:-.025em;margin:0}
+.cp-top p{margin:6px 0 0;color:var(--ink-2)}
+.cp-lists{margin:16px calc(-1 * var(--pad-x)) 0;border-bottom:1px solid var(--line)}
+.cp-list{list-style:none;margin:0;padding:0}
+.cp-h{border-top:1px solid var(--line)}
+.cp-r{display:flex;align-items:center;gap:12px;width:100%;min-height:68px;padding:10px var(--pad-x) 10px 12px;background:none;border:0;color:var(--ink);text-align:left;cursor:pointer}
+.cp-r:disabled{cursor:default}
+@media (hover:hover){.cp-r:enabled:hover{background:var(--surface-2)}}
+.cp-r:focus-visible{outline-offset:-3px}
+.cp-n{flex:none;width:32px;font-family:var(--display);font-size:1.3rem;font-weight:800;line-height:1;text-align:center;color:var(--g700);font-variant-numeric:tabular-nums}
+.cp-t{flex:1 1 auto;min-width:0;line-height:1.3}
+.cp-c{display:block;font-size:1.1rem;font-weight:750;letter-spacing:-.01em}
+.cp-c small{font-size:1rem;font-weight:450;letter-spacing:0;color:var(--ink-2)}
+.cp-a{display:block;margin-top:1px;font-size:16px;color:var(--ink-2)}
+.cp-d{flex:none;font-size:16px;line-height:1.35;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+.cp-r>.ico{width:18px;height:18px;color:var(--g600);transition:transform .2s}
+.cp-r[aria-expanded=true]>.ico{transform:rotate(90deg)}
+.cp-r:disabled>.ico{visibility:hidden}
+.cp-b{padding:2px var(--pad-x) 22px}
+.cp-b:empty{display:none}
+.cp-why{margin:0}
+.cp-cmp{margin-top:14px}
+.cp-cmp td{white-space:nowrap}
+.cp-cmp .gp-pick{min-width:44px}
+.cp-cmp .good{font-weight:700;color:var(--g700)}
+.cp-notes>.hint:first-child{margin-top:16px}
+.cp-l{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;margin:0 0 12px;padding:8px 12px;border:1px solid var(--accent-line);border-radius:12px;background:var(--accent-soft);color:var(--ink);font-size:16px;line-height:1.35;text-align:left}
+button.cp-l{cursor:pointer}
+.cp-l .ico{color:var(--g600)}
+.cp-l>span{flex:1 1 auto;min-width:0}
+.cp-l .ico:last-child{width:18px;height:18px}
+@media (max-width:359px){.cp-r{gap:8px}.cp-n{width:28px}.cp-r>.ico{display:none}.cp-cmp th,.cp-cmp td{padding-inline:3px}.cp-u{display:none}}
+@media (min-width:1024px){.cp-lists.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.cp-lists.two .cp-list+.cp-list{border-left:1px solid var(--line)}}
 .bk-hero{background:var(--surface);color:var(--ink);border:1px solid var(--line);box-shadow:var(--shadow);padding:22px 20px 20px}
 .bk-hero h3{font-family:var(--display);font-size:1.5rem;font-weight:750;line-height:1.2;color:var(--ink);margin:4px 0 8px;letter-spacing:-.025em}
 .bk-hero p{color:var(--ink-2);margin:0 0 16px}
