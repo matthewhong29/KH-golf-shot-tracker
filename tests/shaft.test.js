@@ -82,6 +82,7 @@ const painted = async () => {
     eq([j.m.plane, j.checks.some((x) => x.id === 'plane'), j.fixes.map((x) => x.k)], [c.plane || undefined, !!c.plane, name === 'over' ? ['top'] : []], `${what}: and it’s all judged together`);
   });
   eq([out.none.c.line, out.none.c.plane, out.none.c.heads.filter(Boolean).length], [null, null, 0], 'swinging with no club in his hands: nothing at all');
+  eq(['over', 'under', 'face', 'none'].map((n) => out[n].c.gone), [false, true, true, false], 'whether a ball went: with one, and never on a practice swing (which is how js/pairs.js tells them apart)');
   {
     // not enough room behind him: his club goes out of the picture's side, and there's a gap there, not a guess
     const { g, cam, c, sw, pics } = out.tight, at = S.wanted(pics.map((q) => q.t), sw).map((i) => { const q = spot(g, cam, pics[i].t); return { t: q.t, x: q.x - 52, y: q.y }; }), away = (q) => q.x < 0, on = (q) => q.t >= sw.start && q.t <= sw.hit;

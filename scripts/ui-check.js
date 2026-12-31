@@ -22,6 +22,13 @@ const BASE = `http://localhost:${PORT}/`;
 const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return i > 0 && process.argv[i + 1] ? process.argv[i + 1].split(',') : def; };
 const FAMILY = require('../data/players.json').players, PLAYERS_ALL = FAMILY.map((p) => p.id);
 const { again, ours } = require('./hub.js'), FILE = (p) => JSON.parse(fs.readFileSync(path.join(ROOT, p.file), 'utf8'));
+// The live swing tracker's last two days for a player: made-up swings behind his real shots of those days, or for one whose
+// shots have no times, the same swings on a day of his and on one with no shots at all.
+const { behind } = require('../tests/swings.js'), swung = (p) => {
+  const timed = (f) => FILE(f).sessions.filter((s) => (s.shots || []).some((x) => x.time)).slice(-2), o = { view: (d) => (d ? 'line' : 'face'), more: { right: { over: 5, feet: 2.4 }, miss: { up: 2.4 }, left: { up: 1.6 } } }, l = timed(p), b = behind(l.length ? l : timed(FAMILY[0]), o);
+  if (!l.length) { const d = FILE(p).sessions.filter((s) => (s.shots || []).length).pop().date; b.runs.forEach((r, i) => { r.date = b.track[i].date = i ? d : '2026-01-03'; }); }
+  return { runs: b.runs, sessions: b.track };
+};
 const PLAYERS = arg('players', ['dad', 'matthew', 'brother']);
 const TABS = arg('tabs', ['home', 'stats', 'progress', 'tips', 'rounds', 'game', 'sessions']);
 const WIDTHS = arg('widths', ['320', '390', '1280']).map(Number);
@@ -140,8 +147,10 @@ if (require.main !== module) return;
         // the first player has a range plan that fits the made-up photos, for their review
         const plans = pid === PLAYERS[0] ? [PLAN] : [];
         await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [`golfTracker.v3.${pid}.local`, JSON.stringify({ sessions: [], plans, tests: TESTS, goals: { added: GOALS, edits: {}, removed: [] } })]);
-        // and two sessions with the live swing tracker, for its card
-        await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [`golfTracker.v3.${pid}.track`, JSON.stringify({ sessions: [{ id: 1, date: '2026-12-19', n: 1, timed: 1, tempo: { mean: 3.4, low: 3.4, high: 3.4 }, most: null, rows: [] }, { id: 2, date: '2026-12-20', n: 14, timed: 12, tempo: { mean: 2.86, low: 2.5, high: 3.3 }, most: { k: 'thrust', title: 'Hips moved in', n: 6, of: 14 }, rows: [] }] })]);
+        // and two days with the live swing tracker, for its card, what his good ones share and his swing day by day
+        const swings = swung(FAMILY.find((p) => p.id === pid));
+        await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [`golfTracker.v3.${pid}.track`, JSON.stringify({ sessions: swings.sessions })]);
+        await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [`golfTracker.v3.${pid}.swings`, JSON.stringify({ runs: swings.runs })]);
         // the yardages on a phone that couldn't load the others' files: his own, and who's missing by name
         if (TABS.includes('rounds')) {
           const others = FAMILY.filter((p) => p.id !== pid), names = others.map((p) => p.name), where = `${pid} rounds (yardages, no signal) @${w}`;
@@ -346,7 +355,9 @@ if (require.main !== module) return;
             await click('[data-action="practice-view"][data-view="drills"]'); await page.waitForTimeout(150);
             await check(page, w, `${pid} tips (drills) @${w}`); await unfold(`${pid} tips (drills, all open) @${w}`);
             await click('[data-action="practice-view"][data-view="swing"]');
+            await page.waitForFunction(() => { const s = document.querySelector('#fold-sw-balls .fold-say'); return s && !/ kept$/.test(s.textContent); }, null, { timeout: 8000 }).catch(() => bad('his swings weren’t matched with his shots'));
             await look(''); await unfold(where('all open'));
+            if (!(await page.$('#fold-sw-balls .sb-list li')) || !(await page.$('#fold-sw-days .tr-row'))) bad('his swings and their balls, or his swing day by day, aren’t there');
             // the live tracker's card and its first page (track-check.js does the rest, with a pretend camera)
             if ((await page.$$('#ltCard .lt-past li')).length !== 2) bad('the live tracker’s card doesn’t list his last times');
             await click('[data-action="lt-open"]'); await look('the live tracker', 150);

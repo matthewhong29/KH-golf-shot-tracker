@@ -77,7 +77,7 @@
   // not to be Toptracer's). (sw.js keeps them all, so after a visit with signal they're here without any.)
   // Until a part's in, its names here are null.
   // ---------------------------------------------------------------------------
-  let SC = null, GC = null, PHOTO = null, FILES = null, LIVE = null, LIST = null, SWING = null, TRACK = null, SHAFT = null, BODY = null, DAY = null;
+  let SC = null, GC = null, PHOTO = null, FILES = null, LIVE = null, LIST = null, SWING = null, TRACK = null, SHAFT = null, BODY = null, PAIRS = null, DAY = null;
   const PARTS = {
     scene: [['scene'], () => { SC = window.GolfScene; return SC; }],
     club: [['club'], () => { GC = window.GolfClub; return GC; }],
@@ -86,7 +86,7 @@
     list: [['photo-net', 'photo', 'live-net', 'live', 'files', 'list'], () => { PHOTO = window.GolfPhoto; LIVE = window.GolfLive; FILES = window.GolfFiles; LIST = window.GolfList; return PHOTO && LIVE && FILES && LIST; }],
     screen: [['photo-net', 'photo', 'live-net', 'live'], () => { LIVE = window.GolfLive; return LIVE; }],
     day: [['day'], () => { DAY = window.GolfDay; return DAY; }],
-    swing: [['swing', 'track', 'shaft', 'tracker'], () => { SWING = window.GolfSwing; TRACK = window.GolfTrack; SHAFT = window.GolfShaft; BODY = window.GolfTracker; return SWING && TRACK && SHAFT && BODY; }]
+    swing: [['swing', 'track', 'shaft', 'tracker', 'pairs'], () => { SWING = window.GolfSwing; TRACK = window.GolfTrack; SHAFT = window.GolfShaft; BODY = window.GolfTracker; PAIRS = window.GolfPairs; return SWING && TRACK && SHAFT && BODY && PAIRS; }]
   };
   const partFiles = new Map(), partsIn = new Map();
   function partFile(f) {
@@ -2671,7 +2671,7 @@
     const goals = G ? `<div class="goals">
         <h4 class="goals-title"><span class="head-ico">${icon('target')}</span>Goals for your ${esc(club)}</h4>
         <div class="focus-line"><span class="fl-label">Focus</span><span class="fl-text">${esc(G.focus.text)}</span>
-          ${dd ? `<button class="btn ghost small" data-action="goto-tip" data-goto="${esc(dk.split(':')[0])}" data-drill="${esc(dk)}">Drill: ${esc(fillText(dd.name))} →</button>` : ''}</div>
+          ${dd ? `<button class="btn ghost small" data-action="goto-tip" data-goto="${esc(dk.split(':')[0])}" data-drill="${esc(dk)}">Drill: ${esc(fillText(dd.name))}&nbsp;→</button>` : ''}</div>
         <ul class="goal-list">${G.goals.map(goalRow).join('')}</ul>
         ${howHtml('goals', `${U ? `The distance zone is around your usual typical carry and pure strike (${esc(poolWords(U))}, as on Practice); the rest of the goals come from ${scopeAll ? 'all of your sessions' : 'your shots in this session'}.` : `Goals come from ${scopeAll ? 'all of your sessions' : 'your shots in this session'}.`} They move as you improve. Launch windows are ballpark targets for a modest swing speed.`, 'Where these goals come from')}
       </div>` : '';
@@ -3490,7 +3490,7 @@
         <h4 class="cc-sub">${adv && !adv.kind ? 'On line' : 'What sends it off line'}</h4>
         ${adv && adv.kind && pct != null ? `<div class="sh-split" role="img" aria-label="About ${pct}% the start line and ${100 - pct}% the curve"><span class="sh-parts" aria-hidden="true"><span style="flex-grow:${pct}"></span><span class="k" style="flex-grow:${100 - pct}"></span></span><span class="sh-ends" aria-hidden="true"><span>Start line ${pct}%</span><span>Curve ${100 - pct}%</span></span></div>` : ''}
         <p>${adv ? esc(adv.text) : `${SHAPE.CAUSE} or more solid shots will show whether the start line or the curve costs more. There are ${p.n} here.`}${dk === 'strike:1' && adv.kind === 'curve' ? ' The gate drill helps with that too: it has steps for a usual curve and for a hook.' : ''}</p>
-        ${dd ? `<button type="button" class="btn ghost small" data-action="goto-tip" data-goto="${esc(dk.split(':')[0])}" data-drill="${esc(dk)}">Drill: ${esc(fillText(dd.name))} →</button>` : ''}
+        ${dd ? `<button type="button" class="btn ghost small" data-action="goto-tip" data-goto="${esc(dk.split(':')[0])}" data-drill="${esc(dk)}">Drill: ${esc(fillText(dd.name))}&nbsp;→</button>` : ''}
         ${more ? `<button type="button" class="btn ghost small" data-action="shape-recent">Show ${recentWord()} sessions (${plural(more.n, 'shot')})</button>` : ''}
         ${sw ? moreHtml('face', 'Clubface and swing path', `<p>Worked out from where it starts and how it curves, not measured: ${esc(sw.text)}</p>`) : ''}
       </div>
@@ -5286,8 +5286,12 @@
   function swingView() {
     const list = data.reviews || [], notes = swingNotes(), ex = list.length ? null : exampleReview(), day = notes.length ? notes[0].date || '' : '', newest = day.length > 7 ? C.fmtDate(day, { short: true }) : swingNoteDay(day);
     fvLoad(); // (his kept swings come in when they've been read, and their tempos with the swing tools)
-    if (!SWING) part('swing').then(fvCardPaint, () => { /* asked for again when he opens one */ });
+    if (!SWING) part('swing').then(() => { fvCardPaint(); sbWork(); swPaint(); }, () => { /* asked for again when he opens one */ });
+    const kept = sbSaved(), days = new Set(ltSaved().sessions.map((x) => x.date)).size;
+    if (kept.length) { clearTimeout(sbTimer); sbTimer = setTimeout(sbWork, 300); }
     return ltCard() + fvCard() + foldsHtml([
+      kept.length && { id: 'sw-balls', ico: 'target', title: 'What your good ones share', say: sbSay(), html: sbHtml },
+      days > 1 && { id: 'sw-days', ico: 'trend', title: 'Your swing, day by day', say: swSay(), html: swHtml, draw: swDraw },
       ...list.map(reviewPart),
       notes.length && { id: 'sw-notes', ico: 'coach', title: 'Swing notes', say: plural(notes.length, 'note') + (newest ? `, the last ${newest}` : ''), html: swingNotesHtml },
       { id: 'film', ico: 'camera', title: 'How to film your swing', say: 'Where the phone goes', html: filmGuide },
@@ -5636,12 +5640,13 @@
     if (fv) { fvPause(); fvLookStop(); fvSaveNow(); if (fv.ro) fv.ro.disconnect(); if (fv.eyes) fv.eyes(); vpShut(fv.p); if (fv.pic) URL.revokeObjectURL(fv.pic.url); }
     if (duo) { duoPause(); if (duo.ro) duo.ro.disconnect(); duo.s.forEach((x) => { if (x) vpShut(x.p); }); if (duo.pic) URL.revokeObjectURL(duo.pic.url); }
     if (lt) ltEnd();
-    const { back, next } = fvOn() || {};
+    const { back, next } = fvOn() || {}, tracked = !!lt;
     fv = null;
     duo = null;
     lt = null;
     fvUnshell();
-    if (ui.tab === 'tips' && ui.practiceView === 'swing') { fvCardPaint(); ltCardPaint(); } else fvShotsPaint();
+    // (the live tracker's swings have parts of their own on the page, which come and go with them)
+    if (ui.tab !== 'tips' || ui.practiceView !== 'swing') fvShotsPaint(); else if (tracked) renderTips(); else { fvCardPaint(); ltCardPaint(); }
     keepFocus(back);
     if (next) actions['goto-tip']({ dataset: next }); // a drill he tapped
   }
@@ -6558,7 +6563,8 @@
   // it, the line up its shaft at address, which stays on the picture, and the club head's way against it, going
   // back and coming down. Then he's told his tempo, what his head, hips and back did, and what to work on.
   // No picture ever leaves the phone, and none is kept once the window's closed: only what each session came
-  // to, in numbers, on this phone (key('track')), and those aren't in the data files or the backup.
+  // to, in numbers, on this phone (key('track'), and each swing's in key('swings')), and those aren't in the data files or
+  // the backup.
   let lt = null; // the window, when it's open
   // The camera's last few seconds are kept, small, so that a swing can be gone back to once it's over.
   const LT_LONG = 3.4, LT_MOST = 210, LT_SIDE = 324, LT_CLIPS = 10, LT_SESSIONS = 30;
@@ -6603,7 +6609,7 @@
   function ltCard() {
     const no = ltCan(), past = ltSaved().sessions.slice(-3).reverse();
     return `<div class="card" id="ltCard"><div class="card-head"><span class="head-ico">${icon('body')}</span><h3 class="card-title">Track your swing live</h3></div>
-      <p class="note">Stand your phone where it can see you, and swing. It draws lines on your body as you move. After each swing it tells you your tempo, what your head and hips did, and what to work on. From down the line, it draws the line up your shaft too, and the way your club head went against it.</p>
+      <p class="note">Stand your phone where it can see you, and swing. After each one it tells you your tempo, what your head and hips did, and what to work on, with lines on your body and, from down the line, along your shaft. Add the day’s shots afterwards, and it finds what your good ones share.</p>
       ${no ? `<p class="hint">${esc(LT_CANT[no])}</p>` : `<button type="button" class="btn block fv-pick" data-action="lt-open">${icon('body')}Track my swing</button>`}
       ${past.length ? `<ul class="lt-past">${past.map((s) => `<li>${esc(ltPast(s))}</li>`).join('')}</ul>` : ''}
       <p class="hint">It all happens on this phone. Nothing is sent, and no picture is kept.</p></div>`;
@@ -6912,7 +6918,7 @@
     Object.assign(me, { ring: [], live: [], hold: false, after: last });
     if (bad > 3) { ltEngBad(); return; }
     if (!r) { ltPaint(); return; } // it wasn't one after all: on to the next
-    const w = r.swing, s = { n: ++me.count, m: r.m, checks: r.checks, fixes: r.fixes, sw: ltTimes(w), whole: w, frames: w.frames.map((f) => ({ t: f.t, p: f.p })), w: me.w, h: me.h, clip: null };
+    const w = r.swing, s = { n: ++me.count, m: r.m, checks: r.checks, fixes: r.fixes, sw: ltTimes(w), day: ltDay(), whole: w, frames: w.frames.map((f) => ({ t: f.t, p: f.p })), w: me.w, h: me.h, clip: null };
     const pics = clip.map((x) => ({ t: ts[all.indexOf(x.e)], blob: x.blob })).sort((a, b) => a.t - b.t), list = pics.filter((x) => x.t > w.start - 0.7 && x.t < w.end + 0.25);
     if (list.length > 5) s.clip = list;
     if (r.m.view === 'face' && r.m.address) me.to = r.m.address.to;
@@ -6925,6 +6931,9 @@
     if (!s.wait) ltVoice(TRACK.speak(s));
   }
   function ltTimes(w) { return { start: w.start, top: w.top, hit: w.hit, end: w.end, ppi: w.ppi }; }
+  // What the page's own clock is behind the time of day, in seconds. (Looked at for each swing: some phones stop the page's
+  // clock while they're asleep.)
+  function ltDay() { const d = new Date(); return d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds() + (d.getMilliseconds() - performance.now()) / 1000; }
   // His club in it, which takes a few seconds more (in js/shaft.js's own worker), so the swing goes up first and the
   // club's lines come on when they're ready. s.club: 'wait', then what it found, or null when it couldn't make the
   // club out; not there at all when it wasn't looked for (this phone can't, say).
@@ -6985,6 +6994,8 @@
     const s = TRACK.session(lt.swings), rest = ltSaved().sessions.filter((x) => x.id !== lt.id), t = s.tempo, r1 = (v) => Math.round(v * 100) / 100;
     if (s.n) rest.push({ id: lt.id, date: lt.date = lt.date || todayISO(), n: s.n, timed: s.timed, tempo: t && { mean: r1(t.mean), low: r1(t.low), high: r1(t.high) }, most: s.most, rows: s.rows });
     ltSave({ sessions: rest.slice(-LT_SESSIONS) });
+    // and every swing's own numbers, to line up with the balls he hit that day (js/pairs.js)
+    saveJSON(key('swings'), PAIRS.put(loadJSON(key('swings')), { id: lt.id, date: lt.date || todayISO(), tall: lt.tall || null, list: lt.swings.map((x) => PAIRS.keep(x.m, x.day + x.sw.hit, ltHas(x) ? x.club.gone : null)) }));
   }
 
   // ----- Lines on him -----
@@ -7267,7 +7278,7 @@
     if (t) names.forEach((n) => t.focus.forEach((f) => f.drills.forEach((d, i) => { if (out.length < 2 && d.name === n && !out.some((x) => x.name === n)) out.push({ name: n, go: f.id, drill: f.id + ':' + i }); })));
     return out;
   }
-  function ltDrillBtns(names) { return ltDrills(names).map((d) => `<button type="button" class="btn small ghost" data-action="lt-drill" data-goto="${esc(d.go)}" data-drill="${esc(d.drill)}">Drill: ${esc(fillText(d.name))} →</button>`).join(''); }
+  function ltDrillBtns(names) { return ltDrills(names).map((d) => `<button type="button" class="btn small ghost" data-action="lt-drill" data-goto="${esc(d.go)}" data-drill="${esc(d.drill)}">Drill: ${esc(fillText(d.name))}&nbsp;→</button>`).join(''); }
   function ltSwingSheet() {
     const s = lt.show, m = s.m, moments = [['start', 'Address'], ['top', 'Top'], ['hit', 'Impact'], ['end', 'Finish']], b = ltBox(s, 0.6);
     return `${fvSheetTop('Swing ' + s.n)}
@@ -7307,6 +7318,7 @@
       <p class="fv-big">${s.tempo ? esc(s.tempo.mean.toFixed(1)) + ' to 1' : s.n + (s.n === 1 ? ' swing' : ' swings')}</p><p class="note">${s.tempo ? `${s.n === 1 ? 'One swing' : `Your average over ${s.timed === s.n ? s.n : s.timed + ' of ' + s.n} swings`}. ${s.timed > 1 ? esc(s.say) : ''}` : 'All slow ones, so there’s no tempo.'}</p>
       ${s.rows.length ? `<ul class="lt-rows">${s.rows.map((r) => `<li><span>${esc(r.name)}</span><i aria-hidden="true"><b style="width:${Math.round(100 * r.good / r.of)}%"></b></i><strong>${r.good} of ${r.of}</strong></li>`).join('')}</ul>` : ''}
       ${f ? `<div class="lt-fix"><h3>${esc(f[0])}: ${s.most.n} of ${s.most.of}</h3><p>${esc(f[1])}</p><p><strong>${esc(f[2])}</strong></p>${ltDrillBtns(f[3])}</div>` : s.rows.length ? '<p class="note">Nothing came up more than once.</p>' : ''}
+      ${sbShots(todayISO()).length ? '' : '<p class="note">Add today’s shots to the site, and it matches each swing to the ball it hit.</p>'}
       <p class="hint">These numbers stay on this phone, on Practice’s Swing page. The pictures go when you close it.</p>
       <div class="row-actions"><button type="button" class="btn" data-action="lt-done">Done</button><button type="button" class="btn ghost" data-action="fv-sheet" data-v="">Keep going</button></div>`;
   }
@@ -7322,6 +7334,133 @@
     if (window.speechSynthesis) window.speechSynthesis.cancel();
     if (me.pic && me.pic.url) URL.revokeObjectURL(me.pic.url);
     ltDrop(me.ring.map((e) => e.c).concat(me.pool, me.px));
+  }
+
+  // ----- Practice: what his good ones share -----
+  // js/pairs.js (PAIRS) lines each day's swings up with the shots he hit that day, by the times of both, and says what the
+  // swings behind his good ones have in common. A day at a time, while the Swing page is up, and again only when that day's
+  // swings or shots change.
+  let sb = null, sbTimer = 0, sbDay = '', sbAll = false; // sb: { who, got: { date: { mark, day } }, sum: { days, found, numbers } }
+  function sbSaved() { const o = loadJSON(key('swings')); return o && Array.isArray(o.runs) ? o.runs.filter((r) => r && r.date && Array.isArray(r.list) && r.list.length) : []; }
+  function sbShots(date) { return data.sessions.filter((s) => s.date === date && shotCount(s)); }
+  function sbWork() {
+    clearTimeout(sbTimer);
+    if (!PAIRS || ui.tab !== 'tips' || ui.practiceView !== 'swing') return;
+    if (!sb || sb.who !== playerId) sb = { who: playerId, got: {}, sum: null };
+    const by = {};
+    PAIRS.runs({ runs: sbSaved() }).forEach((r) => { (by[r.date] = by[r.date] || []).push(r); });
+    const dates = Object.keys(by).sort(), todo = [];
+    dates.forEach((d) => {
+      const list = sbShots(d), mark = JSON.stringify([by[d].map((r) => [r.id, r.tall, r.list.length, r.list[r.list.length - 1]]), list.map((s) => [s.id, C.sessionShots(s).map((x) => [x.id, x.time, x.club, x.carry_yds, x.launch_deg, x.offline_ft, x.partial, x.swing])])]);
+      if (!sb.got[d] || sb.got[d].mark !== mark) todo.push({ d, list, mark });
+    });
+    Object.keys(sb.got).forEach((d) => { if (!by[d]) { delete sb.got[d]; sb.sum = null; } });
+    if (todo.length) {
+      const x = todo[todo.length - 1];
+      sb.got[x.d] = { mark: x.mark, day: PAIRS.day(by[x.d], x.list) };
+      sb.sum = null;
+      sbTimer = setTimeout(sbWork, 15);
+    } else if (!sb.sum && dates.length) {
+      const days = dates.map((d) => sb.got[d].day);
+      sb.sum = { days, found: PAIRS.found(days), numbers: PAIRS.numbers(days) };
+      sbPaint();
+    }
+  }
+  function sbSum() { return sb && sb.who === playerId ? sb.sum : null; }
+  function sbPaint() {
+    const d = $('#fold-sw-balls');
+    if (!d) return;
+    $('.fold-say', d).textContent = sbSay();
+    if (!d.open) return;
+    const spot = focusSpot(document.activeElement);
+    $('.fold-body', d).innerHTML = sbHtml();
+    keepFocus(spot);
+  }
+  function sbSay() {
+    const w = sbSum(), n = sbSaved().reduce((a, r) => a + r.list.length, 0);
+    if (!w) return `${plural(n, 'swing')} kept`;
+    const f = w.found.views.flatMap((v) => v.finds).sort((x, y) => x.p - y.p)[0], sure = w.days.reduce((a, d) => a + d.sure, 0);
+    if (f) return `${{ right: 'Right', left: 'Left', miss: 'Mis-hits', all: 'Misses' }[f.kind]}: ${PAIRS.LINES[f.lines[0].id + (f.lines[0].up ? '+' : '-')]}`;
+    return sure ? `${plural(sure, 'ball')} matched so far` : w.days.some((d) => d.shots) ? 'No balls matched yet' : `${plural(n, 'swing')}, no shots yet`;
+  }
+  const SB_SIDE = { face: 'Face-on', line: 'Down the line' };
+  function sbHtml() {
+    const w = sbSum();
+    if (!w) return '<p class="note" role="status">Lining up your swings with your shots…</p>';
+    const n = w.found.n, sure = w.days.reduce((a, d) => a + d.sure, 0), dates = (l) => esc(andList(l.slice(-3).map((d) => C.fmtDate(d.date, { short: true })))), bare = w.days.filter((d) => !d.shots), off = w.days.filter((d) => d.shots && !d.n);
+    const add = (l) => `<p class="note">There are no shots on the site from ${dates(l)} yet. Add them, and each swing finds the ball it hit.</p><div class="row-actions"><button type="button" class="btn small" data-action="hm-after">Add your shots</button></div>`;
+    if (bare.length === w.days.length) return `<p class="note">The tracker keeps every swing’s numbers on this phone, to match with the balls you hit.</p>${add(bare)}${sbList(w)}`;
+    const kinds = [[n.good, 'good'], [n.left, 'left'], [n.right, 'right'], [n.miss, 'mis-hit']].filter((x) => x[0]).map((x) => x[0] + ' ' + x[1]);
+    const no = off.length ? `<p class="note">The shots from ${dates(off)} have no times on them, so there’s no telling which swing hit which.</p>` : '';
+    const head = !sure ? `<p class="note"><strong>No balls matched yet.</strong>${w.days.some((d) => d.n) ? ' The times on your shots and your swings don’t line up well enough to say which swing hit which ball.' : ''}</p>`
+      : `<p class="note"><strong>${plural(sure, 'ball')} matched</strong> to the swing that hit ${sure === 1 ? 'it' : 'them'}${kinds.length ? ': ' + esc(andList(kinds)) : ''}.</p>`;
+    const views = w.found.views.map((v) => {
+      const bad = v.n.left + v.n.right + v.n.miss, name = (w.found.views.length > 1 ? `<h4 class="sb-h">${SB_SIDE[v.view]}</h4>` : '') + (v.typical ? `<p class="note"><strong>Your typical good one:</strong> ${esc(v.typical)}.</p>` : '');
+      if (v.finds.length) return name + v.finds.map((f) => `<div class="lt-fix"><h4>${esc(f.title)}</h4>${f.lines.map((l) => `<p>${esc(l.text)}</p><p><strong>${esc(l.go)}</strong></p>${sbDrills(l.drills)}`).join('')}
+        <p class="hint">${f.bad} of those, set against ${f.good} good ones with the same clubs on the same days.</p></div>`).join('');
+      if (v.few) return name + `<p class="note">It needs at least ${PAIRS.GOOD} good ones and ${PAIRS.BAD} of a kind of miss before it compares them, and has ${v.n.good} and ${bad} so far.</p>`;
+      return name + '<p class="note"><strong>Nothing stands out yet.</strong> To the camera, the swings behind your misses look like the ones behind your good shots. It looks again each time you add some.</p>';
+    }).join('');
+    return `${head}${views}${no}${bare.length ? add(bare) : ''}
+      ${w.numbers.length ? moreHtml('sb-t', 'Every number', w.numbers.map((t) => sbTable(t, w.numbers.length > 1)).join('')) : ''}
+      ${sbList(w)}
+      ${howHtml('sb-how', `The camera times each swing to a tenth of a second, and the range’s screen each ball to the minute. This lines up the whole day at once, allowing for practice swings, ones the camera missed and clocks that don’t agree, and counts a ball only when it’s at least 95% sure which swing hit it. Good means solid and within 10 yds of the line; warm-ups and half swings aren’t counted. Each club is set against itself on the same day, and it only speaks up when luck alone would do it less than 1 time in 200. It’s worked out on this phone, and your swings’ numbers stay here.`, 'How it knows')}`;
+  }
+  function sbDrills(names) { const l = ltDrills(names); return l.length ? `<div class="row-actions">${l.map((d) => `<button type="button" class="btn small ghost" data-action="goto-tip" data-goto="${esc(d.go)}" data-drill="${esc(d.drill)}">Drill: ${esc(fillText(d.name))}&nbsp;→</button>`).join('')}</div>` : ''; }
+  function sbTable(t, named) {
+    const NAME = { good: 'Good', left: 'Left', right: 'Right', miss: 'Mis-hit' }, num = (r, v) => (v === null ? '–' : (v < 0 && r.id !== 'tempo' && +v.toFixed(r.deg ? 0 : 1) ? '−' : '') + Math.abs(v).toFixed(r.deg ? 0 : 1) + (r.id === 'tempo' ? '' : r.deg ? '°' : '″'));
+    return `${named ? `<h4 class="sb-h">${SB_SIDE[t.view]}</h4>` : ''}<div class="table-wrap"><table class="matrix sb-t"><caption class="sr">The middle swing behind each kind of ball, ${SB_SIDE[t.view].toLowerCase()}</caption><thead><tr><th scope="col">Middle swing</th>${t.kinds.map((x) => `<th scope="col">${NAME[x[0]]}<span class="u">${x[1]}</span></th>`).join('')}</tr></thead>
+      <tbody>${t.rows.map((r) => `<tr><th scope="row">${esc(r.name)}</th>${r.at.map((v) => `<td>${num(r, v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  }
+  // Every swing of a day, and its ball.
+  function sbList(w) {
+    const days = w.days.slice().reverse(), d = days.find((x) => x.date === sbDay) || days[0], at = (s) => C.clockTime(pad2(Math.floor(s / 3600) % 24) + ':' + pad2(Math.floor(s / 60) % 60));
+    const rows = d.swings.slice().reverse(), shown = sbAll ? rows : rows.slice(0, 12), WORD = { good: 'Good', left: 'Left', right: 'Right', miss: 'Mis-hit' };
+    return moreHtml('sb-l', 'Every swing and its ball', `<div class="filters"><label for="sbDay">Day</label><select id="sbDay" data-change="sb-day">${days.map((x) => `<option value="${esc(x.date)}"${x === d ? ' selected' : ''}>${esc(C.fmtDate(x.date))}</option>`).join('')}</select></div>
+      <ul class="sb-list">${shown.map((x) => {
+        const b = x.ball, y = b && b.shot, fix = TRACK.toFix(TRACK.checks(x.m))[0], side = y && C.isNum(y.offline_ft) ? Math.round(Math.abs(y.offline_ft) / 3) : null;
+        const ball = !b ? (x.maybe ? 'Not sure which ball' : d.n ? 'No ball' : d.shots ? 'No times on that day’s shots' : 'No shots that day') : [y.club, C.isNum(y.carry_yds) ? `${Math.round(y.carry_yds)} yds` : '', side === null ? '' : side ? `${side} ${y.offline_ft < 0 ? 'left' : 'right'}` : 'straight'].filter(Boolean).join(', ');
+        return `<li><span class="sb-at">${esc(at(x.at))}</span><span class="sb-b${b ? '' : ' none'}">${esc(ball)}</span><span class="sb-k ${b && b.kind || ''}">${b && b.kind ? WORD[b.kind] : ''}</span><span class="sb-m">${esc(x.m.slow ? 'Slow swing' : TRACK.ratio(x.m))}${fix ? ', ' + esc(fix.title.charAt(0).toLowerCase() + fix.title.slice(1)) : ''}</span></li>`;
+      }).join('')}</ul>
+      <div class="row-actions">${rows.length > shown.length ? `<button type="button" class="btn small ghost" data-action="sb-all">Show all ${rows.length}</button>` : ''}<button type="button" class="btn small ghost" data-action="sb-forget" data-id="${esc(d.date)}">Forget this day’s swings</button></div>`);
+  }
+
+  // ----- Practice: his swing, day by day -----
+  // From what each session of the tracker came to: his tempo, and how often each check was good.
+  function swTrend() { return PAIRS ? PAIRS.trend(ltSaved().sessions) : null; }
+  function swSay() {
+    const t = swTrend(), l = t ? t.days.filter((d) => d.tempo) : [], a = l[l.length - 2], b = l[l.length - 1];
+    return !t ? plural(new Set(ltSaved().sessions.map((x) => x.date)).size, 'day') : a ? `Tempo ${b.tempo.toFixed(1)} to 1, was ${a.tempo.toFixed(1)}` : plural(t.days.length, 'day');
+  }
+  function swHtml() {
+    const t = swTrend();
+    if (!t) return '<p class="note" role="status">Getting the swing tools…</p>';
+    const day = (d) => C.fmtDate(d, { short: true }), l = t.days.filter((d) => d.tempo), two = new Set(t.rows.map((r) => r.view)).size > 1, moved = t.rows.filter((r) => r.way);
+    const row = (i, name, now, badge, chg) => `<li><div class="tr-row flat${chg ? '' : ' one'}"><span class="tr-head"><span class="tr-club">${esc(name)}</span> <span class="tr-now">${esc(nb(now))}</span></span><span class="tr-v">${chg ? badge : '<span class="tr-one">1 day</span>'}</span>${chg ? `<span class="tr-spark" data-i="${i}"></span><span class="tr-chg">${esc(nb(chg))}</span>` : ''}</div></li>`;
+    const pct = (o) => Math.round(100 * o.good / o.of) + '%', list = (v) => t.rows.map((r, i) => (r.view !== v ? '' : row(i, r.name, pct(r.now) + ' good', r.way ? `<span class="trend ${r.way === 'up' ? 'better' : 'worse'}">${r.way === 'up' ? 'Better' : 'Slipping'}</span>` : '', r.was ? 'was ' + pct(r.was) : ''))).join('');
+    const say = moved.length ? `<ul class="sw-notes">${moved.map((r) => `<li><strong>${esc(r.name)}</strong>${two ? ` (${SB_SIDE[r.view].toLowerCase()})` : ''} ${r.way === 'up' ? 'is better' : 'has slipped'}: good in ${r.now.good} of ${r.now.of} on ${esc(day(r.last))}, and ${r.was.good} of ${r.was.of} before that.</li>`).join('')}</ul>`
+      : `<p class="note">${t.rows.some((r) => r.was) ? 'Nothing has moved by more than your usual ups and downs.' : 'The checks need a few swings from the same side on two days before they can be set against each other.'}</p>`;
+    return `${say}
+      ${l.length ? `<ul class="tr-list">${row(-1, 'Tempo', l[l.length - 1].tempo.toFixed(1) + ' to 1', '', l.length > 1 ? 'was ' + l[l.length - 2].tempo.toFixed(1) : '')}</ul>` : ''}
+      ${['face', 'line'].map((v) => { const x = list(v); return x ? `<h4 class="sb-h">${SB_SIDE[v]}</h4><ul class="tr-list">${x}</ul>` : ''; }).join('')}
+      ${howHtml('sw-how', 'Each dot is a day with the swing tracker on, the last 10 at most. Tempo is the day’s average. The others are how many of that day’s swings were good: the higher the dot, the more of them, and “was” is every day before the last put together. It says better or slipping only when luck alone would do it less than 1 time in 200.')}`;
+  }
+  function swDraw() {
+    const t = swTrend();
+    if (!t) return;
+    const els = $$('#fold-sw-days .tr-spark').map((el) => ({ el, w: Math.floor(el.getBoundingClientRect().width) }));
+    els.forEach(({ el, w }) => {
+      const i = +el.dataset.i, v = i < 0 ? t.days.map((d) => d.tempo) : t.rows[i].at.map((o) => o && o.good / o.of), l = v.map((y, j) => ({ j, y })).filter((p) => p.y !== null && p.y !== undefined);
+      if (!(w > 0) || !l.length) return;
+      const lo = i < 0 ? Math.min(...l.map((p) => p.y), 2.5) - 0.2 : 0, hi = i < 0 ? Math.max(...l.map((p) => p.y), 3.5) + 0.2 : 1, x = (p) => (l.length < 2 ? w / 2 : 8 + (w - 16) * l.indexOf(p) / (l.length - 1)), y = lin(lo, hi, 36, 8);
+      el.innerHTML = `<svg width="${w}" height="44" viewBox="0 0 ${w} 44" aria-hidden="true" focusable="false">${l.length > 1 ? `<path class="tline ${i >= 0 && t.rows[i].way ? (t.rows[i].way === 'up' ? 'better' : 'worse') : ''}" fill="none" d="M${l.map((p) => f1(x(p)) + ' ' + f1(y(p.y))).join('L')}"/>` : ''}${l.map((p, j) => `<circle class="dot" cx="${f1(x(p))}" cy="${f1(y(p.y))}" r="${j === l.length - 1 ? 5 : 4}"/>`).join('')}</svg>`;
+    });
+  }
+  function swPaint() {
+    const d = $('#fold-sw-days');
+    if (!d) return;
+    $('.fold-say', d).textContent = swSay();
+    if (d.open) { $('.fold-body', d).innerHTML = swHtml(); swDraw(); }
   }
 
   // ----- Practice: the club in a swing video -----
@@ -12232,6 +12371,7 @@
         ${s._source === 'file' ? '' : `<p class="se-sync" id="seSync" role="status">${sessionSyncHtml(s)}</p>`}
         ${dateApprox(s) ? '' : wkGoHtml(s.date)}
         ${dyCan(s) ? `<div class="dy" data-id="${esc(s.id)}" data-at="session">${dyHtml(s, 'session')}</div>` : ''}
+        ${n && sbSaved().some((r) => r.date === s.date) ? `<p class="hint">The swing tracker watched you that day, and matches your swings to these shots.</p><div class="row-actions"><button type="button" class="btn small ghost" data-action="sb-go">${icon('body')}What your good ones share</button></div>` : ''}
       </div>
       ${newBests ? `<div class="card pb-card">${newBests}</div>` : ''}
       <div class="card">
@@ -17165,6 +17305,17 @@
       o.gone = true;
       fvLeave();
     },
+    // ----- His swings and the balls they hit -----
+    'sb-go'() { practiceOn('swing'); ui.tab = 'tips'; render(); foldTo('sw-balls'); },
+    'sb-all'() { sbAll = true; sbPaint(); },
+    'sb-forget'(b) {
+      const d = b.dataset.id, n = sbSaved().reduce((x, r) => x + (r.date === d ? r.list.length : 0), 0);
+      if (!window.confirm(`Forget the ${plural(n, 'swing')} from ${C.fmtDate(d)}? The shots stay.`)) return;
+      saveJSON(key('swings'), { runs: sbSaved().filter((r) => r.date !== d) });
+      sbDay = '';
+      toast('Swings forgotten');
+      if (sbSaved().length) sbWork(); else renderTips();
+    },
     // ----- Swing videos: the one that's open, and two side by side -----
     'fv-pick'() { $('#fvFile').click(); },
     'fv-kept'(b) { fvOpenKept(b.dataset.id); },
@@ -17728,6 +17879,7 @@
       if (mode === 'mine') { players[0].name = name; local.player = Object.assign({}, data.player, { name }); saveLocal(); data = merge(); renderHeader(); pageHead(); }
       acMeDraw();
     },
+    'sb-day'(el) { sbDay = el.value; sbAll = false; sbPaint(); },
     'lt-tall'(el) { lt.tall = +el.value || null; ltSave({ tall: lt.tall, of: ltFileTall() }); },
     'fv-tall'(el) { ltSave({ tall: +el.value || null, of: ltFileTall() }); fv.swings.forEach((s) => { if (s.saw) sawNow(s.saw, s.marks, fv.p.times); }); fvPaint(); fvSheet('saw'); $('#fvTall').focus(); },
     'goal-check'(el) { setGoalCheck(el.dataset.id, el.checked); },

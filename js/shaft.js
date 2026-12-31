@@ -794,7 +794,7 @@
   // others for the still picture ([{ t, f, p }]); sw: { start, top, hit, end, still, ppi }; close: more of them from round
   // impact, to see the ball go in.
   // → { line (rest(), or null), left (when its head left the ball) and hit (when it was back, and the ball went), null
-  // where it couldn't tell, heads: [{ t, x, y }, null where it wasn't seen], out: 'side' or 'top' when a few of the
+  // where it couldn't tell, gone: whether a ball was seen to go, heads: [{ t, x, y }, null where it wasn't seen], out: 'side' or 'top' when a few of the
   // pictures lost its head over that edge, or '', shake: [{ t, s }] when the phone moved }
   function read(pics, more, w, h, sw, close) {
     var twice = twins(pics, sw, w, h);
@@ -830,7 +830,7 @@
       from = left(list, calm, line, bg, sw, U, w, h); hit = gone ? gone.t : passed(list, way, line, sw, U);
     } else path = way;
     var moved = sh.some(function (s) { return Math.hypot(s[0], s[1]) > 0.7; }), away = path.filter(function (l, i) { return l && l.cut && !way[i] && list[i].t < (hit || sw.hit); });
-    return { line: line, left: from, hit: hit, heads: way.map(function (v, i) { return v && { t: list[i].t, x: v[0], y: v[1] }; }), out: away.length < 3 ? '' : 2 * away.filter(function (l) { return l.side; }).length >= away.length ? 'side' : 'top', times: list.map(function (q) { return q.t; }), still: calm.map(function (i) { return list[i].t; }), shake: moved ? all.map(function (q) { return { t: q.t, s: q.s }; }) : null, path: path, list: list, twins: twice };
+    return { line: line, left: from, hit: hit, gone: !!gone, heads: way.map(function (v, i) { return v && { t: list[i].t, x: v[0], y: v[1] }; }), out: away.length < 3 ? '' : 2 * away.filter(function (l) { return l.side; }).length >= away.length ? 'side' : 'top', times: list.map(function (q) { return q.t; }), still: calm.map(function (i) { return list[i].t; }), shake: moved ? all.map(function (q) { return { t: q.t, s: q.s }; }) : null, path: path, list: list, twins: twice };
   }
 
   // The swing's own times put right by the club's: when its head left the ball, and when it was back, where it could tell.
@@ -864,11 +864,11 @@
   }
 
   // ----- For the page: what it draws -----
-  // What read() found, small enough to post: { line (at address, or null), left, hit, out, heads: [{ t, x, y (the club
+  // What read() found, small enough to post: { line (at address, or null), left, hit, gone, out, heads: [{ t, x, y (the club
   // head), a, b (the top of the shaft, by his hands) }, null where it wasn't seen], none (when that was), shake, twins, plane }. All in the first
   // picture's dots: in a picture that the phone had moved by then, it's shake's that much less (moved()).
   function told(r, sw, to) {
-    return { line: r.line && { x: r.line.x, y: r.line.y, c: r.line.c, z: r.line.z, len: r.line.len }, left: r.left, hit: r.hit, out: r.out, shake: r.shake, twins: r.twins, plane: to ? plane(r, timed(r, sw), to) : null,
+    return { line: r.line && { x: r.line.x, y: r.line.y, c: r.line.c, z: r.line.z, len: r.line.len }, left: r.left, hit: r.hit, gone: r.gone, out: r.out, shake: r.shake, twins: r.twins, plane: to ? plane(r, timed(r, sw), to) : null,
       heads: r.heads.map(function (v, i) { var q = r.list[i], l = r.path[i], g = l ? [l.ox, l.oy] : q.O; return v && { t: v.t, x: v.x, y: v.y, a: g[0] + q.s[0], b: g[1] + q.s[1] }; }), none: r.list.filter(function (q, i) { return !r.heads[i]; }).map(function (q) { return q.t; }) };
   }
   // How far the phone had moved at a moment of it.

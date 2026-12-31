@@ -5,7 +5,8 @@
 // It checks what the page tells him before he swings, that each swing is seen and timed about right, that his
 // numbers wait for his club to be found, and go up without it on a slow phone, what's said of his head, hips and
 // back, his club's lines (up his shaft, its way back and down) and his swing plane, the replay, the sheets, the
-// picture and what's kept; that ten seconds after he's been told a swing it's back to the camera with nobody touching it,
+// picture and what's kept, every swing's numbers and when he hit it among them, for matching with his shots (js/pairs.js;
+// fold-check.js has the rest of that); that ten seconds after he's been told a swing it's back to the camera with nobody touching it,
 // and that somebody who has come to look at one can; a camera that's refused, taken away or left running with nobody there; no signal; a
 // phone whose workers can't draw; every screen at four sizes, for errors, text under 16px, small tap targets,
 // contrast and anything off the edge; and that no picture ever leaves the phone.
@@ -334,7 +335,7 @@ const CHECKS = {
     ok(await p.locator('.lt-strip button').count() === 1 && (await saved(p)).sessions[0].n === 1, 'one left out is gone from the strip and the numbers', await saved(p));
     // Back: what the session came to, then out
     await p.goBack();
-    ok(await until(async () => /^Your session/.test(await text(p, '.fv-sheet'))) && /One swing/.test(await text(p, '.fv-sheet')), 'Back says what the session came to', await text(p, '.fv-sheet'));
+    ok(await until(async () => /^Your session/.test(await text(p, '.fv-sheet'))) && /One swing/.test(await text(p, '.fv-sheet')) && /Add today’s shots to the site, and it matches each swing to the ball it hit\./.test(await text(p, '.fv-sheet')), 'Back says what the session came to, and what adding his shots would do', await text(p, '.fv-sheet'));
     await sizes(p, 'the session');
     await p.click('.fv-sheet .row-actions [data-action="fv-sheet"]');
     ok(await p.locator('#fv').count() === 1 && !(await p.locator('.fv-sheet').count()), 'which he can carry on from');
@@ -342,9 +343,16 @@ const CHECKS = {
     ok(await until(async () => !(await p.locator('#fv').count())), 'and Back again closes it');
     ok(await p.evaluate(() => window.spy.streams.every((s) => s.getTracks().every((t) => t.readyState === 'ended'))) && await until(() => p.workers().length === 0) && !(await p.spy('awake')), 'the camera, the tracker and the screen’s hold are all let go', [p.workers().length, await p.spy('awake')]);
     // what's kept
-    const s = (await saved(p)).sessions, all = await p.evaluate(() => JSON.stringify(Object.keys(localStorage).filter((k) => !/\.track$|bundle/.test(k)).map((k) => localStorage[k])));
+    const s = (await saved(p)).sessions, all = await p.evaluate(() => JSON.stringify(Object.keys(localStorage).filter((k) => !/\.track$|\.swings$|bundle/.test(k)).map((k) => localStorage[k])));
     ok(s.length === 1 && s[0].n === 1 && near(s[0].tempo.mean, true2, 0.25 * true2) && JSON.stringify(s).length < 900, 'only the numbers are kept, on this phone', s);
-    ok(!/tempo|hang/.test(all) && !JSON.stringify(require('../data/dad_golf_data.json')).includes('"tempo"'), 'and nothing of it with his shots, goals and rounds, which are what’s saved to GitHub');
+    ok(!/tempo|hang|"runs"/.test(all) && !JSON.stringify(require('../data/dad_golf_data.json')).includes('"tempo"'), 'and nothing of it with his shots, goals and rounds, which are what’s saved to GitHub');
+    // the swing itself, to line up with the balls he hit: its numbers and the time of day, the one he left out gone
+    const runs = await p.evaluate(() => JSON.parse(localStorage.getItem('golfTracker.v3.dad.swings')).runs), k = runs[0].list[0], d = new Date(up), of = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
+    ok(runs.length === 1 && runs[0].list.length === 1 && runs[0].id === s[0].id && runs[0].date === s[0].date && runs[0].tall === 73 && k.v === 'face' && near(k.b / k.d, s[0].tempo.mean, 0.06) && k.hips[2] < 0.5 && !k.ball && JSON.stringify(runs).length < 260, 'and that swing’s own numbers, small, with no ball seen to go', runs);
+    ok(near((k.at - of + 43200 + 86400) % 86400 - 43200, -4, 4.5), 'by when he hit it, in the few seconds before his numbers went up', [k.at, of]);
+    ok(await until(async () => (await text(p, '#fold-sw-balls .fold-say')) === '1 swing, no shots yet'), 'its row on the page waits for that day’s shots', await text(p, '#fold-sw-balls .fold-say'));
+    await p.click('#fold-sw-balls>summary'); await p.click('[data-more="sb-l"]>summary');
+    ok(/^There are no shots on the site from .* yet\./.test(await text(p, '#fold-sw-balls .fold-body p:nth-of-type(2)')) && new RegExp(`^\\d+:\\d\\d [AP]M ?No shots that day ?${(k.b / k.d).toFixed(1)} to 1, hips hung back$`).test(await text(p, '.sb-list li')), 'and it’s in the list, with what was wrong with it', [await text(p, '#fold-sw-balls .fold-body'), await text(p, '.sb-list li')]);
     ok(/: 1 swing, 2\.\d to 1\./.test(await text(p, '.lt-past')), 'the card has it as his last time', await text(p, '.lt-past'));
     await p.done();
   },
@@ -408,10 +416,12 @@ const CHECKS = {
     ok(/Came over the top.*(Stood up|Hips moved in)/.test(sheet) && await drill.count() === 1, 'both of them, and what to do, with a drill for it', sheet);
     ok(/Your club came down about \d+ inches over the way it went back, and over the line up your shaft\./.test(sheet) && /only sit right against the line up your shaft when the phone’s straight behind your hands/.test(sheet), 'how far over, and that the phone has to stand right for it', sheet);
     await sizes(p, 'a sheet down the line');
-    const name = (await drill.textContent()).replace(/^Drill: | →$/g, ''), at = await drill.getAttribute('data-drill');
+    const name = (await drill.textContent()).replace(/^Drill: |\s→$/g, ''), at = await drill.getAttribute('data-drill');
     await drill.click();
     ok(await until(async () => !(await p.locator('#fv').count())) && await until(() => p.locator(`#drill-${at.replace(':', '-')}`).isVisible()) && (await text(p, `#drill-${at.replace(':', '-')} h4`)) === name, 'its button closes the tracker and opens the drill', [name, at]);
     ok((await saved(p)).sessions[0].n === second && (await saved(p)).sessions[0].rows.some((x) => x.id === 'plane' && x.good < x.of), 'and the session’s kept, his swing plane with the rest', await saved(p));
+    const list = await p.evaluate(() => JSON.parse(localStorage.getItem('golfTracker.v3.dad.swings')).runs[0].list), last = list[list.length - 1];
+    ok(list.length === second && list.every((x) => x.v === 'line' && x.lean && x.plane && x.ball === 1) && last.plane[2] > 3 && list[0].plane[2] < 3 && last.at - list[0].at > 5, 'every swing’s numbers with it, his club’s way down among them, and a ball seen to go from each', list);
     await p.done();
   },
   async 'back to the camera by itself, and a look at the last swing'() {

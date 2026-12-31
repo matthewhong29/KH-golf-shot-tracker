@@ -19,7 +19,7 @@
    (reads use caches.match with its name, which never creates it): an old worker still answering
    during an update writes only to the shared caches, so it can't bring back one that's dropped. */
 'use strict';
-const VERSION = '25a1b4a6';
+const VERSION = 'ccf7ef28';
 const SHELL = [
   'index.html',
   'js/core.js?v=262a5f23',
@@ -27,7 +27,7 @@ const SHELL = [
   'js/setup.js?v=0939ffbd',
   'js/tips.js?v=8c992dc2',
   'js/plan.js?v=98d37335',
-  'js/home.js?v=2426ce64',
+  'js/home.js?v=01ee3cae',
   'js/short.js?v=da233d9f',
   'js/week.js?v=aa4b84a9',
   'js/drillart.js?v=3969f498',
@@ -41,7 +41,7 @@ const SHELL = [
   'js/year.js?v=d0a469e9',
   'js/wind.js?v=59085537',
   'js/shape.js?v=4a685ab7',
-  'js/app.js?v=ae755f02',
+  'js/app.js?v=5dc5a051',
   'js/scene.js?v=61f87bdd',
   'js/club.js?v=8e4a6c81',
   'js/photo-net.js?v=9256c559',
@@ -53,8 +53,9 @@ const SHELL = [
   'js/day.js?v=c6915286',
   'js/swing.js?v=360fac82',
   'js/track.js?v=49145708',
-  'js/shaft.js?v=fcb9ee00',
-  'js/tracker.js?v=90de2881'
+  'js/shaft.js?v=e683cc5a',
+  'js/tracker.js?v=90de2881',
+  'js/pairs.js?v=ab89dbcd'
 ];
 
 // This site's caches only (other sites on the same github.io origin share the cache storage).

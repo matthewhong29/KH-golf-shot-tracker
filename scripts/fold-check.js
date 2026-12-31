@@ -2,7 +2,9 @@
 // Checks the parts of a page that fold ("Parts that fold" in js/app.js; README, "Short pages") end to
 // end in a browser: that every page is short as it opens, each row's number against what's inside it,
 // opening and closing one from anywhere in it, what stays open and for how long, the links that open
-// one, the keyboard, a computer's width, a phone turned on its side, and a shot that was playing.
+// one, the keyboard, a computer's width, a phone turned on its side, and a shot that was playing. And
+// that what the page says his good swings share is what js/pairs.js finds in them (made-up swings behind
+// his real shots, tests/swings.js).
 // Needs Playwright (preinstalled in Claude's cloud sessions). Usage: node scripts/fold-check.js
 //        (PORT=8816 to choose the port, ONLY=part of a check's name for just that one)
 'use strict';
@@ -11,6 +13,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const { hub, until, ours } = require('./hub.js');
+const P = require('../js/pairs.js'), { behind } = require('../tests/swings.js');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`, PLAYERS = ['dad', 'matthew', 'brother'];
 let bad = 0, good = 0;
@@ -197,6 +200,59 @@ Object.assign(CHECKS, {
     await p.click('.rp-play'); await p.click('nav.tabs [data-tab="rounds"]'); await p.waitForTimeout(150);
     await p.click('nav.tabs [data-tab="stats"]');
     ok(await until(async () => (await opened(p)).join() === 'replay' && await p.locator('#replay .rp-canvas').count() === 1), 'another tab and back: still open');
+    await p.done();
+  },
+
+  // The swing tracker's swings and the balls they hit: what the page says of them is what js/pairs.js finds, and a day's
+  // can be forgotten.
+  async 'what his good ones share, and his swing day by day'(b) {
+    const file = (id) => require(`../data/${id}_golf_data.json`).sessions, last = file('dad').filter((s) => P.ballsOf([s]).length).slice(-3), made = behind(last, { view: (d) => (d === 1 ? 'face' : 'line'), more: { right: { over: 4.6, feet: 2.2 }, miss: { up: 1.8 } } });
+    const days = made.runs.map((r) => P.day([r], last.filter((s) => s.date === r.date))), found = P.found(days), sure = days.reduce((n, d) => n + d.sure, 0), finds = found.views.flatMap((v) => v.finds), best = finds.slice().sort((x, y) => x.p - y.p)[0];
+    // (a day he's added no shots for, and one of his brother's days whose shots have no times on them)
+    const bare = Object.assign({}, made.runs[0], { id: 7, date: '2026-01-03', list: made.runs[0].list.slice(0, 9) }), track = made.track.map((t, i) => Object.assign({}, t, { rows: t.rows.map((r) => (i < 2 && r.id === 'plane' ? Object.assign({}, r, { good: Math.round(r.of / 2) }) : r)) }));
+    let p = await page(b, '?player=dad#tips', { first: { 'dad.swings': { runs: [bare].concat(made.runs) }, 'dad.track': { sessions: track, tall: 73 } } });
+    await view(p, 'tips', 'swing');
+    ok(finds.length >= 2 && best.kind === 'right' && await until(async () => (await text(p, '#fold-sw-balls .fold-say')) === 'Right: over the top'), 'the row says the thing it’s surest of', [await text(p, '#fold-sw-balls .fold-say'), finds.map((g) => g.title)]);
+    ok(await p.evaluate(() => document.documentElement.scrollHeight) < 2150, 'and the page is still short', await p.evaluate(() => document.documentElement.scrollHeight));
+    await p.click(row('sw-balls'));
+    const body = await text(p, '#fold-sw-balls .fold-body'), n = found.n;
+    ok(body.startsWith(`${sure} balls matched to the swing that hit them: ${n.good} good, ${n.left} left, ${n.right} right and ${n.miss} mis-hit.`), 'inside, how many balls it matched, and what came of them', body.slice(0, 160));
+    ok(finds.every((g) => g.lines.every((l) => body.includes(l.text) && body.includes(l.go))) && await p.locator('#fold-sw-balls .lt-fix').count() === finds.length && found.views.every((v) => body.includes(`Your typical good one: ${v.typical}.`)), 'every difference it found, what to do about it, and a typical good one from each side', body.slice(0, 900));
+    ok(/There are no shots on the site from Jan 3 yet\./.test(body) && await p.locator('#fold-sw-balls ' + A('hm-after')).count() === 1, 'the day with no shots yet asks for them', body.slice(-900));
+    // every number, and every swing with its ball
+    await p.click('[data-more="sb-t"]>summary'); await p.click('[data-more="sb-l"]>summary');
+    const t = P.numbers(days), cells = await all(p, '.sb-t tbody tr');
+    ok(cells.length === t.reduce((k, x) => k + x.rows.length, 0) && t.every((x) => x.rows.every((r) => cells.some((c) => c.startsWith(r.name)))), 'the table has every number', cells);
+    const L = () => all(p, '.sb-list li'), d = days[2], x = d.swings.slice().reverse(), first = await L();
+    ok(await p.inputValue('#sbDay') === d.date && first.length === 12 && x.slice(0, 12).every((s, i) => (s.ball ? first[i].includes(`${s.ball.shot.club}, ${Math.round(s.ball.shot.carry_yds)} yds`) && first[i].includes(`${(s.m.tempo.ratio).toFixed(1)} to 1`) : /No ball|Not sure which ball/.test(first[i]))), 'the last day’s swings, the latest first, each with its ball', first);
+    await p.click(A('sb-all'));
+    ok((await L()).length === x.length && !(await p.locator(A('sb-all')).count()), 'all of them, when he asks', (await L()).length);
+    await p.selectOption('#sbDay', '2026-01-03');
+    ok((await L()).length === 9 && (await L()).every((s) => /No shots that day/.test(s)), 'another day', await L());
+    await p.click(A('sb-forget'));
+    const kept = () => p.evaluate(() => JSON.parse(localStorage.getItem('golfTracker.v3.dad.swings')).runs.map((r) => r.date));
+    ok(await until(async () => await p.inputValue('#sbDay') === d.date) && (await kept()).join() === made.runs.map((r) => r.date).join() && !/no shots on the site/.test(await text(p, '#fold-sw-balls .fold-body')), 'a day’s swings forgotten: they’re gone from the phone, and the rest stay', await kept());
+    await p.click(row('sw-balls'));
+    // his swing, day by day: the row's tempo is the last two days', and one check is better by more than luck
+    const tempo = track.map((q) => q.tempo.mean.toFixed(1));
+    ok((await text(p, row('sw-days') + ' .fold-say')) === `Tempo ${tempo[2]} to 1, was ${tempo[1]}`, 'the other row has his tempo, and what it was', await text(p, row('sw-days')));
+    await p.click(row('sw-days'));
+    const plane = track[2].rows.find((r) => r.id === 'plane'), said = await text(p, '#fold-sw-days .sw-notes');
+    ok(said.startsWith(`Swing plane (down the line) is better: good in ${plane.good} of ${plane.of} on `) && await p.locator('#fold-sw-days .tr-row').count() === 1 + new Set(track.flatMap((q) => q.rows.map((r) => r.view + r.id))).size && await p.locator('#fold-sw-days .tr-spark svg .dot').count() >= 3, 'inside, what’s better, with every check’s days as dots', [said, await all(p, '#fold-sw-days .tr-row')]);
+    // from the day's own page
+    await p.evaluate(() => { location.hash = 'sessions'; });
+    await p.click(A('open-session', { id: last[2].id }));
+    await p.click(A('sb-go'));
+    ok(await until(async () => (await opened(p)).includes('sw-balls') && Math.abs(await top(p, '#fold-sw-balls')) < 300), 'and a session’s own page has the way there', [await opened(p), await top(p, '#fold-sw-balls')]);
+    await p.done();
+    // shots with no times on them: he's told that, and not to add them
+    const none = file('matthew').find((s) => (s.shots || []).length && !P.ballsOf([s]).length);
+    p = await page(b, '?player=matthew#tips', { first: { 'matthew.swings': { runs: [Object.assign({}, made.runs[0], { date: none.date })] } } });
+    await view(p, 'tips', 'swing');
+    ok(await until(async () => (await text(p, '#fold-sw-balls .fold-say')) === 'No balls matched yet'), 'shots with no times: none matched', await text(p, '#fold-sw-balls .fold-say'));
+    await p.click(row('sw-balls'));
+    const why = await text(p, '#fold-sw-balls .fold-body');
+    ok(/^No balls matched yet\. ?The shots from .* have no times on them, so there’s no telling which swing hit which\./.test(why) && !/Add them/.test(why) && !(await p.locator('#fold-sw-days').count()), 'and why', why.slice(0, 300));
     await p.done();
   },
 
