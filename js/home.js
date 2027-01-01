@@ -81,7 +81,7 @@
   var TRIES = [
     { id: 'putt', icon: 'flag', title: 'Take the putting test', text: '35 putts from 3 to 9 ft, on a mat or a green, and it says which golfers putt like you.' },
     { id: 'tracker', icon: 'body', title: 'Track your swing live', text: 'It times each swing, watches your body and club, and finds what your good ones share.' },
-    { id: 'net', icon: 'launch', title: 'Practice with a launch monitor', text: 'It reads the monitor’s screen: each ball’s numbers, big, and under the swing that hit it.' },
+    { id: 'net', icon: 'launch', title: 'Practice with a launch monitor', text: 'It reads the screen: each ball’s numbers, big, and what to hit next, out loud.' },
     { id: 'wind', icon: 'wind', title: 'See what the wind does', text: 'How far each of your clubs goes into a wind, or with one behind you.' },
     { id: 'plan', icon: 'target', title: 'Make a game plan', text: 'For a real course: the club to hit off each tee, and where to aim it.' },
     { id: 'game', icon: 'flag', title: 'Play a real course', text: 'Harding Park, Sharp Park or four more, with your own shots from the range.', fresh: 'Harding Park, Sharp Park or four more, with clubs that go as far as yours.' },

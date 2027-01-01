@@ -82,6 +82,14 @@
     return mine.sort(function (a, b) { return Math.abs(C.clubRank(a) - C.clubRank(club)) - Math.abs(C.clubRank(b) - C.clubRank(club)); })[0] || club;
   }
 
+  // One wedge's three swings, and the combine (C.combinePlan's targets, then the drives): parts of a bucket, and each a
+  // practice of its own off a launch monitor (js/coach.js).
+  function wedgeSteps(w) { return C.SWING_LENGTHS.map(function (l) { return { kind: 'wedge', club: w, swing: l, balls: 5, partial: true }; }); }
+  function combineSteps(t) {
+    if (!t || t.targets.length < 3) return [];
+    return t.targets.concat(t.driver ? [{ yds: t.driver.yds, club: 'Driver' }] : []).map(function (x) { return { kind: 'target', club: x.club || null, target_yds: x.yds, balls: C.COMBINE.balls }; });
+  }
+
   // The plan for a bucket of about `size` balls. opts: club, the one to work on, and wedge, both
   // when he picked them himself; off: the blocks left out ({ work: true, … }).
   // → { size, balls, blocks: [{ id: 'warm' | 'work' | 'more' and 'more2' (a second and a third club) |
@@ -121,11 +129,8 @@
     // (the wedge swings when they're the drill for the club he's working on)
     function tests() {
       var w = opts.wedge && me.have.indexOf(opts.wedge) >= 0 ? opts.wedge : wedge || wedgeFor(me), t = me.combine || { targets: [] };
-      var wedges = function () { if (w) put('wedges', C.SWING_LENGTHS.map(function (l) { return { kind: 'wedge', club: w, swing: l, balls: 5, partial: true }; }), { club: w }); };
-      var combine = function () {
-        if (t.targets.length < 3) return;
-        put('combine', t.targets.concat(t.driver ? [{ yds: t.driver.yds, club: 'Driver' }] : []).map(function (x) { return { kind: 'target', club: x.club || null, target_yds: x.yds, balls: C.COMBINE.balls }; }), {});
-      };
+      var wedges = function () { if (w) put('wedges', wedgeSteps(w), { club: w }); };
+      var combine = function () { put('combine', combineSteps(t), {}); };
       if (wedge || (me.lastWedges || '') < (me.lastCombine || '')) { wedges(); combine(); } else { combine(); wedges(); }
     }
     var one = function (id, i) { if (list[i] && room >= 15) work(id, list[i], 10, size < 50 || i ? 5 : 10); };
@@ -376,7 +381,7 @@
 
   return {
     SIZES: SIZES, STALE_DAYS: STALE_DAYS, KEEP: KEEP, KINDS: KINDS, DRILLS: DRILLS,
-    needs: needs, staleClubs: staleClubs, bagCheck: bagCheck, wedgeFor: wedgeFor, build: build, stepsOf: stepsOf, usualSize: usualSize, pace: pace,
+    needs: needs, staleClubs: staleClubs, bagCheck: bagCheck, wedgeFor: wedgeFor, wedgeSteps: wedgeSteps, combineSteps: combineSteps, build: build, stepsOf: stepsOf, usualSize: usualSize, pace: pace,
     minutes: minutes, label: label, name: name, ballWords: ballWords, spans: spans, marks: marks, COST: COST,
     trouble: trouble, forFile: forFile, merge: merge, put: put, onDay: onDay
   };

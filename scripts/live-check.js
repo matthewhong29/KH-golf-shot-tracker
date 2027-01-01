@@ -9,7 +9,8 @@
 // back; a camera that's refused; a carry that can't be right; marking the numbers by hand; a game online, with
 // two of them on this screen and somebody at home; practice with no hole (each ball's numbers, for the club that's picked in the
 // launch monitor's app, his own or on a page that's shared with him), with each ball put in his account for the swing that hit it
-// (track-check.js has the phone that looks for it); the shots on Sessions, saved in a pretend account
+// (track-check.js has the phone that looks for it); practice that runs itself (wedge swings and the combine: what to hit next, here
+// and out loud, each ball counted for its step, and all of it saved at the end); the shots on Sessions, saved in a pretend account
 // (scripts/hub.js); every screen at four sizes, for errors, text under 16px, small tap targets, contrast and
 // anything off the edge or cut off; and that nothing it sees is sent anywhere.
 // How well it reads is in tests/live.test.js; here it reads in real time, on this computer. Needs Playwright
@@ -21,7 +22,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { AsyncLocalStorage } = require('async_hooks');
 const { audit } = require('./ui-check.js');
-const { hub, until, again, ours, asking, person, stranger, together, GOOGLE } = require('./hub.js'), GROUP = require('../js/group.js'), BALLS = require('../js/balls.js'), C = require('../js/core.js');
+const { hub, until, again, ours, asking, person, stranger, together, GOOGLE } = require('./hub.js'), GROUP = require('../js/group.js'), BALLS = require('../js/balls.js'), COACH = require('../js/coach.js'), C = require('../js/core.js');
 const ROOT = path.join(__dirname, '..');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`, OUT = process.argv[2] || '';
@@ -146,6 +147,7 @@ async function open(browser, { w = 1280, h = 800, player = 'gus', last, first = 
   }, { player, first, last: Object.assign({ course: 'harding-park', tee: 'white', holes: 'one', one: 1, mode: 'live', v: 2 }, last) });
   if (computer) await ctx.addInitScript((c) => Object.defineProperty(navigator, 'platform', { get: () => c }), computer);
   await ctx.addInitScript(screen, { tiles, share, step, full, list });
+  await ctx.addInitScript(() => { window.__said = []; if (window.speechSynthesis) Object.defineProperty(window.speechSynthesis, 'speak', { value: (u) => window.__said.push(u.text), configurable: true }); });
   await p.goto(`${BASE}?player=${player}#game`);
   await p.waitForSelector('[data-action="gm-start"]');
   const mine = 'u-' + player, me = {
@@ -165,6 +167,7 @@ async function open(browser, { w = 1280, h = 800, player = 'gus', last, first = 
     foot: () => me.text('.sm-foot'),
     word: () => me.text('#smSay'),
     card: () => me.text('#gmLv'),
+    said: async (n = 1) => (await p.evaluate(() => window.__said)).slice(-n).join(' | '),
     round: async () => ((await me.kept(mine + '.game')) || {}).round,
     match: async () => ((await me.kept('together')) || {}).match,
     log: async (who = mine) => ((await me.kept(who + '.live')) || { shots: [] }).shots,
@@ -388,8 +391,8 @@ const CHECKS = {
     await g.act('hm-after');
     await g.p.waitForSelector('#lvSave');
     ok(/Shots read off the screen/.test(await g.text('#lvSave')) && !(await g.p.evaluate(() => document.querySelector('#view-sessions').hidden)), 'and goes to them on Sessions');
-    await g.click('.lv-list [data-action="lv-part"]');   // (the day's open already)
-    ok(await g.p.evaluate(() => document.querySelector('.lv-list [data-action="lv-part"]').getAttribute('aria-pressed') === 'true'), 'one can be marked a part swing');
+    await g.p.selectOption('.lv-list [data-change="lv-was"]', 'half');   // (the day's open already)
+    ok((await g.log())[0].part === true && await g.p.evaluate(() => document.querySelector('.lv-list [data-change="lv-was"]').value === 'half'), 'one can be marked a half swing', (await g.log())[0]);
     await g.snap('sessions');
     await g.act('lv-save');
     ok(await until(() => h.puts.length, 9000), 'and they go in his account');
@@ -464,7 +467,7 @@ const CHECKS = {
     ok(await g.until(async () => { const t = await told(); return t.on && t.balls.length === 1 && t.balls[0].r.carry_yds === a.r.carry_yds && t.balls[0].r.club === '7i' && !t.balls[0].who && t.balls[0].ago < 9000; }), 'and go to his account, with how long ago it was', await told());
     await g.screen('pick', 'PW');
     ok(await g.until(async () => (await g.text('.np-clubs [aria-pressed="true"]')) === 'PW'), 'he picks another club there, and it’s picked here too', await g.text('.np-clubs'));
-    await g.p.waitForTimeout(2600);   // (nobody picks one and hits it in the same breath: what comes up with it isn't a ball)
+    await g.p.waitForTimeout(7500);   // (a ball that's up within a few seconds of it was hit with the one before: npSwap)
     const b = await g.hit(84);
     ok(b && b.r.club === 'PW' && /^Your pitching wedge today ?Ball ?1/.test(await g.text('.np-day')), 'so the next ball’s down as that one', [b, await g.text('.np-day')]);
     await g.act('np-club', '[data-v="9i"]');
@@ -491,6 +494,108 @@ const CHECKS = {
     ok(await g.until(async () => !(await told()).on) && /5 shots read, not in your sessions yet/.test(await g.card()), 'stopped, they’re still to go in his sessions', [await told(), await g.card()]);
     await g.act('lv-save-go');
     ok(await g.until(() => g.has('#lvSave')) && /5 shots|3 9 irons|9 iron/.test(await g.text('#lvSave')) && !h.puts.length, 'which is where the button goes, with nothing saved yet', await g.text('#lvSave'));
+    await g.done();
+  },
+  // a wedge's three swings: what to hit next, here and out loud, and each ball counted for its step, to the end
+  'practice that runs itself': async (browser) => {
+    const h = hub(), g = await open(browser, { world: h }), at = () => g.text('#coAt'), quick = (ms) => g.p.evaluate((x) => { window.GolfCoach.QUICK.club = window.GolfCoach.QUICK.same = x; }, ms), last = async () => (await g.log()).pop();
+    await g.screen('pick', 'PW');
+    await g.click('nav.tabs [data-tab="tips"]'); await g.act('np-open');
+    ok(!(await g.has('.co-run')), 'there’s nothing to run until it can read the screen');
+    await g.watch('screen');
+    ok(await g.until(() => g.has('.co-run'), 20000) && /Let it run your practice.*Range plan ?\d+ balls.*The combine ?15 balls at 5 targets, scored out of 100.*Wedge swings ?Pitching wedge: 5 balls each to 7:30, 9:00 and 10:30/.test(await g.text('.co-run')), 'then it offers his range plan, the combine and his wedge swings', await g.text('.co-run'));
+    await g.act('co-wedges');
+    ok(/^Step 1 of 3 ?0 of 15 balls$/.test(await at()) && /Wedge swings ?Back to 7:30 with your pitching wedge.*Ball 1 of 5/.test(await g.text('#coStep')) && /Pitching wedge, back to seven thirty\. 5 balls\.$/.test(await g.said()), 'it says what to hit first, here and out loud', [await at(), await g.text('#coStep'), await g.said()]);
+    const a = await g.hit(30);
+    ok(a && a.r.club === 'PW' && a.swing === '7:30' && a.part === true && a.step === 0 && /^Step 1 of 3 ?1 of 15/.test(await at()) && /Ball 2 of 5/.test(await g.text('#coStep')) && /^30 yards, \d right\.$/.test(await g.said()) && /Last ball: 7:30 swing ?30 ?yds carry/.test(await g.text('.co-ball')), 'a ball counts for its step, with its numbers big and said', [a, await at(), await g.said(), await g.text('.co-ball')]);
+    for (let k = 1; k < 5; k++) await g.hit(30 + k);
+    ok(/^Step 2 of 3 ?5 of 15/.test(await at()) && /Back to 9:00/.test(await g.text('#coStep')) && /Now back to nine o'clock\. 5 balls\.$/.test(await g.said()), 'after five it goes on by itself, and says so', [await at(), await g.said()]);
+    await quick(60000);
+    const b = await g.hit(36);
+    ok(b && b.extra && b.step === 0 && /^Step 2 of 3 ?5 of 15/.test(await at()) && /Last ball: one extra/.test(await g.text('.co-ball')), 'a ball that’s up too soon to be one of the new swings is one extra for the last', [b, await at(), await g.text('.co-ball')]);
+    await g.act('co-undo');
+    ok((await last()).out && /^Step 2 of 3 ?5 of 15/.test(await at()) && /Last ball: 7:30 swing ?35 ?yds carry/.test(await g.text('.co-ball')), 'and it can be taken back', [await last(), await g.text('.co-ball')]);
+    await quick(1);
+    await g.hit(45);
+    await g.act('co-say', '[data-v="next"]');
+    const words = () => g.p.evaluate(() => window.__said.length), n = await words();
+    await g.hit(46);
+    ok(/nine o'clock\. 4 balls\.$/.test(await g.said()) && await words() === n && /Last ball: 9:00 swing ?4[67] ?yds carry/.test(await g.text('.co-ball')), 'told to say only what’s next, it keeps the numbers to the page', [await g.said(3), await g.text('.co-ball')]);
+    for (const [w, hh] of [[320, 640], [390, 844], [844, 390], [1280, 800]]) {
+      await g.p.setViewportSize({ width: w, height: hh }); await g.p.waitForTimeout(300);
+      const x = await g.p.evaluate(audit, w);
+      ok(x.scroll <= 1 && !x.overflow.length && !x.small.length && !x.taps.length && !x.contrast.length, `while it runs at ${w}×${hh}: everything fits, is big enough to read and tap, and stands out`, x);
+      if (OUT) await g.p.screenshot({ path: path.join(OUT, `live-runs-${w}.png`), fullPage: true });
+    }
+    await g.act('co-next'); await g.p.waitForTimeout(950);
+    ok(/^Step 3 of 3 ?7 of 12/.test(await at()) && /10:30|ten thirty/.test(await g.said()), 'he can go on early', [await at(), await g.said()]);
+    await g.hit(60); await g.hit(61);
+    await g.act('co-next');
+    ok(await g.until(() => g.has('#coCame')) && /Wedge swings: 9 balls.*PW to 7:30 ?5 ?32 yds.*PW to 9:00 ?2 ?\d+ yds.*PW to 10:30 ?2 ?\d+ yds/.test(await g.text('#coCame')) && /^9 balls\. They’re all in your sessions\.$/.test(await g.said()), 'at the end it says what it came to', [await g.text('#coCame'), await g.said()]);
+    ok(await until(() => h.puts.length, 9000) && await g.until(async () => /Saved in your account/.test(await g.text('#coSync'))), 'it’s saved, and says so', await g.text('#coSync'));
+    const f = h.file('gus'), s = f.sessions[f.sessions.length - 1], why = require('../js/core.js').fileTrouble(s), plan = (f.range_plans || []).pop();
+    ok(h.puts.length === 1 && s.shots.length === 9 && s.shots.map((x) => x.swing).join() === '7:30,7:30,7:30,7:30,7:30,9:00,9:00,10:30,10:30' && s.shots.every((x) => x.partial && x.club === 'PW') && !why, 'in one save, each ball with the swing it was, and not the one he took back', [h.puts, s.shots, why]);
+    ok(plan && plan.date === s.date && plan.steps.length === 3 && plan.steps.every((x) => x.kind === 'wedge' && /^\d\d:\d\d:\d\d$/.test(x.from) && x.to >= x.from), 'with the plan it went by', plan);
+    ok(!(await g.log()).length && !(await g.kept('u-gus.trip')).now, 'and nothing’s left on this computer to add', await g.log());
+    await g.act('co-session');
+    ok(await g.until(async () => /9 shots/.test(await g.text('#view-sessions'))), 'See the session opens it', (await g.text('#view-sessions')).slice(0, 200));
+    await g.done();
+  },
+  // the combine on a phone's width: the app on another club, the page opened again halfway, stopped early, and thrown away
+  'the combine, run by the launch monitor': async (browser) => {
+    const h = hub(), g = await open(browser, { w: 390, h: 844, world: h }), at = () => g.text('#coAt'), quick = () => g.p.evaluate(() => { window.GolfCoach.QUICK.club = window.GolfCoach.QUICK.same = 1; });
+    let asks = 0; g.p.on('dialog', (d) => { asks++; d.accept(); });
+    await g.screen('pick', 'PW');
+    await g.click('nav.tabs [data-tab="tips"]'); await g.act('np-open'); await g.watch('screen');
+    await g.until(() => g.has('.co-run'), 20000);
+    await g.act('co-combine'); await quick();
+    ok(/^Step 1 of 5/.test(await at()) && /The combine ?85 yds with your pitching wedge/.test(await g.text('#coStep')) && /3 balls at 85 yards\.$/.test(await g.said()), 'the combine starts at its first target', [await g.text('#coStep'), await g.said()]);
+    const a = await g.hit(86), pts = a && COACH.points(a);
+    ok(a && a.target === 85 && pts > 50 && (await g.said()).endsWith(` ${pts} points.`) && new RegExp(`${pts} ?points`).test(await g.text('.co-ball')) && new RegExp(`Score so far ?${pts} of 100`).test(await g.text('#coStep')), 'a ball’s points come up, and are said', [a, pts, await g.said(), await g.text('.co-ball')]);
+    await g.hit(88);
+    await g.p.reload(); await g.p.waitForSelector('nav.tabs [data-tab="home"]');
+    await g.click('nav.tabs [data-tab="home"]');
+    ok(/At the range ?Step 1 of 5/.test(await g.text('.hm-tile.on')), 'opened again, Home has the step he was on', await g.text('.hm-tile.on'));
+    await g.screen('pick', 'PW');
+    await g.act('hm-range');
+    ok(/^Step 1 of 5 ?2 of 15/.test(await at()) && /It goes on from here as soon as it’s reading again\./.test(await g.text('.co-off')), 'and goes back to it, with both balls there', [await at(), await g.text('.co-off')]);
+    await g.watch('screen');
+    await g.until(async () => /Ready: 85 yds/.test(await g.card()), 20000); await g.p.waitForTimeout(600); await quick();
+    ok(/85 yards?\b.*1 ball\b|1 ball\b.*85 yards/.test(await g.said()), 'reading again, it says what’s left of it', await g.said());
+    await g.hit(90);
+    ok(/^Step 2 of 5 ?3 of 15/.test(await at()) && /100 yds with your 8 iron.*The app’s on your pitching wedge\. ?Count these for it/.test(await g.text('#coStep')), 'at the next target it says the app’s still on the other club', await g.text('#coStep'));
+    await g.act('co-hit');
+    const b = await g.hit(97);
+    ok(b && b.r.club === 'PW' && b.target === 100 && /100 yds with your pitching wedge/.test(await g.text('#coStep')), 'which these can count for, if that’s what he’s hitting', [b, await g.text('#coStep')]);
+    await g.screen('pick', '8i');
+    ok(await g.until(async () => /100 yds with your 8 iron/.test(await g.text('#coStep'))), 'and it goes by the one he picks in the app', await g.text('#coStep'));
+    await g.p.waitForTimeout(7500);
+    const d = await g.hit(103);
+    ok(d && d.r.club === '8i' && d.target === 100, 'from the next ball', d);
+    for (const [w, hh] of [[320, 640], [390, 844], [844, 390], [1280, 800]]) {
+      await g.p.setViewportSize({ width: w, height: hh }); await g.p.waitForTimeout(300);
+      const x = await g.p.evaluate(audit, w);
+      ok(x.scroll <= 1 && !x.overflow.length && !x.small.length && !x.taps.length && !x.contrast.length, `the combine at ${w}×${hh}: everything fits, is big enough to read and tap, and stands out`, x);
+      if (OUT) await g.p.screenshot({ path: path.join(OUT, `live-combine-${w}.png`), fullPage: true });
+    }
+    await g.p.setViewportSize({ width: 390, height: 844 });
+    await g.act('pl-end');
+    ok(/Stop here\? ?The 5 balls you’ve hit go in your sessions, marked with what they were\./.test(await g.text('#plEnd')) && !h.puts.length, 'stopping early, it says what becomes of them', await g.text('#plEnd'));
+    await g.act('co-finish');
+    ok(await g.until(() => g.has('#coCame')) && /^Combine: 5 balls ?\d+ ?of 100 ?Your first one: the next has this to beat\..*85 yds ?PW ?3.*100 yds.*2/.test(await g.text('#coCame')) && /^Combine score: \d+ out of 100\. They’re all in your sessions\.$/.test(await g.said()), 'and then the score', [await g.text('#coCame'), await g.said()]);
+    await until(() => h.puts.length, 9000);
+    const f = h.file('gus'), s = f.sessions[f.sessions.length - 1];
+    ok(s.shots.map((x) => x.club + ' ' + x.target_yds).join() === 'PW 85,PW 85,PW 85,PW 100,8i 100' && s.shots.every((x) => !x.partial), 'each ball’s saved with its target', s.shots);
+    for (const [w, hh] of [[320, 640], [390, 844], [1280, 800]]) {
+      await g.p.setViewportSize({ width: w, height: hh }); await g.p.waitForTimeout(300);
+      const x = await g.p.evaluate(audit, w);
+      ok(x.scroll <= 1 && !x.overflow.length && !x.small.length && !x.taps.length && !x.contrast.length, `what it came to at ${w}×${hh}: everything fits, is big enough to read and tap, and stands out`, x);
+      if (OUT) await g.p.screenshot({ path: path.join(OUT, `live-came-${w}.png`), fullPage: true });
+    }
+    await g.act('co-more'); await g.p.waitForTimeout(950);
+    await g.act('co-wedges'); await quick(); await g.hit(31);
+    await g.act('pl-end'); await g.act('co-drop');
+    ok(asks === 1 && !(await g.has('#coStep')) && !(await g.log()).length && h.puts.length === 1, 'another one can be thrown away, after asking, and nothing’s saved', [asks, await g.log(), h.puts.length]);
     await g.done();
   },
   'practice on somebody’s page, through a camera': async (browser) => {

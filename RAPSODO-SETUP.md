@@ -46,6 +46,8 @@ Start with practice: it's the quickest way to see that the numbers come across.
 4. Once it says **Ready**, hit. Each ball's numbers come up big enough to read from the mat.
 5. When you're done, **Add them** puts the balls in your sessions.
 
+**To have it run your practice:** once it says **Ready**, pick one under **Let it run your practice**: your range plan, the combine, or wedge swings. Wedge swings is the quickest to try, with 15 balls. It says what to hit next out loud, counts each ball, goes on by itself, and puts them all in your sessions at the end. Turn the Mac's sound up so you can hear it from the mat. If your phone's filming with Voice on, set **Out loud** to **What's next**, so only the phone says each ball's numbers.
+
 **To play a hole:**
 
 1. On the Mac, go to **Game**. Pick who's playing, the course and the tees. Under **Shots**, choose **From the range**, then **Tee off**.
@@ -71,6 +73,7 @@ The Mac has to be reading the iPad first (step 3).
 - [ ] Pick another club on the iPad. Does the club on the Mac change too?
 - [ ] On your phone, is each ball under the swing that hit it? About how many seconds after you hit does it come up?
 - [ ] Make a practice swing. Does your phone say **No ball on this one**?
+- [ ] Start **Wedge swings** on the Mac. Does it count every ball, go on after five, and say so loud enough to hear from the mat?
 
 ## 6. What to send Claude
 

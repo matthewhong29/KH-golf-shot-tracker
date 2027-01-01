@@ -113,7 +113,7 @@ const CHECKS = {
     await now(['club'], 'the Game tab brings the swing clip');
     await p.click('[data-action="gm-start"]');
     await p.waitForSelector('#gmLv', { timeout: 20000 });
-    await now(['live-net', 'live'], 'a round from the range brings the launch monitor’s reader, on top of the photo one it has');
+    await now(['coach', 'live-net', 'live'], 'a round from the range brings the launch monitor’s reader, on top of the photo one it has');
     ok(await until(async () => (await p.has('GolfLive')) && p.has('GolfClub')), 'and they’re in');
     ok(!st.scripts().includes('scene'), 'a phone that can’t draw 3D never fetches it');
     await p.done();

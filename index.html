@@ -25,8 +25,8 @@
 <script defer src="js/account.js?v=492d9957"></script>
 <script defer src="js/setup.js?v=514f6fe1"></script>
 <script defer src="js/tips.js?v=43ff3e04"></script>
-<script defer src="js/plan.js?v=b6d1c0db"></script>
-<script defer src="js/home.js?v=965d0f3c"></script>
+<script defer src="js/plan.js?v=6bf64c5c"></script>
+<script defer src="js/home.js?v=fe1cfc05"></script>
 <script defer src="js/short.js?v=da233d9f"></script>
 <script defer src="js/week.js?v=e3a5fc45"></script>
 <script defer src="js/drillart.js?v=ddcc3cab"></script>
@@ -40,7 +40,7 @@
 <script defer src="js/year.js?v=d0a469e9"></script>
 <script defer src="js/wind.js?v=afa09bbe"></script>
 <script defer src="js/shape.js?v=4a685ab7"></script>
-<script defer src="js/app.js?v=ff8c3969"></script>
+<script defer src="js/app.js?v=0f1d0465"></script>
 <!-- The big ones, which most visits don't use: a browser leaves these alone, and app.js loads each the first time
      it's wanted ("The big parts"). The second hash is of the whole file, so that a page opened before an update
      never runs a newer one. -->
@@ -52,6 +52,7 @@
 <script type="later" data-src="js/live-net.js?v=1ae5328d" data-sri="sha384-9yqbKYhe+pJqJgkpRpN7lyh7WEb9eCYRVR97+1SKL55Hoi0ZL2B+9LvjM9+8qe6I"></script>
 <script type="later" data-src="js/live.js?v=9a6c940a" data-sri="sha384-YXCOM6Azy9kY9eHgXuF5CB8SToM3nWmoSbobP3a5FC0aF5dDFyVCNHIXXf9+mJk4"></script>
 <script type="later" data-src="js/balls.js?v=ccd793b2" data-sri="sha384-iEuRnmzH45NITvLCJkLt3wBjbn+iRg033sxF7b4RhVeWzwb9m8hSxzUJZoydquTT"></script>
+<script type="later" data-src="js/coach.js?v=21e546c1" data-sri="sha384-X5myWxl0L3LWQZsx3BKMLovATpMLlUuvMKoQjrAneLFnyHqH8fggEG3hK6YTQSQM"></script>
 <script type="later" data-src="js/list.js?v=ce2af7f5" data-sri="sha384-Twm3+IBvKlf9AMRRIAPkT1/u9/MzJBzqd3pWXV3jl6Gb+M2XaJ/6nhCKXaXdqKGp"></script>
 <script type="later" data-src="js/day.js?v=442dbd29" data-sri="sha384-kty4CuVboJjzMrS6X9gwrF+Zd7Pj91ebI/zjgwWZ3U65nHXRyaTse5dq5fQi/Th3"></script>
 <script type="later" data-src="js/swing.js?v=360fac82" data-sri="sha384-S0UGWvX481GuKk0Nf/ZpbL4KgXHD6wJQ0EWZGVhWCd4NyrWHJsBi+Owi3QOJUMUB"></script>
@@ -745,16 +746,18 @@ details.more[open]>summary::after{transform:rotate(-135deg) translate(-2px,-2px)
 .gm-lv-over .gm-lv-log{margin:0;justify-content:space-between}
 /* ----- Sessions: the shots it read off the screen, to look over and add ----- */
 .lv-save .field{margin-top:12px}
-.lv-day{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.lv-day{container-type:inline-size;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
 .lv-day-t{margin:0}
 .lv-list{margin:8px 0 0}
 .lv-list li{display:grid;grid-template-columns:4.2em minmax(0,1fr);gap:6px 12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
 .lv-list li:last-child{border-bottom:0}
 .lv-when{font-weight:700;font-variant-numeric:tabular-nums}
 .lv-nums,.lv-tog{grid-column:1/-1;font-size:16px;color:var(--ink-2)}
-.lv-tog{display:flex;flex-wrap:wrap;gap:8px}
+.lv-tog{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.lv-tog select{flex:1 1 10.5em;width:auto;min-width:0;padding-left:12px;padding-right:34px;background-position:right 10px center}
 .lv-list li.out .lv-nums,.lv-list li.out .lv-when{color:var(--muted);text-decoration:line-through}
-@media (min-width:760px){.lv-list li{grid-template-columns:4.2em 11em minmax(0,1fr) auto}.lv-nums,.lv-tog{grid-column:auto}}
+@container (min-width:600px){.lv-list li{grid-template-columns:4.2em 11em minmax(0,1fr)}.lv-nums{grid-area:2/2/auto/-1}.lv-tog{grid-area:1/3;flex-wrap:nowrap;justify-content:flex-end}.lv-tog select{flex:0 0 12em}.lv-tog .chip{flex:none}}
+@container (min-width:800px){.lv-list li{grid-template-columns:4.2em 11em minmax(0,1fr) auto}.lv-nums{grid-area:1/3}.lv-tog{grid-area:1/4}}
 body.lv-open{overflow:hidden}
 .lv-mark{position:fixed;inset:0;z-index:80;background:rgba(6,20,13,.74);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);overflow:auto;padding:16px;display:flex;justify-content:center;align-items:flex-start}
 .lv-panel{width:100%;max-width:1280px;background:var(--surface);border-radius:20px;padding:16px;box-shadow:0 24px 60px rgba(0,0,0,.4)}
@@ -2585,6 +2588,51 @@ video.fv-made{width:auto;max-width:100%;max-height:56vh;max-height:56dvh;margin:
 .np-clubs .chip{min-width:56px;padding:8px 12px}
 .np-read .gm-lv{margin:0;padding:0;background:none;box-shadow:none}
 @media (min-width:640px){.np-rest{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}.np-rest dd{font-size:1.5rem}}
+/* ...that runs his practice: what to hit now, its balls, the last one, and his part in it */
+#coStep .co-step{container-type:inline-size}
+.co-big{margin:12px 0 0;font-family:var(--display);font-size:clamp(42px,11.5cqw,112px);font-weight:800;letter-spacing:-.05em;line-height:1;color:var(--ink);font-variant-numeric:tabular-nums}
+.co-big small{display:block;margin-top:8px;font-size:clamp(20px,3.6cqw,36px);font-weight:750;letter-spacing:-.02em;line-height:1.25;color:var(--ink-2)}
+.co-big:focus,.co-came:focus{outline:none}
+.co-step .pl-do{margin-top:12px}
+.co-step .link-btn{min-height:28px;padding:0}
+.co-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px 24px;margin-top:14px}
+.co-row>div{flex:1 1 300px;min-width:0;max-width:max(300px,calc(var(--n)*112px))}
+.co-row .pl-aims{flex:0 1 auto;display:flex;flex-wrap:wrap;margin:0}
+.co-row .pl-aims>div{min-width:132px;padding:6px 14px}
+.co-l{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0;font-size:16px;font-weight:600;color:var(--muted)}
+.co-l span{font-size:clamp(20px,3cqw,28px);letter-spacing:-.015em;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.co-l b{font-weight:800;color:var(--ink)}
+.co-slots{display:grid;grid-template-columns:repeat(var(--few),minmax(0,1fr));gap:8px;margin:8px 0 0;padding:0;list-style:none}
+@container (min-width:620px){.co-slots{grid-template-columns:repeat(var(--n),minmax(0,1fr))}}
+.co-slots li{min-height:46px;display:flex;align-items:center;justify-content:center;border:1px dashed var(--border-strong);border-radius:12px;font-size:1.2rem;font-weight:750;font-variant-numeric:tabular-nums}
+.co-slots .got{border:1px solid var(--accent-line);background:var(--accent-soft);color:var(--g800)}
+.co-slots .next{border:2px solid var(--g600)}
+.co-step.new{animation:co-new 1.6s ease-out}
+@keyframes co-new{from{box-shadow:0 0 0 5px var(--g600)}}
+.co-ball .np-n b{font-size:clamp(54px,13cqw,132px)}
+.co-ball .np-n b.w{font-size:clamp(38px,9cqw,92px)}
+.co-ball .np-n small{font-size:clamp(18px,2.9cqw,30px)}
+.co-ball .link-btn{margin-top:12px}
+@container (max-width:460px){.co-ball .np-what{flex-wrap:wrap;row-gap:6px}.co-ball .np-what span:last-child{flex:1 0 100%;margin:0;white-space:normal}}
+.co-ctl{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px 20px}
+.co-ctl .field{flex:1 1 220px;margin:0}
+.co-ctl .co-sayf{flex-basis:300px}
+.co-say{display:flex}
+.co-say button{flex:1 1 auto;padding:8px 12px}
+@media (max-width:359px){.co-say button{padding:8px 4px;letter-spacing:-.01em}}
+.co-go{display:flex;flex-wrap:wrap;gap:10px;margin-left:auto}
+.co-ctl .hint{flex:1 1 100%;margin:0}
+.co-off{margin:-4px 0 14px}
+.co-run .pl-row{margin:12px 0 0}
+.co-run .field,.co-wedge{margin-top:16px}
+.co-wedge .chips{margin-top:8px}
+.co-wedge .chip{min-width:56px}
+.co-came .np-big{margin-top:10px}
+.co-came .table-wrap{margin-top:14px}
+.co-came .np-n b{font-size:clamp(64px,9vw,110px)}
+.co-came .np-n small{font-size:clamp(20px,2.6vw,30px)}
+.co-came .kpi-d{display:inline}
+@media (max-width:359px){.co-came .cb-bar{display:none}}
 /* Your clubs: the ones he carries, by kind; a row each for how far it goes; their models and lofts */
 .bag-h{margin:18px 0 14px}
 .bag-h:focus{outline:none}
