@@ -48,36 +48,62 @@ section('a ball on its way: when the phone looks');
 
 section('a ball on its way: which swing hit it');
 {
-  const s = (sec, more) => Object.assign({ at: T0 + sec * 1000, ball: false, gone: null }, more), of = (sec, list, lags) => B.swingOf(T0 + sec * 1000, list, lags);
+  const s = (sec, more) => Object.assign({ at: T0 + sec * 1000, ball: false, gone: false }, more), of = (sec, list, lags) => B.swingOf(T0 + sec * 1000, list, lags);
+  const went = { gone: true }, looking = { gone: null };
   eq([of(5, [s(0)]), of(0.5, [s(0)]), of(14, [s(0)]), of(40, [s(0)]), of(5, [])], [0, -1, 0, -1, -1], 'one a few seconds before it; none when it’s too soon after, too long after, or nobody’s swung');
   eq(of(25, [s(0), s(20)]), 1, 'of two, the one it’s a few seconds behind');
   eq([of(9.5, [s(0), s(5)]), of(5, [s(0), s(4)])], [1, 0], 'with a practice swing just before, or just after, the one that took the usual time');
-  eq([of(9.5, [s(0, { gone: true }), s(5)]), of(9.5, [s(0), s(5, { gone: false })])], [0, 0], 'but the one the camera saw a ball go from, and not one it saw none go from');
+  eq([of(6.5, [s(0, went), s(3.5)]), of(6.5, [s(0), s(3.5, went)])], [0, 1], 'and of two that might have, the one the camera saw a ball go from');
+  eq([of(10.2, [s(0, went), s(6.9)]), of(10.2, [s(0, went), s(6.9, looking)]), of(10.2, [s(0, went), s(6.9, went)])], [1, 1, 1], 'but never the last one’s ball on the swing before it, whose own the launch monitor missed');
+  eq([of(8, [s(0, went), s(4)]), of(6.5, [s(0), s(3)])], [-1, -1], 'none when there’s no telling which');
+  eq([of(7, [s(0, went), s(3.5, looking)]), of(7, [s(0, went), s(3.5)]), of(7, [s(0, went), s(3.5, went)])], [-1, 0, 1], 'or not until the camera’s been gone over for the later one’s ball');
   eq(of(9, [s(0), s(4, { ball: true })]), -1, 'never one before a swing that has its ball: they come in the order they were hit');
-  eq([of(9, [s(0), s(4.5)]), of(9, [s(0), s(4.5)], [8000, 8300]), of(9, [s(0), s(4.5)], [8000, 8300, 7900])], [1, 1, 0], 'once it’s known how long this launch monitor takes, it goes by that');
+  eq([of(9, [s(0), s(4.5)]), of(9, [s(0), s(4.5)], [8000, 8300]), of(9, [s(0), s(4.5)], [8000, 8300, 7900])], [1, -1, 0], 'once it’s known how long this launch monitor takes, it goes by that');
+  eq(of(12.5, [s(0), s(8)], [12000]), 1, 'and one that took an odd time doesn’t change it');
   eq([of(3.9, [s(0)], [8000, 8300, 7900]), of(4.1, [s(0)], [8000, 8300, 7900]), of(12.1, [s(0)], [8000, 8300, 7900]), of(19, [s(0)], [17000, 18500, 18000]), of(21, [s(0)], [19500, 19000, 19800])], [-1, 0, -1, 0, -1], 'within a few seconds of it, and never 20 behind');
 }
 {
-  // a bucket: each ball read a few seconds after its swing, practice swings in among them, every note looked at late
-  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  let right = 0, wrong = 0, none = 0;
-  for (let day = 0; day < 60; day++) {
-    const swings = [], balls = [], lags = [], takes = 3000 + 3500 * rnd();
-    for (let t = 0, n = 0; n < 40; n++) {
-      if (rnd() < 0.35) { swings.push({ at: T0 + t, ball: false, gone: rnd() < 0.6 ? false : null, hit: -1 }); t += 4000 + 9000 * rnd(); }
-      const seen = rnd() < 0.93;
-      if (seen) swings.push({ at: T0 + t, ball: false, gone: rnd() < 0.75 ? true : null, hit: n });
-      balls.push({ n, at: T0 + t + takes + 1600 * (rnd() - 0.5), seen });
-      t += 16000 + 20000 * rnd();
+  // buckets, half a second at a time as the phone does it: a swing's known once it's been read, and what the camera saw of its ball a
+  // little after that; and nothing's looked for or put anywhere while one's being read
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, among = (a, b) => 1000 * (a + (b - a) * rnd());
+  const bucket = (o, takes, sees, sum) => {
+    const swings = [], balls = [], lags = []; let t = 0, loose = [], got = 0, of = null, last = -1;
+    const swing = (at, n, ball) => swings.push({ at, n, ball: false, sees: ball && rnd() < sees, known: at + among(2.5, 4), told: among(0.8, 3.3) });
+    for (let n = 0; n < 25; n++, t += among(...o.every)) {
+      if (rnd() < o.practice) { swing(t, -1, false); t += among(4, 12); }
+      const seen = rnd() < 0.95;
+      if (seen) swing(t, n, true);
+      if (rnd() > o.missed) balls.push({ n, at: t + takes + among(-1, 1), seen });
+      if (rnd() < (o.again || 0)) swing(t + among(2.5, 6.5), -1, false);
     }
-    balls.forEach((b) => {
-      const list = swings.filter((x) => x.at < b.at), i = B.swingOf(b.at, list, lags);
-      if (i < 0) { if (b.seen) none++; return; }
-      list[i].ball = true; lags.push(b.at - list[i].at);
-      if (list[i].hit === b.n) right++; else wrong++;
-    });
-  }
-  ok(wrong <= 0.01 * right && none <= 0.01 * right, `60 made-up buckets, with practice swings and balls it didn’t see swung: ${right} put with their swings, ${wrong} with another, ${none} with none`);
+    swings.sort((a, b) => a.at - b.at);
+    for (let now = 0; now < t + 40000; now += 500) {
+      const list = swings.filter((s) => s.known <= now), s = list[list.length - 1];
+      if (!s || swings.some((x) => x.known > now && x.at + 900 <= now)) continue;
+      if (of !== s) { of = s; last = -1; }
+      if (B.due(now - s.at, last, true)) { last = now - s.at; while (got < balls.length && balls[got].at + 400 <= now) loose.push(balls[got++]); }
+      loose = loose.filter((b) => {
+        const i = B.swingOf(b.at, list.map((x) => ({ at: x.at, ball: x.ball, gone: x.known + x.told > now ? null : x.sees })), lags);
+        if (i < 0) return now - b.at < 30000;
+        list[i].ball = b.put = true;
+        lags.push(b.at - list[i].at);
+        sum[list[i].n === b.n ? 'right' : 'wrong']++;
+        return false;
+      });
+    }
+    sum.none += balls.filter((b) => b.seen && !b.put).length;
+  };
+  const DAYS = [
+    ['35 seconds apart, with practice swings', { every: [18, 40], practice: 0.35, missed: 0.05 }, 0.005],
+    ['a practice swing every time', { every: [20, 40], practice: 1, missed: 0.05 }, 0.02],
+    ['one after another, and the launch monitor missing some', { every: [7, 14], practice: 0.1, missed: 0.15 }, 0.005],
+    ['a swing again after the ball’s gone', { every: [18, 40], practice: 0.1, missed: 0.05, again: 0.4 }, 0.02],
+  ];
+  DAYS.forEach(([name, o, most]) => {
+    const sum = { right: 0, wrong: 0, none: 0 };
+    for (let d = 0; d < 48; d++) bucket(o, [2500, 3500, 5000, 7500][d % 4], [0, 0.5, 0.9][d % 3], sum);
+    ok(sum.right > 900 && sum.wrong <= most * sum.right && sum.none <= 0.03 * sum.right, `48 made-up buckets, ${name}: ${sum.right} put with their swings, ${sum.wrong} with another, ${sum.none} with none`);
+  });
 }
 
 section('a ball on its way: in words');

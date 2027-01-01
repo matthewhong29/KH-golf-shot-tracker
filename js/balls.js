@@ -58,19 +58,22 @@
   // ----- Which swing hit it -----
   var FIRST = [1000, 15000], USUAL = 4500;      // ms after the swing that a ball's read, while it isn't known how long this launch monitor takes
   var ENOUGH = 3, NEAR = 4000, FAR = 20000;     // once it's known from this many, within this of what's usual, and never longer than that
-  // at: when it was read; swings: [{ at (when he hit it), ball (it has one already), gone (the camera saw a ball go: true; saw
-  // one that didn't: false; couldn't tell: null) }], oldest first, all in ms by the phone's clock; lags: how long the balls
-  // before this one took. → which swing, or -1. Balls come in the order they were hit, so it's none before one that has its
-  // ball; and with none at the right time it's none, because a wrong one's worse.
+  var UNSEEN = 3000, CLEAR = 1500;              // between two swings: what it costs one that the camera saw no ball go from, and how far ahead one has to be
+  // at: when it was read; swings: [{ at (when he hit it), ball (it has one already), gone (the camera saw a ball go: true; it
+  // didn't, or couldn't tell: false; it's still being looked for: null) }], oldest first, all in ms by the phone's clock; lags:
+  // how long the balls before this one took. → which swing, or -1. Balls come in the order they were hit, so it's none before
+  // one that has its ball. With none at the right time it's none, and with two and no telling which it's none too, because a
+  // wrong one's worse: asked again in a moment, what the camera saw may settle it.
   function swingOf(at, swings, lags) {
-    var known = (lags || []).slice(-12), usual = known.length >= ENOUGH ? C.median(known) : 0, best = -1, top = null;
+    var known = (lags || []).slice(-12), usual = known.length >= ENOUGH ? C.median(known) : 0, l = [], is;
     var lo = usual ? Math.max(500, usual - NEAR) : FIRST[0], hi = usual ? Math.min(FAR, usual + NEAR) : FIRST[1];
+    var mid = usual || C.median(known.concat([USUAL, USUAL]));   // (one that went wrong early on doesn't move it far)
     for (var i = swings.length - 1; i >= 0 && !swings[i].ball; i--) {
-      var s = swings[i], lag = at - s.at, is = { no: s.gone === true ? 0 : s.gone === false ? 2 : 1, off: Math.abs(lag - (usual || USUAL)) };
-      if (lag < lo || lag > hi) continue;
-      if (!top || is.no < top.no || (is.no === top.no && is.off < top.off)) { best = i; top = is; }
+      var s = swings[i], lag = at - s.at, off = Math.abs(lag - mid);
+      if (lag >= lo && lag <= hi) l.push({ i: i, best: off + (s.gone === false ? UNSEEN : 0), worst: off + (s.gone === true ? 0 : UNSEEN) });
     }
-    return best;
+    is = l.filter(function (x) { return l.every(function (y) { return y === x || y.best - x.worst >= CLEAR; }); });
+    return is.length ? is[0].i : -1;
   }
 
   // ----- In words -----

@@ -94,6 +94,7 @@ A phone's camera can watch the iPad instead.
 
 - **QuickTime doesn't list the iPad:** unlock the iPad, unplug it and plug it in again. Then close the recording window and open a new one.
 - **The page can't find the numbers:** make the QuickTime window bigger and check that it isn't in the Dock. After about 9 seconds the page offers **Mark the numbers myself**, to draw a box round each one.
+- **The numbers on the Mac stop changing while the iPad's go on:** put the two windows side by side, so the tracker doesn't cover QuickTime's. Behind it should be fine, but that hasn't been tried on a real Mac yet, so tell Claude.
 - **A ball played that shouldn't have:** press **Take it back** on the big screen.
 - **You're moving balls or taking a break:** press **Pause** (on a hole, close the big screen with the ✕ first). Balls hit while it's paused don't count.
 - **No balls come up on your phone:** check that it's signed in to the same account as the Mac, and has a signal. Leave the tracker open on the Mac, with the window still shared.

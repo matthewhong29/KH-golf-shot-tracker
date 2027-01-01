@@ -569,8 +569,16 @@ const CHECKS = {
     await read(false, 'early', 99, 0);
     await p.click('[data-action="lt-open"]');
     ok(/^Using a launch monitor\? On a computer signed in as you, open Practice, then With a launch monitor\./.test(await text(p, '#ltLm')), 'with nobody reading his launch monitor, it says how to have it read', await text(p, '#ltLm'));
-    await act(p, 'fv-close');
+    // a computer that starts once he's out there: it's looked for as he sets up, and not only after he's hit one
+    let looks = 0;
+    const ask = p.hub.ask;
+    p.hub.ask = (url, headers, body) => { if (/batchGet/.test(url) && /file\/39/.test(body)) looks++; return ask(url, headers, body); };
     await read(true);
+    await p.evaluate(() => window.spy.later(21000));
+    await act(p, 'lt-go');
+    ok(await until(() => looks > 0, 20000) && !(await p.evaluate(() => localStorage.getItem('golfTracker.v3.u-gus.swings'))), 'and looks again as he sets up, before he’s swung', [looks, await text(p, '#ltPanel')]);
+    await act(p, 'fv-close');
+    await until(async () => !(await p.locator('#fv').count()));
     await p.click('[data-action="lt-open"]');
     ok(await until(async () => /^Your launch monitor’s being read\. Each ball’s numbers come up here/.test(await text(p, '#ltLm'))), 'and when a computer’s reading it, that it is', await text(p, '#ltLm'));
     await act(p, 'lt-sound', 'voice');

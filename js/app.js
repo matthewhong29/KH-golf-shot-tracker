@@ -6931,7 +6931,7 @@
   function ltCue(c, now) {
     const me = lt, a = c.k === 'ready' ? TRACK.stance(c.still, me.tall, me.to) : null;
     if (a) {
-      if (!me.set) { me.set = { a, at: now, since: now, st: {}, small: c.small }; me.heard = ''; if (now - me.beeped > 3) { me.beeped = now; ltBeep(1); } }
+      if (!me.set) { me.set = { a, at: now, since: now, st: {}, small: c.small }; me.heard = ''; if (now - me.beeped > 3) { me.beeped = now; ltBeep(1); } ltBallsSet(); }
       else if (!me.set.st.up || me.set.st.past) Object.assign(me.set, { a, at: now, st: {} }); // (he may have shuffled his feet)
       me.offAt = 0;
     } else if (me.set) {
@@ -7153,6 +7153,9 @@
       if (b.on !== was) { const say = $('#ltLm'); if (say) say.innerHTML = ltBallsSay(); ltPaint(); }
     });
   }
+  // As he sets up, when nobody was reading at the last look: they may have started since, and then this swing's ball comes as
+  // soon as any other's.
+  function ltBallsSet() { const b = lt.balls; if (!(b.on && b.none < 3) && Date.now() - b.asked > 20e3) ltBallsAsk(); }
   // Twice a second, for the last swing's.
   function ltBallsTick() {
     const me = lt, b = me.balls, s = me.swings[me.swings.length - 1];
@@ -7177,7 +7180,7 @@
     const me = lt, b = me.balls;
     if (me.hold || !b.loose.length) return;
     b.loose = b.loose.filter((x) => {
-      const i = BALLS.swingOf(x.at, me.swings.map((s) => ({ at: ltHitAt(s), ball: !!s.ball, gone: ltHas(s) ? s.club.gone : null })), b.lags);
+      const i = BALLS.swingOf(x.at, me.swings.map((s) => ({ at: ltHitAt(s), ball: !!s.ball, gone: ltHas(s) ? s.club.gone : s.club === 'wait' ? null : false })), b.lags);
       if (i < 0) return Date.now() - x.at < 30e3;
       const s = me.swings[i];
       b.lags.push(x.lag = x.at - ltHitAt(s));
@@ -10710,7 +10713,7 @@
       'Plug the iPad into this Mac with its cable, and tap Trust on the iPad if it asks. (A phone with the app on it works the same way. AirPlay usually fills the Mac’s whole screen, with no room for this page.)',
       'Open QuickTime Player, choose File, then New Movie Recording, and pick the iPad from the little menu next to the red button. There’s no need to record.',
       'Choose <strong>Share the launch monitor’s window</strong> here and pick the QuickTime window. The first time, the Mac asks to let the browser record the screen: allow it in System Settings, then reload this page.',
-      'Keep that window open, and as big as it goes, but behind this one: not in the Dock, and not covering this page, which can go to sleep when it’s covered.'
+      'Keep that window open, and as big as it goes, but behind this one: not in the Dock, and not covering this page, which can go to sleep when it’s covered. If the numbers here ever stop changing, put the two side by side.'
     ] : [
       'Get an app for this computer that shows an iPad’s screen, such as Reflector or AirServer, and open it.',
       'With both on the same Wi-Fi, open Control Center on the iPad, tap Screen Mirroring and pick this computer. If the launch monitor needs the iPad’s Wi-Fi for itself, use a phone instead (below).',
