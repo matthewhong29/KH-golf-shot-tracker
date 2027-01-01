@@ -177,9 +177,9 @@ const flat = golfer([day('2026-05-10', hit('7i', 10, 120), hit('PW', 10, 90)), d
 eq(line('Increase club speed and distance', '2026-06-01', flat), 'Carry and ball speed: flat with both your regular clubs, since May 10', 'flat both ways, said once');
 const up = golfer([day('2026-05-10', hit('7i', 10, 110), hit('PW', 10, 90)), day('2026-05-24', hit('7i', 10, 118), hit('PW', 10, 90)), day('2026-06-07', hit('7i', 10, 126), hit('PW', 10, 90)), day('2026-06-14', hit('7i', 10, 130), hit('PW', 10, 90))]);
 eq(line('Hit it farther', '2026-06-01', up), 'up: Carry: up with your 7 iron (+20 yds), flat with 1 other club, since May 10', 'one club going up');
-eq(how('Hit it farther', '2026-06-01', up).go, { tab: 'progress', club: '7i', metric: 'carry_yds', at: 'all' }, 'opens every club’s trend, with that one picked');
-eq(how('Hit it farther', '2026-06-01', flat).go, { tab: 'progress', club: null, metric: 'carry_yds', at: 'all' }, 'with none of them moving, no club is picked');
-eq(how('Hit my 7 iron farther', '2026-06-01', up).go, { tab: 'progress', club: '7i', metric: 'carry_yds', at: '' }, 'one club’s goal opens its own');
+eq(how('Hit it farther', '2026-06-01', up).go, { tab: 'progress', club: '7i', metric: 'carry_yds' }, 'opens the one that moved');
+eq(how('Hit it farther', '2026-06-01', flat).go, { tab: 'progress', club: null, metric: 'carry_yds' }, 'with none of them moving, no club is picked');
+eq(how('Hit my 7 iron farther', '2026-06-01', up).go, { tab: 'progress', club: '7i', metric: 'carry_yds' }, 'one club’s goal opens its own');
 eq(line('Hit it farther', '2026-06-01', golfer([D1])), 'wait: Shows after two range days with the same club, 5 shots or more each', 'one day has no trend');
 
 // How often he goes: today is Wednesday, Jun 24, and his weeks run Monday to Sunday

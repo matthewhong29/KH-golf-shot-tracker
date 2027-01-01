@@ -262,7 +262,7 @@
   function freshUI() {
     const going = tripGoing();
     return Object.assign({
-      tab: going && !hashTab() ? 'tips' : savedTab(), scope: null, dispClub: 'All', progClub: null, progMetric: 'carry_yds', progCmp: 'auto', gapView: 'map', lzCmp: '', lzClub: 'All', statClub: null, shapeClub: 'All',
+      tab: going && !hashTab() ? 'tips' : savedTab(), scope: null, dispClub: 'All', progClub: null, progCmp: 'auto', gapView: 'map', lzCmp: '', lzClub: 'All', statClub: null, shapeClub: 'All',
       rp: { club: 'All', idx: 0, speed: 1, view: 'follow', best: false },
       game: { setup: false, card: false, dir: null, tg: null },
       plan: { hole: 1, club: null, off: 0 }, bag: null, crs: crsShut(),
@@ -1328,7 +1328,7 @@
     const x0 = lin(t.lo, t.hi, padL, W - padR), x = (v) => x0(Math.max(t.lo, Math.min(t.hi, v)));
     const fmtT = solidMode ? (v) => v + '%' : m.dir ? C.fmtRawDir : C.fmtRaw;
     const g = [];
-    t.ticks.forEach((v) => { g.push(line(m.dir && v === 0 ? 'axis' : 'grid', x(v), top, x(v), H - axisH)); g.push(text('tick', x(v), H - 10, fmtT(v), 'middle')); });
+    t.ticks.forEach((v) => { const half = textW(fmtT(v), 16, 450) / 2; g.push(line(m.dir && v === 0 ? 'axis' : 'grid', x(v), top, x(v), H - axisH)); g.push(text('tick', Math.max(half, Math.min(W - half, x(v))), H - 10, fmtT(v), 'middle')); });
     rows.forEach((row, i) => {
       const s = row.r.session, e = row.r.entry, st = row.st;
       const y0 = top + i * rowH, ty1 = y0 + 22, ty2 = y0 + 44, ty3 = tiny ? y0 + 88 : narrow ? y0 + 66 : ty2, cy = tiny ? y0 + 120 : narrow ? y0 + 94 : y0 + 74;
@@ -1608,13 +1608,13 @@
     hideTip(); ui.tab = go.tab;
     if (go.session) ui.scope = go.session;
     if (go.club) { if (go.tab === 'stats') ui.statClub = go.club; else ui.progClub = go.club; }
-    if (go.metric) ui.progMetric = go.metric;
+    if (go.metric) foldSay('num-' + go.metric, true);
     if (go.at === 'combine') practiceOn('range');
     if (go.at === 'short') practiceOn('short');
     if (go.tab === 'rounds') Object.assign(ui.book, { open: null, fam: null, setup: false, home: true, yards: false }); // his rounds, not the hole he's on
     render();
-    const part = go.tab === 'stats' && go.club ? 'clubs' : go.at === 'log' || go.at === 'combine' ? go.at : '', at = go.at === 'all' ? '#progAllCard' : go.at === 'short' ? '#sg-' + go.test : go.tab === 'progress' ? '#progTrendCard' : '';
-    const sec = part ? foldTo(part) : (at && $(at)) || $('#view-' + go.tab);
+    const part = go.tab === 'stats' && go.club ? 'clubs' : go.at === 'log' || go.at === 'combine' ? go.at : '', at = go.at === 'short' ? '#sg-' + go.test : go.tab === 'progress' ? '#progNum-' + go.metric : '';
+    const sec = part ? foldTo(part) : (at && $(at)) || (go.tab === 'progress' && $('#progCard')) || $('#view-' + go.tab);
     if (sec && !part) sec.scrollIntoView({ block: 'start' });
   }
   function removeGoal(id) {
@@ -2500,10 +2500,10 @@
   }
   // An explanation, a table or the rest of a list behind a tap. It stays as he left it when its card is
   // drawn again (he picks another club).
-  const moreOpen = {};
+  const moreOpen = {}, moreDraw = {}; // (moreDraw: one with a chart in it, drawn once it's open)
   function moreHtml(id, title, html) { return `<details class="more" data-more="${id}"${moreOpen[id] ? ' open' : ''}><summary>${title}</summary>${html}</details>`; }
   function howHtml(id, text, title) { return moreHtml(id, title || 'How to read this', `<p class="hint">${text}</p>`); }
-  document.addEventListener('toggle', (e) => { const id = e.target.dataset && e.target.dataset.more; if (id) moreOpen[id] = e.target.open; }, true);
+  document.addEventListener('toggle', (e) => { const id = e.target.dataset && e.target.dataset.more, open = e.target.open; if (id) moreOpen[id] = open; if (id && open && moreDraw[id]) moreDraw[id](); }, true);
 
   // ----- Stats -----
   function scopeInfo() {
@@ -3606,40 +3606,6 @@
     const counts = c.length && (C.isNum(c[0]) || C.isNum(c[1])) ? `${t.basis === 'best' ? 'ranges only' : n(c[0])} vs ${plural(C.isNum(c[1]) ? c[1] : 0, 'shot')}` : '';
     return `<span class="trend ${t.dir} l${t.dir === 'same' ? 0 : t.level}">${trendIcon(t)}<span aria-hidden="true">${word}</span><span class="sr">${esc(full)}</span></span>${counts ? `<span class="tr-n">${esc(counts)}</span>` : ''}`;
   }
-  function progValue(m, st) {
-    if (!st) return { value: '—', sub: 'not recorded' };
-    if (st.allMis) return { value: '—', sub: `all ${st.total} were mis-hits` };
-    const deg = m.unit === '°';
-    if (C.isNum(st.avg)) {
-      if (m.dir) { const d = dirSplit(st.avg, 'ft', m.dec); return { value: d.value, unit: d.unit, sub: 'average' }; }
-      return { value: C.fmtAvg(m, st.avg) + (deg ? '°' : ''), unit: deg ? '' : m.unit, sub: `average of ${plural(st.n, 'solid shot')}` };
-    }
-    if (C.isNum(st.min) && C.isNum(st.max)) return { value: C.fmtRange(st.min, st.max, m.dir) + (deg ? '°' : ''), unit: deg ? '' : m.dir ? 'ft' : m.unit, sub: 'recorded range' };
-    return { value: '—', sub: '' };
-  }
-  // Baseline and latest side by side, with the change, for the metric on the chart.
-  function progKpis(P, m, word) {
-    if (P.rows.length < 2 || !P.baseline || !P.latest || P.baseline === P.latest) return '';
-    const b = P.baseline, l = P.latest, since = `since ${C.fmtDate(b.session.date, { short: true })}`;
-    word = word || 'Baseline';
-    const lb = (word, r) => `${word} · ${whenOf(r.session)}`;
-    if (m.key === C.SOLID_METRIC.key) {
-      const pa = C.solidPct(b.entry), pl = C.solidPct(l.entry);
-      const v = (pc, e) => (pc == null ? { value: '—', sub: e.shots.length ? 'no carry to judge by' : 'ranges only' } : { value: C.roundHalfEven(pc, 0) + '%', meter: pc, sub: `${C.solidCount(e)} of ${C.judged(e)}` });
-      const t = pa != null && pl != null ? C.trend('solid_pct', solidStat(b.entry), solidStat(l.entry)) : null;
-      const extra = t ? trendBadge(t) + `<span class="kpi-s">${esc(C.fmtSigned(C.roundHalfEven(pl, 0) - C.roundHalfEven(pa, 0), 0))} points ${since}</span>` : '';
-      return `<div class="kpis">${kpi(Object.assign({ label: lb(word, b) }, v(pa, b.entry)))}${kpi(Object.assign({ label: lb('Latest', l), html: extra }, v(pl, l.entry)))}</div>`;
-    }
-    const a = C.metricStat(b.entry, m.key), c = C.metricStat(l.entry, m.key);
-    const t = C.trend(m.key, a, c, { window: C.launchWindow(P.club || ui.progClub, data.equipment) });
-    let change = '';
-    if (!m.dir && a && c && C.isNum(a.avg) && C.isNum(c.avg) && !a.summaryOnly && !c.summaryOnly) {
-      const txt = C.fmtSigned(c.avg - a.avg, m.dec);
-      change = `${txt}${m.unit === '°' ? '°' : ' ' + m.unit} ${since}`;
-    }
-    const extra = trendBadge(t) + (change ? `<span class="kpi-s">${esc(change)}</span>` : '');
-    return `<div class="kpis">${kpi(Object.assign({ label: lb(word, b) }, progValue(m, a)))}${kpi(Object.assign({ label: lb('Latest', l), html: extra }, progValue(m, c)))}</div>`;
-  }
   // What Progress sets the latest beside: the baseline, the previous session, or the first one with
   // shots (5 or more when there is one). By default the baseline, unless it kept only ranges (Dad's
   // Aug 9): then the first with shots, since ranges can't say better or worse. Choices that are the
@@ -3662,7 +3628,7 @@
     const m = /^(\d{4})-(\d{2})/.exec((x && x.date) || '');
     return dateApprox(x) && m ? `${MONTHS[+m[2] - 1]} ${m[1]}` : C.fmtDate(x && x.date, { short: true });
   }
-  // ----- Progress: the trend over time (C.trendOver), for every club and for the one picked -----
+  // ----- Progress: every number of the club he's on, over time (C.trendOver) -----
   const OVER_WORDS = { better: ['', 'Improving a little', 'Improving', 'Improving a lot'], worse: ['', 'Slipping a little', 'Slipping', 'Slipping a lot'] };
   // Unclear: a wavy line (the change might be real, but the shots vary too much to tell yet).
   const UNCLEAR_ICO = '<svg class="tr-ico" viewBox="0 0 14 20" aria-hidden="true"><path d="M1.8 11.2C3.4 8.4 5.2 8.4 7 11.2S10.6 14 12.2 11.2"/></svg>';
@@ -3676,18 +3642,13 @@
     return `<span class="trend ${T.dir} l${T.level}">${unclear ? UNCLEAR_ICO : trendIcon(T)}<span aria-hidden="true">${word}</span><span class="sr">${esc(full)}</span></span>`;
   }
   function overWord(T) {
-    if (!T.line) return 'one session so far';
     if (!T.dir) return 'no verdict';
     if (T.crossed) return `overshot, from ${T.crossed === 'down' ? 'above' : 'below'} the launch window to ${T.crossed === 'down' ? 'below' : 'above'} it`;
     if (T.dir === 'same') return T.unclear ? 'unclear, your shots vary too much to tell yet' : 'flat';
     return OVER_WORDS[T.dir][T.level].toLowerCase();
   }
-  // What the trend is of: for curve and offline, how far the shots finish from the line (no side).
-  function overWhat(m) {
-    return m.key === C.SOLID_METRIC.key ? 'solid contact' : m.key === 'curve_ft' ? 'how much it bends'
-      : m.key === 'offline_ft' ? 'how far off the line' : m.label.toLowerCase();
-  }
-  // Its numbers: whole yards, feet, mph and percent; degrees and seconds to a tenth.
+  // Its numbers: whole yards, feet, mph and percent; degrees and seconds to a tenth. Curve and offline are how far
+  // the shots finish from the line, with no side.
   function overDec(m) { return m.key === C.SOLID_METRIC.key || m.dir || /^(yds|ft|mph|rpm)$/.test(m.unit || '') ? 0 : m.dec; }
   function overUnit(m) { return m.key === C.SOLID_METRIC.key ? '%' : m.dir ? 'ft' : m.unit || ''; }
   function overNum(m, v) {
@@ -3696,14 +3657,14 @@
     return u === '%' || u === '°' ? s + u : u ? s + ' ' + u : s;
   }
   // The change along the line, short: "+6 yds", "+1 yd", "+5 points", "+1.2°"; for curve and
-  // offline, which way it went: "3 ft closer", "2 ft less bend".
+  // offline, which way it went: "2 ft less", "3 ft closer".
   function overChange(m, d) {
     if (!C.isNum(d)) return '';
     const dec = overDec(m), r = C.roundHalfEven(d, dec), one = Math.abs(r) === 1;
     if (m.dir) {
       const n = C.fmtNum(Math.abs(r), dec);
       if (!r) return `±${n} ft`;
-      return m.key === 'curve_ft' ? `${n} ft ${r < 0 ? 'less' : 'more'} bend` : `${n} ft ${r < 0 ? 'closer' : 'farther'}`;
+      return `${n} ft ${m.key === 'curve_ft' ? (r < 0 ? 'less' : 'more') : r < 0 ? 'closer' : 'farther'}`;
     }
     const s = C.fmtSigned(d, dec), u = overUnit(m);
     if (m.key === C.SOLID_METRIC.key) return `${s} ${one ? 'point' : 'points'}`;
@@ -3743,77 +3704,128 @@
     return { d0: a[0], y0: a[1], d1: b[0], y1: b[1] };
   }
   const shownLine = (T, key) => (key === C.SOLID_METRIC.key ? clipLine(T.line, 0, 100) : T.line);
-  // One club's trend, small: its sessions' dots and the line through them, no axes (the row has the
-  // numbers). The latest dot is a little bigger.
-  function sparkSvg(T, key, W, H) {
-    const P = T.points, pad = 7;
-    if (!P.length) return '';
-    const dom = overDomain(T, key), y = lin(dom.lo, dom.hi, H - pad, pad);
-    const x = T.line ? lin(T.line.d0, T.line.d1, pad, W - pad) : () => W / 2;
-    const g = [];
-    if (T.line) { const L = shownLine(T, key); g.push(`<line class="tline ${T.dir || 'none'}" x1="${f1(x(L.d0))}" y1="${f1(y(L.y0))}" x2="${f1(x(L.d1))}" y2="${f1(y(L.y1))}"/>`); }
-    P.forEach((p, i) => { const end = i === P.length - 1; g.push(`<circle class="dot" cx="${f1(x(p.day))}" cy="${f1(y(p.y))}" r="${end ? 5 : 4}"/>`); });
-    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true" focusable="false">${g.join('')}</svg>`;
+  // One number's trend, small: its sessions' dots and the line through them, no axes (the row has the
+  // numbers). The latest dot is a little bigger. days: the first and last of all its rows', so the same
+  // day is under itself from one row to the next.
+  function sparkSvg(T, key, W, H, days) {
+    const P = T.points, pad = 7, dom = overDomain(T, key), y = lin(dom.lo, dom.hi, H - pad, pad), x = lin(days[0], days[1], pad, W - pad), L = shownLine(T, key);
+    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true" focusable="false"><line class="tline ${T.dir || 'none'}" x1="${f1(x(L.d0))}" y1="${f1(y(L.y0))}" x2="${f1(x(L.d1))}" y2="${f1(y(L.y1))}"/>${
+      P.map((p, i) => `<circle class="dot" cx="${f1(x(p.day))}" cy="${f1(y(p.y))}" r="${i === P.length - 1 ? 5 : 4}"/>`).join('')}</svg>`;
   }
   const nb = (s) => String(s).replace(/ /g, ' ');
-  // "12 ft off", "8 ft bend": a club's latest number, for curve and offline with what it is.
-  function overNow(m, v) { return overNum(m, v) + (m.key === 'offline_ft' ? ' off' : m.key === 'curve_ft' ? ' bend' : ''); }
-  // Every club's trend for the metric on the chart: its line, latest number and verdict. A club
-  // with no session of 5 or more shots for it isn't listed; one with a single session gets one line.
-  function progAllCard(list, m, club) {
-    const rows = list.filter((x) => x.T.points.length);
-    if (!rows.length) return '';
-    const noVerdict = !C.TREND[m.key];
-    return `<div class="card" id="progAllCard"><h3 class="card-title">Every club: ${esc(overWhat(m))}</h3>
-      <p class="hint" style="margin-top:0">Tap a club to see its chart below.</p>
-      <ul class="tr-list">${rows.map(({ club: c, T }) => {
-        const last = T.points[T.points.length - 1], chg = T.line ? overChange(m, T.change) : '';
-        const name = `${c}: ${overWord(T)}. Latest ${overNow(m, last.y)}${chg ? `; ${chg} along the trend` : ''}.`;
-        const head = `<span class="tr-head"><span class="tr-club">${esc(c)}</span> <span class="tr-now">${esc(nb(overNow(m, last.y)))}</span></span>`;
-        const btn = (cls, body) => `<li><button type="button" class="tr-row${cls}" data-action="prog-trend" data-club="${esc(c)}" aria-pressed="${c === club}" aria-label="${esc(name)}">${body}</button></li>`;
-        if (!T.line) return btn(' one', `${head}<span class="tr-v"><span class="tr-one">${T.points.length > 1 ? `${plural(T.points.length, 'session')}, 1 day` : '1 session'}</span></span>`);
-        return btn('', `${head}<span class="tr-v">${overBadge(T)}</span><span class="tr-spark" data-club="${esc(c)}"></span><span class="tr-chg">${esc(nb(chg))}</span>`);
-      }).join('')}</ul>
-      ${howHtml('all', `Each club’s last ${C.TREND_SPAN} sessions with ${C.PROGRESS_MIN} or more shots, oldest to newest, and the line that fits them.${noVerdict ? ' Higher isn’t always better here, so there’s no verdict.' : ''}`)}</div>`;
+
+  // The club on the page: { club, P (C.progressFor), days, list: each number it has, { m, T (its trend), win } }.
+  let progNow = null;
+  // Contact first, then how far, how straight and how high, with the ones that have no better or worse at the end; and after
+  // them all, whatever no session has enough shots for.
+  const PROG_ORDER = ['solid_pct', 'carry_yds', 'total_yds', 'ball_speed_mph', 'club_speed_mph', 'smash_factor', 'offline_ft', 'curve_ft', 'launch_deg', 'apex_ft', 'landing_deg', 'hang_time_s', 'spin_rpm'];
+  function progMetrics(P) {
+    const at = (m) => PROG_ORDER.indexOf(m.key) + 1 || 99;
+    return (P.rows.some((r) => r.entry.shots.length) ? [C.SOLID_METRIC] : [])
+      .concat(C.METRICS.filter((m) => P.rows.some((r) => C.metricStat(r.entry, m.key)))).sort((a, b) => at(a) - at(b));
   }
-  // The picked club's trend: what the line says, the chart, and how to read it. win: the club's
-  // launch window.
-  function progTrendCard(T, m, club, win) {
-    const solid = m.key === C.SOLID_METRIC.key, n = T.points.length, of = solid ? 'shots' : 'solid shots';
-    let lead = '';
-    if (!n) lead = `<p class="note">No session with ${C.PROGRESS_MIN} or more ${of} of the ${esc(club)} for this yet.</p>`;
-    else if (!T.line) lead = n > 1 ? `<p class="note">${plural(n, 'session')} with ${C.PROGRESS_MIN} or more ${of} of the ${esc(club)} so far, all on ${esc(whenOf(T.points[0].session))}. The trend line shows up after a session on another day.</p>`
-      : `<p class="note">One session with ${C.PROGRESS_MIN} or more ${of} of the ${esc(club)} so far. The trend line shows up after the next one.</p>`;
+  function progClub(club, P) {
+    const win = C.launchWindow(club, data.equipment), all = progMetrics(P).map((m) => ({ m, win: m.key === 'launch_deg' ? win : null, T: C.trendOver(P.rows, m.key, { window: win }) }));
+    const list = all.filter((x) => x.T.points.length).concat(all.filter((x) => !x.T.points.length));
+    const ends = list.filter((x) => x.T.line).map((x) => x.T.line);
+    return { club, P, list, days: [Math.min(...ends.map((l) => l.d0)), Math.max(...ends.map((l) => l.d1))] };
+  }
+  // Every number of the club: which have moved, then a row each.
+  function progCard() {
+    const { club, list } = progNow, n = C.PROGRESS_MIN, lined = list.filter((x) => x.T.line), by = (dir) => lined.filter((x) => x.T.dir === dir).map((x) => x.m.label.toLowerCase());
+    const said = (dir, word, l) => (l.length ? `<p class="tr-lead"><span class="trend ${dir} l2">${trendIcon({ dir, level: 2 })}<span>${word}</span></span> <span class="tr-say">${esc(cap(andList(l)))}</span></p>` : '');
+    const moved = said('better', 'Improving', by('better')) + said('worse', 'Slipping', by('worse')), dots = [].concat(...list.map((x) => x.T.points)).sort((a, b) => a.day - b.day);
+    const still = lined.length ? `Steady since ${whenOf(dots[0].session)}: nothing is clearly better or worse.`
+      : dots.length && dots[dots.length - 1].day === dots[0].day ? `${whenOf(dots[0].session)} is the only day with ${n} or more shots of it so far. The trends start after another one.`
+      : dots.length ? 'None of its numbers has two days to set side by side yet.'
+      : `No session has ${n} or more shots of it yet, so there’s no trend to draw.`;
+    return `<div class="card" id="progCard"><h3 class="card-title">${esc(club)}: every number over time</h3>
+      ${moved || `<p class="note">${esc(still)}</p>`}
+      <p class="hint tr-tip">Tap a number for its chart.</p>
+      <ul class="tr-list tr-nums">${list.map(progNumRow).join('')}</ul>
+      ${moreHtml('trend', 'How to read this', [
+        `Each row is the club’s last ${C.TREND_SPAN} sessions with ${n} or more shots, oldest to newest. A dot is a session’s average, from its solid shots: for solid contact, its share of them, and for curve and offline, how far off the line, either side. Sessions with fewer shots, and ones that kept only ranges, aren’t on it.`,
+        'The line is the straight one that fits them best, each session counted by how sure its number is (more shots and a tighter spread count for more). It reads Improving or Slipping only when the change along it is bigger than luck could make, judging by your shots’ spread and how much your sessions vary from one day to the next, so one good or bad day doesn’t make a trend. Unclear: the change might be real, but your shots vary too much to tell yet. Flat: no real change either way.',
+        'Launch is improving when it moves toward this club’s launch window, the shaded part of its chart. Overshot: it went right past the window, from one side to the other. Apex, landing, hang time and spin get no verdict, because higher isn’t always better.'
+      ].map((t) => `<p class="hint">${t}</p>`).join(''))}</div>`;
+  }
+  // What a number has when no session has 5 or more shots for it: the last one's average, or the range it kept.
+  function progScrap(m) {
+    for (const r of progNow.P.rows.slice().reverse()) {
+      if (m.key === C.SOLID_METRIC.key) { const p = C.solidPct(r.entry); if (p != null) return { now: overNum(m, p), why: `under ${C.PROGRESS_MIN} shots` }; continue; }
+      const st = C.metricStat(r.entry, m.key), u = overUnit(m);
+      if (!st || st.allMis) continue;
+      if (st.summaryOnly) return { now: C.fmtRange(st.min, st.max, m.dir) + (u === '°' ? u : u && ' ' + u), why: 'ranges only' };
+      return { now: overNum(m, m.dir ? st.values.reduce((a, v) => a + Math.abs(v), 0) / st.values.length : st.avg), why: `under ${C.PROGRESS_MIN} shots` };
+    }
+    return { now: '—', why: progNow.P.rows.some((r) => r.entry.shots.length) ? 'mis-hits only' : 'ranges only' };
+  }
+  // A number's row: its latest, its trend, the change and the verdict. A tap opens it where it is, and it stays open from
+  // club to club, like a part that folds.
+  function progNumRow(x) {
+    const { m, T } = x, open = foldIs('num-' + m.key), n = T.points.length, scrap = n ? null : progScrap(m), now = n ? overNum(m, T.points[n - 1].y) : scrap.now;
+    const why = T.line ? '' : n > 1 ? `${n} sessions, 1 day` : n ? '1 session' : scrap.why, chg = T.line ? overChange(m, T.change) : '';
+    return `<li id="progNum-${m.key}"${open ? ' class="open"' : ''}><button type="button" class="tr-row${T.line ? '' : ' one'}" data-action="prog-num" data-key="${m.key}" aria-expanded="${open}" aria-controls="progOpen-${m.key}" aria-label="${esc(`${m.label}: ${why || overWord(T)}. Latest ${now}${chg ? `; ${chg} along the trend` : ''}.`)}"><span class="tr-head"><span class="tr-club">${esc(m.label)}</span> <span class="tr-now">${esc(nb(now))}</span></span><span class="tr-v">${T.line ? overBadge(T) : `<span class="tr-one">${esc(why)}</span>`}</span>${
+      T.line ? `<span class="tr-spark"></span><span class="tr-chg">${esc(nb(chg))}</span>` : ''}</button><div class="tr-open" id="progOpen-${m.key}"${open ? '' : ' hidden'}>${open ? progNumHtml(x) : ''}</div></li>`;
+  }
+  // What's under a row that's open: what the line says, its chart, and each session's range.
+  function progNumHtml(x) {
+    const { m, T, win } = x, { club, P } = progNow, solid = m.key === C.SOLID_METRIC.key, n = T.points.length, of = solid ? 'shots' : 'solid shots';
+    let says = '';
+    if (!n) says = `No session with ${C.PROGRESS_MIN} or more ${of} of the ${club} for this yet.`;
+    else if (!T.line) says = n > 1 ? `${n} sessions with ${C.PROGRESS_MIN} or more ${of} of the ${club} so far, all on ${whenOf(T.points[0].session)}. The trend line shows up after a session on another day.`
+      : `One session with ${C.PROGRESS_MIN} or more ${of} of the ${club} so far. The trend line shows up after the next one.`;
     else {
-      const span = `from ${whenOf(T.points[0].session)} to ${whenOf(T.points[n - 1].session)}, over ${n} sessions`;
       // launch: which way it went from the club's window, or that it stayed inside it
       const launch = m.key === 'launch_deg' && win, inside = (y) => y >= win[0] && y <= win[1];
       const stayed = launch && T.dir === 'same' && inside(T.line.y0) && inside(T.line.y1);
       const way = launch && T.dir && T.dir !== 'same' ? `, ${T.dir === 'better' ? 'toward' : 'away from'} this club’s launch window` : '';
-      const says = overPhrase(m, T.change) + (m.dir ? ', ' : ' ') + span + way;
-      const txt = !T.dir ? `${says}. Higher isn’t always better, so there’s no verdict.`
-        : T.crossed ? `${says}: from ${T.crossed === 'down' ? 'above' : 'below'} this club’s launch window right past it to ${T.crossed === 'down' ? 'below' : 'above'} it.`
-        : T.dir !== 'same' ? `${says}.`
-        : stayed ? `${says}, inside this club’s launch window throughout.`
-        : T.unclear ? `${says}, but your shots vary too much to tell that from luck yet.`
-        : T.sig ? `${says}: too small to matter.` : `${says}: within your usual ups and downs.`;
-      lead = `<div class="tr-lead">${overBadge(T)}<span class="tr-say">${esc(txt)}</span></div>`;
+      const line = `${overPhrase(m, T.change)}${m.dir ? ', ' : ' '}from ${whenOf(T.points[0].session)} to ${whenOf(T.points[n - 1].session)}, over ${n} sessions${way}`;
+      says = !T.dir ? `${line}. Higher isn’t always better, so there’s no verdict.`
+        : T.crossed ? `${line}: from ${T.crossed === 'down' ? 'above' : 'below'} this club’s launch window right past it to ${T.crossed === 'down' ? 'below' : 'above'} it.`
+        : T.dir !== 'same' ? `${line}.`
+        : stayed ? `${line}, inside this club’s launch window throughout.`
+        : T.unclear ? `${line}, but your shots vary too much to tell that from luck yet.`
+        : T.sig ? `${line}: too small to matter.` : `${line}: within your usual ups and downs.`;
     }
-    const off = (why) => T.left.filter((x) => x.why === why).map((x) => whenOf(x.session));
+    const off = (why) => T.left.filter((y) => y.why === why).map((y) => whenOf(y.session));
     const ranges = off('ranges'), few = off('few'), blind = off('blind'), isnt = (a) => (a.length === 1 ? 'it isn’t' : 'they aren’t');
     const devices = Array.from(new Set(T.points.map((p) => C.shortDevice(p.session.device))));
-    const notes = [T.older ? `It shows your last ${C.TREND_SPAN} of ${T.older + n} sessions.` : '',
+    const notes = !n ? '' : [T.older ? `It shows your last ${C.TREND_SPAN} of ${T.older + n} sessions.` : '',
       few.length ? `${andList(few)} had under ${C.PROGRESS_MIN} ${of} of it, so ${isnt(few)} on the chart.` : '',
       ranges.length ? `${andList(ranges)} kept only ranges, so ${isnt(ranges)} on the chart.` : '',
       blind.length ? `${andList(blind)} had no carry or launch to judge the strike by, so ${isnt(blind)} on the chart.` : '',
       devices.length > 1 ? `These sessions mix ${andList(devices)}, which measure a little differently.` : ''].filter(Boolean).join(' ');
-    const dot = solid ? 'share of solid shots' : m.key === 'curve_ft' ? 'average bend, from its solid shots'
-      : m.key === 'offline_ft' ? 'average distance off the line, from its solid shots' : 'average, from its solid shots';
-    return `<div class="card" id="progTrendCard"><h3 class="card-title">${esc(club)}: ${esc(overWhat(m))}${m.dir ? ',' : ''} over time</h3>${lead}<div class="chart" id="progTrend"></div>
-      ${notes ? `<p class="hint">${esc(notes)}</p>` : ''}
-      ${n ? howHtml('trend', `Dots: each session’s ${dot}. Line: the trend through them.${m.key === 'launch_deg' ? ' Shaded: this club’s launch window.' : ''}${T.line ? ` The line is the straight one that fits your last ${C.TREND_SPAN} sessions best, each counted by how sure its number is (more shots and a tighter spread count for more). It reads Improving or Slipping only when the change along it is bigger than luck could make, judging by your shots’ spread and how much your sessions vary from one day to the next, so one good or bad day doesn’t make a trend. Unclear: the change might be real, but your shots vary too much to tell yet. Flat: no real change either way.${m.key === 'launch_deg' ? ' Overshot: launch went right past this club’s window, from one side of it to the other.' : ''}${C.TREND[m.key] ? '' : ' Higher isn’t always better for this one, so it gets no verdict.'}${m.key === 'launch_deg' ? ' Launch counts as improving when it moves toward this club’s window.' : ''} Sessions with under ${C.PROGRESS_MIN} ${of} of the club, and ones that kept only ranges, aren’t on it.` : ''}`, T.line ? 'How the trend works' : '') : ''}</div>`;
+    // each session, with its lowest and highest
+    const kept = P.rows.filter((r) => !r.entry.shots.length && (solid || C.metricStat(r.entry, m.key))).map((r) => whenOf(r.session)), outs = P.rows.some((r) => r.entry.outliers.length), id = 'bars-' + m.key;
+    const key = [solid ? `Share of shots that weren’t likely mis-hits${outs ? ' (outliers count as solid)' : ''}.` : `Bar: lowest to highest. Dot and number: average. Solid shots only${outs ? ', leaving out outliers' : ''}.`,
+      m.dir ? 'Feet; L = left, R = right.' : '', !kept.length ? '' : solid ? `${andList(kept)} kept only ranges, so there’s no rate.` : `${andList(kept)} kept only ranges, which include any mis-hits.`].filter(Boolean).join(' ');
+    moreDraw[id] = () => progBars(x, measureCharts({ b: '#progBars-' + m.key }).b);
+    return `<p class="tr-say">${esc(says)}</p>${n ? `<div class="chart" id="progTrend-${m.key}"></div>` : ''}${notes ? `<p class="hint">${esc(notes)}</p>` : ''}
+      ${moreHtml(id, 'Session by session', `<div class="chart" id="progBars-${m.key}"></div><p class="hint">${esc(key)}</p>`)}`;
   }
-  function drawTrend(el, T, m, width, win) {
+  // The charts of the rows that are open: what to measure, then drawing them.
+  function progCharts(list) { return Object.assign({}, ...list.filter((x) => foldIs('num-' + x.m.key)).map(({ m }) => Object.assign({ ['t-' + m.key]: '#progTrend-' + m.key }, moreOpen['bars-' + m.key] ? { ['b-' + m.key]: '#progBars-' + m.key } : {}))); }
+  function progDraw(list, w) {
+    list.forEach((x) => { const t = w['t-' + x.m.key]; if (t) drawTrend($('#progTrend-' + x.m.key), x, t); progBars(x, w['b-' + x.m.key]); });
+  }
+  function progBars(x, width) { const el = $('#progBars-' + x.m.key); if (el && width > 0) drawProgress(el, progNow.P, x.m.key, width); }
+  // The small trends in the rows that are shut: measured, then drawn.
+  function progSparks(el) {
+    const l = $$('.tr-nums .tr-spark', el).map((s) => ({ s, w: Math.floor(s.getBoundingClientRect().width), x: progNow.list.find((y) => y.m.key === s.closest('.tr-row').dataset.key) }));
+    return () => l.forEach(({ s, w, x }) => { if (x && w > 0) s.innerHTML = sparkSvg(x.T, x.m.key, w, 40, progNow.days); });
+  }
+  // One of them opened or closed where it is, so the rest of the page is left alone.
+  function progNum(key, open) {
+    const li = $('#progNum-' + key), x = progNow && progNow.list.find((y) => y.m.key === key), box = li && $('.tr-open', li);
+    foldSay('num-' + key, open);
+    if (!x || !box) return;
+    li.classList.toggle('open', open);
+    $('.tr-row', li).setAttribute('aria-expanded', String(open));
+    box.hidden = !open; box.innerHTML = open ? progNumHtml(x) : '';
+    if (open) { progDraw([x], measureCharts(progCharts([x]))); li.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'nearest' }); } else progSparks(li.parentNode)();
+  }
+  function drawTrend(el, { m, T, win }, width) {
     if (!el) return;
     const P = T.points;
     if (!P.length) { el.innerHTML = ''; return; }
@@ -3853,54 +3865,25 @@
         T.line ? `The trend line here: ${overNum(m, fitted(p.day))}` : '']);
       g.push(dotMark(x(p.day), y(p.y), 6, tip, ''));
     });
-    el.innerHTML = svg(W, H, `${ui.progClub} ${solid ? 'solid contact' : m.label.toLowerCase()} over time`, g.join(''));
+    el.innerHTML = svg(W, H, `${progNow.club} ${m.label.toLowerCase()} over time`, g.join(''));
   }
   function renderProgress() {
     const el = $('#view-progress');
     const hit = C.sortClubs(Object.keys(C.clubData(data.sessions)));
+    progNow = null;
     if (!data.sessions.length || !hit.length) { el.innerHTML = emptyState(); return; }
-    const PF = {}, metricsOf = (P) => (P.rows.some((r) => r.entry.shots.length) ? [C.SOLID_METRIC] : [])
-      .concat(C.METRICS.filter((m) => P.rows.some((r) => C.metricStat(r.entry, m.key))));
+    const PF = {};
     hit.forEach((c) => { PF[c] = C.progressFor(data.sessions, c, data.baseline_session_id); });
     // a club hit only with half swings (the wedge matrix's) has nothing to follow here
-    const clubs = hit.filter((c) => metricsOf(PF[c]).length);
+    const clubs = hit.filter((c) => progMetrics(PF[c]).length);
     if (!clubs.length) {
       el.innerHTML = `<div class="card"><p class="note">Progress follows your full swings, and so far your sessions have only half swings (the wedge swings are in Practice’s wedge matrix). It shows up after a session of full swings.</p></div>${foldsHtml(progRest())}`;
       return;
     }
     if (clubs.indexOf(ui.progClub) < 0) ui.progClub = clubs.find((c) => PF[c].rows.length >= 2) || clubs[0];
-    const club = ui.progClub;
-    const P = PF[club];
-    const metrics = metricsOf(P);
-    if (!metrics.some((m) => m.key === ui.progMetric)) ui.progMetric = metrics.some((m) => m.key === 'carry_yds') ? 'carry_yds' : metrics[0].key;
-    const m = metrics.find((x) => x.key === ui.progMetric);
-    // the trend over time: this club's, and every club's for the same metric
-    const overOf = (c) => C.trendOver(PF[c].rows, m.key, { window: C.launchWindow(c, data.equipment) });
-    const allT = clubs.map((c) => ({ club: c, T: overOf(c) })), T = allT.find((x) => x.club === club).T;
-    const base = baselineSession();
-    const rangeOnly = P.rows.filter((r) => !r.entry.shots.length).map((r) => C.fmtDate(r.session.date));
-    const cmp = progCompare(P), pk = cmp.pick, PC = pk ? Object.assign({}, P, { baseline: pk.row }) : P;
-    const day = (r) => whenOf(r.session);
-    const cmpSeg = cmp.opts.length > 1 ? `<span class="label" id="progCmpL" style="margin-top:6px">Compare with</span>
-        <div class="seg prog-cmp" role="group" aria-labelledby="progCmpL">${cmp.opts.map((o) => `<button type="button" data-action="prog-cmp" data-cmp="${o.id}" aria-pressed="${o === pk}">${esc(o.word)} · ${esc(day(o.row))}</button>`).join('')}</div>` : '';
-    const win = m.key === 'launch_deg' ? C.launchWindow(club, data.equipment) : null, solid = m.key === C.SOLID_METRIC.key, outs = P.rows.some((r) => r.entry.outliers.length);
-    const says = [
-      pk && cmp.auto && cmp.rangesBase && pk.id !== 'base' ? `The ${C.fmtDate(P.baseline.session.date)} baseline kept only ranges, which can’t say better or worse, so this compares your latest with ${pk.id === 'first' ? 'your first session with shots' : 'your previous session'} (${day(pk.row)}). Pick Baseline to set the ranges side by side.` : '',
-      pk && pk.id === 'base' && P.fallback && P.baseline ? `${base ? `The ${C.fmtDate(base.date)} baseline has no ${club}, so` : 'No baseline session is set, so'} the first ${club} session (${C.fmtDate(P.baseline.session.date)}) is its baseline.` : '',
-      pk && P.latest && typeof pk.row.session.equipment === 'string' && pk.row.session.equipment && pk.row.session.equipment !== P.latest.session.equipment
-        ? `The ${C.fmtDate(pk.row.session.date)} session was hit with ${pk.row.session.equipment}, so some of the change since then is the clubs, not just the swing.` : '',
-      pk && P.latest && C.shortDevice(pk.row.session.device) !== C.shortDevice(P.latest.session.device)
-        ? `${C.shortDevice(pk.row.session.device)} (${day(pk.row)}) and ${C.shortDevice(P.latest.session.device)} (${day(P.latest)}) measure a little differently, so some of the change may be the device, not just your swing.` : '',
-      pk && P.latest ? C.tempGap(pk.row.session, P.latest.session, day(pk.row), day(P.latest)) : ''
-    ].filter(Boolean);
-    const parts = [{ id: 'sess', ico: 'stack', title: `${club} by session`, say: progSay(m, P, pk), charts: { p: '#progChart' }, draw: (w) => drawProgress($('#progChart'), P, m.key, w.p),
-      html: () => `${cmpSeg}
-        ${says.map((x) => `<p class="note prog-say">${esc(x)}</p>`).join('')}
-        <h3 class="card-title">${esc(club)}: ${esc(m.label.toLowerCase())}${solid ? ' %' : ''} by session</h3>${pk ? progKpis(PC, m, pk.word) : ''}<div class="chart" id="progChart"></div>
-        ${m.dir || rangeOnly.length ? `<p class="hint">${m.dir ? 'Feet; L = left, R = right.' : ''}${rangeOnly.length ? ` ${esc(rangeOnly.join(', '))} recorded ranges only, so ${rangeOnly.length > 1 ? 'their' : 'its'} numbers include any mis-hits and ${rangeOnly.length > 1 ? 'their' : 'its'} solid-contact rate is unknown.` : ''}</p>` : ''}
-        ${howHtml('sess', solid ? `Share of shots that weren’t likely mis-hits${outs ? ' (outliers count as solid)' : ''}.` : `Bar: lowest to highest. Dot and number: average. Solid shots only${outs ? ', leaving out outliers' : ''}.`)}
-        ${P.rows.length < 2 || !pk ? '<p class="note">What changed shows up after the next one.</p>' : `<h3 class="card-title prog-since">Since ${esc(C.fmtDate(pk.row.session.date))}</h3>${progTable(PC, pk.word)}`}` }]
-      .concat(progRest());
+    const club = ui.progClub, P = PF[club];
+    progNow = progClub(club, P);
+    const parts = progPair(P).concat(progRest());
     el.innerHTML = `
       ${foldsHtml(parts.filter((p) => p.top))}
       <div class="filters">
@@ -3910,17 +3893,32 @@
           const one = !progCompare(PF[c]).pick;
           return `<button class="chip${one ? ' one' : ''}" data-action="prog-club" data-club="${esc(c)}" aria-pressed="${c === club}">${esc(c)}${one ? '<span class="chip-n">1 session</span>' : ''}</button>`;
         }).join('')}</div>
-        <label for="progMetric" style="margin-top:6px">Metric</label>
-        <select id="progMetric" data-change="prog-metric">${metrics.map((x) => `<option value="${x.key}"${x.key === m.key ? ' selected' : ''}>${esc(x.label)}${x.key === C.SOLID_METRIC.key ? ' %' : ''}</option>`).join('')}</select>
       </div>
-      ${progAllCard(allT, m, club)}
-      ${progTrendCard(T, m, club, C.launchWindow(club, data.equipment))}
+      ${progCard()}
       ${foldsHtml(parts.filter((p) => !p.top))}`;
     // measure every chart first, then draw them, so the page is laid out once
-    const sparks = $$('.tr-spark', el).map((x) => ({ s: x, w: Math.floor(x.getBoundingClientRect().width) }));
-    const w = foldsDraw(parts, { t: '#progTrend' });
-    drawTrend($('#progTrend'), T, m, w.t, win);
-    sparks.forEach(({ s, w: sw }) => { const x = allT.find((a) => a.club === s.dataset.club); if (x && sw > 0) s.innerHTML = sparkSvg(x.T, m.key, sw, 44); });
+    const sparks = progSparks(el), w = foldsDraw(parts, progCharts(progNow.list));
+    progDraw(progNow.list, w);
+    sparks();
+  }
+  // Two of the club's sessions side by side, every number: the latest, and the one it's set beside.
+  function progPair(P) {
+    const cmp = progCompare(P), pk = cmp.pick, club = ui.progClub;
+    if (!pk || !P.latest) return [];
+    return [{ id: 'sess', ico: 'stack', title: `${club}: then and now`, say: progSay(P, pk), html: () => {
+      const base = baselineSession(), was = pk.row, day = (r) => whenOf(r.session), gear = was.session.equipment;
+      const cmpSeg = cmp.opts.length > 1 ? `<span class="label" id="progCmpL" style="margin-top:6px">Compare with</span>
+        <div class="seg prog-cmp" role="group" aria-labelledby="progCmpL">${cmp.opts.map((o) => `<button type="button" data-action="prog-cmp" data-cmp="${o.id}" aria-pressed="${o === pk}">${esc(o.word)} · ${esc(day(o.row))}</button>`).join('')}</div>` : '';
+      const says = [
+        cmp.auto && cmp.rangesBase && pk.id !== 'base' ? `The ${C.fmtDate(P.baseline.session.date)} baseline kept only ranges, which can’t say better or worse, so this compares your latest with ${pk.id === 'first' ? 'your first session with shots' : 'your previous session'} (${day(was)}). Pick Baseline to set the ranges side by side.` : '',
+        pk.id === 'base' && P.fallback && P.baseline ? `${base ? `The ${C.fmtDate(base.date)} baseline has no ${club}, so` : 'No baseline session is set, so'} the first ${club} session (${C.fmtDate(P.baseline.session.date)}) is its baseline.` : '',
+        typeof gear === 'string' && gear && gear !== P.latest.session.equipment ? `The ${C.fmtDate(was.session.date)} session was hit with ${gear}, so some of the change since then is the clubs, not just the swing.` : '',
+        C.shortDevice(was.session.device) !== C.shortDevice(P.latest.session.device)
+          ? `${C.shortDevice(was.session.device)} (${day(was)}) and ${C.shortDevice(P.latest.session.device)} (${day(P.latest)}) measure a little differently, so some of the change may be the device, not just your swing.` : '',
+        C.tempGap(was.session, P.latest.session, day(was), day(P.latest))
+      ].filter(Boolean);
+      return `${cmpSeg}${says.map((x) => `<p class="note prog-say">${esc(x)}</p>`).join('')}${progTable(Object.assign({}, P, { baseline: was }), pk.word)}`;
+    } }];
   }
   // The rest of the page, whatever club he's on: his year in a picture (first on the page at the turn
   // of the year, when it's wanted), his bests and the practice log.
@@ -3933,15 +3931,13 @@
       progLogHtml() && { id: 'log', ico: 'calendar', title: 'Practice log', html: progLogHtml, say: st.current > 1 ? `${st.current} weeks in a row` : lately ? `${plural(lately, 'session')} in 30 days` : plural(data.sessions.length, 'session') + ' so far' }
     ].filter(Boolean);
   }
-  // The row for the club's sessions: the latest number, and the change since the one it's set beside.
-  function progSay(m, P, pk) {
-    const solid = m.key === C.SOLID_METRIC.key;
-    const at = (r) => { const v = !r ? null : solid ? C.solidPct(r.entry) : (C.metricStat(r.entry, m.key) || {}).avg; return C.isNum(v) ? v : null; };
-    const now = at(P.latest), was = at(pk && pk.row), dec = overDec(m);
-    if (now == null) return 'Each session, and what changed';
-    if (m.dir) { const d = dirSplit(now, 'ft', 0); return `${d.value} ${d.unit}, ${whenOf(P.latest.session)}`; }
-    const d = was == null ? null : C.roundHalfEven(now, dec) - C.roundHalfEven(was, dec);
-    return `${overNum(m, now)}${d == null ? '' : d ? `, ${d > 0 ? 'up' : 'down'} ${C.fmtNum(Math.abs(d), dec)} since ${whenOf(pk.row.session)}` : `, the same as ${whenOf(pk.row.session)}`}`;
+  // The row for the two side by side: how far the first number both have has moved (carry, when it's there).
+  function progSay(P, pk) {
+    const at = (r, m) => (m.key === C.SOLID_METRIC.key ? C.solidPct(r.entry) : (C.metricStat(r.entry, m.key) || {}).avg), two = `${whenOf(pk.row.session)} and ${whenOf(P.latest.session)}, side by side`;
+    const m = progMetrics(P).filter((x) => !x.dir && C.isNum(at(P.latest, x)) && C.isNum(at(pk.row, x))).sort((a, b) => (b.key === 'carry_yds') - (a.key === 'carry_yds'))[0];
+    if (!m) return two;
+    const dec = overDec(m), d = C.roundHalfEven(at(P.latest, m), dec) - C.roundHalfEven(at(pk.row, m), dec);
+    return `${m.label} ${d ? `${d > 0 ? 'up' : 'down'} ${overChange(m, Math.abs(d)).replace(/^\+/, '')} since` : 'the same as'} ${whenOf(pk.row.session)}`;
   }
   // ----- Progress: his personal bests, over every session (js/goals.js) -----
   function progBestsHtml() {
@@ -3996,7 +3992,7 @@
     yrPic = null;
     yrPic = Object.assign({ key: y.key }, await picOf(`${playerId}-${y.R.year}.png`, (c) => YR.draw(c, y.R, { who, names, asOf: y.asOf })));
     yrPaint();
-    picSeen($('#yrCard'));
+    picSeen('#yrCard');
   }
   // A picture drawn on a canvas, ready to show, share and save: { url, blob, file (null: save only), name },
   // or { bad } when this browser can't make one.
@@ -4020,10 +4016,11 @@
       <img class="yr-pic" src="${pic.url}" alt="${esc(alt)}">`;
   }
   // Then on to it: all of it on the screen, and the first of its buttons ready.
-  function picSeen(box) {
-    const img = box && $('.yr-pic', box), b = img && $('.btn', img.previousElementSibling);
+  function picSeen(sel) {
+    const box = $(sel), img = box && $('.yr-pic', box), b = img && $('.btn', img.previousElementSibling);
     if (!img) return;
-    img.decode().catch(() => {}).then(() => { if (img.isConnected) box.scrollIntoView({ block: 'nearest', behavior: REDUCED ? 'auto' : 'smooth' }); });
+    // (looked for again once it's in: a save coming back may have drawn the page again meanwhile)
+    img.decode().catch(() => {}).then(() => { const now = $(sel); if (now && $('.yr-pic', now)) now.scrollIntoView({ block: 'nearest', behavior: REDUCED ? 'auto' : 'smooth' }); });
     if (b) b.focus({ preventScroll: true });
   }
   // ----- A day at the range as one picture, to text (js/day.js) -----
@@ -4060,7 +4057,7 @@
     dyDrop();
     dyPic = Object.assign({ id, key: now.key, alt: now.alt }, pic);
     dyPaint();
-    picSeen($(`.dy[data-at="${at}"]`));
+    picSeen(`.dy[data-at="${at}"]`);
   }
   // ----- Progress: the practice log (range days on a calendar, weeks in a row) -----
   const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -18042,8 +18039,7 @@
       if (d) d.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0);
     },
     'prog-club'(b) { ui.progClub = b.dataset.club; renderProgress(); },
-    // a club in Every club: its trend chart, just below, comes into view
-    'prog-trend'(b) { ui.progClub = b.dataset.club; renderProgress(); const c = $('#progTrendCard'); if (c) c.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'nearest' }); },
+    'prog-num'(b) { progNum(b.dataset.key, b.getAttribute('aria-expanded') !== 'true'); },
     'prog-cmp'(b) { ui.progCmp = b.dataset.cmp; renderProgress(); },
     // the carry gapping card alone is drawn again, so the rest of Stats stays as it is
     'lz-club'(b) {
@@ -18551,7 +18547,6 @@
     'gm-simple'(el) { if (el.checked) saveJSON(GFX_KEY, 'simple'); else { try { localStorage.removeItem(GFX_KEY); } catch (e) { /* no storage */ } } renderGame(); },
     'gm-easy'(el) { const st = gmState(); st.last = Object.assign(gmSettings(st, gmPools()), { easy: el.checked }); gmStore(st); },
     'gm-hand'(el) { const st = gmState(); st.last = Object.assign(gmSettings(st, gmPools()), { hand: el.checked ? 'L' : 'R' }); gmStore(st); renderGame(); },
-    'prog-metric'(el) { ui.progMetric = el.value; renderProgress(); },
     'pl-block'(el) { plPick((st) => { st.off = Object.assign({}, st.off, { [el.dataset.id]: !el.checked }); }); },
     'pl-club'(el) { plPick((st) => { st.club = el.value; }); },
     'pl-wedge'(el) { plPick((st) => { st.wedge = el.value; }); },

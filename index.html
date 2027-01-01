@@ -36,11 +36,11 @@
 <script defer src="js/game.js?v=632db09a"></script>
 <script defer src="js/group.js?v=8fc4bb5e"></script>
 <script defer src="js/book.js?v=3ecb9f44"></script>
-<script defer src="js/goals.js?v=e94bb531"></script>
+<script defer src="js/goals.js?v=bd3f2361"></script>
 <script defer src="js/year.js?v=d0a469e9"></script>
 <script defer src="js/wind.js?v=49d5fe61"></script>
 <script defer src="js/shape.js?v=4a685ab7"></script>
-<script defer src="js/app.js?v=bc9f8702"></script>
+<script defer src="js/app.js?v=0ee0beb5"></script>
 <!-- The big ones, which most visits don't use: a browser leaves these alone, and app.js loads each the first time
      it's wanted ("The big parts"). The second hash is of the whole file, so that a page opened before an update
      never runs a newer one. -->
@@ -1562,7 +1562,7 @@ button.gb-track{cursor:pointer}
 .trend.better{color:var(--g700);background:var(--g100);box-shadow:inset 0 0 0 1px var(--g150)}
 .trend.worse{color:var(--nw-ink);background:var(--nw-bg);box-shadow:inset 0 0 0 1px var(--nw-line)}
 .trend.same{color:var(--ink-2);background:var(--soft-2)}
-.matrix .trend{display:flex;width:max-content;max-width:100%;gap:4px;padding:1px 7px 1px 5px;white-space:normal;overflow-wrap:normal}
+.matrix .trend{display:flex;width:max-content;max-width:100%;margin-left:auto;gap:4px;padding:1px 7px 1px 5px;white-space:normal;overflow-wrap:normal}
 @media (max-width:374px){.matrix.cmp tbody th{font-size:16px;-webkit-hyphens:auto;hyphens:auto;overflow-wrap:break-word}.matrix.cmp th:first-child{width:30%}}
 @media (max-width:359px){.matrix.cmp th,.matrix.cmp td{padding:8px 5px}.matrix .trend{padding:1px 6px}.matrix .trend>span[aria-hidden]{display:none}}
 .kpi .trend{align-self:flex-start;margin-top:8px}
@@ -1572,11 +1572,10 @@ button.gb-track{cursor:pointer}
 .chip .chip-n{font-size:16px;font-weight:600}
 .seg.prog-cmp{display:flex;flex-wrap:wrap;width:100%}
 .seg.prog-cmp button{flex:1 1 auto;padding:8px 10px}
-.prog-cmp+.prog-say,.prog-cmp+.card-title{margin-top:16px}
+.prog-cmp+.prog-say,.prog-cmp+.table-wrap{margin-top:16px}
 .prog-say{margin-bottom:12px}
-.prog-say+.card-title{margin-top:18px}
-.prog-since{margin-top:28px;padding-top:20px;border-top:1px solid var(--line)}
-/* ----- Progress: the trend over time, every club's (small, in buttons) and the picked club's chart ----- */
+.prog-say+.table-wrap{margin-top:18px}
+/* ----- Progress: the trend over time, small, in rows (.tr-list), and each of a club's numbers as one that opens on its chart (.tr-nums) ----- */
 .chart .tline,.tr-spark .tline{stroke:var(--muted);stroke-width:2.5;stroke-linecap:round;pointer-events:none}
 .chart .tline.better,.tr-spark .tline.better{stroke:var(--g600)}
 .chart .tline.worse,.tr-spark .tline.worse{stroke:var(--nw-ink)}
@@ -1588,7 +1587,6 @@ button.gb-track{cursor:pointer}
 .tr-row{flex:1 1 auto;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"head v" "spark chg";align-items:center;column-gap:12px;row-gap:4px;width:100%;min-height:56px;padding:10px 12px;border:1.5px solid var(--line-2);border-radius:12px;background:var(--surface);color:var(--ink);font:inherit;text-align:left;cursor:pointer;transition:border-color .15s,box-shadow .15s}
 @media (hover:hover){.tr-row:hover{border-color:var(--g400)}}
 .tr-row:focus-visible{outline:3px solid var(--g500);outline-offset:2px}
-.tr-row[aria-pressed="true"]{border-color:var(--g600);box-shadow:inset 0 0 0 1px var(--g600)}
 .tr-row.one{grid-template-areas:"head v"}
 .tr-head{grid-area:head;min-width:0}
 .tr-club{font-weight:750;margin-right:4px}
@@ -1601,6 +1599,27 @@ button.gb-track{cursor:pointer}
 .tr-spark .dot{fill:var(--mark);stroke:var(--surface);stroke-width:2}
 .tr-chg{grid-area:chg;justify-self:end;color:var(--ink-2);font-weight:650;font-variant-numeric:tabular-nums}
 @media (min-width:1024px){.tr-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tr-lead+.tr-lead{margin-top:8px}
+.tr-tip{margin-top:8px}
+.tr-nums{grid-template-columns:minmax(0,1fr)}
+.tr-nums>li{display:block;border:1.5px solid var(--line-2);border-radius:12px;background:var(--surface);transition:border-color .15s}
+@media (hover:hover){.tr-nums>li:hover{border-color:var(--g400)}}
+.tr-nums>li.open{border-color:var(--g600)}
+.tr-nums .tr-row{position:relative;display:flex;flex-wrap:wrap;row-gap:2px;padding-right:34px;border:0;background:none}
+.tr-nums .tr-row::before{content:"";order:1;flex:0 0 100%;height:0}   /* the small trend starts a new line */
+.tr-nums .tr-row.one::before,.tr-nums>.open>.tr-row::before{display:none}
+.tr-nums .tr-head{flex:1 1 0}
+.tr-nums .tr-v{flex:none}
+.tr-nums .tr-spark{order:2;flex:1 1 0;height:40px}
+.tr-nums .tr-chg{order:2;flex:0 0 6.2em;text-align:right}
+.tr-nums .tr-row::after{content:"";position:absolute;right:13px;top:50%;width:9px;height:9px;margin-top:-5px;border-right:2.5px solid var(--g600);border-bottom:2.5px solid var(--g600);transform:rotate(45deg) translate(-2px,-2px);transition:transform .2s}
+.tr-nums>.open>.tr-row::after{transform:rotate(-135deg) translate(-2px,-2px)}
+.tr-nums>.open .tr-spark,.tr-nums>.open .tr-chg{display:none}
+.tr-open{padding:0 12px 10px}
+@media (min-width:800px){
+  .tr-nums .tr-row:not(.one){display:grid;grid-template-columns:minmax(10.2em,1fr) minmax(0,1.2fr) 6.2em 6.4em;grid-template-areas:"head spark chg v";column-gap:16px}
+  .tr-nums .tr-row::before{display:none}
+}
 
 /* ----- Tablets: a little more room ----- */
 @media (min-width:640px){

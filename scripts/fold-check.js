@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Checks the parts of a page that fold ("Parts that fold" in js/app.js; README, "Short pages") end to
-// end in a browser: that every page is short as it opens, each row's number against what's inside it,
+// end in a browser: that every page is short as it opens, each row's number against what's inside it, every one of a
+// club's numbers on Progress against its sessions,
 // opening and closing one from anywhere in it, what stays open and for how long, the links that open
 // one, the keyboard, a computer's width, a phone turned on its side, and a shot that was playing. And
 // that what the page says his good swings share is what js/pairs.js finds in them (made-up swings behind
@@ -13,7 +14,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const { hub, until, ours } = require('./hub.js');
-const P = require('../js/pairs.js'), { behind } = require('../tests/swings.js');
+const C = require('../js/core.js'), FILE = (id) => require(`../data/${id}_golf_data.json`), P = require('../js/pairs.js'), { behind } = require('../tests/swings.js');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`, PLAYERS = ['dad', 'matthew', 'brother'];
 let bad = 0, good = 0;
@@ -88,8 +89,8 @@ Object.assign(CHECKS, {
       await p.evaluate(() => { location.hash = 'progress'; }); await p.waitForTimeout(150);
       const more = Object.fromEntries((await rows(p)).map((r) => [r.id, r.say]));
       await open('sess');
-      const now = (await all(p, '#fold-sess .kpi')).pop() || '', was = (await all(p, '#fold-sess .kpi'))[0] || '', v = (t) => parseFloat((/([\d.]+) yds/.exec(t) || [])[1]), d = /(up|down) (\d+)/.exec(more.sess);
-      ok(near(nums(more.sess)[0], v(now)) && (!d || near((d[1] === 'up' ? 1 : -1) * d[2], v(now) - v(was), 1)), `${id}: the club’s latest and its change are the tiles’`, [more.sess, was, now]);
+      const [was, now] = await p.evaluate(() => { const r = [...document.querySelectorAll('#fold-sess tbody tr')].find((x) => /^Carry/.test(x.textContent)); return [...r.querySelectorAll('td')].map((x) => parseFloat((x.querySelector('.v') || {}).textContent)); }), d = /^Carry (?:(up|down) (\d+) yds? since|the same as) /.exec(more.sess);
+      ok(!!d && near((d[1] === 'up' ? 1 : d[1] ? -1 : 0) * (d[2] || 0), now - was, 1), `${id}: the club’s change since then is the table’s`, [more.sess, was, now]);
       ok((await open('bests')).startsWith(`Longest run ${nums(more.bests)[0]} in a row`), `${id}: the longest run is the first best`, more.bests);
       const log = await open('log'), t = nums(more.log)[0];
       ok(/weeks in a row/.test(more.log) ? log.includes(`Weeks in a row ${t} `) : /30 days/.test(more.log) ? log.startsWith(`Last 30 days ${t} `) : log.includes(`All time ${t} `), `${id}: the practice log’s number is in it`, [more.log, log.slice(0, 120)]);
@@ -126,6 +127,56 @@ Object.assign(CHECKS, {
     await p.waitForTimeout(100);
     ok((await opened(p)).join() === 'clubs,gap,miss' && await text(p, '#missChart') !== was, 'another session picked: the same parts are open, with its numbers', await opened(p));
     await p.done();
+  },
+
+  // Progress: a row for every number of the club he's on, against what js/core.js makes of his sessions; its chart where
+  // it is, each session in it, and the ones he opened still open on the next club.
+  async 'each of a club’s numbers over time'(b) {
+    for (const id of PLAYERS) {
+      const D = FILE(id), sessions = C.mergeLocalSessions(D.sessions, { sessions: [], edits: {}, hidden: [] }).map((x) => x.s), p = await page(b, `?player=${id}#progress`), where = id;
+      const nowRows = () => p.evaluate(() => [...document.querySelectorAll('#progCard .tr-row')].map((r) => ({ key: r.dataset.key, label: r.querySelector('.tr-club').textContent, now: r.querySelector('.tr-now').textContent.replace(/\s/g, ' '), says: r.querySelector('.tr-v').textContent.trim(), dots: r.querySelectorAll('.tr-spark .dot').length, aria: r.getAttribute('aria-label') })));
+      const clubs = await p.evaluate(() => [...document.querySelectorAll('#view-progress [data-action="prog-club"]')].map((x) => x.dataset.club)), hit = C.clubData(sessions);
+      ok(clubs.length > 1 && clubs.join() === C.sortClubs(Object.keys(hit)).join(), `${where}: a chip for each club he’s hit`, clubs);
+      for (const club of clubs) {
+        await p.click(A('prog-club', { club }));
+        const P2 = C.progressFor(sessions, club, D.baseline_session_id), win = C.launchWindow(club, D.equipment), L = await nowRows(), at = `${where}, ${club}`;
+        const has = [C.SOLID_METRIC].concat(C.METRICS).filter((m) => (m.key === 'solid_pct' ? P2.rows.some((r) => r.entry.shots.length) : P2.rows.some((r) => C.metricStat(r.entry, m.key))));
+        ok(L.length === has.length && has.every((m) => L.some((r) => r.key === m.key && r.label === m.label)) && new Set(L.map((r) => r.key)).size === L.length, `${at}: every number it has, once each`, L.map((r) => r.key));
+        ok((await text(p, '#progCard .card-title')) === `${club}: every number over time`, `${at}: under the club’s name`);
+        const moved = { Improving: [], Slipping: [] }, wrong = L.filter((r) => {
+          const m = has.find((x) => x.key === r.key), T = C.trendOver(P2.rows, r.key, { window: win }), last = T.points[T.points.length - 1], whole = r.key === 'solid_pct' || m.dir || /^(yds|ft|mph|rpm)$/.test(m.unit);
+          const word = !T.line ? /session|ranges only|under 5 shots|mis-hits only/ : !T.dir ? /^$/ : T.crossed ? /^Overshot/ : T.dir === 'better' ? /^Improving/ : T.dir === 'worse' ? /^Slipping/ : T.unclear ? /^Unclear/ : /^Flat/;
+          if (T.line && T.dir === 'better') moved.Improving.push(m.label.toLowerCase()); if (T.line && T.dir === 'worse') moved.Slipping.push(m.label.toLowerCase());
+          return !(word.test(r.says) && r.dots === (T.line ? T.points.length : 0) && (!last || Math.abs(parseFloat(r.now) - last.y) <= (whole ? 0.5001 : m.dec === 2 ? 0.00501 : 0.0501)) && /\d/.test(r.now) && !/undefined|NaN|null/.test(r.aria + r.now));
+        });
+        ok(!wrong.length, `${at}: each one’s latest, dots and verdict are its trend’s`, wrong);
+        // (the order in which they're named is the rows')
+        const said = await all(p, '#progCard .tr-lead'), names = (w) => L.filter((r) => moved[w].includes(r.label.toLowerCase())).map((r) => r.label.toLowerCase()), list = (l) => (l.length > 1 ? l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1] : l[0]);
+        ok(said.map((t) => t.toLowerCase()).join('|') === ['Improving', 'Slipping'].filter((w) => moved[w].length).map((w) => `${w.toLowerCase()} ${list(names(w))}`).join('|'), `${at}: the ones that moved are named first`, [said, moved]);
+      }
+      // the one with the most sessions: a number opened where it is, and its sessions in it
+      const best = clubs.map((c) => [c, C.trendOver(C.progressFor(sessions, c, null).rows, 'carry_yds', {}).points.length]).sort((x, y) => y[1] - x[1])[0], other = clubs.find((c) => c !== best[0] && C.trendOver(C.progressFor(sessions, c, null).rows, 'carry_yds', {}).points.length);
+      await p.click(A('prog-club', { club: best[0] }));
+      const q = (k) => `#progNum-${k}`, tap = (k) => p.click(`${q(k)} .tr-row`), isOpen = (k) => p.evaluate((s) => { const li = document.querySelector(s), x = li.querySelector('.tr-open'); return li.querySelector('.tr-row').getAttribute('aria-expanded') === 'true' && !x.hidden && x.innerHTML.length > 0; }, q(k));
+      const before = await top(p, q('carry_yds'));
+      await tap('carry_yds');
+      ok(await isOpen('carry_yds') && await p.locator(`#progTrend-carry_yds .dot`).count() === best[1] && /^[−+±]\d+ yds? from .+ to .+, over \d+ sessions/.test(await text(p, `${q('carry_yds')} .tr-say`)), `${where}: a tap opens its chart, a dot a session, and says what the line does`, [best, await text(p, `${q('carry_yds')} .tr-say`)]);
+      ok(before !== null && await p.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(), n = document.querySelector('nav.tabs').getBoundingClientRect(); return r.top >= -1 && r.bottom <= n.top + 1; }, q('carry_yds')), `${where}: and all of it is on the screen`);
+      await tap('launch_deg');
+      ok(await isOpen('carry_yds') && await isOpen('launch_deg'), `${where}: another opens beside it`);
+      await p.click(`${q('carry_yds')} details.more>summary`);
+      const P3 = C.progressFor(sessions, best[0], D.baseline_session_id), days = P3.rows.filter((r) => C.metricStat(r.entry, 'carry_yds')).length;
+      ok(await until(async () => await p.locator('#progBars-carry_yds .rowlbl').count() === days), `${where}: every session it has, with its lowest and highest`, [days, await p.locator('#progBars-carry_yds .rowlbl').count()]);
+      if (other) {
+        await p.click(A('prog-club', { club: other }));
+        ok(await isOpen('carry_yds') && await isOpen('launch_deg') && await p.locator('#progBars-carry_yds .rowlbl').count() > 0 && (await text(p, '#progCard .card-title')).startsWith(other + ':'), `${where}: on another club the same ones are open`, other);
+      }
+      await p.reload(); await p.waitForSelector('#progCard');
+      ok(await isOpen('carry_yds') && !(await isOpen('total_yds')), `${where}: and after a reload`);
+      await tap('carry_yds');
+      ok(!(await isOpen('carry_yds')) && await p.evaluate((s) => !document.querySelector(s + ' .tr-open').innerHTML, q('carry_yds')), `${where}: one tap closes it`);
+      await p.done();
+    }
   },
 
   // Open parts stay open on this visit; a new visit starts short.

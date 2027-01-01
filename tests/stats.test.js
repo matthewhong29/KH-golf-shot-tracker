@@ -287,8 +287,8 @@ section('Stats: solid contact from the shots it can judge; launch past its windo
   ok(/const word = T\.crossed \? 'Overshot'/.test(app), 'the badge says Overshot');
   ok(/const shownLine = \(T, key\) => \(key === C\.SOLID_METRIC\.key \? clipLine\(T\.line, 0, 100\) : T\.line\)/.test(app) && (app.match(/shownLine\(T, /g) || []).length === 2,
     'solid contact’s trend line is kept between 0 and 100% on both charts');
-  ok(/plural\(T\.points\.length, 'session'\)\}, 1 day/.test(app) && /all on \$\{esc\(whenOf\(T\.points\[0\]\.session\)\)\}/.test(app), 'two sessions on one day aren’t “1 session”');
+  ok(/\$\{n\} sessions, 1 day/.test(app) && /all on \$\{whenOf\(T\.points\[0\]\.session\)\}/.test(app), 'two sessions on one day aren’t “1 session”');
   ok(/C\.dayOf\(s\.date\) != null && \(shotCount\(s\) \|\| C\.hasSummary\(s\)\)/.test(app), 'a session with no shots yet isn’t a range day on the practice log');
-  ok(/const clubs = hit\.filter\(\(c\) => metricsOf\(PF\[c\]\)\.length\)/.test(app), 'Progress lists only clubs with something to follow (not one hit only with half swings)');
+  ok(/const clubs = hit\.filter\(\(c\) => progMetrics\(PF\[c\]\)\.length\)/.test(app), 'Progress lists only clubs with something to follow (not one hit only with half swings)');
   ok(/unit === 'yds' && m\[1\] === '1' \? 'yd' : unit/.test(app) && /t === '1' \? 'yd' : 'yds'/.test(app), '“1 yd”, not “1 yds”');
 }

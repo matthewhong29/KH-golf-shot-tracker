@@ -208,7 +208,7 @@ if (require.main !== module) return;
         if (await here() !== 'home') add('console errors', `the page opened on ${await here()}`, `${pid} load @${w}`);
         // the page with every part that folds and every explanation on it open (what's below needs them open too)
         const unfold = async (where, ms = 300) => {
-          const n = await page.evaluate(() => { const v = document.querySelector('.view:not([hidden])'), shut = v.querySelectorAll('.fold:not([open])>summary'); shut.forEach((s) => s.click()); const more = v.querySelectorAll('details.more:not([open])'); more.forEach((d) => { d.open = true; }); return shut.length + more.length; });
+          const n = await page.evaluate(() => { const v = document.querySelector('.view:not([hidden])'), shut = v.querySelectorAll('.fold:not([open])>summary,.tr-nums .tr-row[aria-expanded="false"]'); shut.forEach((s) => s.click()); const more = v.querySelectorAll('details.more:not([open])'); more.forEach((d) => { d.open = true; }); return shut.length + more.length; });
           if (!n) return;
           await page.waitForTimeout(ms);
           await page.evaluate(() => window.scrollTo(0, 0));
@@ -265,8 +265,8 @@ if (require.main !== module) return;
             if (off !== false || await page.$('[data-action="goal-open"][data-id="goal-check-0"]')) bad('a goal he turned the check off for is still checked');
             await click('[data-action="goal-open"][data-id="goal-check-1"]');
             await page.waitForTimeout(300);
-            const at = await here() === 'progress' ? await page.evaluate(() => { const e = document.querySelector('#progAllCard'); return e ? Math.round(e.getBoundingClientRect().top) : null; }) : null;
-            if (at == null || at < -4 || at > 200) bad(`a goal’s line doesn’t open the clubs’ trends (${at})`);
+            const at = await here() === 'progress' ? await page.evaluate(() => { const e = document.querySelector('.tr-nums>.open'); return e ? Math.round(e.getBoundingClientRect().top) : null; }) : null;
+            if (at == null || at < -4 || at > 200) bad(`a goal’s line doesn’t open the number it’s about (${at})`);
             const line = (await has('#goalsBar .gs .gs-t')).replace(/^(?:Your|.*?’s) goals: (Reached: )?/, '');
             await click('[data-action="goals-go"]');
             await page.waitForTimeout(200);

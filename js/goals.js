@@ -253,8 +253,8 @@
 
   // How a goal is going: { line (in words; one that's reached follows "Reached:"), frac (0 to 1, or null when there's no bar to show),
   // state: 'done' (he's there), 'up' (going the right way), '' or 'wait' (nothing to go by yet),
-  // go (where the page shows it: { tab, session, club, metric, at: 'log', 'all' (every club's
-  // trend), 'combine' or 'short' (a short-game test, by test) }) }.
+  // go (where the page shows it: { tab, session, club, metric, at: 'log',
+  // 'combine' or 'short' (a short-game test, by test) }) }.
   function check(goal, m, me) {
     var all = withShots(me), since = goal.added || '', fresh = all.filter(function (s) { return (s.date || '') >= since; }), before = all.filter(function (s) { return (s.date || '') < since; });
     var your = m.clubs ? ' with your ' + clubWords(m.clubs, me.names) : '';
@@ -328,7 +328,7 @@
       if (!parts.length) return wait('Shows after two range days with the same club, 5 shots or more each');
       var iso = new Date(from * 864e5).toISOString().slice(0, 10), same = parts.length === 2 && !any.up && !any.down;
       var line = same ? cap(KEY[parts[0].key][0]) + ' and ' + KEY[parts[1].key][0] + ': ' + parts[0].text : parts.map(function (p) { return cap(KEY[p.key][0]) + ': ' + p.text; }).join('. ');
-      return out(line + ', since ' + short(iso), any.up && !any.down ? 'up' : '', null, { tab: 'progress', club: first || (clubs.length > 1 ? null : clubs[0]), metric: m.keys[0], at: clubs.length > 1 ? 'all' : '' });
+      return out(line + ', since ' + short(iso), any.up && !any.down ? 'up' : '', null, { tab: 'progress', club: first || (clubs.length > 1 ? null : clubs[0]), metric: m.keys[0] });
     }
     if (m.kind === 'often') return oftenCheck();
     function oftenCheck() {
