@@ -25,6 +25,8 @@ section('a ball on its way: the note it goes in');
   ok(B.EVERY < B.LATELY - 60e3 && B.LATELY <= 10 * 60e3, 'and while it’s reading it says so often enough, ball or no ball', [B.EVERY, B.LATELY]);
   const his = B.read(B.pack([Object.assign(ball('a', T0), { who: 'u-leo', name: 'Leo' }), ball('b', T0)], T0, true), 0).balls;
   eq(his.map((b) => [b.who, b.name]), [['u-leo', 'Leo'], ['', '']], 'somebody else’s has whose it is');
+  const meant = B.read(B.pack([Object.assign(ball('a', T0), { part: true }), Object.assign(ball('b', T0), { aim: 125 }), ball('c', T0)], T0, true), 0).balls;
+  eq(meant.map((b) => [b.part, b.aim]), [[true, null], [false, 125], [false, null]], 'one that was meant to go short says so, and one at a target says how far off it was');
 }
 {
   const r = (o) => B.read(JSON.stringify(Object.assign({ v: 1, on: true, balls: [] }, o)), 0), one = (o) => { const q = r({ balls: [Object.assign({ i: 'a', ago: 5, r: shot() }, o)] }); return q && q.balls.length; };
@@ -32,6 +34,7 @@ section('a ball on its way: the note it goes in');
   eq([one({}), one({ i: '' }), one({ i: 'x'.repeat(41) }), one({ i: 7 }), one({ ago: -1 }), one({ ago: '5' }), one({ r: null }), one({ r: shot({ club: '<b>' }) }), one({ r: shot({ club: 'Putter' }) }), one({ r: shot({ time: '9' }) }), one({ r: shot({ carry_yds: null }) }), one({ r: shot({ carry_yds: 900 }) })], [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 'and a ball in one with no name, no time, no club there is, or no carry it could have had is left out');
   const odd = r({ balls: [{ i: 'a', ago: 5, r: shot({ offline_ft: 99999, ball_speed_mph: '98', evil: '<script>', spin_rpm: -4 }) }] }).balls[0].r;
   eq([odd.offline_ft, odd.ball_speed_mph, 'evil' in odd, odd.spin_rpm, odd.total_yds], [null, null, false, null, 139], 'a number it couldn’t be is left out, and the rest stay');
+  eq([{ part: 'yes', aim: 9999 }, { part: 1, aim: '125' }, { aim: -5 }].map((o) => { const q = r({ balls: [Object.assign({ i: 'a', ago: 5, r: shot() }, o)] }).balls[0]; return [q.part, q.aim]; }), [[false, null], [false, null], [false, null]], 'nor is anything else taken for what it was meant to do');
   eq([r({ on: 'yes' }).on, B.read(JSON.stringify({ v: 1, on: true, balls: [] }), 'x').on], [false, true], 'whoever wrote it');
   ok(['Driver', '3w', '4hy', '2i', '9i', 'PW', 'GW', 'SW', 'LW', '56°'].every((c) => B.CLUB.test(c)) && C.STANDARD_CLUBS.every((c) => B.CLUB.test(c)), 'every club there is can come');
 }
@@ -114,6 +117,7 @@ section('a ball on its way: in words');
   eq(B.line(shot(), { '7i': 'Seven' }), 'Seven · 131 yds · 18 right', 'with his own names for his clubs');
   eq([B.speak(shot()), B.speak(shot({ offline_ft: 0 })), B.speak(shot({ offline_ft: null, carry_yds: 1.2 }))], ['131 yards, 18 right.', '131 yards, straight.', '1 yard.'], 'and out loud');
   eq(B.numbers(shot({ spin_rpm: 6120 })).map((x) => `${x.name} ${x.say}`), ['Carry 131 yds', 'Total 139 yds', 'Side 18 yds right', 'Ball speed 98.4 mph', 'Club speed 74.1 mph', 'Smash factor 1.33', 'Launch angle 18.2°', 'Launch direction 2.1° left', 'Height 74 ft', 'Landing angle 41.3°', 'Spin 6,120 rpm'], 'every number it has, and none it hasn’t');
+  eq([-4, 4, 0, 72].map((v) => B.numbers(shot({ offline_ft: v })).find((x) => x.id === 'offline_ft').say), ['1 yd left', '1 yd right', 'straight', '24 yds right'], 'one yard’s a yd');
 }
 
 section('a ball on its way: the same one in a session');

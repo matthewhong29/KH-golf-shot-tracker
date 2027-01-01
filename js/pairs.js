@@ -5,7 +5,8 @@
 // (A launch monitor whose screen was being read at the time told each swing its ball there and then, js/balls.js: those are
 // known, and there's nothing to line up.)
 // Then found() sets the swings behind his good balls against the ones behind each kind of miss, the same club against
-// itself, and says what's different when it's more than luck; week by week is trend().
+// itself, and says what's different when it's more than luck; week by week is trend(). ends() picks the best and the worst
+// of one go at it, to look at side by side, and differ() says what was different about those two.
 // The swings' numbers stay on this phone (golfTracker.v3.<player id>.swings): keep() makes one small, back() gives it to
 // js/track.js again. No DOM, so the node tests use this file too. The page's part is in js/app.js ("Practice: swings
 // and the balls they hit").
@@ -385,16 +386,16 @@
   }
   // One difference, in words, and what to do about it.
   function line(t, r, list) {
-    var up = r.d > 0, n = Math.max(1, Math.round(Math.abs(r.d))), k = up ? t.more : t.less, why = k && TRACK.WHY[k], text, go;
-    if (t.id === 'tempo') {
-      var good = C.median(list.filter(function (x) { return x.kind === 'good' && !x.m.slow; }).map(function (x) { return t.of(x.m); }));
-      text = t.say.replace('{bad}', (good + r.d).toFixed(1) + ' to 1').replace('{good}', good.toFixed(1)) + ' on your good ones.';
-      go = up ? 'Keep your backswing moving, the way you do on your good ones.' : 'Give your backswing a little more time, the way you do on your good ones.';
-    } else {
-      text = t.say.replace('{n}', t.deg ? 'about ' + n + '°' : n === 1 ? 'about an inch' : 'about ' + n + ' inches').replace('{way}', t.way[up ? 0 : 1]) + ' than on your good ones.';
-      go = why ? why[2] : 'Match your good ones there.';
-    }
-    return { id: t.id, up: up, k: k, text: text, go: go, drills: why ? why[3] : [] };
+    var up = r.d > 0, k = up ? t.more : t.less, why = k && TRACK.WHY[k], tempo = t.id === 'tempo';
+    var good = tempo ? C.median(list.filter(function (x) { return x.kind === 'good' && !x.m.slow; }).map(function (x) { return t.of(x.m); })) : null;
+    var go = tempo ? (up ? 'Keep your backswing moving, the way you do on your good ones.' : 'Give your backswing a little more time, the way you do on your good ones.') : why ? why[2] : 'Match your good ones there.';
+    return { id: t.id, up: up, k: k, text: words(t, r.d, good, 'on your good ones'), go: go, drills: why ? why[3] : [] };
+  }
+  // d: how much more of it there was on the miss. good: the number itself on the good ones, for the tempo. on: what it's against.
+  function words(t, d, good, on) {
+    var n = Math.max(1, Math.round(Math.abs(d)));
+    if (t.id === 'tempo') return t.say.replace('{bad}', (good + d).toFixed(1) + ' to 1').replace('{good}', good.toFixed(1)) + ' ' + on + '.';
+    return t.say.replace('{n}', t.deg ? 'about ' + n + '°' : n === 1 ? 'about an inch' : 'about ' + n + ' inches').replace('{way}', t.way[d > 0 ? 0 : 1]) + ' than ' + on + '.';
   }
   // His typical good one from one side, in words: the middle of each number over all of them. → '' when there are too few
   function typical(list) {
@@ -423,6 +424,48 @@
         return { id: t.id, name: t.name, deg: !!t.deg, at: ks.map(function (k) { var v = k[1].map(function (x) { return t.of(x.m); }).filter(isNum); return v.length >= 3 ? C.median(v) : null; }) };
       }).filter(function (r) { return r.at.some(isNum); }) };
     }).filter(function (v) { return v.kinds.length && v.kinds[0][0] === 'good'; });
+  }
+
+  // ----- His best one and his worst, side by side -----
+  // From one time the camera was open: list is its swings, in the order he hit them, each { ball (its numbers: club,
+  // carry_yds, offline_ft …, or null), m (the swing's), part (the ball was meant to go short), aim (the yards to the target,
+  // when it was hit at one) }. Each club goes by itself, and so does each side it was filmed from, because two swings with
+  // different clubs, or seen from different sides, are never alike. The best and the worst go by the rule the shot replay ranks
+  // a club's shots by (js/core.js, bestShots): the yards it came up short of his pure strike with the club, and the yards it was
+  // off line. full(club): that carry, or null while there's nothing to go by, and then it's the longest of these. At a target
+  // it's how far from that it came down. A part swing, or a slow one, was meant to go shorter, so it isn't one of them. Nor is a
+  // ball whose side wasn't read ever his best: nobody knows where it went.
+  // → [{ club, view, n (how many balls), best, worst (their places in the list), near (true when there's next to nothing between
+  // them) }], the club he hit most first
+  function ends(list, full) {
+    var by = {}, out = [];
+    list.forEach(function (x, i) {
+      var r = x.ball, k;
+      if (!r || !r.club || !isNum(r.carry_yds) || x.part || x.m.slow || x.m.short) return;
+      k = r.club + '|' + (x.m.view || '');
+      (by[k] = by[k] || { club: r.club, view: x.m.view || null, l: [] }).l.push({ i: i, r: r, aim: x.aim, side: isNum(r.offline_ft) });
+    });
+    Object.keys(by).forEach(function (k) {
+      var g = by[k], l = g.l, far = Math.max.apply(null, l.map(function (x) { return x.r.carry_yds; })), to = full ? full(g.club) : null, best, worst;
+      if (l.length < 2) return;
+      if (!isNum(to)) to = far;
+      l.forEach(function (x) { x.d = (isNum(x.aim) ? Math.abs(x.aim - x.r.carry_yds) : Math.max(0, to - x.r.carry_yds)) + (x.side ? Math.abs(x.r.offline_ft) / 3 : 0); });
+      l.sort(function (a, b) { return a.d - b.d || (b.r.ball_speed_mph || 0) - (a.r.ball_speed_mph || 0) || a.i - b.i; });
+      best = l.filter(function (x) { return x.side; })[0] || l[0];
+      worst = l.filter(function (x) { return x !== best; }).pop();
+      out.push({ club: g.club, view: g.view, n: l.length, best: best.i, worst: worst.i, near: worst.d - best.d < Math.max(5, 0.08 * far) });
+    });
+    return out.sort(function (a, b) { return b.n - a.n || Math.max(b.best, b.worst) - Math.max(a.best, a.worst); });
+  }
+  // What was different about the worst of two, from what the camera measured of each: the biggest difference first, and only
+  // what's farther apart than its numbers can be out (twice what it takes over many swings, where that evens out).
+  // → [{ id, up, text }]
+  function differ(good, bad) {
+    if (good.view !== bad.view) return [];
+    return (LOOKS[good.view] || [Object.assign({}, TEMPO, { least: 0.5 })]).map(function (t) {
+      var a = t.of(good), b = t.of(bad), d = b - a;
+      return isNum(a) && isNum(b) && Math.abs(d) >= 2 * t.least ? { id: t.id, up: d > 0, text: words(t, d, a, 'on your best one'), by: Math.abs(d) / t.least } : null;
+    }).filter(Boolean).sort(function (a, b) { return b.by - a.by; }).map(function (x) { return { id: x.id, up: x.up, text: x.text }; });
   }
 
   // ----- His swing, day by day -----
@@ -458,5 +501,5 @@
     }).filter(function (r) { return r.now; }).sort(function (a, b) { return a.view === b.view ? order[a.view].indexOf(a.id) - order[b.view].indexOf(b.id) : a.view < b.view ? -1 : 1; }) };
   }
 
-  return { SURE: SURE, MOST: MOST, GOOD: GOOD, BAD: BAD, KINDS: KINDS, LINES: LINES, LOOKS: LOOKS, match: match, keep: keep, back: back, runs: runs, put: put, ballsOf: ballsOf, kinds: kinds, day: day, apart: apart, found: found, numbers: numbers, trend: trend };
+  return { SURE: SURE, MOST: MOST, GOOD: GOOD, BAD: BAD, KINDS: KINDS, LINES: LINES, LOOKS: LOOKS, match: match, keep: keep, back: back, runs: runs, put: put, ballsOf: ballsOf, kinds: kinds, day: day, apart: apart, found: found, numbers: numbers, ends: ends, differ: differ, trend: trend };
 });

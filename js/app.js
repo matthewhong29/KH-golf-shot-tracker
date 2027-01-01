@@ -5997,7 +5997,7 @@
   function fvSheet(name) {
     const o = fvOn(), box = $('#fvSheet');
     if (!o || !box) return;
-    if (fv) fvPause(); else if (duo) duoPause();
+    if (fv) fvPause(); else if (duo) duoPause(); else ltTwoStop();
     if (name !== 'film') mvDrop(o);
     const was = o.sheet;
     o.sheet = name || null;
@@ -6005,6 +6005,7 @@
     Array.from(o.el.children).forEach((x) => { if (x !== box) x.inert = !!name; });
     box.innerHTML = name ? `<div class="fv-shade" data-action="fv-sheet" data-v=""></div><div class="fv-sheet" role="dialog" aria-modal="true" aria-labelledby="fvShT">${FV_SHEETS[name]()}</div>` : '';
     if (name && name !== was) { const t = $('#fvShT'); if (t) t.focus({ preventScroll: true }); } else if (!name) o.el.focus({ preventScroll: true });
+    if (name === 'ltdone') ltTwoGo();
   }
 
   // ----- One video -----
@@ -6921,7 +6922,7 @@
   // counted as his.
   let lt = null; // the window, when it's open
   // The camera's last few seconds are kept, small, so that a swing can be gone back to once it's over.
-  const LT_LONG = 3.4, LT_MOST = 210, LT_SIDE = 324, LT_CLIPS = 10, LT_SESSIONS = 30;
+  const LT_LONG = 3.4, LT_MOST = 210, LT_SIDE = 324, LT_CLIPS = 10, LT_TWO = 3, LT_SESSIONS = 30;
   const LT_SOUNDS = [['off', 'Off', 'No sound.'], ['beeps', 'Beeps', 'A beep when it can see you’re set, and two when it’s read your swing.'], ['voice', 'Voice', 'The beeps, then your tempo and the thing to work on, out loud.']];
   // (an iPhone on silent keeps a page quiet too)
   function ltSoundSay() { return LT_SOUNDS.find((x) => x[0] === lt.sound)[2] + (lt.sound !== 'off' && 'standalone' in navigator && navigator.maxTouchPoints > 0 ? ' Take your iPhone off silent to hear it.' : ''); }
@@ -6998,12 +6999,15 @@
       // his launch monitor's balls: on (somebody's reading its screen), seen (the ones that have come, by name), loose (the ones
       // still to find their swing), lags (how long each took, ms), of and last (the swing it's looking for, and how long after
       // that it last looked), asked (when), asking, none (swings in a row with no ball), timer
-      balls: { on: false, seen: new Set(), loose: [], lags: [], of: 0, last: -1, asked: 0, asking: false, none: 0, timer: 0 } };
+      balls: { on: false, seen: new Set(), loose: [], lags: [], of: 0, last: -1, asked: 0, asking: false, none: 0, timer: 0 },
+      // his best one and his worst: full (his pure strike with each club, once it's been asked for), pair (the club that's up on the
+      // sheet it ends on, until he swings again), two (the pair that's playing there) and ends (what's on the sheet about them)
+      full: {}, pair: '', two: null, ends: '' };
     lt.v.muted = true;
     ['pointerdown', 'pointerup', 'click', 'wheel', 'keydown'].forEach((k) => el.addEventListener(k, ltTouched, { capture: true, passive: true }));
     lt.v.addEventListener('resize', () => ltFit());
     if (window.ResizeObserver) { lt.ro = new ResizeObserver(() => ltFit()); lt.ro.observe($('#ltStage')); }
-    ltTouch();
+    ltTouch($('#ltShow'), () => lt && lt.rep, ltPic);
     ltSetup();
     mvFetch();
     ltBallsAsk(true);
@@ -7307,13 +7311,21 @@
     if (list.length > 5) s.clip = list;
     if (r.m.view === 'face' && r.m.address) me.to = r.m.address.to;
     me.swings.push(s);
-    me.swings.slice(0, -LT_CLIPS).forEach((x) => { x.clip = null; if (x.club !== 'wait') x.whole = null; });
+    me.pair = '';
+    ltHold();
     ltClub(s, pics.filter((x) => x.t > w.start - 0.7));
     ltNumbers();
     ltShow(s);
     ltBeep(2);
     if (!s.wait) ltVoice(ltSpeak(s));
     ltBallsPut();
+  }
+  // The swings that still have their pictures: the last few, the one that's up, and the best and the worst with each of the clubs
+  // he's hit most, for the sheet it ends on. The rest let go of theirs.
+  function ltHold() {
+    const me = lt, on = new Set(me.swings.slice(-LT_CLIPS).concat(me.show || []));
+    ltEnds().slice(0, LT_TWO).forEach((x) => { on.add(x.best); on.add(x.worst); });
+    me.swings.forEach((x) => { if (on.has(x)) return; x.clip = null; if (x.club !== 'wait') x.whole = null; });
   }
   // All there is to say about a swing, and its ball if that's in by then.
   function ltSpeak(s) { return TRACK.speak(s, ltOnBeat(s)) + (s.ball ? ' ' + BALLS.speak(s.ball.r) : ''); }
@@ -7363,6 +7375,7 @@
     s.wait = 0;
     if (lt !== me) return;
     ltPaint();
+    ltTwoAgain();
     if (me.show !== s) return;
     Object.assign(me, { shownAt: ltNow(), up: 0, left: 0 }); // (what's new gets its own few seconds before the camera's back)
     ltTop();
@@ -7385,9 +7398,11 @@
     return out;
   }
   // What the session's come to, kept as it goes in case the page is shut under it.
+  // (somebody else's ball on one, in a game together say, makes it theirs; when it's somebody else who's filmed, they all are)
+  function ltMine() { return lt.who ? lt.swings : lt.swings.filter((x) => !(x.ball && x.ball.other)); }
   function ltNumbers() {
     if (lt.who) return; // (somebody else's: they're not his)
-    const all = lt.swings.filter((x) => !(x.ball && x.ball.other)), s = TRACK.session(all), rest = ltSaved().sessions.filter((x) => x.id !== lt.id), t = s.tempo, r1 = (v) => Math.round(v * 100) / 100;
+    const all = ltMine(), s = TRACK.session(all), rest = ltSaved().sessions.filter((x) => x.id !== lt.id), t = s.tempo, r1 = (v) => Math.round(v * 100) / 100;
     if (s.n) rest.push({ id: lt.id, date: lt.date = lt.date || todayISO(), n: s.n, timed: s.timed, tempo: t && { mean: r1(t.mean), low: r1(t.low), high: r1(t.high) }, most: s.most, rows: s.rows });
     ltSave({ sessions: rest.slice(-LT_SESSIONS) });
     // and every swing's own numbers, to line up with the balls he hit that day (js/pairs.js)
@@ -7399,8 +7414,9 @@
   // to the swing that hit it", below). So in the seconds after a swing this looks there for it, and the ball goes on the swing
   // that hit it: on the screen, out loud with the voice on, and with the swing's numbers. That question is all that goes out,
   // and nothing the camera sees does. When the same page is reading the screen too, each ball comes straight from there.
-  // A swing's ball: { i (its name), at (when it was read, by this phone's clock), r (its numbers), other (whose it is, when the
-  // computer was reading for somebody else's page), lag }.
+  // A swing's ball: { i (its name), at (when it was read, by this phone's clock), r (its numbers), part and aim (it was meant to
+  // go short, or at a target that many yards off), other (whose it is, when the computer was reading for somebody else's page),
+  // lag }.
   function ltBallsHere() { return btReading(); }
   function ltBallsCan() { return !!BALLS && mode === 'mine' && !meNow().out; }
   // Whether there's a ball to wait for after a swing: not once a few in a row have had none (he's only swinging, or it can't
@@ -7408,8 +7424,8 @@
   function ltBallsOn() { return (ltBallsHere() || lt.balls.on) && lt.balls.none < 3; }
   // On the first page, whether its screen's being read, or how to have it.
   function ltBallsSay() {
-    return ltBallsHere() || lt.balls.on ? '<strong>Your launch monitor’s being read.</strong> Each ball’s numbers come up here under the swing that hit it, and with Voice on you hear them too.'
-      : 'Using a launch monitor? On a computer signed in as you, open Practice, then With a launch monitor. Each ball’s numbers then come up here, under the swing that hit it.';
+    return ltBallsHere() || lt.balls.on ? '<strong>Your launch monitor’s being read.</strong> Each ball’s numbers come up here under the swing that hit it, and with Voice on you hear them too. When you finish, your best swing and your worst play side by side.'
+      : 'Using a launch monitor? On a computer signed in as you, open Practice, then With a launch monitor. Each ball’s numbers then come up here, under the swing that hit it, and when you finish, your best swing and your worst play side by side.';
   }
   function ltHitAt(s) { return s.off + s.sw.hit * 1000; }
   // One look in his account. first: before he's swung, so the ones there already are none of these swings'.
@@ -7423,7 +7439,7 @@
       const now = Date.now(), was = b.on, list = got ? got.balls : [];
       b.asked = now;
       b.on = !!got && got.on;
-      if (first) list.forEach((x) => b.seen.add(x.i)); else ltBallsIn(list.map((x) => ({ i: x.i, at: now - x.ago, r: x.r, other: x.who ? x.name || MV_OTHER : '' })));
+      if (first) list.forEach((x) => b.seen.add(x.i)); else ltBallsIn(list.map((x) => ({ i: x.i, at: now - x.ago, r: x.r, part: x.part, aim: x.aim, other: x.who ? x.name || MV_OTHER : '' })));
       if (b.on !== was) { const say = $('#ltLm'); if (say) say.innerHTML = ltBallsSay(); ltPaint(); }
     });
   }
@@ -7470,8 +7486,10 @@
   function ltBallSet(s) {
     const me = lt;
     ltNumbers();
+    ltHold();
     mvBall(s);
     ltPaint();
+    ltTwoAgain();
     if (me.show !== s) return;
     if (!s.wait) { Object.assign(me, { shownAt: ltNow(), up: 0, left: 0 }); ltTop(); } // (what's new gets its own few seconds)
     ltSheetAgain(s);
@@ -7504,6 +7522,7 @@
     lt.d = d;
     ltInk(lt.last);
     if (lt.rep) ltRoom();
+    if (lt.two) ltTwoFit();
   }
   // The live picture's: his body, and once he's set the lines he's measured against, orange when he's outside them.
   function ltInk(e) {
@@ -7594,12 +7613,12 @@
     Object.assign(lt, { show: s, shownAt: ltNow(), still: null, up: 0, left: 0 });
     ltTop();
     c.hidden = !(s && s.clip);
-    ltTag(s && !s.clip ? 'Only your last ' + LT_CLIPS + ' swings keep their pictures' : '');
+    ltTag(s && !s.clip ? `Only your last ${LT_CLIPS} swings${ltEnds().length ? ', and your best and worst,' : ''} keep their pictures` : '');
     ltPaint();
     if (!s || !s.clip) return;
     const reel = TRACK.reel(s.sw);
     ltAlt(s);
-    lt.rep = { s, reel, on: !REDUCED, u: REDUCED ? reel.to(s.sw.hit) : 0, was: 0, i: -1, got: new Map(), raf: 0 };
+    lt.rep = { s, l: s.clip, reel, on: !REDUCED, u: REDUCED ? reel.to(s.sw.hit) : 0, was: 0, i: -1, got: new Map(), raf: 0 };
     ltRoom();
     lt.rep.raf = requestAnimationFrame(ltTick);
   }
@@ -7617,7 +7636,7 @@
     if (!q) return;
     lt.rep = null;
     cancelAnimationFrame(q.raf);
-    q.got.forEach((g) => { if (g.pic && g.pic.close) g.pic.close(); g.gone = true; });
+    ltFree(q);
   }
   function ltTick(now) {
     const q = lt && lt.rep;
@@ -7627,23 +7646,31 @@
     q.was = now;
     ltPic();
   }
-  // The picture for where the replay is, once it's been unpacked; the next few are got ready.
-  function ltPic() {
-    const q = lt.rep, l = q.s.clip, t = q.reel.at(q.u);
+  // Which of a swing's pictures is the one for a moment of it. q: { l (them), got (the ones unpacked, by their places in l) }. It and
+  // the next few are got ready, `more` in all, and the ones he's past let go; come: for when one's unpacked.
+  function ltNear(q, t, more, come) {
+    const l = q.l;
     let i = 0;
     while (i < l.length - 1 && l[i + 1].t + l[i].t <= 2 * t) i++;
-    if (q.i >= 0) ltWhen(q.s, t);
-    q.got.forEach((g, j) => { if (j < i - 1 || j > i + 8) { if (g.pic && g.pic.close) g.pic.close(); g.gone = true; q.got.delete(j); } });
-    for (let j = i; j < Math.min(l.length, i + (q.on ? 6 : 2)); j++) if (!q.got.has(j)) {
+    q.got.forEach((g, j) => { if (j < i - 1 || j > i + 8) { ltLoose(g); q.got.delete(j); } });
+    for (let j = i; j < Math.min(l.length, i + more); j++) if (!q.got.has(j)) {
       const g = {};
       q.got.set(j, g);
-      createImageBitmap(l[j].blob).then((pic) => { if (g.gone) { if (pic.close) pic.close(); return; } g.pic = pic; if (lt && lt.rep === q && !q.on) { q.i = -1; ltPic(); } }, () => {});
+      createImageBitmap(l[j].blob).then((pic) => { if (g.gone) { if (pic.close) pic.close(); return; } g.pic = pic; come(); }, () => {});
     }
-    const g = q.got.get(i);
-    if (!g || !g.pic || i === q.i) return;
+    return i;
+  }
+  function ltLoose(g) { if (g.pic && g.pic.close) g.pic.close(); g.gone = true; }
+  function ltFree(q) { q.got.forEach(ltLoose); q.got.clear(); }
+  // The picture for where the replay is, once it's been unpacked.
+  function ltPic() {
+    const q = lt.rep, s = q.s, t = q.reel.at(q.u);
+    if (q.i >= 0) ltWhen(s, t);
+    const i = ltNear(q, t, q.on ? 6 : 2, () => { if (lt && lt.rep === q && !q.on) { q.i = -1; ltPic(); } }), g = q.got.get(i);
+    if (!g.pic || i === q.i) return;
     q.i = i;
-    const c = $('#ltShow'), s = q.s;
-    ltDraw(c.getContext('2d'), c.width, Object.assign(ltOn(s, l[i].t), { pic: g.pic, box: q.box, u: lt.d || 1 }));
+    const c = $('#ltShow');
+    ltDraw(c.getContext('2d'), c.width, Object.assign(ltOn(s, q.l[i].t), { pic: g.pic, box: q.box, u: lt.d || 1 }));
     ltWhen(s, t);
   }
   // Where the replay is, in words, with the colour of the club's way when it's drawing it.
@@ -7654,22 +7681,22 @@
     const p = TRACK.between(s.frames, t), a = s.m.address, c = ltHas(s);
     return { w: s.w, p, a, out: a && t <= s.sw.hit + 0.04 ? TRACK.live({ p }, a) : null, club: c && SHAFT.drawn(c, s.sw, t) };
   }
-  // A tap stops it and starts it; a finger across it steps through it.
-  function ltTouch() {
-    const c = $('#ltShow');
+  // A tap stops it and starts it; a finger across it steps through it. c: what he touches; get: the replay that's on it ({ on, u,
+  // reel }); draw: for when that's changed.
+  function ltTouch(c, get, draw) {
     let from = null;
-    c.addEventListener('pointerdown', (e) => { const q = lt && lt.rep; if (!q || (e.pointerType === 'mouse' && e.button)) return; try { c.setPointerCapture(e.pointerId); } catch (err) { /* not every browser */ } from = { x: e.clientX, u: q.u, far: false }; });
+    c.addEventListener('pointerdown', (e) => { const q = get(); if (!q || (e.pointerType === 'mouse' && e.button) || e.target.closest('button')) return; try { c.setPointerCapture(e.pointerId); } catch (err) { /* not every browser */ } from = { x: e.clientX, u: q.u, far: false }; });
     c.addEventListener('pointermove', (e) => {
-      const q = lt && lt.rep;
+      const q = get();
       if (!q || !from) return;
       const dx = e.clientX - from.x;
       if (!from.far && Math.abs(dx) < 6) return;
       from.far = true;
       q.on = false;
       q.u = Math.max(0, Math.min(q.reel.len - 0.01, from.u + dx / Math.max(200, c.clientWidth) * q.reel.len * 0.8));
-      ltPic();
+      draw();
     });
-    c.addEventListener('pointerup', () => { const q = lt && lt.rep; if (q && from && !from.far) q.on = !q.on; from = null; });
+    c.addEventListener('pointerup', () => { const q = get(); if (q && from && !from.far) { q.on = !q.on; draw(); } from = null; });
     c.addEventListener('pointercancel', () => { from = null; });
   }
 
@@ -7865,19 +7892,157 @@
     const t = k === 'start' ? s.sw.start - 0.12 : s.sw[k], x = s.clip.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a));
     return createImageBitmap(x.blob).then((pic) => Object.assign(ltOn(s, x.t), { pic }));
   }
+  // The swings the sheet it ends on counts: his own, or all of them when none are.
+  function ltCount() { const mine = ltMine(); return mine.length ? mine : lt.swings; }
+  // How many of them have their ball's numbers, and what to do next.
+  function ltHits() {
+    const all = ltCount(), hit = all.filter((x) => x.ball).length;
+    if (!hit) return lt.who || sbShots(todayISO()).length ? '' : 'Add today’s shots to the site, and it matches each swing to the ball it hit.';
+    return `${all.length === 1 ? 'It has its ball’s numbers' : `${hit === all.length ? 'All' : hit} of ${lt.who ? 'the' : 'your'} ${all.length} swings ${hit === 1 ? 'has its' : 'have their'} ball’s numbers`}. To put the balls in your sessions too, go back to the page that read them and tap Add.`;
+  }
   function ltDoneSheet() {
-    const s = TRACK.session(lt.swings), hit = lt.swings.filter((x) => x.ball).length, f = s.most && TRACK.WHY[s.most.k], who = lt.who, free = mvFree(), beat = lt.swings.map(ltOnBeat).filter(Boolean), rows = s.rows.concat(beat.length ? { name: 'On the beat', good: beat.filter((b) => b.on).length, of: beat.length } : []);
+    const all = ltCount(), rest = all.length < lt.swings.length ? lt.swings.filter((x) => all.indexOf(x) < 0) : [], theirs = Array.from(new Set(rest.map((x) => x.ball.other)));
+    const s = TRACK.session(all), f = s.most && TRACK.WHY[s.most.k], who = lt.who, free = mvFree(), beat = all.map(ltOnBeat).filter(Boolean), two = lt.ends = ltTwoHtml(), rows = s.rows.concat(beat.length ? { name: 'On the beat', good: beat.filter((b) => b.on).length, of: beat.length } : []);
     return `${fvSheetTop(who && who !== MV_OTHER ? `${who}’s session` : who ? 'This session' : 'Your session')}
+      <div class="lt-two" id="ltTwo">${two}</div><h3 class="lt-two-h">The whole session</h3>
       <p class="fv-big">${s.tempo ? esc(s.tempo.mean.toFixed(1)) + ' to 1' : s.n + (s.n === 1 ? ' swing' : ' swings')}</p><p class="note">${s.tempo ? `${s.n === 1 ? 'One swing' : `${who ? 'The' : 'Your'} average over ${s.timed === s.n ? s.n : s.timed + ' of ' + s.n} swings`}. ${s.timed > 1 ? esc(s.say) : ''}` : 'All slow ones, so there’s no tempo.'}</p>
       ${rows.length ? `<ul class="lt-rows">${rows.map((r) => `<li><span>${esc(r.name)}</span><i aria-hidden="true"><b style="width:${Math.round(100 * r.good / r.of)}%"></b></i><strong>${r.good} of ${r.of}</strong></li>`).join('')}</ul>` : ''}
       ${f ? `<div class="lt-fix"><h3>${esc(f[0])}: ${s.most.n} of ${s.most.of}</h3><p>${esc(f[1])}</p><p><strong>${esc(f[2])}</strong></p>${ltDrillBtns(f[3])}</div>` : s.rows.length ? '<p class="note">Nothing came up more than once.</p>' : ''}
-      ${hit ? `<p class="note">${lt.swings.length === 1 ? 'It has its ball’s numbers' : `${hit === lt.swings.length ? 'All' : hit} of ${who ? 'the' : 'your'} ${lt.swings.length} swings ${hit === 1 ? 'has its' : 'have their'} ball’s numbers`}. To put the balls in your sessions too, go back to the page that read them and tap Add.</p>` : who || sbShots(todayISO()).length ? '' : '<p class="note">Add today’s shots to the site, and it matches each swing to the ball it hit.</p>'}
+      ${rest.length ? `<p class="note">The other ${rest.length === 1 ? 'one was' : `${rest.length} were`} ${esc(andList(theirs.map((n) => (n === MV_OTHER ? 'someone else’s' : n + '’s'))))}, so ${rest.length === 1 ? 'it isn’t' : 'they aren’t'} in these.</p>` : ''}
+      <p class="note" id="ltHits">${ltHits()}</p>
       <p class="hint">${who ? `These are ${who === MV_OTHER ? 'somebody else’s' : esc(who) + '’s'}, so they aren’t added to yours.` : 'These numbers stay on this phone, on Practice’s Swing page.'}<span id="ltGo">${mvGoes()}</span></p>
       <div class="row-actions" id="ltEnds">${mvAllBtn()}<button type="button" class="btn${free.length && mvCan() ? ' ghost' : ''}" data-action="lt-done">Done</button><button type="button" class="btn ghost" data-action="fv-sheet" data-v="">Keep going</button></div>`;
+  }
+
+  // ----- His best one and his worst, side by side -----
+  // At the top of that sheet, once there are balls to judge them by: the two playing in step, slowly, round and round, with their
+  // lines on, each over what its ball did; then what was different about the worst (js/pairs.js: ends and differ). A club at a
+  // time, the one he hit most first. It's only what the camera and the launch monitor saw, and never why.
+  // lt.two: { sides: [{ s, c (its canvas), u (its lines' size), box, l, got, i (the picture that's up) }], the best first, reel (the
+  // best's), on, u (where it is in that), was, raf, said (what the buttons under it say) }
+  function ltEnds() {
+    const l = ltCount().filter((s) => s.clip);
+    return PAIRS.ends(l.map((s) => Object.assign({ ball: null, m: s.m }, s.ball && { ball: s.ball.r, part: s.ball.part, aim: s.ball.aim })), lt.who || !ltMine().length ? null : ltFull)
+      .map((x) => Object.assign(x, { id: x.club + '|' + (x.view || ''), best: l[x.best], worst: l[x.worst] }));
+  }
+  // His pure strike with a club, from his sessions, or null.
+  function ltFull(club) {
+    const of = lt.full;
+    if (!(club in of)) { const e = C.clubsLately(data.sessions)[club], r = e && C.strikeReference(e.pooled, club, data.equipment); of[club] = r ? r.carry : null; }
+    return of[club];
+  }
+  function ltTwoNow(all) { return all.find((x) => x.id === lt.pair) || all.find((x) => !x.near) || all[0] || null; }
+  function ltTwoHtml() {
+    const all = ltEnds(), x = ltTwoNow(all);
+    if (!x) return '';
+    if (!x.near) lt.pair = x.id;   // (one with more balls that comes in late doesn't take its place)
+    const side = (y) => (all.some((z) => z !== y && z.club === y.club) ? { line: ', down the line', face: ', face-on' }[y.view] || '' : ''), chips = all.length < 2 ? '' : `<div class="chips" role="group" aria-label="Club">${all.map((y) => `<button type="button" class="chip" data-action="lt-two" data-v="${esc(y.id)}" aria-pressed="${y === x}" aria-label="${esc(C.clubName(y.club, data.clubs) + side(y))}">${esc(y.club + side(y))}</button>`).join('')}</div>`;
+    const top = `<h3 class="lt-two-h">Best and worst: ${esc(plClub(x.club) + side(x))}</h3>${chips}`;
+    if (x.near) return `${top}<p class="note">${x.n === 2 ? 'Both' : 'All ' + x.n} balls with it went much alike, so there’s no worst one to learn from.</p>`;
+    const one = (s, bad) => {
+      const b = s.ball, off = BALLS.side(b.r);
+      return `<figure class="${bad ? 'bad' : ''}"><canvas role="img" aria-label="${lt.who ? 'The' : 'Your'} ${bad ? 'worst' : 'best'} one, swing ${s.n}, slowly, with its lines"></canvas>
+        <figcaption><span class="lt-two-k">${icon(bad ? 'alert' : 'check')}${bad ? 'Worst' : 'Best'}</span><strong>${esc(BALLS.carry(b.r))}</strong>${off ? `<span>${esc(off)}</span>` : ''}${b.aim ? `<span>at the ${b.aim}</span>` : ''}<button type="button" class="link-btn" data-action="lt-swing" data-n="${s.n}">Swing ${s.n}</button></figcaption></figure>`;
+    };
+    const diff = PAIRS.differ(x.best.m, x.worst.m).slice(0, 3);
+    return `${top}<div class="lt-two-p" id="ltTwoP">${one(x.best)}${one(x.worst, true)}</div>
+      <div class="seg lt-two-at" role="group" aria-label="Both swings"><button type="button" data-action="lt-two-play"></button>${[['start', 'Address'], ['top', 'Top'], ['hit', 'Impact'], ['end', 'Finish']].map(([k, name]) => `<button type="button" data-action="lt-two-at" data-k="${k}" data-v="${name}" aria-pressed="false">${name}</button>`).join('')}</div>
+      <h4>What was different on the worst one</h4>
+      ${diff.length ? `<ul class="lt-two-d">${diff.map((d) => `<li>${esc(d.text)}</li>`).join('')}</ul>` : '<p class="note">Nothing much that the camera can see. It can’t see where the clubface pointed, and that decides a lot.</p>'}
+      <p class="hint">Any two swings are a little different, so don’t make too much of one pair.${lt.who ? '' : ' What your good ones share, on Practice’s Swing page, goes by all of them.'}</p>
+      ${moreHtml('lt-two', 'All their numbers', ltTwoTable(x))}
+      <div id="ltTwoKeep">${ltTwoKeep(x)}</div>`;
+  }
+  // Everything there is about both: what each ball did, its tempo, and what the camera checked.
+  function ltTwoTable(x) {
+    const l = [x.best, x.worst], rows = [], put = (k, name, i, say) => { const r = rows.find((y) => y.k === k) || rows[rows.push({ k, name, v: ['–', '–'] }) - 1]; r.v[i] = say; };
+    l.forEach((s, i) => BALLS.numbers(s.ball.r).forEach((q) => put(q.id, q.name, i, q.say)));
+    l.forEach((s, i) => put('tempo', 'Tempo', i, ltTempo(s)));
+    l.forEach((s, i) => s.checks.forEach((c) => put('c-' + c.id, c.name, i, cap(c.short))));
+    return `<div class="table-wrap"><table class="matrix cmp"><thead><tr><td></td><th scope="col">Best</th><th scope="col">Worst</th></tr></thead><tbody>${rows.map((r) => `<tr><th scope="row">${esc(r.name)}</th>${r.v.map((v) => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  }
+  // The two of them kept as videos, without the rest of the session's.
+  function ltTwoFree(x) { return mvFree().filter((s) => s === x.best || s === x.worst); }
+  function ltTwoKeep(x) {
+    const free = ltTwoFree(x), k = lt.all, on = k && k.on;
+    if (!mvCan()) return '';
+    if (!free.length) return '<p class="note">Both videos are kept, under Your swing on video.</p>';
+    if (mvFree().length === free.length && !on) return '';
+    return `<button type="button" class="btn small ghost" data-action="mv-all" data-only="two"${on ? ' disabled' : ''}>${on && k.two ? `Keeping ${k.at + 1} of ${k.n}…` : free.length === 2 ? 'Keep these two videos' : `Keep the ${free[0] === x.best ? 'best' : 'worst'} one’s video`}</button>`;
+  }
+  // It plays from when the sheet's up until it's gone. was: what was playing there before, to go on from when it's the same two.
+  function ltTwoGo(was) {
+    const box = $('#ltTwoP', lt.el), x = box && ltTwoNow(ltEnds());
+    if (!x) return;
+    const cs = $$('canvas', box), reel = TRACK.reel(x.best.sw), l = [x.best, x.worst], same = was && was.sides.every((y, i) => y.s === l[i]);
+    lt.two = { sides: l.map((s, i) => ({ s, c: cs[i], l: s.clip, got: new Map(), i: -1 })), reel, on: same ? was.on : !REDUCED, u: same ? Math.min(was.u, reel.len - 0.01) : REDUCED ? reel.to(x.best.sw.hit) : 0, was: 0, raf: 0, said: '' };
+    ltTouch(box, () => lt && lt.two, ltTwoPic);
+    ltTwoFit();
+    lt.two.raf = requestAnimationFrame(ltTwoTick);
+  }
+  function ltTwoStop() {
+    const q = lt && lt.two;
+    if (!q) return;
+    lt.two = null;
+    cancelAnimationFrame(q.raf);
+    q.sides.forEach(ltFree);
+  }
+  // Something's new: another club picked, or a ball or a club's way that came late.
+  function ltTwoAgain() {
+    const box = lt && lt.sheet === 'ltdone' && $('#ltTwo');
+    if (!box) return;
+    const html = ltTwoHtml(), was = lt.two, spot = focusSpot(document.activeElement);
+    $('#ltHits').textContent = ltHits();
+    if (html === lt.ends) return;
+    ltTwoStop();
+    box.innerHTML = lt.ends = html;
+    ltTwoGo(was);
+    keepFocus(spot);
+  }
+  // As much of each picture as either needs, the same size and set by where his feet and his hips were at address, so that what
+  // was higher on one, or farther over, is in the picture too.
+  const LT_SHAPE = 0.62;   // wide by high
+  function ltTwoFit() {
+    const l = lt.two.sides, d = Math.min(2, window.devicePixelRatio || 1);
+    const at = l.map((q) => { const a = q.s.m.address, b = ltBox(q.s, LT_SHAPE), k = a ? a.height * a.ppi : q.s.h, x = a ? a.hips[0] : q.s.w / 2, y = a ? a.feet[1] : q.s.h; return { x, y, k, l: (b.x - x) / k, r: (b.x + b.w - x) / k, t: (b.y - y) / k, b: (b.y + b.h - y) / k }; });
+    const of = (k, f) => f(at[0][k], at[1][k]), x0 = of('l', Math.min), x1 = of('r', Math.max), y0 = of('t', Math.min), y1 = of('b', Math.max), h = Math.max(y1 - y0, (x1 - x0) / LT_SHAPE), w = h * LT_SHAPE, in01 = (v, most) => Math.max(0, Math.min(most, v));
+    l.forEach((q, i) => {
+      const s = q.s, p = at[i], W = Math.min(s.w, w * p.k), H = Math.min(s.h, h * p.k), cw = q.c.clientWidth * d, ch = q.c.clientHeight * d, k = Math.min(cw / W, ch / H);
+      q.box = { x: in01(p.x + ((x0 + x1) / 2) * p.k - W / 2, s.w - W), y: in01(p.y + y1 * p.k - H, s.h - H), w: W, h: H };
+      q.i = -1;
+      q.u = d * 0.75;
+      if (k > 0) { q.c.width = Math.round(W * k); q.c.height = Math.round(H * k); }
+    });
+    ltTwoPic();
+  }
+  function ltTwoTick(now) {
+    const q = lt && lt.two;
+    if (!q) return;
+    q.raf = requestAnimationFrame(ltTwoTick);
+    if (q.on) q.u = (q.u + Math.min(100, now - (q.was || now)) / 1000) % q.reel.len;
+    q.was = now;
+    ltTwoPic();
+  }
+  // The same moment of both: the worst's goes at whatever pace keeps its top, its impact and its finish with the best's.
+  function ltTwoPic() {
+    const q = lt.two, [a, b] = q.sides.map((x) => Object.assign({ slow: 1 }, x.s.sw)), t = q.reel.at(q.u), k = TRACK.moment(a, t), said = (q.on ? 'on ' : '') + k;
+    q.sides.forEach((x, n) => {
+      const i = ltNear(x, n ? SWING.across(a, b, t, 'moments') : t, q.on ? 6 : 2, () => { if (lt && lt.two === q && !q.on) { x.i = -1; ltTwoPic(); } }), g = x.got.get(i);
+      if (!g.pic || i === x.i) return;
+      x.i = i;
+      ltDraw(x.c.getContext('2d'), x.c.width, Object.assign(ltOn(x.s, x.l[i].t), { pic: g.pic, box: x.box, u: x.u, bare: true }));
+    });
+    if (said === q.said) return;
+    q.said = said;
+    $$('#ltTwo [data-action="lt-two-at"]').forEach((el) => el.setAttribute('aria-pressed', String(el.dataset.v === k)));
+    const go = $('#ltTwo [data-action="lt-two-play"]');
+    go.innerHTML = icon(q.on ? 'pause' : 'play');
+    go.setAttribute('aria-label', q.on ? 'Stop them' : 'Play them');
   }
   function ltEnd() {
     const me = lt;
     clearInterval(me.balls.timer);
+    ltTwoStop();
     ltHalt();
     ltCamOff();
     if (me.eng) me.eng.stop();
@@ -8303,7 +8468,8 @@
   }
   function mvWhy(e) { return e && e.name === 'QuotaExceededError' ? 'This phone hasn’t the room to keep it here. Delete a swing you don’t need, then try again.' : e && e.message === 'cant' ? 'This phone couldn’t make a video of it.' : 'This browser won’t keep videos here. A private window won’t.'; }
 
-  // All of the session's at once, from the sheet it ends on: the ones that still have their pictures. (all: how it's going)
+  // All of the session's at once, from the sheet it ends on: the ones that still have their pictures. Or only the two that are
+  // side by side on it. (all: how it's going)
   function mvFree() { return lt.swings.filter((s) => s.clip && !s.kept); }
   function mvGoes() {
     const kept = lt.swings.filter((s) => s.kept).length, free = mvFree().length, had = lt.swings.some((s) => s.clip);
@@ -8311,13 +8477,14 @@
     return `${kept ? ` ${kept === 1 ? 'One video is' : `${kept} videos are`} kept, under Your swing on video.` : ''}${free ? ` ${kept ? 'The rest of the' : 'The'} videos go when you close this, unless you keep them.` : ''}${lt.all && lt.all.bad ? ' ' + lt.all.bad : ''}`;
   }
   function mvAllBtn() {
-    const n = mvFree().length, k = lt.all, more = lt.swings.some((s) => s.kept), some = lt.swings.some((s) => !s.clip && !s.kept);
+    const l = mvFree(), n = l.length, k = lt.all, more = lt.swings.some((s) => s.kept), some = lt.swings.some((s) => !s.clip && !s.kept), old = l.some((s) => lt.swings.indexOf(s) < lt.swings.length - LT_CLIPS);
     if (!mvCan() || !n) return '';
-    return `<button type="button" class="btn" data-action="mv-all"${k && k.on ? ' disabled' : ''}>${k && k.on ? `Keeping ${k.at + 1} of ${k.n}…` : more ? (n === 1 ? 'Keep the other video' : `Keep the other ${n} videos`) : some ? `Keep the last ${n === 1 ? 'video' : n + ' videos'}` : n === 1 ? 'Keep the video' : n === 2 ? 'Keep both videos' : `Keep all ${n} videos`}</button>`;
+    return `<button type="button" class="btn" data-action="mv-all"${k && k.on ? ' disabled' : ''}>${k && k.on && !k.two ? `Keeping ${k.at + 1} of ${k.n}…` : more ? (n === 1 ? 'Keep the other video' : `Keep the other ${n} videos`) : some ? (old ? `Keep ${n} videos` : `Keep the last ${n === 1 ? 'video' : n + ' videos'}`) : n === 1 ? 'Keep the video' : n === 2 ? 'Keep both videos' : `Keep all ${n} videos`}</button>`;
   }
   function mvEndPaint() {
     if (!lt || lt.sheet !== 'ltdone') return;
-    const box = $('#ltEnds'), first = box.firstElementChild, btn = mvAllBtn(), spot = focusSpot(document.activeElement);
+    const box = $('#ltEnds'), first = box.firstElementChild, btn = mvAllBtn(), spot = focusSpot(document.activeElement), two = $('#ltTwoKeep');
+    if (two) two.innerHTML = ltTwoKeep(ltTwoNow(ltEnds()));
     if (first.dataset.action === 'mv-all') first.remove();
     box.insertAdjacentHTML('afterbegin', btn);
     $('[data-action="lt-done"]', box).classList.toggle('ghost', !!btn);
@@ -11301,7 +11468,7 @@
     const id = lvLog(rd, gm.club), shot = LIVE.toShot(gm.tr ? trLands(rd) : rd, gm.club);
     Object.assign(lv, { queued: null, first: null, whose: lvLogId(), tip: true, note: rd.left && rd.left.length ? lv.note : '' });
     ui.game.dir = null;
-    if (gm.tr) trPart(id, rd.carry); else smKeep(id);
+    if (!gm.tr) smKeep(id);
     gmPlay(GM.slopeShot(GM.adjustShot(shot, 1, gmLie()), gmLieSlope(), gmHand()), { kind: 'live', screen: true, rnd: gmRnd(), lie: gmLie(), hit: shot, id });
   }
   // After the controls are drawn: a shot read while the last one flew plays now, unless that one finished
@@ -11541,14 +11708,15 @@
   function lvDrop(id, list) { const gone = new Set(list.map((x) => x.id)); lvShotsKeep(id, lvShots(id).filter((x) => !gone.has(x.id))); }
   // One more shot, with the club in his hands (or, on the green, the one he'd have played there).
   function lvLog(rd, club) {
-    return lvLogAs(lvLogId(), rd, club && club !== 'Putter' ? club : gm && gm.club && gm.club !== 'Putter' ? gm.club : (gm && gmSuggest()) || '7i', { played: !!club });
+    const at = club && gm && gm.tr ? gm.tr.t.yds : null;
+    return lvLogAs(lvLogId(), rd, club && club !== 'Putter' ? club : gm && gm.club && gm.club !== 'Putter' ? gm.club : (gm && gmSuggest()) || '7i', Object.assign({ played: !!club }, at && trPart(rd.carry) ? { part: true } : {}), at);
   }
-  // Onto somebody's list, and on its way to the swing that hit it.
-  function lvLogAs(id, rd, club, more) {
+  // Onto somebody's list, and on its way to the swing that hit it. aim: the yards to the target, when it was hit at one.
+  function lvLogAs(id, rd, club, more, aim) {
     const list = lvShots(id), t = new Date(rd.at || Date.now());
     const x = Object.assign({ id: `${Date.now().toString(36)}${list.length % 10}`, date: todayISO(), r: LIVE.toRecord(rd, club, pad2(t.getHours()) + ':' + pad2(t.getMinutes())) }, more);
     lvShotsKeep(id, list.concat([x]));
-    btBall(id, x, rd);
+    btBall(id, x, rd, aim || (club === 'Driver' ? null : x.target));   // (a combine's drive only has to go past its yards)
     return x.id;
   }
   function lvLogSet(id, sid, more) { const list = lvShots(id), x = list.find((q) => q.id === sid); if (!x) return null; Object.assign(x, more); lvShotsKeep(id, list); return x; }
@@ -11569,14 +11737,15 @@
   // This page reads the launch monitor's screen, and another one films his swing, both signed in to his account: each ball goes
   // there as it comes up, for the swing tracker to look for (ltBalls). On a page that somebody's shared with him to change,
   // it goes to their account too, for their own phone. Only the last few are ever there, in one small record. bt: { list
-  // (the last few: { i, at, r, and who and name for somebody else's }), told (when), to: { an account: what's on its way } }
+  // (the last few: { i, at, r, who and name for somebody else's, and part and aim, for what it was meant to do }), told (when),
+  // to: { an account: what's on its way } }
   const bt = { list: [], told: 0, to: {} };
-  function btBall(id, x, rd) {
+  function btBall(id, x, rd, aim) {
     if (rd.was) return;   // (it was on the screen already, so who knows when he hit it)
-    const b = Object.assign({ i: x.id, at: rd.at || Date.now(), r: x.r }, id === MINE ? {} : { who: id, name: tgName(id) });
+    const b = Object.assign({ i: x.id, at: rd.at || Date.now(), r: x.r, part: !!(x.part || x.swing), aim: aim || null }, id === MINE ? {} : { who: id, name: tgName(id) });
     bt.list = bt.list.concat([b]).slice(-BALLS.MOST);
     btTell(id);
-    if (lt) ltBallsIn([{ i: b.i, at: b.at, r: b.r, other: b.who ? b.name : '' }]);
+    if (lt) ltBallsIn([{ i: b.i, at: b.at, r: b.r, part: b.part, aim: b.aim, other: b.who ? b.name : '' }]);
   }
   function btReading() { return lvOn() && !!lv.found && !lv.held && !lv.asleep && !lv.reader.paused(); }
   // Says what's been hit, and whether it's still reading.
@@ -11592,7 +11761,7 @@
     const me = bt.to[uid] || (bt.to[uid] = { busy: false, again: false, twice: false });
     if (me.busy) { me.again = true; return; }
     if (!BALLS || mode !== 'mine' || meNow().out) return;
-    const list = uid ? bt.list.filter((b) => b.who === 'u-' + uid).map((b) => ({ i: b.i, at: b.at, r: b.r })) : bt.list;
+    const list = uid ? bt.list.filter((b) => b.who === 'u-' + uid).map((b) => Object.assign({}, b, { who: '' })) : bt.list;
     me.busy = true;
     acct.sendBalls(BALLS.pack(list, Date.now(), btReading()), uid).then(() => true, () => false).then((ok) => {
       const more = me.again || (!ok && !me.twice);
@@ -12752,7 +12921,7 @@
   function trLands(rd) { return C.isNum(rd.sidecarry) ? Object.assign({}, rd, { side: null }) : rd; }
   // A part swing at a near target is marked as one in his shots (he sees that on Sessions before he adds them, and can
   // change it).
-  function trPart(id, carry) { const p = gm.pools[gm.club]; if (p && TR.partSwing(gm.tr.t.yds, carry, GM.planCarry(p))) lvLogSet(lvLogId(), id, { part: true }); }
+  function trPart(carry) { const p = gm.pools[gm.club]; return !!p && TR.partSwing(gm.tr.t.yds, carry, GM.planCarry(p)); }
 
   // ----- Out loud -----
   // With a launch monitor being read, whoever's hitting is over on the mat and can't see the screen's small print: what his
@@ -18939,7 +19108,11 @@
     'lt-flip'() { lt.cam = lt.cam === 'user' ? 'environment' : 'user'; ltSave({ cam: lt.cam }); return ltCamera(); },
     'lt-again'(b) { return b.dataset.v === 'cam' ? ltCamera() : ltEngine(); },
     'lt-live'() { ltShow(null); },
-    'lt-swing'(b) { const s = lt.swings.find((x) => x.n === +b.dataset.n); if (s) { ltShow(s); ltTouched(); } },
+    'lt-swing'(b) { const s = lt.swings.find((x) => x.n === +b.dataset.n); if (s) { if (lt.sheet) fvSheet(''); ltShow(s); ltTouched(); } },
+    // his best one and his worst: another club, and where they are
+    'lt-two'(b) { lt.pair = b.dataset.v; ltTwoAgain(); },
+    'lt-two-play'() { const q = lt.two; q.on = !q.on; ltTwoPic(); },
+    'lt-two-at'(b) { const q = lt.two; q.on = false; q.u = q.reel.to(q.sides[0].s.sw[b.dataset.k]); ltTwoPic(); },
     'lt-more'() { const s = lt.show; if (!s) return; fvSheet('ltswing'); return ltStills(s); },
     'lt-pic'() {
       const s = lt.show, ball = s.ball, title = fvTitle({ who: lt.who || ball && ball.other, club: ball && ball.r.club }), sub = `${C.fmtDate(todayISO())} · ${ball ? ltBallSay(s) : ltVerdict(s)}`, slow = s.m.slow, box = ltBox(s, 0.6);
@@ -18982,9 +19155,9 @@
       const s = fvCur(), k = s.kept, src = mvOpened(), what = fvName(k || {});
       return mvFilm(fv, mvStart(fv, { title: what, say: src.club || s.lines.length ? 'Drawing the lines on it…' : 'Making the video…', name: `swing-${(k || fvFilmed()).date}.mp4`, alt: `${what}, at real speed and then slowly${src.club ? ', with the way the club went' : s.lines.length ? ', with its lines' : ''}` }), src);
     },
-    // every one of the session's that's still here
-    'mv-all'() {
-      const me = lt, list = mvFree(), k = me.all = { n: list.length, at: 0, on: true, bad: '' };
+    // every one of the session's that's still here, or only his best one and his worst
+    'mv-all'(b) {
+      const me = lt, two = b.dataset.only === 'two', list = two ? ltTwoFree(ltTwoNow(ltEnds())) : mvFree(), k = me.all = { n: list.length, at: 0, on: true, bad: '', two };
       let got = 0;
       mvEndPaint();
       return list.reduce((was, s) => was.then(() => (k.bad ? null : mvKeep(s).then(() => { got++; }, (e) => { k.bad = mvWhy(e); }))).then(() => { k.at++; if (lt === me && k.at < k.n) mvEndPaint(); }), Promise.resolve()).then(() => {

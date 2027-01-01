@@ -65,6 +65,7 @@ The Mac has to be reading the iPad first (step 3).
 3. Stand the phone 8 to 10 feet back, behind your hands and as high as they are, looking at the target, with the ball in the picture. The MLM2PRO goes on the ground behind the ball, so the phone has to see over it.
 4. Hit. Your swing plays back, and a few seconds later the ball's numbers come up under it in a green strip.
 5. To keep one, tap the green button under its numbers (**See it all** or **What to do**), then **Keep the video**. The ball's numbers are on it.
+6. When you've finished, tap the **X** at the top left. Your best swing and your worst with each club play side by side, with each ball's numbers and what was different on the worst one.
 
 ## 5. What to check
 
@@ -75,6 +76,7 @@ The Mac has to be reading the iPad first (step 3).
 - [ ] Pick another club on the iPad. Does the club on the Mac change too?
 - [ ] On your phone, is each ball under the swing that hit it? About how many seconds after you hit does it come up?
 - [ ] Make a practice swing. Does your phone say **No ball on this one**?
+- [ ] Hit five or more with one club, then close the swing tracker. Are the two side by side really your best ball and your worst?
 - [ ] At the targets, does each ball land where the iPad says: as far as its carry, and as far left or right as its side carry?
 - [ ] Start **Wedge swings** on the Mac. Does it count every ball, go on after five, and say so loud enough to hear from the mat?
 

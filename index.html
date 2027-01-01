@@ -40,7 +40,7 @@
 <script defer src="js/year.js?v=d0a469e9"></script>
 <script defer src="js/wind.js?v=afa09bbe"></script>
 <script defer src="js/shape.js?v=4a685ab7"></script>
-<script defer src="js/app.js?v=8785cad1"></script>
+<script defer src="js/app.js?v=d342b319"></script>
 <!-- The big ones, which most visits don't use: a browser leaves these alone, and app.js loads each the first time
      it's wanted ("The big parts"). The second hash is of the whole file, so that a page opened before an update
      never runs a newer one. -->
@@ -51,7 +51,7 @@
 <script type="later" data-src="js/files.js?v=57c67780" data-sri="sha384-IqppfgfJcOg/axpRtkXBdm5qWLC647K3EPAS/TVjVw2JMIlnMtWyDfJwq0xePONb"></script>
 <script type="later" data-src="js/live-net.js?v=1ae5328d" data-sri="sha384-9yqbKYhe+pJqJgkpRpN7lyh7WEb9eCYRVR97+1SKL55Hoi0ZL2B+9LvjM9+8qe6I"></script>
 <script type="later" data-src="js/live.js?v=9a6c940a" data-sri="sha384-YXCOM6Azy9kY9eHgXuF5CB8SToM3nWmoSbobP3a5FC0aF5dDFyVCNHIXXf9+mJk4"></script>
-<script type="later" data-src="js/balls.js?v=ccd793b2" data-sri="sha384-iEuRnmzH45NITvLCJkLt3wBjbn+iRg033sxF7b4RhVeWzwb9m8hSxzUJZoydquTT"></script>
+<script type="later" data-src="js/balls.js?v=95e4c420" data-sri="sha384-zrCMEwPDrujxdX7HIcnzUCkaFCr7lcrLKfcqCbFCwwpgw7yWoE25HC0rb67/2f7s"></script>
 <script type="later" data-src="js/coach.js?v=21e546c1" data-sri="sha384-X5myWxl0L3LWQZsx3BKMLovATpMLlUuvMKoQjrAneLFnyHqH8fggEG3hK6YTQSQM"></script>
 <script type="later" data-src="js/list.js?v=ce2af7f5" data-sri="sha384-Twm3+IBvKlf9AMRRIAPkT1/u9/MzJBzqd3pWXV3jl6Gb+M2XaJ/6nhCKXaXdqKGp"></script>
 <script type="later" data-src="js/day.js?v=442dbd29" data-sri="sha384-kty4CuVboJjzMrS6X9gwrF+Zd7Pj91ebI/zjgwWZ3U65nHXRyaTse5dq5fQi/Th3"></script>
@@ -59,7 +59,7 @@
 <script type="later" data-src="js/track.js?v=434f3fc3" data-sri="sha384-l02QQCPmRKND64vE+SWDO7g7WZV5rYWsTUAQFUDna3JqAkA2Ztduim81Vz3AD8ty"></script>
 <script type="later" data-src="js/shaft.js?v=2c46ba95" data-sri="sha384-VuxxnFyg+Gjh/lE13u3aLz9MkMziL/JPsHRlPq665rDIXZTBIVzfHPCfz+uHptjY"></script>
 <script type="later" data-src="js/tracker.js?v=90de2881" data-sri="sha384-ZQBTd1xpP2eMUf0MZLvfvZvmudm+/EdBMHmktJ0omlTFfT3f2LaGaR35iRz1vN56"></script>
-<script type="later" data-src="js/pairs.js?v=862fb2d4" data-sri="sha384-SndpCcaKcmgZIULK0Ad1gEb2G9Ocop/w3FI723USInLjtARWM8Cm8SCg71WFHW0X"></script>
+<script type="later" data-src="js/pairs.js?v=56107836" data-sri="sha384-7v2MoF57FzJzW+9li+jI0H4sb7uwO7DhN6Tj9HVhTR+7zDNZ/ywzPWXYRWxSO2px"></script>
 <script type="later" data-src="js/movie.js?v=0977ed8c" data-sri="sha384-AZeYa3pesJKfbAM2DAGkVRGQ1jeFxrDqbi5XDB+a7OiisAL1tNm66WM9KgVRpazt"></script>
 <script type="later" data-src="js/caddie.js?v=b57923df" data-sri="sha384-hswWwOWER2HYFEy8m7u3BnCN23rlpJpIUnC7WR/oZ4jq82Ylq33az/GkZli465E1"></script>
 <script type="later" data-src="js/targets.js?v=9ed3714b" data-sri="sha384-WS2L6O7oo1WFPXtuaDQJOUlg2wPM8rXX4a/UvvqzE4rwgfAKVKXCw6WECLcE4VVD"></script>
@@ -2522,6 +2522,7 @@ video.fv-made{width:auto;max-width:100%;max-height:56vh;max-height:56dvh;margin:
 .lt-key i{width:30px;height:18px;border-radius:5px;background:linear-gradient(var(--k),var(--k)) center/20px 4px no-repeat #0c1f15}
 .lt-fix{margin-top:14px;padding:12px 14px 14px;border:1px solid var(--nw-line);border-radius:14px;background:var(--nw-bg)}
 .lt-fix h3{color:var(--nw-ink)}
+.lt-fix+.note{margin-top:12px}
 .lt-fix p{margin-top:6px;font-size:17px;line-height:1.45}
 .lt-fix .btn{margin:10px 8px 0 0;background:var(--surface)}
 .lt-saw{list-style:none;display:grid;gap:10px;font-size:17px;line-height:1.4}
@@ -2533,7 +2534,28 @@ video.fv-made{width:auto;max-width:100%;max-height:56vh;max-height:56dvh;margin:
 .lt-rows li{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;gap:12px;align-items:center}
 .lt-rows i{display:block;height:10px;border-radius:5px;background:var(--line-2);overflow:hidden}
 .lt-rows b{display:block;height:100%;background:var(--g500)}
-@media (max-width:359px){.lt-chks strong{font-size:16px}.lt-ways li{gap:10px}.lt-way{width:84px}.lt-stills{gap:4px}}
+.lt-two:not(:empty){margin-bottom:18px;padding-bottom:18px;border-bottom:1px solid var(--line)}
+.lt-two-h{font-size:1.25rem}
+.lt-two:empty+.lt-two-h,#ltHits:empty{display:none}
+.lt-two .chips{margin:10px 0 0}
+.lt-two .note{margin-top:8px}
+.lt-two-p{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0;touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none}
+.lt-two-p figure{min-width:0}
+.lt-two-p canvas{display:block;width:100%;max-width:31vh;aspect-ratio:.62;object-fit:contain;border-radius:12px;background:#0c1f15}
+.lt-two-p figcaption{display:grid;justify-items:start;margin-top:8px;font-size:17px;line-height:1.35;font-variant-numeric:tabular-nums}
+.lt-two-p strong{font-size:1.5rem;font-weight:800;letter-spacing:-.03em;line-height:1.2}
+.lt-two-k{display:inline-flex;align-items:center;gap:6px;font-weight:750;color:var(--g700)}
+.lt-two-k .ico{stroke-width:2.6}
+.bad .lt-two-k{color:var(--nw-ink)}
+.seg.lt-two-at{display:flex;width:100%;margin-bottom:16px}
+.lt-two-at button{flex:1 1 0;min-width:0;padding:8px 2px;font-size:16px;white-space:nowrap}
+.lt-two-at button:first-child{display:grid;place-items:center;flex:0 0 48px}
+.lt-two-d{margin:8px 0 0;padding-left:22px;font-size:17px;line-height:1.45}
+.lt-two-d li+li{margin-top:6px}
+.lt-two>.hint{margin-top:10px}
+.lt-two .btn{margin-top:12px}
+@media(max-height:500px){.lt-two-p figure{display:grid;grid-template-columns:min(37vh,50%) minmax(0,1fr);gap:12px;align-items:center}.lt-two-p canvas{max-width:none}}
+@media (max-width:359px){.lt-chks strong{font-size:16px}.lt-ways li{gap:10px}.lt-way{width:84px}.lt-stills{gap:4px}.seg.lt-two-at{flex-wrap:wrap}.lt-two-at button{padding:8px 1px}.lt-two-at button:first-child{flex:1 1 100%}}
 @media (min-width:720px){.fv-sheet{left:50%;right:auto;bottom:auto;top:50%;width:min(560px,calc(100% - 48px));max-height:88%;transform:translate(-50%,-50%);border-radius:20px;padding-bottom:22px;box-shadow:var(--shadow-lg)}}
 @media (min-width:900px),(orientation:landscape) and (max-height:560px){
   .fv{display:grid;grid-template-columns:minmax(0,1fr) minmax(calc(342px + env(safe-area-inset-right)),40%);grid-template-rows:auto minmax(0,1fr)}

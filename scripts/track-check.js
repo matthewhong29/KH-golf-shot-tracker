@@ -8,9 +8,9 @@
 // picture and what's kept, every swing's numbers and when he hit it among them, for matching with his shots (js/pairs.js;
 // fold-check.js has the rest of that); swings kept as videos, his own and somebody else's (js/movie.js), each with its lines on its
 // own pictures; the ball that came of a swing, read off a launch monitor's screen on a computer that's signed in as him (this
-// plays the computer), on its swing, out loud, on its video and with its numbers; that ten seconds after he's been told a swing
-// it's back to the camera with nobody touching it,
-// and that somebody who has come to look at one can; the beat to swing to, off until he turns it on, each note when it should
+// plays the computer), on its swing, out loud, on its video and with its numbers; his best swing and his worst side by side when
+// he finishes, in step, with what was different; that ten seconds after he's been told a swing it's back to the camera with nobody
+// touching it, and that somebody who has come to look at one can; the beat to swing to, off until he turns it on, each note when it should
 // be and quiet once he's gone; a camera that's refused, taken away or left running with nobody there; no signal; a
 // phone whose workers can't draw; every screen at four sizes, for errors, text under 16px, small tap targets,
 // contrast and anything off the edge; and that no picture ever leaves the phone.
@@ -97,7 +97,7 @@ const { audit } = require('./ui-check.js');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const asked = [];
 // Each phone says which it is in a cookie: how its tracker's files come ('' as usual, 'lost', 'cut' off
-// halfway or 'slow'), and whether its workers can draw.
+// halfway or 'slow'), whether its workers can draw, and how many swings keep their pictures (clips).
 const phones = {};
 const site = http.createServer((q, r) => {
   const id = (/phone=(\w+)/.exec(q.headers.cookie || '') || [])[1], me = phones[id] || {}, url = new URL(q.url, BASE), f = path.join(ROOT, decodeURIComponent(url.pathname) === '/' ? 'index.html' : decodeURIComponent(url.pathname));
@@ -106,6 +106,7 @@ const site = http.createServer((q, r) => {
   if (!body || big && me.files === 'lost') { r.writeHead(404); r.end(); return; }
   const head = { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store', 'content-length': body.length };
   if (/js\/(tracker|shaft)\.js/.test(q.url) && me.noDraw && q.headers['sec-fetch-dest'] === 'worker') { const b = Buffer.concat([Buffer.from('self.OffscreenCanvas = undefined;\n'), body]); r.writeHead(200, Object.assign(head, { 'content-length': b.length })); r.end(b); return; }
+  if (me.clips && /js\/app\.js/.test(q.url)) { const b = Buffer.from(String(body).replace(/LT_CLIPS = \d+/, 'LT_CLIPS = ' + me.clips)); r.writeHead(200, Object.assign(head, { 'content-length': b.length })); r.end(b); return; }
   r.writeHead(200, head);
   if (big && me.files === 'cut') { r.write(body.subarray(0, body.length / 2), () => r.destroy()); return; }
   if (big && me.files === 'slow' && body.length > 1e6) { let i = 0; const next = () => { r.write(body.subarray(body.length * i / 12, body.length * (i + 1) / 12)); if (++i < 12) setTimeout(next, 60); else r.end(); }; next(); return; }
@@ -165,9 +166,9 @@ function spy(o) {
   }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
 }
 let many = 0;
-async function phone({ film: view, player = 'gus', width = 390, height = 844, open = true, motion = 'no-preference', no, cams, iphone, talk, files = '', noDraw = false, noFilm = false } = {}) {
+async function phone({ film: view, player = 'gus', width = 390, height = 844, open = true, motion = 'no-preference', no, cams, iphone, talk, files = '', noDraw = false, noFilm = false, clips = 0 } = {}) {
   const { chromium } = require('playwright'), id = 'p' + ++many, touch = width < 1000;
-  phones[id] = { files, noDraw };
+  phones[id] = { files, noDraw, clips };
   // (a browser of its own, so that the film starts when his camera does)
   const b = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'].concat(view ? ['--use-file-for-fake-video-capture=' + await films[view]] : []) });
   const c = await b.newContext({ viewport: { width, height }, deviceScaleFactor: 1, serviceWorkers: 'block', isMobile: touch, hasTouch: touch, reducedMotion: motion, acceptDownloads: true });
@@ -635,6 +636,79 @@ const CHECKS = {
     ok(/7 iron.*131\.4 carry, 18 yds R/.test(await text(p, '.fv-item')), 'its video’s in the list by its club and its ball', await text(p, '.fv-item'));
     await p.click('#fold-sw-balls>summary'); await p.click('[data-more="sb-l"]>summary');
     ok(/The balls from .* aren’t in your sessions yet\. Add them on the page that read them, and they count here too\./.test(await text(p, '#fold-sw-balls .fold-body')) && /7i, 131 yds, 18 right/.test(await text(p, '.sb-list li:last-child')) && (await p.locator('.sb-list .none').allTextContents()).every((x) => x === 'No ball'), 'and every swing has its ball, or none, with nothing to line up', await text(p, '#fold-sw-balls .fold-body'));
+    await p.done();
+  },
+  async 'his best one and his worst, side by side'() {
+    // (only his last two keep their pictures on this phone, so his first two have to be kept for being his best and his worst)
+    const p = await phone({ film: 'face', open: false, clips: 2 }), mac = (await person(p.hub, 'gus')).acc, seen = (q) => p.locator(q).first().innerText({ timeout: 3000 }).then((x) => x.replace(/\s+/g, ' ').trim()).catch(() => '');
+    const l = [], read = (club, carry, off, more) => { l.push(Object.assign({ i: 'b' + l.length, at: Date.now(), r: { time: '14:07', club, carry_yds: carry, total_yds: carry + 8, offline_ft: off, ball_speed_mph: carry * 0.75 } }, more)); return mac.sendBalls(BALLS.pack(l, Date.now(), true)); };
+    await read('7i', 90, 0);
+    await p.click('[data-action="lt-open"]');
+    ok(await until(async () => /^Your launch monitor’s being read\. .* your best swing and your worst play side by side\.$/.test(await text(p, '#ltLm'))), 'with his launch monitor being read, it says what’s there when he finishes', await text(p, '#ltLm'));
+    await act(p, 'lt-go');
+    // his first's the best, the second (with his hips left behind him) the worst, the third's somebody else's, and then two with a wedge
+    for (const [n, club, carry, off, more] of [[1, '7i', 131.4, -3], [2, '7i', 84.2, 72], [3, '7i', 140, 0, { who: 'u-nate', name: 'Nate' }], [4, 'PW', 61, -36]]) {
+      ok(await swing(p, n, 30000), 'his swings are seen, one after another', [n, await p.spy('heard')]);
+      await read(club, carry, off, more);
+      ok(await until(async () => /yds/.test(await seen('#ltPanel .lt-ball')), 6000), 'each with its ball', [n, await seen('#ltPanel .lt-ball')]);
+    }
+    await swing(p, 5, 30000);
+    const up = Date.now();
+    await hold(p);
+    await timed(p);
+    // (the strip's buttons go the newest first, after the camera's own)
+    const pick = (n) => p.click(`.lt-strip [data-action="lt-swing"][data-n="${n}"]`);
+    await pick(1);
+    ok(await until(async () => !/keep their pictures/.test(await text(p, '#ltTag')) && (await look(p, '#ltShow'))[0].shades > 40, 3000), 'his first swing still has its pictures, for being his best', await text(p, '#ltTag'));
+    await pick(3);
+    ok((await text(p, '#ltTag')) === 'Only your last 2 swings, and your best and worst, keep their pictures', 'and one that’s neither has let them go', await text(p, '#ltTag'));
+    await act(p, 'fv-close');
+    await until(() => p.locator('.fv-sheet').isVisible());
+    const sides = async () => [await seen('#ltTwoP figure:nth-child(1) figcaption'), await seen('#ltTwoP figure:nth-child(2) figcaption')].join(' | '), two = (q) => p.locator('#ltTwo ' + q);
+    ok((await seen('#ltTwo h3')) === 'Best and worst: 7 iron' && (await sides()) === 'Best 131 yds 1 left Swing 1 | Worst 84 yds 24 right Swing 2', 'when he finishes: his best and his worst, each with its ball', [await seen('#ltTwo h3'), await sides()]);
+    const why = await two('.lt-two-d li').allInnerTexts();
+    ok(why.length && why.length < 4 && /hips were about \d inches farther from the target/.test(why[0]), 'and what was different on the worst: his hips, which it was', why);
+    ok(!(await two('.chip').count()) && /The other one was Nate’s, so it isn’t in these\./.test(await text(p, '.fv-sheet')) && /3 of your 4 swings have their ball’s numbers/.test(await text(p, '#ltHits')), 'nothing of somebody else’s in it, and no second club yet', await text(p, '.fv-sheet'));
+    // both play, in step
+    const pics = () => p.evaluate(() => Array.from(document.querySelectorAll('#ltTwoP canvas'), (c) => { const a = document.createElement('canvas'), x = a.getContext('2d'); a.width = 31; a.height = 50; x.drawImage(c, 0, 0, 31, 50); return Array.from(x.getImageData(0, 0, 31, 50).data); })), gap = (a, b) => a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length;
+    const moved = async (ms) => { const a = await pics(); await p.waitForTimeout(ms); const b = await pics(); return [gap(a[0], b[0]) > 0.02, gap(a[1], b[1]) > 0.02]; };
+    ok(await until(async () => (await moved(250)).join() === 'true,true', 4000), 'both play, over and over');
+    const lines = {};
+    for (const k of ['Address', 'Top', 'Impact', 'Finish']) {
+      await act(p, 'lt-two-at', k);
+      await p.waitForTimeout(350);
+      lines[k] = [await inks(p, '#ltTwoP canvas', 0), await inks(p, '#ltTwoP canvas', 1)];
+      ok((await two('[aria-pressed="true"]').allInnerTexts()).join() === k && (await moved(250)).join() === 'false,false', 'a tap takes both to ' + k + ', and they stay there', await two('[aria-pressed="true"]').allInnerTexts());
+    }
+    // (his second swing goes back quicker than his first: if the two weren't in step, its club would be well on its way down at the top)
+    ok([0, 1].every((i) => lines.Address[i].back < 60 && lines.Top[i].back > 250 && lines.Top[i].down < 70 && lines.Impact[i].down > 200 && lines.Finish[i].down >= lines.Impact[i].down), 'and each time they’re at the same moment, by their clubs’ lines', lines);
+    const box = await two('canvas').first().boundingBox();
+    await p.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    ok(await until(async () => (await moved(250)).join() === 'true,true', 3000) && await p.getAttribute('[data-action="lt-two-play"]', 'aria-label') === 'Stop them', 'a tap on either plays them again');
+    await act(p, 'lt-two-at', 'Top');
+    // a ball that's been a while on its way
+    await read('PW', 88, 3, { at: up + 1000 });
+    ok(await until(async () => (await two('.chip').allInnerTexts()).join() === 'PW,7i', 9000) && /^All of your 4 swings have their ball’s numbers\./.test(await text(p, '#ltHits')), 'his last one’s ball comes late, and the wedge is there too', [await two('.chip').allInnerTexts(), await text(p, '#ltHits')]);
+    ok((await two('[aria-pressed="true"]').allInnerTexts()).join() === '7i,Top' && (await seen('#ltTwo h3')) === 'Best and worst: 7 iron', 'but he’s still where he was', await two('[aria-pressed="true"]').allInnerTexts());
+    await sizes(p, 'his best and his worst');
+    await act(p, 'lt-two', 'PW|face');
+    ok((await seen('#ltTwo h3')) === 'Best and worst: pitching wedge' && (await sides()) === 'Best 88 yds 1 right Swing 5 | Worst 61 yds 12 left Swing 4', 'a club at a time', [await seen('#ltTwo h3'), await sides()]);
+    await act(p, 'lt-two', '7i|face');
+    await p.click('#ltTwo summary');
+    ok(/^Best Worst Carry 131 yds 84 yds Total 139 yds 92 yds Side 1 yd left 24 yds right /.test(await seen('#ltTwo table')) && /Tempo \d\.\d to 1 \d\.\d to 1/.test(await seen('#ltTwo table')) && /Hips at impact \d″ forward \d″ behind/.test(await seen('#ltTwo table')), 'with all their numbers under it', await seen('#ltTwo table'));
+    await sizes(p, 'his best and his worst, and all their numbers');
+    // either of them, by itself
+    await p.click('#ltTwoP figure:nth-child(1) [data-action="lt-swing"]');
+    ok(!(await p.locator('.fv-sheet').count()) && (await result(p)).n === '1' && await p.locator('#ltShow').isVisible(), 'a tap on its number shows that swing', await result(p));
+    await act(p, 'fv-close');
+    await until(() => p.locator('.fv-sheet').isVisible());
+    // kept, just the two
+    ok((await text(p, '#ltTwoKeep button')) === 'Keep these two videos' && (await text(p, '#ltEnds [data-action="mv-all"]')) === 'Keep 4 videos', 'the two can be kept without the rest', await text(p, '#ltEnds'));
+    await p.click('#ltTwoKeep button');
+    ok(await until(async () => /^Both videos are kept, under Your swing on video\.$/.test(await text(p, '#ltTwoKeep')), 40000) && (await text(p, '#ltEnds [data-action="mv-all"]')) === 'Keep the other 2 videos', 'and then there’s only the rest to keep', [await text(p, '#ltTwoKeep'), await text(p, '#ltEnds')]);
+    ok(JSON.stringify((await store(p)).map((x) => [x.n, x.ball]).sort()) === '[[1,["7i",131.4]],[2,["7i",84.2]]]', 'those two, with their balls', await store(p));
+    await act(p, 'lt-done');
+    await until(async () => !(await p.locator('#fv').count()));
     await p.done();
   },
   async 'back to the camera by itself, and a look at the last swing'() {

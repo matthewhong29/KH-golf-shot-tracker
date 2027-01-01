@@ -3,7 +3,8 @@
 // on his phone), both signed in to his account. The one that reads puts each ball in one small record there as it comes
 // up, with the few before it (pack; js/account.js: sendBalls). The phone looks for it in the seconds after each swing (due),
 // reads it (read), and works out which swing hit it (swingOf). The rest are a ball's numbers in words.
-// Only a ball's numbers go that way, and nothing the camera sees or measures. No DOM, so the node tests use this file too.
+// Only a ball's numbers go that way (and what it was meant to do: a part swing, or one at a target), and nothing the camera
+// sees or measures. No DOM, so the node tests use this file too.
 // The page's part is in js/app.js ("A ball to the swing that hit it", and "the ball that came of it" in the tracker).
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./core.js'));
@@ -21,23 +22,26 @@
 
   // list: the balls that have been read, oldest first: [{ i (the name it has where it was read), at (when, in ms by the
   // clock there), r (its numbers as a session keeps a shot: GolfLive.toRecord), who and name (whose page it's for, when that
-  // isn't the account's own) }]; now: by the same clock; on: the screen's still being read.
+  // isn't the account's own), part (it was meant to go short: an easy half swing, say), aim (the yards to the target, when it
+  // was hit at one) }]; now: by the same clock; on: the screen's still being read.
   function pack(list, now, on) {
     return JSON.stringify({ v: 1, on: !!on, balls: list.slice(-MOST).map(function (b) {
       var o = { i: b.i, ago: Math.max(0, Math.round(now - b.at)), r: b.r };
       if (b.who) { o.who = b.who; o.name = b.name || ''; }
+      if (b.part) o.part = true;
+      if (isNum(b.aim)) o.aim = b.aim;
       return o;
     }) });
   }
   // age: how long ago it was put there, in ms (the account says, by the database's own clock, so no two clocks have to
-  // agree). → { on, balls: [{ i, ago (ms since it was read), who, name, r }] } or null. It's read from scratch, whatever's in there.
+  // agree). → { on, balls: [{ i, ago (ms since it was read), who, name, part, aim, r }] } or null. It's read from scratch, whatever's in there.
   function read(text, age) {
     var o, late = isNum(age) && age > 0 ? age : 0;
     try { o = JSON.parse(text); } catch (e) { return null; }
     if (!o || typeof o !== 'object' || o.v !== 1 || !Array.isArray(o.balls)) return null;
     return { on: o.on === true && late < LATELY, balls: o.balls.slice(-MOST).map(function (b) {
       var r = b && typeof b === 'object' && typeof b.i === 'string' && b.i && b.i.length <= 40 && isNum(b.ago) && b.ago >= 0 ? record(b.r) : null;
-      return r && { i: b.i, ago: b.ago + late, who: typeof b.who === 'string' ? b.who.slice(0, 80) : '', name: typeof b.name === 'string' ? b.name.slice(0, 40) : '', r: r };
+      return r && { i: b.i, ago: b.ago + late, who: typeof b.who === 'string' ? b.who.slice(0, 80) : '', name: typeof b.name === 'string' ? b.name.slice(0, 40) : '', part: b.part === true, aim: isNum(b.aim) && b.aim >= 10 && b.aim <= 400 ? b.aim : null, r: r };
     }).filter(Boolean) };
   }
   // A shot's numbers, each of them one it could be, or left out; null without a club, a time and a carry.
@@ -90,7 +94,7 @@
   function one(u) { return function (v) { return C.fmtRaw(v) + u; }; }
   var ROWS = [
     ['carry_yds', 'Carry', yds], ['total_yds', 'Total', yds],
-    ['offline_ft', 'Side', function (v) { var y = Math.round(Math.abs(v) / 3); return y ? y + ' yds ' + (v < 0 ? 'left' : 'right') : 'straight'; }],
+    ['offline_ft', 'Side', function (v) { var y = Math.round(Math.abs(v) / 3); return y ? y + (y === 1 ? ' yd ' : ' yds ') + (v < 0 ? 'left' : 'right') : 'straight'; }],
     ['ball_speed_mph', 'Ball speed', one(' mph')], ['club_speed_mph', 'Club speed', one(' mph')], ['smash_factor', 'Smash factor', function (v) { return v.toFixed(2); }],
     ['launch_deg', 'Launch angle', one('°')], ['launch_dir_deg', 'Launch direction', function (v) { return Math.abs(v) < 0.05 ? 'straight' : C.fmtRaw(Math.abs(v)) + '° ' + (v < 0 ? 'left' : 'right'); }],
     ['apex_ft', 'Height', function (v) { return Math.round(v) + ' ft'; }], ['landing_deg', 'Landing angle', one('°')], ['spin_rpm', 'Spin', function (v) { return Math.round(v).toLocaleString('en-US') + ' rpm'; }], ['hang_time_s', 'Hang time', one(' s')]

@@ -1,7 +1,7 @@
 // Tests for his swings and the balls they hit (js/pairs.js): which swing hit which ball, by the times of both; a swing's
 // numbers kept small and put back; what the swings behind his good ones have in common, and nothing said when there's
-// nothing in it; the ones whose ball was read off a launch monitor there and then; and his swing day by day. The swings are
-// made up (tests/swings.js) behind real shots (tests/people), so which ball each one hit is known.
+// nothing in it; the ones whose ball was read off a launch monitor there and then; the best and the worst of one go at it,
+// and what was different about the two; and his swing day by day. The swings are made up (tests/swings.js) behind real shots (tests/people), so which ball each one hit is known.
 // Loaded by tests/core.test.js, which runs them all: node tests/core.test.js
 'use strict';
 const PEOPLE = require('./people.js');
@@ -167,6 +167,53 @@ section('swings and balls: what his good ones share');
   // (each: the misses' ranks come to 15 against 10.5, over 7; 9/12 × 7 / 49 for the spread: z = 1.2857 / √0.2143 = 2.777)
   ok(r.good === 6 && r.bad === 6 && r.d === 3 && Math.abs(r.p - 0.00548) < 0.0001, 'ranked a club and a day at a time, and one with nothing to set it against left out', r);
   eq([P.apart(v([1, 2], false, 'a')), P.apart(v([5, 5], false, 'a').concat(v([5, 5], true, 'a')))], [null, null], 'nothing to compare, or all the same: nothing');
+}
+
+section('swings and balls: his best one and his worst');
+{
+  const m = (more) => Object.assign({ view: 'line', slow: false, short: false }, more), b = (club, carry, side, more) => ({ ball: Object.assign({ club, carry_yds: carry, offline_ft: side === null ? null : 3 * side, ball_speed_mph: 90 }, more), m: m() });
+  const ends = (l, full) => P.ends(l, full).map((x) => [x.club, x.n, x.best, x.worst, x.near]);
+  eq([P.ends([], null), ends([b('7i', 120, 0)]), ends([{ ball: null, m: m() }, { ball: null, m: m() }])], [[], [], []], 'there have to be two balls to set side by side');
+  const five = [b('7i', 121, 9), b('7i', 118, 2), b('7i', 60, 1), b('7i', 125, -3), b('7i', 119, -25)];
+  eq(ends(five, () => 122), [['7i', 5, 3, 2, false]], 'the best came nearest to a pure strike on line, and flying past it is no fault; the worst was 62 yds short of it');
+  eq(ends(five), [['7i', 5, 3, 2, false]], 'with no pure strike to go by, it’s the longest of them');
+  eq(ends(five.slice(0, 2).concat(five[4]), () => 122), [['7i', 3, 1, 2, false]], 'one that went a long way off line is as bad as one that went nowhere');
+  eq(ends([b('7i', 118, 2), b('7i', 120, 3), b('7i', 119, 1)], () => 122), [['7i', 3, 2, 0, true]], 'three much alike: there’s next to nothing between them');
+  eq(ends([b('7i', 118, 2, { ball_speed_mph: 91 }), b('7i', 118, 2, { ball_speed_mph: 95 }), b('7i', 90, 2)], () => 122), [['7i', 3, 1, 2, false]], 'and the faster ball of two that did the same');
+  eq(ends([b('7i', 125, null), b('7i', 110, 4), b('7i', 40, null)], () => 122), [['7i', 3, 1, 2, false]], 'one whose side wasn’t read is never the best, because nobody knows where it went, but it can be the worst');
+  eq(ends([b('7i', 125, null), b('7i', 110, null)], () => 122), [['7i', 2, 0, 1, false]], 'with none of their sides read, how far they went is all there is');
+  const part = (x) => Object.assign({}, x, { part: true }), at = (x, aim) => Object.assign({}, x, { aim });
+  eq(ends([b('SW', 64, 2), part(b('SW', 31, 0)), { ball: b('SW', 30, 0).ball, m: m({ short: true }) }, { ball: b('SW', 20, 0).ball, m: m({ slow: true }) }, b('SW', 55, 6)], () => 66), [['SW', 2, 0, 4, false]], 'one that was meant to go short isn’t his worst, nor a half swing, nor a slow one');
+  eq(ends([at(b('PW', 84, 1), 75), at(b('PW', 77, 2), 75), at(b('PW', 92, 3), 100), at(b('PW', 60, 2), 75)], () => 86), [['PW', 4, 1, 3, false]], 'at a target, the best came down nearest to it');
+  const both = [b('7i', 120, 2), b('PW', 84, 1), b('PW', 50, 1), b('7i', 90, 12), b('PW', 80, 3), { ball: b('PW', 40, 3).ball, m: m({ view: 'face' }) }];
+  eq(ends(both, null), [['PW', 3, 1, 2, false], ['7i', 2, 0, 3, false]], 'each club by itself, the one he hit most first, and only swings seen from the same side');
+
+  // every real session, club by club: nothing in it was better than the best, or worse than the worst
+  let n = 0, near = 0; const bad = [];
+  ['gus', 'leo'].forEach((id) => { const f = PEOPLE.file(id); f.sessions.forEach((s) => {
+    const shots = C.sessionShots(s).filter((x) => C.isNum(x.carry_yds)), all = C.clubData([s]), full = (c) => { const r = C.strikeReference(all[c], c, f.equipment); return r && r.carry; };
+    P.ends(shots.map((x) => ({ ball: x, m: m(), part: !!x.partial || !!x.swing })), full).forEach((x) => {
+      const to = full(x.club), d = (i) => Math.max(0, to - shots[i].carry_yds) + Math.abs(shots[i].offline_ft || 0) / 3, mine = shots.map((y, i) => i).filter((i) => shots[i].club === x.club && !shots[i].partial && !shots[i].swing), top = C.bestShots(all[x.club], x.club, f.equipment, 1, to)[0];
+      n++; if (x.near) near++;
+      if (!C.isNum(to)) return;
+      if (mine.some((i) => d(i) > d(x.worst) + 1e-9 || (C.isNum(shots[i].offline_ft) && d(i) < d(x.best) - 1e-9)) || (top && d(x.best) > d(shots.indexOf(top)) + 1e-9) || shots[x.best].club !== x.club || shots[x.worst].club !== x.club) bad.push([id, s.date, x.club]);
+    });
+  }); });
+  ok(n > 40 && !bad.length && near < 0.1 * n, `${n} clubs on real days: the best and the worst are the ones the shot replay would say, and there’s nearly always something between them`, [bad.slice(0, 5), near]);
+}
+{
+  const line = (o) => ({ view: 'line', slow: false, address: { height: 71 }, tempo: { ratio: o.tempo || 3 }, head: { top: -1, hit: 0, up: o.up || 0 }, lean: { top: o.leanTop || 2, hit: o.lean || 3 }, seat: o.seat || 1, plane: { back: 2, down: 2, over: o.over || 0 } });
+  const face = (o) => ({ view: 'face', slow: false, address: { height: 71 }, tempo: { ratio: o.tempo || 3 }, head: { top: o.top || -1, hit: o.hit || 0, up: o.up || 0 }, hips: { back: o.back || 1, hit: o.hips || 3, feet: o.feet || 2 } });
+  const say = (a, b) => P.differ(a, b).map((x) => x.text);
+  eq([say(line({}), line({})), say(face({}), face({})), say(line({}), face({ up: 9 })), say(line({}), line({ up: 1.4, lean: 6, tempo: 3.8 }))], [[], [], [], []], 'two alike, two seen from different sides, or only as far apart as the camera can be out: nothing was different');
+  eq(say(line({}), line({ up: 2.1, lean: 12, over: -6, tempo: 4.3 })), ['Coming down, your club was about 6 inches lower against the way it went back than on your best one.', 'By impact, you’d stood up about 9° more than on your best one.', 'At impact, your head was about 2 inches higher than on your best one.', 'Your tempo was 4.3 to 1, against 3.0 on your best one.'], 'what was: the biggest difference first, in words, against his best one');
+  eq(say(face({ tempo: 2.6 }), face({ hips: -1.5, feet: 6, top: -3.4 })), ['At impact, your hips were about 5 inches farther from the target than on your best one.', 'You finished with your hips about 4 inches farther from your front foot than on your best one.', 'Going back, your head went about 2 inches farther back than on your best one.'], 'and face-on');
+  eq(say(Object.assign(line({}), { view: null }), Object.assign(line({ tempo: 2, up: 9 }), { view: null })), ['Your tempo was 2.0 to 1, against 3.0 on your best one.'], 'with no telling where the phone stood, only its tempo counts');
+  eq([say(line({}), Object.assign(line({ tempo: 9 }), { slow: true })), say(line({}), Object.assign(line({}), { plane: null }))], [[], []], 'and what wasn’t measured isn’t different');
+  // every one of them, each way
+  const all = [];
+  [[line, { up: 5, leanTop: 12, lean: 14, seat: 7, over: 8, tempo: 5 }], [face, { hit: 4, up: 5, top: 4, back: 6, hips: 9, feet: 8, tempo: 5 }]].forEach(([of, more]) => Object.keys(more).forEach((k) => [[of({}), of({ [k]: more[k] })], [of({ [k]: more[k] }), of({})]].forEach(([a, b]) => all.push(P.differ(a, b)))));
+  ok(all.length === 26 && all.every((l) => l.length === 1 && /^[A-Z][^{}]+ on your best one\.$/.test(l[0].text) && !/NaN|undefined/.test(l[0].text)) && new Set(all.map((l) => l[0].text)).size === 22, `each thing the camera measures, more of it and less: ${all.length} sentences`, all.filter((l) => l.length !== 1));
 }
 
 section('swings and balls: day by day');

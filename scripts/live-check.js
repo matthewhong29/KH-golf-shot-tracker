@@ -36,13 +36,14 @@ function ok(cond, msg, more) {
 }
 
 // A ball that's read goes to an account, for the swing that hit it (README, "Each ball under its swing"): whose, when that's all
-// this is. It's one write, of one record, with the last few balls' own numbers in it and nothing else.
+// this is. It's one write, of one record, with the last few balls' own numbers in it, what each was meant to do (a part swing,
+// or the yards to its target), and nothing else.
 function ballFor(body) {
   let w, o;
   try { w = JSON.parse(body).writes; o = JSON.parse(w[0].update.fields.text.stringValue); } catch (e) { return ''; }
   const only = (x, keys) => Object.keys(x).every((k) => keys.includes(k)), to = /\/documents\/people\/(\w+)\/file\/39$/.exec(w[0].update.name);
   const fine = to && w.length === 1 && only(w[0], ['update']) && only(w[0].update.fields, ['stamp', 'text']) && only(o, ['v', 'on', 'balls']) && o.balls.length <= BALLS.MOST
-    && o.balls.every((b) => only(b, ['i', 'ago', 'r', 'who', 'name']) && only(b.r, ['time', 'club'].concat(Object.keys(C.SANE))) && Object.keys(C.SANE).every((k) => b.r[k] == null || typeof b.r[k] === 'number'));
+    && o.balls.every((b) => only(b, ['i', 'ago', 'r', 'who', 'name', 'part', 'aim']) && (!('part' in b) || b.part === true) && (!('aim' in b) || b.aim >= 10 && b.aim <= 400) && only(b.r, ['time', 'club'].concat(Object.keys(C.SANE))) && Object.keys(C.SANE).every((k) => b.r[k] == null || typeof b.r[k] === 'number'));
   return fine ? to[1] : '';
 }
 

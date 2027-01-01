@@ -19,7 +19,7 @@
    (reads use caches.match with its name, which never creates it): an old worker still answering
    during an update writes only to the shared caches, so it can't bring back one that's dropped. */
 'use strict';
-const VERSION = '7b3af3b7';
+const VERSION = 'bbfda3de';
 const SHELL = [
   'index.html',
   'js/core.js?v=46e6bac6',
@@ -41,7 +41,7 @@ const SHELL = [
   'js/year.js?v=d0a469e9',
   'js/wind.js?v=afa09bbe',
   'js/shape.js?v=4a685ab7',
-  'js/app.js?v=8785cad1',
+  'js/app.js?v=d342b319',
   'js/scene.js?v=b87b3c20',
   'js/club.js?v=8e4a6c81',
   'js/photo-net.js?v=9256c559',
@@ -49,7 +49,7 @@ const SHELL = [
   'js/files.js?v=57c67780',
   'js/live-net.js?v=1ae5328d',
   'js/live.js?v=9a6c940a',
-  'js/balls.js?v=ccd793b2',
+  'js/balls.js?v=95e4c420',
   'js/coach.js?v=21e546c1',
   'js/list.js?v=ce2af7f5',
   'js/day.js?v=442dbd29',
@@ -57,7 +57,7 @@ const SHELL = [
   'js/track.js?v=434f3fc3',
   'js/shaft.js?v=2c46ba95',
   'js/tracker.js?v=90de2881',
-  'js/pairs.js?v=862fb2d4',
+  'js/pairs.js?v=56107836',
   'js/movie.js?v=0977ed8c',
   'js/caddie.js?v=b57923df',
   'js/targets.js?v=9ed3714b'
