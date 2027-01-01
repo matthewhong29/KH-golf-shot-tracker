@@ -6,8 +6,8 @@
    - The page (index.html) and the data files (data/*.json): the network first, so the page is
      never out of date when online; the last copy only when there's no signal, when the signal's so
      weak that the page hasn't begun to come after 4 seconds, or when the site's having trouble (it
-     answers with an error like a 503). A data file's copy comes marked X-Offline-Copy, so the page
-     says "No signal".
+     answers with an error like a 503) or is off for a while (a 404). A data file's copy comes marked
+     X-Offline-Copy, so the page says "No signal".
    - The stamped scripts (js/app.js?v=1a2b3c4d): from the cache, since a changed script has a
      new address. A new version copies the ones that haven't changed from the last one's cache, so an
      update brings down only what's new.
@@ -19,7 +19,7 @@
    (reads use caches.match with its name, which never creates it): an old worker still answering
    during an update writes only to the shared caches, so it can't bring back one that's dropped. */
 'use strict';
-const VERSION = '9b9281f6';
+const VERSION = '0e7a96c8';
 const SHELL = [
   'index.html',
   'js/core.js?v=364bf922',
@@ -41,7 +41,7 @@ const SHELL = [
   'js/year.js?v=d0a469e9',
   'js/wind.js?v=afa09bbe',
   'js/shape.js?v=4a685ab7',
-  'js/app.js?v=00fe5a79',
+  'js/app.js?v=6dc27185',
   'js/scene.js?v=61f87bdd',
   'js/club.js?v=8e4a6c81',
   'js/photo-net.js?v=9256c559',
@@ -139,7 +139,7 @@ async function page(e) {
   e.waitUntil(net.then(() => stored, () => {}));
   try {
     const r = await Promise.race([net, wait(PATIENCE)]);
-    if (r && r.status < 500) return r;
+    if (r && r.status < 500 && r.status !== 404) return r;
   } catch (err) { return (await kept()) || Response.error(); }
   return (await kept()) || net;
 }

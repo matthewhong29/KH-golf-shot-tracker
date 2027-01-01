@@ -1670,14 +1670,16 @@
   // ----- A page from before accounts -----
   // The first few pages here were files in the site's own folder. The first time somebody whose page was one opens
   // it signed in, it goes into their account as it stands, and from then on that's the only one there is. It's asked for
-  // where it's kept, because the site's own copy can be a minute behind. was: what the page was called.
+  // where it's kept, because the site's own copy can be a minute behind; but that's all there is once the repository's
+  // private. was: what the page was called.
   async function bringIn(was) {
     const at = `data/${was}_golf_data.json`, ask = (url, head) => fetch(url, { cache: 'no-store', headers: head }).catch(() => null);
     let r = await ask('https://api.github.com/repos/matthewhong29/KH-golf-shot-tracker/contents/' + at, { Accept: 'application/vnd.github.raw+json' });
     if (!r || !r.ok) r = await ask(at, {});
-    // (never a blank page over one that couldn't be read just now; one that isn't there any more may still be on this phone)
-    if (!r || (!r.ok && r.status !== 404) || r.headers.get('X-Offline-Copy')) throw Object.assign(new Error('no file'), { code: 'OFFLINE' });
-    const file = r.ok ? await r.json() : loadJSON(LS + '.' + MINE + '.bundle') || blankFile(), who = Object.assign({}, file.player, { name: meNow().name });
+    // (never a blank page, or this phone's older copy, over one that couldn't be read just now. Not found is no different: the
+    // site's off for a moment, as when the repository's being made private. It's asked for again at the next look.)
+    if (!r || !r.ok || r.headers.get('X-Offline-Copy')) throw Object.assign(new Error('no file'), { code: 'OFFLINE' });
+    const file = await r.json(), who = Object.assign({}, file.player, { name: meNow().name });
     if (!Array.isArray(file.sessions)) throw Object.assign(new Error('no file'), { code: 'OFFLINE' });
     delete who.relationship;
     const text = JSON.stringify(Object.assign({}, file, { player: who, was }));

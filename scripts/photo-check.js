@@ -151,6 +151,15 @@ const CHECKS = {
     await pick(q, PHOTOS);
     ok(await until(async () => /Leo’s Dec 20 session already has 1[45] of these 15 shots/.test(await text(q, '#view-sessions'))), 'the same photos added on Gus’s page: it says Leo has them', (await text(q, '#view-sessions')).slice(0, 400));
     await q.close();
+    // and on Nate's page, which he's let Gus change: they go in Nate's account, and nobody else's
+    const s = await phone(b, h), had = h.puts.length;
+    await s.click('#players [data-action="player"][data-id="u-nate"]');
+    await pick(s, PHOTOS);
+    await answer(s);
+    await s.fill('#picDate', DAY); await s.dispatchEvent('#picDate', 'change');
+    await s.click('[data-action="pic-save"]');
+    ok(await until(() => h.puts.length === had + 1) && h.puts[had].id === 'nate' && h.session('nate').shots.length === 15 && !h.session('gus'), 'added on a page somebody’s let him change, they go on that one', h.puts);
+    await s.close();
   },
   // A range plan that fits the made-up photos, hit a step at a time by a pretend clock; then the photos.
   async 'a range plan, then its photos'(b) {

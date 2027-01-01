@@ -719,15 +719,19 @@ const CHECKS = {
     ok(await until(() => h.file('pat').personal_goals.some((x) => x.id === goal.id)), 'and the goal that was waiting', h.file('pat').personal_goals);
     ok(await until(async () => !/an-old-key|second\.bundle|lastPlayer|\.first\./.test(await kept(p))), 'with the old key gone from the phone, and the rest of what it kept', (await kept(p)).match(/.{0,60}(an-old-key|second\.bundle|lastPlayer|\.first\.).{0,60}/g));
     ok(await on(p, 'Pat') && !(await shown(p, '#players')), 'one page, his own', await p.title());
+    // one who opens it while the repository's being made private, with the site off for a moment, and has an older copy on his phone
+    // (which here is somebody else's shots, so that it can be told from the file); then once it's private, and the site's back
+    const KIT = { name: 'Kit', email: 'kit@example.com', password: 'from-before-codes', uid: 'kit', more: { family: 'first', sure: true } }, gap = { github: 404, site: 404 }, r = await phone(b, h, { as: await person(h, KIT), old: gap, still: true, store: { [LS + '.first.bundle']: PEOPLE.text('leo') } });
+    ok(await until(() => r.asked.length === 2) && await until(() => shown(r, '#banner')) && !(await until(() => h.text('kit') !== null, 600)), 'a page that can’t be found just now: nothing goes in his account, not a blank one and not the older copy', [r.asked, await text(r, '#banner'), h.text('kit') && h.file('kit').sessions.length]);
+    gap.site = FILE;
+    await r.reload();
+    ok(await until(() => h.text('kit') !== null) && JSON.stringify(h.file('kit').sessions) === JSON.stringify(FILE.sessions) && await until(async () => !(await shown(r, '#banner'))), 'and with GitHub not saying, the site’s own copy goes in', h.text('kit') && h.file('kit').sessions.length);
+    await r.close();
     // another phone of his has it from his account, whatever's in the file by now
     FILE.sessions = []; old.github = FILE; h.reads.length = 0;
     const q = await phone(b, h, { as: pat, old, still: true });
     ok(await until(async () => /shots/.test(await text(q, '#view-home'))) && !q.asked.length && h.file('pat').sessions.length === 7, 'after that it’s only ever in his account', [q.asked, h.reads]);
     await q.close(); await p.close();
-    // his own copy goes in when the file's gone for good
-    const KIT = { name: 'Kit', email: 'kit@example.com', password: 'from-before-codes', uid: 'kit', more: { family: 'first', sure: true } }, r = await phone(b, h, { as: await person(h, KIT), old: { github: 404, site: 404 }, still: true, store: { [LS + '.first.bundle']: PEOPLE.text('leo') } });
-    ok(await until(() => h.text('kit') !== null) && h.file('kit').sessions.length === PEOPLE.file('leo').sessions.length, 'a file that’s gone, with a copy still on his phone: that goes in', h.text('kit') && h.file('kit').sessions.length);
-    await r.close();
     // somebody he's let change his page, who was keeping a goal for it from then
     h.share('pat', 'nate', 'change');
     const n = await phone(b, h, { as: await person(h, 'nate'), still: true, store: { [LS + '.first.local']: JSON.stringify({ sessions: [], goals: { added: [{ ...goal, id: 'goal-2026-12-28-8', text: 'Two-putt every green' }], edits: {}, removed: [] } }) } });

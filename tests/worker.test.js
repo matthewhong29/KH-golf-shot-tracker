@@ -36,7 +36,7 @@ function phone() {
     ph.asked.push(url(u).replace(SITE, '') + (o && o.cache ? ' ' + o.cache : ''));
     await new Promise((f) => later(f, ph.lag(url(u))));
     if (!from) throw new TypeError('Failed to fetch');
-    if (from.trouble) return new Response('busy', { status: 503 });
+    if (from.trouble) return new Response('busy', { status: from.trouble });
     const key = url(u).replace(/index\.html\?.*$|\?(?!v=).*$/, (m) => (/^index/.test(m) ? 'index.html' : '')), t = from.at[key];
     return Object.defineProperty(new Response(t === undefined ? 'none' : t, { status: t === undefined ? 404 : 200 }), 'url', { value: url(u) });
   };
@@ -127,15 +127,17 @@ global.T.wait.push(async () => {
   eq([await a.open(''), Date.now() - t0 < 39], [B.page, true], 'one that only takes a moment gets the site’s own page');
   await a.settle();
   // the site can't answer for itself
-  ph.on = { trouble: true }; ph.lag = () => 0;
+  ph.on = { trouble: 503 }; ph.lag = () => 0;
   eq(await a.open(''), B.page, 'the site answers that it’s having trouble (a 503): the copy, which is the newer page now its script’s here');
+  ph.on = { trouble: 404 };
+  eq(await a.open(''), B.page, 'the site’s off for a while (a 404): the copy');
   await a.settle();
   // a first visit has nothing to fall back on
   const fresh = phone();
   fresh.on = A; fresh.lag = () => 6000;
   const f = fresh.worker(A, true);
   eq(await f.open(''), A.page, 'with nothing kept, it waits for the site');
-  fresh.all.clear(); fresh.on = { trouble: true };
+  fresh.all.clear(); fresh.on = { trouble: 404 };
   eq(await f.open(''), 'busy', 'or shows what the site says');
   fresh.on = null;
   eq(await f.open(''), null, 'and with no signal either, there’s no page to show');
