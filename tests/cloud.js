@@ -170,7 +170,9 @@ function cloud(o) {
       && ALL.every((k) => (!d['p' + k] || text(d['p' + k], 128)) && (!d['n' + k] || text(d['n' + k], 40)) && (!d['c' + k] || text(d['c' + k], 20000)) && (!d['x' + k] || bool(d['x' + k])));
     return member && game && (how === 'create' ? val(d.by) === u.uid : (made() && changes(['over', 'x0', 'x1', 'x2', 'x3'])) || ALL.some((k) => val(was['p' + k]) === u.uid && changes(SEAT(k).slice(1))));
   }
-  const stamp = () => new Date(1798000000000 + ++tick * 1000).toISOString().replace('Z', '123Z');
+  // (the time by the database's own clock, to the microsecond as theirs is, and no two the same)
+  let last = 0;
+  const stamp = () => { last = Math.max(Math.round(clock() * 1000), last + 1); return new Date(Math.floor(last / 1000)).toISOString().replace('Z', String(last % 1000).padStart(3, '0') + 'Z'); };
   const none = (list) => { const e = { error: { code: 403, message: 'Missing or insufficient permissions.', status: 'PERMISSION_DENIED' } }; return list ? answer([e], 403) : answer(e, 403); };
   const some = (f, keys) => (keys ? Object.fromEntries(Object.entries(f).filter(([k]) => keys.indexOf(k) >= 0)) : f);
   function batchGet(id, b) {

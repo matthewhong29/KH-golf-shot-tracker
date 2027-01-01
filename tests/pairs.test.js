@@ -1,7 +1,7 @@
 // Tests for his swings and the balls they hit (js/pairs.js): which swing hit which ball, by the times of both; a swing's
 // numbers kept small and put back; what the swings behind his good ones have in common, and nothing said when there's
-// nothing in it; and his swing day by day. The swings are made up (tests/swings.js) behind real shots (tests/people), so
-// which ball each one hit is known.
+// nothing in it; the ones whose ball was read off a launch monitor there and then; and his swing day by day. The swings are
+// made up (tests/swings.js) behind real shots (tests/people), so which ball each one hit is known.
 // Loaded by tests/core.test.js, which runs them all: node tests/core.test.js
 'use strict';
 const PEOPLE = require('./people.js');
@@ -70,9 +70,17 @@ section('swings and balls: a swing’s numbers, kept and put back');
     eq(say(m), say(r.m), `${view === 'face' ? 'face-on' : 'down the line'}${Object.keys(o).length ? ', with a fault' : ''}: the same checks from what’s kept`);
     ok(K.ratio(m) === K.ratio(r.m) && m.view === view && k.at === 43210.1 && k.ball === 1 && JSON.stringify(k).length < 160, 'the same tempo, when he hit it, and small', k);
   });
+  {
+    // and the ball itself, when it was read off a launch monitor as he hit it
+    const r = K.read(film(G.make({ h: 1.8 }), G.faceOn({})), { height: 70 }), rec = { time: '14:07', club: '7i', carry_yds: 131.4, total_yds: 139, offline_ft: 54.6, ball_speed_mph: 98.6, launch_deg: 17.1 };
+    eq(P.keep(r.m, 43210, true, rec).hit, { t: '14:07', c: '7i', y: 131.4, o: 54.6, s: 98.6 }, 'with enough of its ball’s numbers to know it by');
+    eq([P.keep(r.m, 43210, true, { time: '14:07', club: 'PW', carry_yds: 80, offline_ft: null }).hit, 'hit' in P.keep(r.m, 43210, true), 'hit' in P.keep(r.m, 43210, true, null)], [{ t: '14:07', c: 'PW', y: 80 }, false, false], 'only the ones it showed, and nothing for a swing with none');
+  }
   const k = { at: 100, v: 'face', b: 0.9, d: 0.3, head: [0, 0, 0, 0], hips: [1, 0, 3, 5, null] }, run = (id, date, list) => ({ id, date, tall: 70, list });
   eq(P.runs({ runs: [null, 7, run(0, '2026-12-06', [k]), run(1, 'today', [k]), run(2, '2026-12-06', 'none'), run(3, '2026-12-06', [k, null, {}, { at: 'x' }, Object.assign({}, k, { b: -1 }), Object.assign({}, k, { v: 'up' }), Object.assign({}, k, { head: [1, 2] }), Object.assign({}, k, { hips: undefined }), Object.assign({}, k, { v: 'line' }), Object.assign({}, k, { at: 50 })])] }).map((r) => [r.id, r.list.map((x) => x.at)]), [[3, [50, 100]]], 'what isn’t a swing is left out, whatever’s in the phone’s storage');
   eq([P.runs(null), P.runs({}), P.runs({ runs: 4 }), P.runs('x')], [[], [], [], []], 'and nothing at all is nothing');
+  const hit = { t: '14:07', c: '7i', y: 131.4, o: 54.6, s: 98.6 }, hits = [hit, { t: '14:07', c: '7i', y: 131.4 }, null, 4, {}, Object.assign({}, hit, { t: 'noon' }), Object.assign({}, hit, { c: 7 }), Object.assign({}, hit, { y: '131' }), Object.assign({}, hit, { o: 'left' })];
+  eq(P.runs({ runs: [run(1, '2026-12-06', hits.map((h, i) => Object.assign({}, k, { at: i, hit: h })))] })[0].list.map((x) => x.hit || null), [hit, hits[1]].concat(Array(7).fill(null)), 'a swing whose ball isn’t one stays, without it');
   const many = (n) => Array.from({ length: n }, (_, i) => Object.assign({}, k, { at: i }));
   let o = P.put(null, run(5, '2026-12-01', many(3)));
   o = P.put(o, run(4, '2026-11-20', many(2)));
@@ -95,6 +103,26 @@ section('swings and balls: his balls, and a day');
   eq([d.date, d.shots, d.n, d.sure, d.swings.map((x) => (x.ball ? x.ball.shot.id + ' ' + x.ball.kind : '-'))], ['2026-12-20', 7, 6, 6, ['1 good', '2 left', '3 right', '-', '4 good', '5 null', '7 good']], 'a day put together: each swing’s ball, and what came of it');
   const bare = P.day([run], []), late = P.day([run], [Object.assign({}, s, { shots: s.shots.map((x) => Object.assign({}, x, { time: null })) })]);
   eq([bare.shots, bare.n, late.shots, late.n, late.swings.every((x) => !x.ball && !x.maybe)], [0, 0, 7, 0, true], 'a day with no shots yet, and one whose shots have no times, are told apart');
+}
+
+section('swings and balls: the ones he was told of as he hit them');
+{
+  const shot = (id, time, club, carry, offline, more) => Object.assign({ id, time, club, carry_yds: carry, total_yds: carry + 4, ball_speed_mph: carry * 0.78, launch_deg: 27, apex_ft: 70, landing_deg: 45, curve_ft: 0, offline_ft: offline }, more);
+  const s = { id: 'a', date: '2026-12-20', device: 'Rapsodo MLM2PRO', shot_level_data: true, shots: [shot('1', '13:05', '7i', 118, 6), shot('2', '13:05', '7i', 120, -48), shot('3', '13:06', '7i', 119, 40), shot('4', '13:07', '7i', 121, 3), shot('5', '13:08', '7i', 117, -6), shot('6', '13:09', '7i', 122, 9)] };
+  const hit = (x, more) => Object.assign({ t: x.time, c: x.club, y: x.carry_yds, o: x.offline_ft, s: x.ball_speed_mph }, more);
+  const k = (at, h, ball) => Object.assign({ at, v: 'face', b: 0.9, d: 0.3, ball: ball === undefined ? 1 : ball, head: [0, 0, 0, 0], hips: [1, 0, 3, 5, 2] }, h ? { hit: h } : {}), says = (d) => d.swings.map((x) => (x.ball ? (x.ball.shot.id || 'kept') + ' ' + x.ball.kind : '-') + (x.maybe ? '?' : '') + (x.told ? '' : ' by the times'));
+  const told = { id: 9, date: s.date, tall: 71, list: [k(47110, hit(s.shots[0])), k(47145, null), k(47180, hit(s.shots[2], { c: '8i' })), k(47230, hit(s.shots[3], { y: 99 }))] };
+  const d = P.day([told], [s]);
+  eq([says(d), d.shots, d.n, d.sure], [['1 good', '-', '3 right', 'kept null'], 6, 6, 3], 'each on its own shot for certain, whatever its club’s been put down as since; one that came with nothing has none, though the times would fit; and one that’s in none of his sessions is just its numbers');
+  eq(d.swings[3].ball.shot, { time: '13:07', club: '7i', carry_yds: 99, offline_ft: 3, ball_speed_mph: 121 * 0.78 }, 'those it was kept with');
+  eq([says(P.day([told], [])), P.day([told], []).sure], [['kept null', '-', 'kept null', 'kept null'], 3], 'the same before he’s added any of them');
+  // another time that day, with no launch monitor read: its swings are lined up with the shots that are left
+  const other = { id: 10, date: s.date, tall: 71, list: [k(47242), k(47300), k(47365)] }, both = P.day([other, Object.assign({}, told, { list: told.list.slice(0, 3) })], [s]);
+  eq(says(both), ['1 good', '-', '3 right', '4 good by the times', '5 good by the times', '6 good by the times'], 'and the rest of the day’s are still lined up by the times');
+  eq(P.found([d]).n, { good: 1, left: 0, right: 1, miss: 0 }, 'what the good ones share counts the ones that are in a session');
+  // two the same in one minute are two shots
+  const twins = Object.assign({}, s, { shots: [shot('1', '13:05', '7i', 118, 6), shot('2', '13:05', '7i', 118, 6)] });
+  eq(says(P.day([Object.assign({}, told, { list: [k(47110, hit(twins.shots[0])), k(47140, hit(twins.shots[0]))] })], [twins])), ['1 good', '2 good'], 'two the same in a minute aren’t one shot twice');
 }
 
 section('swings and balls: what his good ones share');

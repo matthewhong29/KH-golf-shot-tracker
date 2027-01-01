@@ -2,7 +2,8 @@
    phone) running the Rapsodo app: on a computer, mirrored to it and shared from its window; or
    through a phone's or a computer's camera. It finds each number by the name printed beside it
    (Carry, Total, Ball Speed...), reads them all whenever they change and settle, and the game
-   plays every new shot.
+   plays every new shot (or, practising, the page keeps it under the club he's hitting). Where the app
+   has the club he's picked in a round badge, it reads that too.
    The reading is done by a small network of its own (js/live-net.js) that knows only the names,
    numbers and units a launch monitor shows. Everything but the capture works on plain grey pixels
    with no DOM, so the tests run it in node too. */
@@ -1898,6 +1899,80 @@
     // where the cut really starts, to the pixel
     return { g: grey(x.getImageData(0, 0, c.width, c.height).data), w: c.width, h: c.height, s: s, p: Object.assign({}, p, { x: r.x / W, y: r.y / H }) };
   }
+  // ----- The club he's picked, off its badge -----
+  // Rapsodo's app has the club he's picked in a round badge at the top right: two or three letters in one colour on a disc
+  // of another ("7i", "Pw", "Dr"). So the page can go by it, and he needn't pick the club in both places. It's a disc and
+  // a few letters that can only be a club's, or it's nothing.
+  // px: the top right part of the screen (BADGE: how much of it), w by h. → [{ x, y, r, c: its colour }], the discs in it: one
+  // colour, as wide as it's high, and round all the way.
+  var BADGE = { x: 0.6, y: 0.3, w: 640, sure: 0.95 };   // from this far across, down to this far, drawn this wide; and how sure it has to be
+  function discsIn(px, w, h) {
+    var n = w * h, of = new Int32Array(n), q = new Int32Array(n), out = [], id = 0, i, j, k, d, x, y, nx, ny, top, end, a, r, g, b, x0, x1, y0, y1, t, R, cx, cy, on, off;
+    // (it starts from somewhere flat, because where two colours meet there's a little of both)
+    function off2(i, j) { return Math.abs(px[4 * i] - px[4 * j]) + Math.abs(px[4 * i + 1] - px[4 * j + 1]) + Math.abs(px[4 * i + 2] - px[4 * j + 2]); }
+    for (i = 2 * w + 2; i < n - 2 * w - 2; i++) {
+      if (of[i] || off2(i, i - 2) > 24 || off2(i, i + 2) > 24 || off2(i, i - 2 * w) > 24 || off2(i, i + 2 * w) > 24) continue;
+      id++; of[i] = id; q[0] = i; top = 0; end = 1; a = 4 * i; r = px[a]; g = px[a + 1]; b = px[a + 2];
+      x0 = x1 = i % w; y0 = y1 = (i / w) | 0;
+      while (top < end) {
+        j = q[top++]; x = j % w; y = (j / w) | 0;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        for (d = 0; d < 4; d++) {
+          nx = x + (d === 0) - (d === 1); ny = y + (d === 2) - (d === 3); k = ny * w + nx;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h || of[k]) continue;
+          if (Math.abs(px[4 * k] - r) + Math.abs(px[4 * k + 1] - g) + Math.abs(px[4 * k + 2] - b) > 60) continue;
+          of[k] = id; q[end++] = k;
+        }
+      }
+      x = x1 - x0 + 1; y = y1 - y0 + 1;
+      if (x < 24 || y < 24 || x > 0.3 * w || Math.abs(x - y) > 0.1 * Math.max(x, y) + 1) continue;
+      R = (x + y) / 4; cx = (x0 + x1) / 2; cy = (y0 + y1) / 2; on = off = 0;
+      for (k = 0; k < 48; k++) {
+        t = k / 24 * Math.PI;
+        nx = Math.round(cx + Math.cos(t) * (R - 0.08 * R - 1)); ny = Math.round(cy + Math.sin(t) * (R - 0.08 * R - 1));
+        if (nx >= 0 && ny >= 0 && nx < w && ny < h && of[ny * w + nx] === id) on++;
+        nx = Math.round(cx + Math.cos(t) * (R + 0.08 * R + 1)); ny = Math.round(cy + Math.sin(t) * (R + 0.08 * R + 1));
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h || of[ny * w + nx] !== id) off++;
+      }
+      if (on > 35 && off > 43) out.push({ x: cx, y: cy, r: R, c: [r, g, b] });
+    }
+    return out;
+  }
+  // A club's letters on a badge, or null. An I can come out as a 1, which no club has after its number but one: 51 and 61 can
+  // be a wedge's loft, so those are left alone. So is a D by itself, which a P can look like.
+  function clubOn(text) {
+    var t = String(text || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), m = /^([2-7])(HY?|HYB|W|WD)$/.exec(t);
+    if (/^(DR|DRV|DRIVER|1W)$/.test(t)) return 'Driver';
+    if (m) return m[1] + (m[2][0] === 'H' ? 'hy' : 'w');
+    if ((m = /^([2-9])(I|IR)$/.exec(t) || /^([234789])1$/.exec(t))) return m[1] + 'i';
+    return /^[PGASL]W$/.test(t) ? (t === 'AW' ? 'GW' : t) : null;
+  }
+  // → { club, p (how sure), x, y, r } or null. With two clubs there it's the app's page to pick one on, so it can't tell.
+  function badgeIn(px, w, h) {
+    var best = null, two = false;
+    discsIn(px, w, h).forEach(function (o) {
+      // its letters: what's far from the disc's own colour, inside it
+      var s = Math.floor(0.86 * o.r), n = 2 * s + 1, d = new Uint8ClampedArray(n * n), x0 = n, x1 = -1, y0 = n, y1 = -1, x, y, i, v, all, r, by = {};
+      for (y = 0; y < n; y++) for (x = 0; x < n; x++) {
+        if (Math.hypot(x - s, y - s) > 0.86 * o.r) continue;
+        i = 4 * ((Math.round(o.y) - s + y) * w + Math.round(o.x) - s + x);
+        v = Math.abs(px[i] - o.c[0]) + Math.abs(px[i + 1] - o.c[1]) + Math.abs(px[i + 2] - o.c[2]);
+        d[y * n + x] = Math.min(255, v / 2);
+        if (v > 150) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      }
+      if (x1 < 0 || y1 - y0 < 0.3 * o.r) return;
+      r = readLine({ d: d, w: n, h: n }, { x0: x0, y0: y0, x1: x1, y1: y1, slope: 0 });
+      if (!r) return;
+      // (everything it could say, club by club: a Pw and a PW are one)
+      r.all.forEach(function (q) { var c = clubOn(q.t); if (c) by[c] = (by[c] || 0) + q.p; });
+      all = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; });
+      if (!all.length || by[all[0]] < 0.5) return;
+      if (best && best.club !== all[0]) two = true;
+      if (!best || by[all[0]] > best.p) best = { club: all[0], p: by[all[0]], x: o.x, y: o.y, r: o.r };
+    });
+    return best && !two && best.p >= BADGE.sure ? best : null;
+  }
+
   // Does some work a slice at a time, so the page stays smooth: step() gives true when it's done.
   function inSlices(step, done, fail) {
     function go() {
@@ -1920,7 +1995,9 @@
   // opts: camera (it's a camera looking at the screen), settle (ms), onShot(reading), onRead(reading or
   // null, info: clash has the numbers when it read a carry that doesn't go with them), onState(state:
   // 'look' for the numbers, 'wait' for the first shot, 'read'; info: again when it's a second look at
-  // numbers that are there, but that it couldn't read), onEnd(), onError(err).
+  // numbers that are there, but that it couldn't read), onClub(club, first) (the club picked on the screen, off its
+  // badge, once it's been there at two looks running: first is the one it had when it started, and then it's told each
+  // time another is picked), onEnd(), onError(err).
   var SIG_W = 32, SIG_H = 12, LIST_W = 96, FIND_W = 2000, SMALL = 9;
   function reader(opts) {
     opts = opts || {};
@@ -1931,7 +2008,9 @@
     // makes it (whichBall), tries }; kept: what whichBall needs to know of the look before
     var tab = null, kept = unseen();
     var spent = 0, tall = 0, det = detector({ settle: opts.settle || 700, most: opts.camera ? 1800 : 6000 }), last = null, seen = [], base = true, again = false, missed = 0, blanks = 0, noCarry = 0, clashed = false, stale = null, nextFind = 0, checked = 0;
-    var sig = canvas(SIG_W, SIG_H), sx = sig.getContext('2d', { willReadFrequently: true }), full = null, small = null, strip = null;
+    var sig = canvas(SIG_W, SIG_H), sx = sig.getContext('2d', { willReadFrequently: true }), full = null, small = null, strip = null, crown = null;
+    // the club on its badge: what it was at the last look that could read it, and when; the last one told; when to look next; and when another was picked
+    var worn = { club: null, at: 0 }, told = null, nextBadge = 0, picked = -1e9;
     video.muted = true;
     video.playsInline = true;
     video.setAttribute('playsinline', '');
@@ -1969,6 +2048,26 @@
       g = grey(x.getImageData(0, 0, LIST_W, SIG_H * n).data);
       for (var i = 0; i < n; i++) out.push(evened(g.subarray(i * one, (i + 1) * one), 20));
       return out;
+    }
+    // ----- the club he's picked
+    // One look at its badge, if there is one.
+    function badge() {
+      if (!opts.onClub || !ready()) return;
+      var t = now(), W = video.videoWidth, H = video.videoHeight, w = BADGE.w, h = Math.max(1, Math.round(w * BADGE.y * H / ((1 - BADGE.x) * W))), x, b, first;
+      if (!crown || crown.width !== w || crown.height !== h) crown = canvas(w, h);
+      x = crown.getContext('2d', { willReadFrequently: true });
+      x.imageSmoothingEnabled = true;
+      x.imageSmoothingQuality = 'high';
+      x.drawImage(video, BADGE.x * W, 0, (1 - BADGE.x) * W, BADGE.y * H, 0, 0, w, h);
+      b = badgeIn(x.getImageData(0, 0, w, h).data, w, h);
+      nextBadge = now() + Math.max(2000, 60 * (now() - t));   // (less often where a look takes long)
+      if (!b) return;
+      if (b.club !== worn.club) {
+        if (worn.club && t - worn.at < 5000) picked = t;
+        worn.club = b.club;
+        nextBadge = now() + 500;
+      } else if (b.club !== told) { first = told === null; told = b.club; opts.onClub(b.club, first); }
+      worn.at = t;
     }
     // ----- looking for the numbers
     // Goes over the whole picture, and hands on what's in it. (`full` stays as it was when it began: a ball that
@@ -2297,9 +2396,16 @@
     }
     function tick() {
       if (!ready() || held || busy) return;
+      if (state !== 'look' && now() > nextBadge) badge();
       if (state === 'look' || (state === 'wait' && !tab)) { look(); return; }
       if (!tab && !ids().length) return;
-      if (det.feed(sample(), now())) { checked = now(); clashed = false; readAll(); return; }
+      if (det.feed(sample(), now())) {
+        // Another club picked can change the list to that club's balls, and none of those has only just been hit: nobody
+        // picks one and hits it in the same breath. So what comes up with it only sets what's on the screen.
+        badge();
+        if (now() - picked < 2500) base = true;
+        checked = now(); clashed = false; readAll(); return;
+      }
       if (tab && !det.waiting() && now() - checked > 700 && now() > nextFind) {
         if (state === 'wait') { look(); return; }
         if (kept.rows.length && (ids(tab.tiles).length < 2 || only(tab.named).some(function (id) { return !tab.tiles[id] || tab.lost[id]; })) && tab.spare < 2 && spent < 12) { tab.spare++; spent++; findTiles(); return; }
@@ -2363,7 +2469,8 @@
       small: function () { return tall > 0 && tall < SMALL; },
       // the next reading only sets what's on the screen now: it isn't played
       rebase: function () { base = true; det.reset(); if (state === 'look' || (state === 'wait' && !tab)) return; if (!busy && !held && ready()) readAll(); else again = true; },
-      pause: function (on) { if (paused && det.waiting()) quiet = true; paused = !!on; },
+      // (going on again, it looks there and then: a ball that came up a moment ago was hit while it was paused)
+      pause: function (on) { if (paused && !on) tick(); if (paused && det.waiting()) quiet = true; paused = !!on; },
       // no reading while the page is somewhere else, or boxes are being marked
       hold: function (on) { held = !!on; fresh(); },
       paused: function () { return paused; },
@@ -2397,6 +2504,6 @@
     look: look, stripOf: stripOf, beam: beam, alignAt: alignAt, readLine: readLine, valuesOf: valuesOf,
     nameOf: nameOf, piecesOf: piecesOf, findNames: findNames, findNumbers: findNumbers, pair: pair, unitsFor: unitsFor, listOf: listOf, onTiles: onTiles, onRow: onRow, near: near, lineUp: lineUp, cameIn: cameIn, averageAt: averageAt, turned: turned, whichBall: whichBall, looked: looked, unseen: unseen, lightOf: lightOf, strokesOf: strokesOf, paper: paper, finder: finder, find: find, layOut: layOut,
     placeOf: placeOf, roomy: roomy, placesFrom: placesFrom, listParts: listParts, inWhole: inWhole, headings: headings, remembered: remembered, listReach: listReach, shifted: shifted, readPlace: readPlace, nameAt: nameAt, readName: readName, rectOf: rectOf, settleLooks: settleLooks, enough: enough, expecting: expecting, cut: cut,
-    boxFrom: boxFrom, okBox: okBox, reader: reader
+    boxFrom: boxFrom, okBox: okBox, BADGE: BADGE, discsIn: discsIn, clubOn: clubOn, badgeIn: badgeIn, reader: reader
   };
 });

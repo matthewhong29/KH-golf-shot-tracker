@@ -933,6 +933,13 @@
     var both = ROW_KEYS.filter(function (k) { return isNum(a[k]) && isNum(b[k]); });
     return both.length >= ((a.club || null) === (b.club || null) ? 5 : 7) && both.every(function (k) { return Math.abs(a[k] - b[k]) <= ROUNDED[k]; });
   }
+  // The shot in a list that this ball is, from the few of its numbers that are kept with a swing: the same minute and carry,
+  // and the same side and ball speed where both have them. (Not the club, which he may have put right since.) → it, or null
+  function ballIn(r, shots) {
+    var t = r && normTime(r.time), same = function (a, b) { return !isNum(a) || !isNum(b) || Math.abs(a - b) < 0.051; };
+    if (!t || !isNum(r.carry_yds)) return null;
+    return (shots || []).filter(function (x) { return x && normTime(x.time) === t && isNum(x.carry_yds) && same(r.carry_yds, x.carry_yds) && same(r.offline_ft, x.offline_ft) && same(r.ball_speed_mph, x.ball_speed_mph); })[0] || null;
+  }
   // The rows a list of shots doesn't have yet (each shot it has stands for one row). near: one that's the same but for
   // rounding is there too (for looking shots over, where he's told; two phones' own changes go by sameRow alone).
   function newRows(shots, rows, near) {
@@ -2430,7 +2437,7 @@
     needsWork: needsWork, NEEDS_WORK: NEEDS_WORK, clubGoals: clubGoals, clubsLately: clubsLately, LATELY: LATELY, focusDrill: focusDrill, GOALS: GOALS, LAUNCH_WINDOWS: LAUNCH_WINDOWS,
     mergeGoals: mergeGoals, applyGoals: applyGoals,
     sameShot: sameShot, nextShotId: nextShotId, applyEdits: applyEdits, sessionDiff: sessionDiff, emptyEdit: emptyEdit, reconcileLocal: reconcileLocal, mergeLocalSessions: mergeLocalSessions,
-    clockTime: clockTime, sameRow: sameRow, newRows: newRows, inTimeOrder: inTimeOrder, fileTrouble: fileTrouble, putSessions: putSessions, putParts: putParts, twinSessions: twinSessions,
+    clockTime: clockTime, sameRow: sameRow, ballIn: ballIn, newRows: newRows, inTimeOrder: inTimeOrder, fileTrouble: fileTrouble, putSessions: putSessions, putParts: putParts, twinSessions: twinSessions,
     bestStrikes: bestStrikes, strikeReference: strikeReference, pureSpeed: pureSpeed, slowSpeed: slowSpeed, pinFor: pinFor, pinBasis: pinBasis, bestShots: bestShots, checkShot: checkShot,
     launchWindow: launchWindow, launchFocus: launchFocus, clubLoft: clubLoft, clubSpec: clubSpec, clubKind: clubKind, LAUNCH_PER_LOFT: LAUNCH_PER_LOFT,
     sessionCallout: sessionCallout, fmtHeight: fmtHeight, youtubeSearchUrl: youtubeSearchUrl,

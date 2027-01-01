@@ -13,7 +13,9 @@
  *
  * In the database, people/{uid} is the person (name, email and whether it's been confirmed, whether they want
  * emails), and people/{uid}/file/0, 1, … is their data: one JSON file cut into pieces, because one record holds at
- * most 1 MB. A save names the version it was made from, so two phones can't write over each other.
+ * most 1 MB. A save names the version it was made from, so two phones can't write over each other. One piece isn't
+ * their data (BALLS): the last few balls a launch monitor measured, on their way from the computer that reads its screen
+ * to the phone that films the swing (js/balls.js). Each goes over the one before, so it stays one small record.
  *
  * Nobody new gets in without a code from whoever runs the site (site/owner says who that is): codes/{code} is one
  * code, of either kind, and each works once. A 'join' code lets somebody make an account; without one, an email and
@@ -38,7 +40,8 @@
   var AUTH = 'https://identitytoolkit.googleapis.com/v1/accounts:';
   var TOKEN = 'https://securetoken.googleapis.com/v1/token';
   var STORE = 'https://firestore.googleapis.com/v1/';
-  var PIECE = 250000, PIECES = 40;   // characters in a piece of the file (at most 750 KB), and how many pieces (firestore.rules has both)
+  var PIECE = 250000, PIECES = 39;   // characters in a piece of the file (at most 750 KB), and how many pieces
+  var BALLS = 39;                    // the one after them, which isn't the file's (firestore.rules has room for 40 of this size)
   var SLOW = 20000;                  // ms: an answer that takes longer isn't coming
   var SOON = 120000;                 // ms: a sign-in pass with less than this left is renewed first (they last an hour)
   var SHORTEST = 8, LONGEST_NAME = 40;
@@ -167,6 +170,8 @@
   function joined(list) {
     return list.every(function (p) { return p.stamp === list[0].stamp && typeof p.text === 'string'; }) ? list.map(function (p) { return p.text; }).join('') : null;
   }
+  // (the database's times go down to the microsecond, which not every browser's own reading of a date takes)
+  function msOf(t) { return Date.parse(String(t).replace(/(\.\d{3})\d+/, '$1')); }
   function stampOf(now) { return now.toString(36) + '-' + Math.floor(Math.random() * 2176782336).toString(36); }
   // A name nobody could guess, for a group (its link is the way in) or a game.
   function newId(n, letters) {
@@ -484,6 +489,7 @@
           }).then(function (got) {
             var head = plain(got[0][pieceAt(s.uid, 0)]), gone = got[1];
             for (var i = 0; i < (head.n || 0); i++) gone.push({ delete: pieceAt(s.uid, i) });
+            gone.push({ delete: pieceAt(s.uid, BALLS) });
             return write(function () { return gone.concat([{ delete: personAt(s.uid) }]); });
           }).then(function () { return auth('delete', { idToken: pass.id }); }).then(function () { acc.signOut(); });
         });
@@ -663,6 +669,28 @@
           if (own && kept() && kept().uid === uid) put({ n: list.length });
           return r.writeResults[0].updateTime + '/' + list.length;
         }, function (e) { throw own ? e : notShared(e); });
+      },
+
+      // ----- The balls a launch monitor's just measured, for the phone that films the swing (js/balls.js) -----
+      // whose: somebody's who's shared their page with him to change, or nothing for his own account's.
+      sendBalls: function (text, whose) {
+        var s = kept();
+        if (!s) return Promise.reject(fault('SIGNED_OUT', 401));
+        var uid = whose || s.uid;
+        return write(function () { return [{ update: { name: pieceAt(uid, BALLS), fields: fields({ stamp: stampOf(clock()), text: String(text) }) } }]; })
+          .then(nothing, function (e) { throw uid === s.uid ? e : notShared(e); });
+      },
+      // His own account's: { text, stamp, age } or null when none have ever been sent. age: how long ago they were, in ms,
+      // both ends by the database's clock, so it's right whatever this phone's or that computer's says (and with half the
+      // time it took to ask, for the answer's way back).
+      balls: function () {
+        var s = kept();
+        if (!s) return Promise.reject(fault('SIGNED_OUT', 401));
+        var at = pieceAt(s.uid, BALLS), from = 0;
+        return withPass(function (id) { from = clock(); return post(STORE + docs + ':batchGet', { documents: [at] }, id); }).then(function (r) {
+          var x = (Array.isArray(r) ? r : []).filter(function (q) { return q.found; })[0], p = x && plain(x.found);
+          return x ? { text: p.text, stamp: p.stamp, age: Math.max(0, msOf(x.readTime) - msOf(x.found.updateTime) + (clock() - from) / 2) || 0 } : null;
+        });
       }
     };
     // (somebody else's page, and the rules say no: they've stopped sharing it, or only said it could be looked at)
@@ -670,5 +698,5 @@
     return acc;
   }
 
-  return { CONFIG: CONFIG, WEEKLY: WEEKLY, make: make, says: says, trouble: trouble, cut: cut, joined: joined, plain: plain, claims: claims, cleanCode: cleanCode, STORE: STORE, PIECE: PIECE, PIECES: PIECES, SHORTEST: SHORTEST, LONGEST_NAME: LONGEST_NAME, LETTERS: LETTERS, CODE: CODE, CODE_DAYS: CODE_DAYS };
+  return { CONFIG: CONFIG, WEEKLY: WEEKLY, make: make, says: says, trouble: trouble, cut: cut, joined: joined, plain: plain, claims: claims, cleanCode: cleanCode, STORE: STORE, PIECE: PIECE, PIECES: PIECES, BALLS: BALLS, SHORTEST: SHORTEST, LONGEST_NAME: LONGEST_NAME, LETTERS: LETTERS, CODE: CODE, CODE_DAYS: CODE_DAYS };
 });

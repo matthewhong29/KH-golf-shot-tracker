@@ -4,8 +4,9 @@
 // ten dark tiles (three shots of it: none yet, one, and the next), a light list of one shot's numbers, a
 // list of balls, a row each, with the last one's numbers big over a (painted) camera's picture (none yet, three
 // balls, and a fourth), and another with numbers up there that its list hasn't got (none yet, one ball, and a
-// second). No picture of a real app belongs in this public repo. The camera is made up here too: it films those
-// pictures at an angle.
+// second). live-badges.png is a sheet of made-up badges, a band each: seven with a club on, one with somebody's
+// initials, one with a loft, and a band with two. No picture of a real app belongs in this public repo. The camera is made
+// up here too: it films those pictures at an angle.
 'use strict';
 const { eq, ok, section } = global.T;
 const PEOPLE = require('./people.js');
@@ -183,6 +184,21 @@ function readAll(f, at) {
   });
   return { out, unsure };
 }
+section('the launch monitor’s screen: the club he’s picked, off its badge');
+{
+  const sheet = png('live-badges.png'), H = 130, band = (i) => { const px = new Uint8ClampedArray(4 * sheet.W * H); for (let k = 0; k < sheet.W * H; k++) { px[4 * k] = px[4 * k + 1] = px[4 * k + 2] = sheet.g[i * H * sheet.W + k]; px[4 * k + 3] = 255; } return px; };
+  const got = Array.from({ length: sheet.H / H }, (_, i) => L.badgeIn(band(i), sheet.W, H));
+  eq(got.slice(0, 7).map((b) => b && b.club), ['7i', 'PW', 'Driver', '3w', '4hy', '9i', 'SW'], 'a round badge with a club on it is read, light on dark or dark on light');
+  ok(got.slice(0, 7).every((b) => b.p >= L.BADGE.sure && b.r > 20 && b.r < 45), 'and it’s sure of each');
+  eq(got.slice(7), [null, null, null], 'one with somebody’s initials isn’t a club, nor is a loft; and with two clubs there, as on the page to pick one from, it can’t tell');
+  eq(L.discsIn(band(9), sheet.W, H).map((o) => [Math.round(o.x / 10), Math.round(o.y / 10)]), [[20, 6], [52, 6]], 'though it saw them both');
+  const flat = new Uint8ClampedArray(4 * 640 * 200).fill(240), box = flat.slice();
+  for (let y = 40; y < 120; y++) for (let x = 300; x < 380; x++) box[4 * (y * 640 + x)] = box[4 * (y * 640 + x) + 1] = 40;
+  eq([L.badgeIn(flat, 640, 200), L.discsIn(box, 640, 200)], [null, []], 'a bare screen has none, and a square button isn’t round');
+  eq(['7i', '7I', '71', 'Pw', 'PW', 'Dr', '1W', '3w', '3W', '4h', '4Hy', 'AW', 'Gw', 'Lw'].map(L.clubOn), ['7i', '7i', '7i', 'PW', 'PW', 'Driver', 'Driver', '3w', '3w', '4hy', '4hy', 'GW', 'GW', 'LW'], 'however each app writes it');
+  eq(['', 'D', 'P', 'W', '7', '51', '61', '56', '60°', '1i', '8w', 'JD', 'OK', '7x', null].map(L.clubOn), ['', 'D', 'P', 'W', '7', '51', '61', '56', '60°', '1i', '8w', 'JD', 'OK', '7x', null].map(() => null), 'and nothing else is one: a D alone, or a 51, could be something else');
+}
+
 const T1 = { carry: 152.3, total: 160.1, side: 12.6, speed: 112.4, launch: 18.7, start: 1.6, apex: 82, descent: 44.1, club: 84.5, smash: 1.33 };
 const T2 = { carry: 98.6, total: 101.9, side: -35.1, speed: 81, launch: 27.5, start: -5.3, apex: 71, descent: 48.9, club: 70.8, smash: 1.14 };
 const LIST = { carry: 141, total: 149.5, side: -23, speed: 104.8, launch: 16.2, apex: 68, descent: 41, hang: 5.21 };

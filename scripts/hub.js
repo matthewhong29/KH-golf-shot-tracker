@@ -98,7 +98,8 @@ async function ours(ctx, h = hub(), { as, cache, on } = {}) {
   return h;
 }
 // All that such a page asks Google as it opens: that the sign-in's still good, for their own record and their own data, and whose pages
-// have been shared with them. None of those has anything else in it, so a check that nothing's sent anywhere lets them by, and only them.
+// have been shared with them. (The swing tracker asks for a piece of their data too: the last balls off a launch monitor.) None of those
+// has anything else in it, so a check that nothing's sent anywhere lets them by, and only them.
 function asking(q) {
   const u = q.url(), body = q.postData() || '', mine = '"projects/[\\w-]+/databases/\\(default\\)/documents/people/\\w+(/file/\\d+)?"';
   return /^https:\/\/securetoken\.googleapis\.com\/v1\/token\?key=[\w-]+$/.test(u) ? /^grant_type=refresh_token&refresh_token=[\w-]+$/.test(body)

@@ -2,6 +2,8 @@
 // (js/track.js, js/shaft.js); the range's screen, or a launch monitor's, says what each ball did. Nothing says which
 // swing hit which ball but the time of day: the phone's clock to the second, the range's only to the minute, and the
 // two clocks needn't agree. match() lines them up and says how sure it is of each pair, and only the sure ones count.
+// (A launch monitor whose screen was being read at the time told each swing its ball there and then, js/balls.js: those are
+// known, and there's nothing to line up.)
 // Then found() sets the swings behind his good balls against the ones behind each kind of miss, the same club against
 // itself, and says what's different when it's more than luck; week by week is trend().
 // The swings' numbers stay on this phone (golfTracker.v3.<player id>.swings): keep() makes one small, back() gives it to
@@ -190,9 +192,11 @@
   function r2(v) { return Math.round(v * 100) / 100; }
   function nums(l) { return l.map(function (v) { return isNum(v) ? r1(v) : null; }); }
   // m: js/track.js's numbers for it; at: when he hit it, in seconds into the day; ball: whether js/shaft.js saw a ball go
-  // (null when it couldn't make the club out, so couldn't say).
-  function keep(m, at, ball) {
+  // (null when it couldn't make the club out, so couldn't say); hit: the ball itself, when a launch monitor's screen was being
+  // read as he hit it (js/balls.js), as a session keeps one. A few of its numbers are enough to know it by.
+  function keep(m, at, ball, hit) {
     var k = { at: r1(at), v: m.view, b: r2(m.tempo.back), d: r2(m.tempo.down) };
+    if (hit) { k.hit = { t: hit.time, c: hit.club, y: hit.carry_yds }; if (isNum(hit.offline_ft)) k.hit.o = hit.offline_ft; if (isNum(hit.ball_speed_mph)) k.hit.s = hit.ball_speed_mph; }
     if (m.slow) k.slow = 1;
     if (m.short) k.short = 1;
     if (ball != null) k.ball = ball ? 1 : 0;
@@ -211,6 +215,11 @@
     if (q) m.plane = { back: q[0], down: q[1], over: q[2] };
     return m;
   }
+  // The ball kept with a swing, as a shot; null when that isn't what's there.
+  function hitOf(h) {
+    var num = function (v) { return v === undefined || isNum(v); };
+    return h && typeof h === 'object' && /^\d\d:\d\d$/.test(h.t) && typeof h.c === 'string' && h.c && isNum(h.y) && num(h.o) && num(h.s) ? { time: h.t, club: h.c, carry_yds: h.y, offline_ft: isNum(h.o) ? h.o : null, ball_speed_mph: isNum(h.s) ? h.s : null } : null;
+  }
   // What's kept, from storage: { runs: [{ id, date, tall, list: [keep()'s, in time order] }] }, a run for each time the
   // tracker was open. What isn't one is left out, whatever's in there.
   function runs(o) {
@@ -218,7 +227,7 @@
     return (o && Array.isArray(o.runs) ? o.runs : []).filter(function (r) { return r && r.id && /^\d{4}-\d\d-\d\d$/.test(r.date) && Array.isArray(r.list); }).map(function (r) {
       return { id: r.id, date: r.date, tall: r.tall > 0 ? r.tall : null, list: r.list.filter(function (k) {
         return k && isNum(k.at) && k.b > 0 && k.d > 0 && ['face', 'line', ''].indexOf(k.v) >= 0 && row(k.head, 4) && row(k.hips, 5) && row(k.lean, 2) && row(k.plane, 3) && (k.v !== 'face' || k.head && k.hips) && (k.v !== 'line' || k.head && k.lean && isNum(k.seat));
-      }).sort(function (a, b) { return a.at - b.at; }) };
+      }).map(function (k) { return !('hit' in k) || hitOf(k.hit) ? k : Object.assign({}, k, { hit: undefined }); }).sort(function (a, b) { return a.at - b.at; }) };
     }).filter(function (r) { return r.list.length; });
   }
   // This run's swings put in with the rest (none of them: it's taken out), the oldest going once there are too many.
@@ -255,23 +264,34 @@
     return out;
   }
   // One day: runs (its runs), sessions (its sessions). → { date, swings: [{ k, m, run, ball: { shot, session, kind } or
-  // null, maybe: true when it's one of the day's balls, but which one isn't sure }], shots (how many he hit), n (the ones with
-  // a time, which are all that can be matched), sure (how many are), clock (the range's clock less the phone's, seconds) }
+  // null, maybe: true when it's one of the day's balls, but which one isn't sure, told: true in a run where a launch monitor
+  // said which swing hit what }], shots (how many he hit), n (the ones with a time, which are all that can be matched), sure
+  // (how many swings' balls are known), clock (the range's clock less the phone's, seconds) }
+  // A ball he was told of as he hit it goes on its swing for certain (session and kind are null until it's in one of his
+  // sessions), and the other swings of a run like that had none: the screen was being read, and nothing came. Only the other
+  // runs' are lined up by the times, with what's left.
   function day(list, sessions) {
-    var sw = [], balls = ballsOf(sessions), kind = balls.length ? kinds(sessions) : null, r;
-    list.forEach(function (run) { run.list.forEach(function (k) { sw.push({ k: k, m: back(k, run.tall), run: run.id, at: k.at, ball: null, maybe: false }); }); });
+    var sw = [], balls = ballsOf(sessions), timed = balls.length, kind = timed ? kinds(sessions) : null, sure = 0, told = {}, rest, r, some = {};
+    list.forEach(function (run) { run.list.forEach(function (k) { if (k.hit) told[run.id] = true; sw.push({ k: k, m: back(k, run.tall), run: run.id, at: k.at, ball: null, maybe: false, told: false }); }); });
     sw.sort(function (a, b) { return a.at - b.at; });
-    r = match(sw.map(function (x) { return { at: x.at, run: x.run, ball: x.k.ball == null ? null : !!x.k.ball }; }), balls);
-    var some = {}, sure = 0;
+    sw.forEach(function (x) {
+      x.told = !!told[x.run];
+      var h = hitOf(x.k.hit), s = h && C.ballIn(h, balls.map(function (b) { return b.shot; })), i = s ? balls.findIndex(function (b) { return b.shot === s; }) : -1, b = i < 0 ? null : balls.splice(i, 1)[0];
+      if (!h) return;
+      x.ball = b ? { shot: b.shot, session: b.session, kind: kind.get(b.shot) || null } : { shot: h, session: null, kind: null };
+      sure++;
+    });
+    rest = sw.filter(function (x) { return !x.told; });
+    r = match(rest.map(function (x) { return { at: x.at, run: x.run, ball: x.k.ball == null ? null : !!x.k.ball }; }), balls);
     r.pairs.forEach(function (p) {
       some[p.s] = (some[p.s] || 0) + p.p;
       if (p.p < SURE) return;
       var b = balls[p.b];
-      sw[p.s].ball = { shot: b.shot, session: b.session, kind: kind.get(b.shot) || null };
+      rest[p.s].ball = { shot: b.shot, session: b.session, kind: kind.get(b.shot) || null };
       sure++;
     });
-    sw.forEach(function (x, i) { x.maybe = !x.ball && some[i] > 0.5; });
-    return { date: list.length ? list[0].date : null, swings: sw, shots: (sessions || []).reduce(function (n, s) { return n + C.sessionShots(s).length; }, 0), n: balls.length, sure: sure, clock: r.clock };
+    rest.forEach(function (x, i) { x.maybe = !x.ball && some[i] > 0.5; });
+    return { date: list.length ? list[0].date : null, swings: sw, shots: (sessions || []).reduce(function (n, s) { return n + C.sessionShots(s).length; }, 0), n: timed, sure: sure, clock: r.clock };
   }
 
   // ----- What his good ones have in common -----

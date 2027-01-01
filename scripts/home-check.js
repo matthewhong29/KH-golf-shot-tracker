@@ -157,8 +157,9 @@ const CHECKS = {
   },
 
   async 'something to try'(b) {
-    const h = hub(), where = { putt: '#sg-putt', chip: '#sg-chip', tracker: '#ltCard', wind: '.wy-yards', plan: '.cp-for', game: '#view-game .card', video: '#fvCard', combine: '#combineCard', year: '#yrCard', clubs: '#bagTitle', courses: '#fold-courses', cards: '.bk-setup .bk-who' }, seen = {};
-    const p = await phone(b, h, { at: '2026-12-20T10:00:00' });
+    const h = hub(), where = { putt: '#sg-putt', chip: '#sg-chip', tracker: '#ltCard', net: '#npPage', wind: '.wy-yards', plan: '.cp-for', game: '#view-game .card', video: '#fvCard', combine: '#combineCard', year: '#yrCard', clubs: '#bagTitle', courses: '#fold-courses', cards: '.bk-setup .bk-who' }, seen = {};
+    // (a ball read off a launch monitor in the Game, so he has one)
+    const p = await phone(b, h, { at: '2026-12-20T10:00:00', first: { 'u-gus.live': { v: 1, shots: [{ id: 'b1', date: '2026-12-19', r: { time: '10:00', club: '7i', carry_yds: 131.1, ball_speed_mph: 100.5, offline_ft: 6.3 } }] } } });
     const id = () => p.evaluate(() => { const e = document.querySelector('[data-action="hm-try"]'); return e ? e.dataset.id : null; });
     const n = HOME.tries({}, { month: 12 }).length;
     for (let d = 0; d < n + 3 && Object.keys(seen).length < n; d++) {
@@ -171,11 +172,11 @@ const CHECKS = {
       ok(await until(() => inView(p, where[t]), 5000), `${t}: goes to it`, await at(p));
       await tab(p, 'home');
       await until(() => isAt(p, 'home', '#home'));
-      if (t === 'wind' || t === 'plan') ok(await id() !== t, `${t}: once he’s seen it, it’s something else`, await id());
+      if (t === 'wind' || t === 'plan' || t === 'net') ok(await id() !== t, `${t}: once he’s seen it, it’s something else`, await id());
     }
     // (Gus's own page: what he's used already isn't there)
     const used = await p.evaluate(() => JSON.parse(localStorage.getItem('golfTracker.v3.u-gus.seen') || '{}'));
-    ok(Object.keys(seen).length >= 6 && used.wind === 1, 'every one had its day', [Object.keys(seen), used]);
+    ok(Object.keys(seen).length >= 7 && used.wind === 1 && used.net === 1, 'every one had its day', [Object.keys(seen), used]);
     await p.close();
   },
 

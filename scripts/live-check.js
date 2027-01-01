@@ -7,7 +7,9 @@
 // ones it hasn't got: how far left or right it landed, how high it went and how steeply it came down); the big screen, hands
 // free, over whole holes: putts counted, on to the next hole or the next player, a ball hit early, one taken
 // back; a camera that's refused; a carry that can't be right; marking the numbers by hand; a game online, with
-// two of them on this screen and somebody at home; the shots on Sessions, saved in a pretend account
+// two of them on this screen and somebody at home; practice with no hole (each ball's numbers, for the club that's picked in the
+// launch monitor's app, his own or on a page that's shared with him), with each ball put in his account for the swing that hit it
+// (track-check.js has the phone that looks for it); the shots on Sessions, saved in a pretend account
 // (scripts/hub.js); every screen at four sizes, for errors, text under 16px, small tap targets, contrast and
 // anything off the edge or cut off; and that nothing it sees is sent anywhere.
 // How well it reads is in tests/live.test.js; here it reads in real time, on this computer. Needs Playwright
@@ -19,7 +21,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { AsyncLocalStorage } = require('async_hooks');
 const { audit } = require('./ui-check.js');
-const { hub, until, again, ours, asking, stranger, together, GOOGLE } = require('./hub.js'), GROUP = require('../js/group.js');
+const { hub, until, again, ours, asking, person, stranger, together, GOOGLE } = require('./hub.js'), GROUP = require('../js/group.js'), BALLS = require('../js/balls.js'), C = require('../js/core.js');
 const ROOT = path.join(__dirname, '..');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`, OUT = process.argv[2] || '';
@@ -31,10 +33,22 @@ function ok(cond, msg, more) {
   return !!cond;
 }
 
+// A ball that's read goes to an account, for the swing that hit it (README, "Each ball under its swing"): whose, when that's all
+// this is. It's one write, of one record, with the last few balls' own numbers in it and nothing else.
+function ballFor(body) {
+  let w, o;
+  try { w = JSON.parse(body).writes; o = JSON.parse(w[0].update.fields.text.stringValue); } catch (e) { return ''; }
+  const only = (x, keys) => Object.keys(x).every((k) => keys.includes(k)), to = /\/documents\/people\/(\w+)\/file\/39$/.exec(w[0].update.name);
+  const fine = to && w.length === 1 && only(w[0], ['update']) && only(w[0].update.fields, ['stamp', 'text']) && only(o, ['v', 'on', 'balls']) && o.balls.length <= BALLS.MOST
+    && o.balls.every((b) => only(b, ['i', 'ago', 'r', 'who', 'name']) && only(b.r, ['time', 'club'].concat(Object.keys(C.SANE))) && Object.keys(C.SANE).every((k) => b.r[k] == null || typeof b.r[k] === 'number'));
+  return fine ? to[1] : '';
+}
+
 // ----- The pretend launch monitor -----
 // In the page before its own scripts. window.__screen.show({...}) puts up a new shot, off() closes the app,
 // cam({...}) moves the camera, no = 'NotAllowedError' refuses it. Six dark tiles, each with its name, a big
-// number and its unit, as a range app shows them (this isn't a copy of any one). list: another kind of app, with a
+// number and its unit, as a range app shows them (this isn't a copy of any one); pick('7i') puts up the club that's picked
+// there, in a badge at the top. list: another kind of app, with a
 // ball a row, the newest on top, and the last one's numbers over what its own camera sees; show() adds a ball to it.
 // ('more': three of those are ones the list hasn't got.)
 function screen({ tiles, share, step, full, list }) {
@@ -42,7 +56,7 @@ function screen({ tiles, share, step, full, list }) {
   const W = 1280, H = 800, c = document.createElement('canvas'), cam = document.createElement('canvas'), grain = document.createElement('canvas');
   const TILES = tiles || [['carry', 'CARRY', 'yds'], ['total', 'TOTAL', 'yds'], ['side', 'SIDE', 'yds'], ['speed', 'BALL SPEED', 'mph'], ['launch', 'LAUNCH ANGLE', ''], ['apex', 'HEIGHT', 'ft']];
   const at = { turn: 0.03, size: 1.18, ox: 200, oy: 70 }, s = window.__screen = { asked: [], stopped: 0, no: null };
-  let vals = {}, balls = [], up = true, n = 0, filming = 0;
+  let vals = {}, balls = [], up = true, n = 0, filming = 0, club = '';
   [c.width, c.height, cam.width, cam.height, grain.width, grain.height] = [W, H, 1920, 1080, 480, 270];
   const draw = () => {
     const x = c.getContext('2d');
@@ -50,6 +64,7 @@ function screen({ tiles, share, step, full, list }) {
     if (!up) { x.fillStyle = '#8b949e'; x.font = '600 40px "Liberation Sans", Arial'; x.fillText('Home', 80, 120); return; }
     if (list) { listed(x); return; }
     x.fillStyle = '#e9edf1'; x.font = '700 30px "Liberation Sans", Arial'; x.fillText('Practice', 34, 52);
+    if (club) { x.fillStyle = '#2f8f5b'; x.beginPath(); x.arc(1222, 44, 30, 0, 7); x.fill(); x.fillStyle = '#ffffff'; x.font = '700 28px "Liberation Sans", Arial'; x.fillText(club, 1222 - x.measureText(club).width / 2, 54); }
     TILES.forEach(([id, name, unit], i) => {
       const tx = 30 + (i % 3) * 415, ty = 90 + Math.floor(i / 3) * 345;
       x.fillStyle = '#1c2128'; x.fillRect(tx, ty, 385, 315);
@@ -91,6 +106,7 @@ function screen({ tiles, share, step, full, list }) {
   };
   s.show = (v) => { vals = Object.assign({}, v); if (v.carry) balls.unshift(vals); up = true; draw(); };
   s.off = () => { up = false; draw(); };
+  s.pick = (c) => { club = c; draw(); };
   s.cam = (o) => Object.assign(at, o);
   s.show({});
   setInterval(draw, 100);
@@ -120,7 +136,7 @@ async function open(browser, { w = 1280, h = 800, player = 'gus', last, first = 
   // nothing leaves this computer: the font is an empty sheet, and anything else is stopped and written down
   await ctx.route((u) => u.hostname !== 'localhost', (r) => { const q = r.request(); if (/fonts\.(googleapis|gstatic)\.com/.test(q.url())) return r.fulfill({ contentType: 'text/css', body: '' }); sent.push(q.method() + ' ' + q.url().slice(0, 120)); return r.abort(); });
   // (world: a pretend one to save in, or to play on several phones in; up is what it was sent)
-  p.on('request', (q) => { if (!(world ? GOOGLE.test(q.url()) : asking(q)) && (q.method() !== 'GET' || q.postData())) sent.push(q.method() + ' ' + q.url().slice(0, 120)); });
+  p.on('request', (q) => { if (!(world ? GOOGLE.test(q.url()) : asking(q) || ballFor(q.postData())) && (q.method() !== 'GET' || q.postData())) sent.push(q.method() + ' ' + q.url().slice(0, 120)); });
   await ours(ctx, world || hub({ share: 'change' }), { on: { sent: up } });
   await ctx.addInitScript(({ player, last, first }) => {
     if (localStorage.getItem('seeded')) return;
@@ -178,7 +194,7 @@ async function open(browser, { w = 1280, h = 800, player = 'gus', last, first = 
     // Plays until the ball's on the green: each ball the length that's left, a little short.
     toGreen: async (who) => { for (let k = 0; k < 7 && !/putt|Next|See/.test(await me.foot()); k++) { if (!(await me.hit(Math.max(6, Math.min(230, (await me.left()) - 6)), who))) return false; await me.down(); } return true; },
     itself: () => p.evaluate(() => ({ body: document.body.className, inert: Array.from(document.querySelectorAll('[inert]'), (x) => x.id || x.className), sim: document.querySelectorAll('.sim').length })),
-    done: async () => { ok(!errors.length, 'no errors on the page', errors); ok(!sent.length, 'nothing was sent anywhere', sent); await ctx.close(); }
+    done: async () => { ok(!errors.length, 'no errors on the page', errors); ok(!sent.length, 'nothing was sent anywhere, but each ball to his account', sent); await ctx.close(); }
   };
   return me;
 }
@@ -432,6 +448,72 @@ const CHECKS = {
     await g.done();
   },
 
+  // into the net, or at the range, with no hole to play: each ball's numbers, and off to his account for the swing that hit it
+  'practice, with no hole': async (browser) => {
+    const h = hub(), g = await open(browser, { world: h }), acc = (await person(h, 'gus')).acc, told = async () => { const x = await acc.balls(); return x && BALLS.read(x.text, x.age); };
+    await g.screen('pick', '7i');
+    await g.click('nav.tabs [data-tab="tips"]');
+    ok(/^With a launch monitor ?Each ball’s numbers, big$/.test(await g.text('[data-action="np-open"]')), 'Practice has a row for it', await g.text('[data-action="np-open"]'));
+    await g.act('np-open');
+    ok(/Read each ball off your launch monitor.*Share the launch monitor’s window.*Pick your club there as you go: this goes by it\./.test(await g.card()) && !/on this hole|plays/.test(await g.card()) && !(await told()), 'it offers to read the screen, with how to set that up and nothing about a hole', await g.card());
+    await g.watch('screen');
+    ok(await g.until(async () => /^Hit one with your 7 iron\./.test(await g.text('.np-ball')), 20000), 'found, it waits for a ball with the club that’s picked in the app', [await g.text('.np-ball'), await g.card()]);
+    ok(await g.until(async () => { const t = await told(); return t && t.on && !t.balls.length; }), 'and his account says it’s being read', await told());
+    const a = await g.hit(131);
+    ok(a && a.net === 1 && a.r.club === '7i' && new RegExp(`7 iron ?Ball 1 today ?131 ?yds carry ?${Math.round(parseFloat(a.b.side))} ?yds right.*Ball speed ?${parseFloat(a.b.speed)} mph`).test(await g.text('.np-ball')), 'a ball’s numbers come up, with how many he’s hit', [a, await g.text('.np-ball')]);
+    ok(await g.until(async () => { const t = await told(); return t.on && t.balls.length === 1 && t.balls[0].r.carry_yds === a.r.carry_yds && t.balls[0].r.club === '7i' && !t.balls[0].who && t.balls[0].ago < 9000; }), 'and go to his account, with how long ago it was', await told());
+    await g.screen('pick', 'PW');
+    ok(await g.until(async () => (await g.text('.np-clubs [aria-pressed="true"]')) === 'PW'), 'he picks another club there, and it’s picked here too', await g.text('.np-clubs'));
+    await g.p.waitForTimeout(2600);   // (nobody picks one and hits it in the same breath: what comes up with it isn't a ball)
+    const b = await g.hit(84);
+    ok(b && b.r.club === 'PW' && /^Your pitching wedge today ?Ball ?1/.test(await g.text('.np-day')), 'so the next ball’s down as that one', [b, await g.text('.np-day')]);
+    await g.act('np-club', '[data-v="9i"]');
+    await g.click('nav.tabs [data-tab="stats"]');
+    const c = await g.hit(97);
+    ok(c && c.r.club === '9i' && await g.until(async () => (await told()).balls.length === 3), 'one he picks here counts until he picks another there; and it goes on reading while he looks at his stats', [c, await told()]);
+    await g.click('nav.tabs [data-tab="tips"]');
+    ok(/Ball 3 today/.test(await g.text('.np-ball')), 'there when he’s back', await g.text('.np-ball'));
+    await g.hit(99); await g.hit(95);
+    ok(await g.until(() => g.has('#npChart svg')) && (await told()).balls.length === BALLS.MOST && (await told()).balls[0].r.club === 'PW', 'where they’d all have landed; and only the last few are in his account', await told());
+    for (const [w, hh] of [[320, 640], [390, 844], [844, 390], [1280, 800]]) {
+      await g.p.setViewportSize({ width: w, height: hh }); await g.p.waitForTimeout(300);
+      const x = await g.p.evaluate(audit, w);
+      ok(x.scroll <= 1 && !x.overflow.length && !x.small.length && !x.taps.length && !x.contrast.length, `the page at ${w}×${hh}: everything fits, is big enough to read and tap, and stands out`, x);
+      if (OUT) await g.p.screenshot({ path: path.join(OUT, `live-practice-${w}.png`), fullPage: true });
+    }
+    await g.act('lv-pause');
+    ok(await g.until(async () => !(await told()).on), 'paused, his phone isn’t to wait for any', await told());
+    await g.act('lv-pause');
+    ok(await g.until(async () => (await told()).on), 'and going on again, it is');
+    await g.act('np-close');
+    ok(/Reading it: 5 balls today/.test(await g.text('[data-action="np-open"]')), 'the row says it’s reading, and how many', await g.text('[data-action="np-open"]'));
+    await g.act('np-open'); await g.act('lv-stop');
+    ok(await g.until(async () => !(await told()).on) && /5 shots read, not in your sessions yet/.test(await g.card()), 'stopped, they’re still to go in his sessions', [await told(), await g.card()]);
+    await g.act('lv-save-go');
+    ok(await g.until(() => g.has('#lvSave')) && /5 shots|3 9 irons|9 iron/.test(await g.text('#lvSave')) && !h.puts.length, 'which is where the button goes, with nothing saved yet', await g.text('#lvSave'));
+    await g.done();
+  },
+  'practice on somebody’s page, through a camera': async (browser) => {
+    const h = hub({ share: 'change' }), g = await open(browser, { w: 390, h: 844, share: false, world: h }), acc = { gus: (await person(h, 'gus')).acc, leo: (await person(h, 'leo')).acc }, told = async (id) => { const x = await acc[id].balls(); return x && BALLS.read(x.text, x.age); };
+    await g.p.waitForSelector('#players [data-id="u-leo"]', { state: 'attached' });
+    await g.click('nav.tabs [data-tab="tips"]');
+    await g.click('#players [data-id="u-leo"]');
+    await g.p.waitForSelector('[data-action="np-open"]');
+    await g.act('np-open');
+    await g.watch('camera');
+    ok(await g.until(async () => /^Hit one with your/.test(await g.text('.np-ball')), 25000) && /Tap the club before you hit it\./.test(await g.text('.np-clubs')), 'with no club to be seen on its screen, he taps the one he’s hitting', [await g.text('#npPage'), await g.card()]);
+    await g.act('np-club', '[data-v="9i"]');
+    const a = await g.hit(96, 'u-leo', 25000);
+    ok(a && a.r.club === '9i' && /1 shot read, not in Leo’s sessions yet/.test(await g.card()) && !(await g.log()).length, 'it’s Leo’s ball', [a, await g.card()]);
+    ok(await g.until(async () => { const l = [await told('gus'), await told('leo')]; return l.every((t) => t && t.on && t.balls.length === 1 && t.balls[0].r.carry_yds === a.r.carry_yds) && l[0].balls[0].who === 'u-leo' && l[0].balls[0].name === 'Leo' && !l[1].balls[0].who; }), 'on its way to either of their phones, and his own says whose it is', [await told('gus'), await told('leo')]);
+    // on his own page it rests, because it's reading for Leo
+    await g.click('#players [data-id="u-gus"]');
+    ok(await g.until(async () => !(await told('leo')).on && !(await told('gus')).on), 'on another page it rests, and says so to both', [await told('gus'), await told('leo')]);
+    await g.screen('show', g.ball(101)); await g.p.waitForTimeout(2500);
+    ok(!(await g.log()).length && (await g.log('u-leo')).length === 1, 'so a ball then is nobody’s', [await g.log(), await g.log('u-leo')]);
+    await g.done();
+  },
+
   // the steps to set it up are for the computer, or the phone, he's on
   'how to set it up': async (browser) => {
     for (const [computer, w, h, yes, no] of [['Win32', 1280, 800, /Reflector or AirServer.*Screen Mirroring.*With a phone instead/, /QuickTime|Dock/], ['MacIntel', 1280, 800, /with its cable.*QuickTime Player.*New Movie Recording.*pick the QuickTime window.*With a phone instead/, /Reflector|Screen Mirroring/], ['iPhone', 390, 844, /same way up as the iPad.*Watch the screen with the camera/, /Reflector|QuickTime/]]) {
@@ -572,9 +654,9 @@ const CHECKS = {
     // and past range shots, which the others are meant to have, is gone through a shot at a time for one of today's: with hundreds of
     // numbers in it, two of a ball's could be there by luck, and his chart's own fields have "speed" in their names)
     const has = (body, v) => new RegExp(`(^|[^\\d.])${String(v).replace('.', '\\.')}(?![\\d.])`).test(body), copied = (body) => /\\"sessions\\":/.test(body);
-    const told = g.up.filter(([, , body]) => /data:image/i.test(body) || (copied(body)
+    const told = g.up.filter(([, , body]) => !ballFor(body) && (/data:image/i.test(body) || (copied(body)
       ? (body.match(/\[[^[\]]*\]/g) || []).some((row) => all.some((x) => ['carry_yds', 'ball_speed_mph', 'launch_deg'].every((k) => has(row, x.r[k]))))
-      : /speed|launch|smash/i.test(body) || all.some((x) => has(body, x.r.ball_speed_mph) && has(body, x.r.launch_deg))));
+      : /speed|launch|smash/i.test(body) || all.some((x) => has(body, x.r.ball_speed_mph) && has(body, x.r.launch_deg)))));
     ok(g.up.some(([, , body]) => copied(body)), 'the copy of his clubs and shots went up once his newest data were in', g.up.map((x) => x[2].length));
     ok(g.up.length > 0 && all.length > 1 && all.every((x) => x.r.ball_speed_mph > 0 && x.r.launch_deg > 0) && !told.length, 'with only the strokes: no picture, and none of the launch monitor’s other numbers', [all.length, told.map((x) => x[2].slice(0, 300))]);
     await ray.acc.play(id, { ['c' + seats.indexOf('Ray')]: JSON.stringify({ t: Date.now(), on: 3, h: [{ n: 3, s: 2, d: 1, p: 1, pin: 6 }] }) });

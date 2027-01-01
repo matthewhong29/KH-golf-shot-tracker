@@ -41,7 +41,7 @@ section('Accounts: what’s typed, and what goes wrong, in words');
   const two = 'x'.repeat(A.PIECE - 1) + '🏌' + 'y';
   eq([A.cut(two).map((p) => p.length), A.cut(two).join('') === two], [[A.PIECE - 1, 3], true], 'and a picture character is never cut in two');
   const rules = fs.readFileSync(path.join(__dirname, '../firestore.rules'), 'utf8');
-  eq([rules.includes(`d.text.size() <= ${A.PIECE}`), rules.includes(`s.size() <= ${A.LONGEST_NAME}`), A.PIECES, /matches\('\[0-9\]\|\[1-3\]\[0-9\]'\)/.test(rules)], [true, true, 40, true], 'the database’s rules have the same limits');
+  eq([rules.includes(`d.text.size() <= ${A.PIECE}`), rules.includes(`s.size() <= ${A.LONGEST_NAME}`), A.PIECES, A.BALLS, /matches\('\[0-9\]\|\[1-3\]\[0-9\]'\)/.test(rules)], [true, true, 39, 39, true], 'the database’s rules have the same limits, with room after the file’s pieces for the one the balls go in');
   // The codes' letters: the same ones in both, and each as likely.
   const cls = [...new Set([...rules.matchAll(/matches\('(\[[A-Z0-9-]+\])\{(\d)\}'\)/g)].map((m) => m[1] + m[2]))], all = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'].filter((c2) => new RegExp(cls[0].slice(0, -1)).test(c2)).join('');
   eq([cls.length, cls[0].slice(-1), all, 248 % A.LETTERS.length, /[ILO01]/.test(A.LETTERS)], [1, String(A.CODE), A.LETTERS, 0, false], 'and the same letters in a code');
@@ -118,6 +118,21 @@ async function run() {
   const small = await b.acc.putFile('small again', four);
   eq([(await a.acc.getFile()).text, a.kept.n, (await g.records()).filter((n) => n.startsWith(`people/${me.uid}/`))], ['small again', 1, [`people/${me.uid}/file/0`]], 'and when it shrinks, the pieces left over go');
   eq(await fails(a.acc.putFile('x'.repeat(A.PIECE * A.PIECES + 1), small)), 'TOO_BIG', 'more than an account holds is refused before it’s sent');
+
+  section('Accounts: a ball on its way to the phone that films');
+  const nap = (ms) => new Promise((done) => setTimeout(done, ms)), none = await b.acc.balls();
+  await a.acc.sendBalls('the first');
+  await nap(250);
+  b.ahead = 600e3;
+  const first = await b.acc.balls();
+  await a.acc.sendBalls('the second');
+  const second = await b.acc.balls(), still = await b.acc.getFile();
+  b.ahead = 0;
+  eq([none, first.text, second.text, first.stamp !== second.stamp, still.text, still.sha, (await g.records()).filter((n) => n.startsWith(`people/${me.uid}/`))], [null, 'the first', 'the second', true, 'small again', small, [`people/${me.uid}/file/0`, `people/${me.uid}/file/39`]], 'what one sends, the other has; each goes over the one before, and his data are as they were');
+  ok(first.age >= 200 && first.age < 5000 && second.age < first.age + 1000, `and it says how long ago each was sent, though that phone’s clock is ten minutes out (${Math.round(first.age)} and ${Math.round(second.age)} ms)`);
+  g.down = true;
+  eq([await fails(a.acc.sendBalls('x')), await fails(b.acc.balls())], ['OFFLINE', 'OFFLINE'], 'with no signal it says so');
+  g.down = false;
 
   section('Accounts: only ever your own');
   // Cam's phone, asking for Ray's records with Cam's pass.
@@ -326,6 +341,7 @@ async function shares() {
   eq([await ben.acc.openPage(one), await at(ben), await who(ann)], [{ uid: ann.uid, name: 'Ann', can: 'look' }, [[ann.uid, 'Ann', 'look']], [[ben.uid, 'Ben', 'look']]], 'with hers he has her page in his list, and she has him in hers');
   eq([await ben.acc.getFile(ann.uid), await ben.acc.look(ann.uid), (await ben.acc.getFile()).text], [{ text: 'ann’s', sha: v }, v, null], 'and sees it, with his own as it was');
   eq([await fails(ben.acc.putFile('ben was here', v, ann.uid)), (await ann.acc.getFile()).text], ['NOT_SHARED', 'ann’s'], 'but can’t change it, because she only said he could look');
+  eq(await fails(ben.acc.sendBalls('x', ann.uid)), 'NOT_SHARED', 'nor send her a ball');
   eq([await fails(cat.acc.openPage(one)), await fails(cat.acc.getFile(ann.uid))], ['USED_CODE', 'NOT_SHARED'], 'the code’s no good to anybody else');
   const ben2 = phone(); await ben2.acc.signIn('ben@pages.example', 'play-golf-1');
   eq([await at(ben2), (await ben2.acc.getFile(ann.uid)).text], [[[ann.uid, 'Ann', 'look']], 'ann’s'], 'his other phone has it too');
@@ -336,6 +352,8 @@ async function shares() {
   eq([(await ann.acc.getFile()).text === big, (await ben.acc.getFile(ann.uid)).text === big, await fails(ann.acc.putFile('from an old one', v)), await ann.acc.look() === w], [true, true, 'CONFLICT', true], 'what he saves is there for her, a big one too, and two people saving at once can’t write over each other');
   v = await ben.acc.putFile('small', w, ann.uid);
   eq([(await g.records()).filter((n) => n.startsWith(`people/${ann.uid}/file/`)), 'n' in ben.kept], [[`people/${ann.uid}/file/0`], false], 'and when it shrinks, the pieces left over go');
+  await ben.acc.sendBalls('ben read this', ann.uid);
+  eq([(await ann.acc.balls()).text, await ben.acc.balls(), await fails(cat.acc.sendBalls('x', ann.uid)), (await ann.acc.balls()).text], ['ben read this', null, 'NOT_SHARED', 'ben read this'], 'and send her a ball he’s read for her, which nobody else can');
 
   section('Accounts: what a shared page doesn’t open');
   const peek = (p, from, to, go) => { const x = phone((u, q) => g.fetch(u.split(from).join(to), Object.assign({}, q, { body: String(q.body).split(from).join(to) }))); x.kept = p.kept; return fails(go(x.acc)); };
