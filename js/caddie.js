@@ -315,11 +315,12 @@
   }
 
   // Works out the strokes left from any spot of a hole, each one once: spots are SPOT yds apart, each a shot (or two, or three)
-  // nearer the green than the last. PAUSE is thrown when its time is up (`until`): everything finished is kept, and
-  // the same call again goes on from there.
-  var SPOT = 12, PAUSE = {}, until = Infinity;
+  // nearer the green than the last. PAUSE is thrown when its time is up (`until`), but never before it has finished a spot
+  // (`got`), or a slow phone would go round for ever: everything finished is kept, and so is how far it had got with the rest
+  // (`going`, and `on` for a club's shots), so the same call again goes on from there.
+  var SPOT = 12, PAUSE = {}, until = Infinity, got = 0;
   function solver(H, clubs, flat) {
-    var M = groundOf(H), known = new Map(), g = H.green, gh = M.height(g.x, g.z), air = H.air || 1;
+    var M = groundOf(H), known = new Map(), going = new Map(), g = H.green, gh = M.height(g.x, g.z), air = H.air || 1;
     function dTo(x, z) { return Math.hypot(x - g.x, z - g.z); }
     // The strokes left with the ball at (x, z) on this lie, from a shot hit d0 yds out.
     function left(x, z, lie, d0) {
@@ -329,34 +330,38 @@
       var i = Math.round(x / SPOT), j = Math.round(z / SPOT), d1 = dTo(i * SPOT, j * SPOT);
       if (d1 > d0 - 3) return flat(d, lie);
       var key = ((i + 2000) * 4000 + j + 2000) * 4 + lie, v = known.get(key);
-      if (v === undefined) { v = best(i * SPOT, j * SPOT, lie, d1); known.set(key, v); }
+      if (v === undefined) { v = best(i * SPOT, j * SPOT, lie, d1, key); known.set(key, v); }
       return v;
     }
     // The strokes to finish with a club aimed at a spot, over all of `shots`. One that goes out of bounds is played again from
-    // the same place, a stroke worse.
-    function value(b, shots, p, x, z, h0, lie, aim, d0) {
-      var f = lie < 0 ? GM.lieFactor(b.club, 'tee') : GM.lieFactor(b.club, LIES[lie]), hd = Math.atan2(aim.x - x, aim.z - z), sn = Math.sin(hd), cs = Math.cos(hd), e = 1, ob = 0;
-      for (var i = 0; i < shots.length; i++) {
-        var s = shots[i];
+    // the same place, a stroke worse. on: how far it had got ({} to start with).
+    function value(b, shots, p, x, z, h0, lie, aim, d0, on) {
+      var f = lie < 0 ? GM.lieFactor(b.club, 'tee') : GM.lieFactor(b.club, LIES[lie]), hd = Math.atan2(aim.x - x, aim.z - z), sn = Math.sin(hd), cs = Math.cos(hd);
+      if (!on.i) { on.i = 0; on.e = 1; on.ob = 0; }
+      for (; on.i < shots.length; on.i++) {
+        var s = shots[on.i];
         hit(M, s, x, z, h0, sn, cs, p * f.dist, f.spray, f.low || 1, f.roll || 1, air, lie === TREES ? 14 : 5);
-        if (end.lie === OB) ob += s.w; else e += s.w * (end.pen + left(end.x, end.z, end.lie, d0));
+        if (end.lie === OB) on.ob += s.w; else on.e += s.w * (end.pen + left(end.x, end.z, end.lie, d0));
       }
-      return (e + ob) / Math.max(0.2, 1 - ob);
+      return (on.e + on.ob) / Math.max(0.2, 1 - on.ob);
     }
     // The fewest strokes from a spot, with the club and the aim that take them: each club at the green or up the hole, then
     // the best of them to either side (from under the trees, much farther round, with a punch).
-    function best(x, z, lie, d) {
-      if (Date.now() > until) throw PAUSE;
-      var h0 = M.height(x, z), top = null, least = Infinity;
-      choices(clubs, GM.playsLike(d, gh - h0, 46) / air, lie).forEach(function (c) {
-        var y = c.b.T * GM.lieFactor(c.b.club, LIES[lie]).dist * air, aim = c.gets || y > d - 25 ? g : ahead(H, x, z, y, 0), e = value(c.b, c.b.few, c.p, x, z, h0, lie, aim, d);
-        if (e < least) { least = e; top = { b: c.b, p: c.p, aim: aim }; }
-      });
-      (lie === TREES ? [-70, -45, -25, 25, 45, 70] : [-12, 12]).forEach(function (deg) {
-        var hd = Math.atan2(top.aim.x - x, top.aim.z - z) + deg * RAD;
-        least = Math.min(least, value(top.b, top.b.few, lie === TREES ? 0.6 : top.p, x, z, h0, lie, { x: x + 100 * Math.sin(hd), z: z + 100 * Math.cos(hd) }, d));
-      });
-      return least + ASSUME.toll[lie];
+    function best(x, z, lie, d, key) {
+      if (got && Date.now() > until) throw PAUSE;
+      var h0 = M.height(x, z), w = going.get(key);
+      if (!w) going.set(key, w = { all: choices(clubs, GM.playsLike(d, gh - h0, 46) / air, lie), turn: lie === TREES ? [-70, -45, -25, 25, 45, 70] : [-12, 12], i: 0, j: 0, top: null, least: Infinity, on: {} });
+      for (; w.i < w.all.length; w.i++, w.on = {}) {
+        var c = w.all[w.i], y = c.b.T * GM.lieFactor(c.b.club, LIES[lie]).dist * air, aim = c.gets || y > d - 25 ? g : ahead(H, x, z, y, 0), e = value(c.b, c.b.few, c.p, x, z, h0, lie, aim, d, w.on);
+        if (e < w.least) { w.least = e; w.top = { b: c.b, p: c.p, aim: aim }; }
+      }
+      for (var top = w.top; w.j < w.turn.length; w.j++, w.on = {}) {
+        var hd = Math.atan2(top.aim.x - x, top.aim.z - z) + w.turn[w.j] * RAD;
+        w.least = Math.min(w.least, value(top.b, top.b.few, lie === TREES ? 0.6 : top.p, x, z, h0, lie, { x: x + 100 * Math.sin(hd), z: z + 100 * Math.cos(hd) }, d, w.on));
+      }
+      going.delete(key);
+      got++;
+      return w.least + ASSUME.toll[lie];
     }
     return { M: M, value: value, dTo: dTo, gh: gh };
   }
@@ -392,15 +397,15 @@
       S.h0 = h0; S.d = d; S.plays = plays;
       offTee(H, clubs, d, plays).forEach(function (b) {
         var p = Math.min(1, b.T > 1.2 * plays ? plays / b.T : 1), y = p * b.T * (H.air || 1), there = y > d - (H.par === 3 ? 30 : 12);
-        (H.par === 3 ? OFFS3 : OFFS).forEach(function (off) { tries.push({ b: b, p: p, y: y, off: off, there: there, aim: there ? Object.assign(FL.offsetPoint(H.green.x, H.green.z, H.green.rot, 0, off), { h: H.green.rot }) : ahead(H, st.x, st.z, y, off), e: null }); });
+        (H.par === 3 ? OFFS3 : OFFS).forEach(function (off) { tries.push({ b: b, p: p, y: y, off: off, there: there, on: {}, aim: there ? Object.assign(FL.offsetPoint(H.green.x, H.green.z, H.green.rot, 0, off), { h: H.green.rot }) : ahead(H, st.x, st.z, y, off), e: null }); });
       });
     }
     function step(ms) {
       if (out.plan) return true;
-      until = Date.now() + (isNum(ms) ? ms : Infinity);
+      until = Date.now() + (isNum(ms) ? ms : Infinity); got = 0;
       try {
         if (!S) begin();
-        for (; at < tries.length; at++) { var t = tries[at]; t.e = S.value(t.b, t.b.many, t.p, st.x, st.z, S.h0, -1, t.aim, S.d + 50); if (Date.now() > until && at < tries.length - 1) { at++; return false; } }
+        for (; at < tries.length; at++) { var t = tries[at]; t.e = S.value(t.b, t.b.many, t.p, st.x, st.z, S.h0, -1, t.aim, S.d + 50, t.on); if (Date.now() > until && at < tries.length - 1) { at++; return false; } }
       } catch (x) {
         if (x !== PAUSE) throw x;
         return false;

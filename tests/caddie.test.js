@@ -105,13 +105,13 @@ section('game plan: a hole');
   // shots that stop at the same spot are drawn beside each other
   const pile = Array.from({ length: 24 }, (_, i) => ({ x: i < 20 ? 5 : 5 + 30 * (i - 19), z: 9, lie: CD.TREES, w: 1 / 24, i })), put = CD.apart(pile, 3), gap = Math.min(...put.flatMap((a, i) => put.slice(0, i).map((b) => Math.hypot(a.x - b.x, a.z - b.z))));
   ok(gap >= 3 && put.every((d, i) => d.i === i && d.lie === CD.TREES && Math.hypot(d.x - pile[i].x, d.z - pile[i].z) < 12) && put.slice(20).every((d, i) => d.x === pile[20 + i].x) && pile[3].x === 5, 'twenty at one spot: none on top of another, all of them close by, and the ones elsewhere where they were', [gap, put.slice(0, 5)]);
-  // a slice at a time comes to exactly the same
-  const line = (p) => JSON.stringify([p.least, p.list.map((x) => [x.club, x.e, x.off, x.what])]);
-  [['nate', 'poplar-creek', 13], ['gus', 'sharp-park', 5]].forEach(([id, c, n]) => {
+  // a slice at a time comes to exactly the same, and gets there on any phone: with its time always up (-1), each still finishes a spot
+  const line = (p) => p && JSON.stringify([p.least, p.list.map((x) => [x.club, x.e, x.off, x.what])]);
+  [['nate', 'poplar-creek', 13], ['gus', 'sharp-park', 5]].forEach(([id, c, n]) => [2, -1].forEach((ms) => {
     const g = WHO[id], j = CD.job(holeOf(c, n), g.clubs, g.flat); let k = 0;
-    while (!j.step(2) && k < 5000) k++;
-    ok(k > 5 && line(j.plan) === line(plan(g, c, n)), `${id}, ${c} ${n}: done in ${k} slices, it’s the same plan`);
-  });
+    while (!j.step(ms) && k < 20000) k++;
+    ok(k > 5 && line(j.plan) === line(plan(g, c, n)), `${id}, ${c} ${n}: done ${ms > 0 ? 'in' : 'on the slowest phone, in'} ${k} slices, it’s the same plan`);
+  }));
   // off the tee of a par 3 he can't reach, and with one club for every hole
   const only = (carry_yds) => golfer([], {}, { date: '2026-12-01', typed: true, source: 'you', clubs: { '7i': { carry_yds } } }), irons = only(120), one = [['sharp-park', 5], ['sharp-park', 8], ['poplar-creek', 15]].map(([c, n]) => plan(irons, c, n));
   eq(one.map((p) => p.list.map((x) => x.club)), [['7i'], ['7i'], ['7i']], 'one club: that’s the one to hit');
