@@ -13,6 +13,7 @@ const { eq, ok, section, C } = global.T;
 const L = require('../scripts/weekly/letter.js');
 const POST = require('../scripts/weekly/post.js');
 const PEOPLE = require('../scripts/weekly/people.js');
+const GOLFERS = require('./people.js');
 const JOB = require('../scripts/weekly-email.js');
 const BK = require('../js/book.js');
 const SG = require('../js/short.js');
@@ -21,7 +22,7 @@ const WEEK = require('../js/week.js');
 const HOME = require('../js/home.js');
 const PLAN = require('../js/plan.js');
 const TIPS = require('../js/tips.js');
-const { cloud } = require('./cloud.js');
+const { cloud, already } = require('./cloud.js');
 const ROOT = path.join(__dirname, '..');
 
 // ----- A made-up golfer -----
@@ -44,13 +45,13 @@ const putts = (date, got, where = 'mat') => ({ id: `putt-${date}-1`, test: 'putt
 const golfer = (o) => Object.assign({ clubs: CLUBS, equipment: { bag: { PW: {}, '8i': {}, '6i': {}, '5hy': {} } }, personal_goals: [], sessions: [], stat_book_rounds: [], short_game_tests: [] }, o);
 const BEFORE = [day('2026-12-05', { PW: [16, 7, 2], '8i': [14, 9, 2], '5hy': [10, 10, 5] }), day('2026-12-12', { PW: [15, 8, 2], '6i': [13, 9, 3], '5hy': [10, 11, 4] })];
 const M = '2026-12-28', NEXT = '2027-01-04';
-const letter = (file, o = {}) => { const who = { id: o.id || null, file, family: o.family || null }, D = L.of(who, o.monday || M, o.today || NEXT); return D && Object.assign(L.says(D), { D }); };
+const letter = (file, o = {}) => { const D = L.of(file, o.monday || M, o.today || NEXT); return D && Object.assign(L.says(D), { D }); };
 const lines = (list) => list.map((x) => (x.lead ? x.lead + ': ' : '') + x.text);
 
 section('the weekly email: when there is one');
 {
   const f = golfer({ sessions: BEFORE.concat(day('2026-12-30', { PW: [10] })) });
-  eq([letter(golfer()), letter(f, { monday: '2026-12-21' }), L.letter({ id: null, file: null, family: null }, M, NEXT), !!letter(f)], [null, null, null, true], 'no golf that week, no email');
+  eq([letter(golfer()), letter(f, { monday: '2026-12-21' }), L.letter(null, M, NEXT), !!letter(f)], [null, null, null, true], 'no golf that week, no email');
   eq([L.lastWeek(f, '2027-02-01'), L.lastWeek(f, '2026-12-29'), L.lastWeek(golfer(), NEXT), L.lastWeek(null, NEXT)], [M, '2026-12-07', null, null], 'the last week with golf in it, up to a day');
   eq([golfer({ sessions: BEFORE }), golfer({ stat_book_rounds: [round('aaaa', '2026-12-29', 'X', [0, 1, 0])] }), golfer({ short_game_tests: [putts('2027-01-03', { 3: 5 })] })].map((x) => L.lastWeek(x, NEXT)), ['2026-12-07', M, M], 'a round or a putting test is golf too');
   // a session whose day is only a guess isn't any week's
@@ -73,27 +74,27 @@ section('the weekly email: a good week');
   eq(X.days, [['Dec 5', false, BEFORE[0]], ['Dec 12', false, BEFORE[1]], ['Dec 30', true, now]].map(([when, is, s]) => { const n = C.sessionNumbers([s]); return { when, now: is, solid: C.roundHalfEven(n.solid.pct, 0), line: C.roundHalfEven(n.line.pct, 0) }; }), 'the trend: each range day’s own numbers');
   eq(X.far.map((x) => [x.club, x.carry, x.say, x.since]), [['Pitching wedge', '97 yds', 'up 8 yds', 'since Dec 5'], ['8 iron', '120 yds', 'steady', ''], ['6 iron', '140 yds', 'steady', '']], 'and how far each club went');
   // the thing to work on is Home's, and its drill is one of the page's
-  const w = X.D.work.w, S = HOME.says(w, X.D.names, (d) => C.fmtDate(d, { short: true })), drill = TIPS.anyone.focus.flatMap((x) => x.drills).find((d) => d.name === X.work.drill.name);
+  const w = X.D.work.w, S = HOME.says(w, X.D.names, (d) => C.fmtDate(d, { short: true })), drill = TIPS.focus.flatMap((x) => x.drills).find((d) => d.name === X.work.drill.name);
   eq([X.work.title, X.work.text, X.work.sub, !!drill, X.work.drill.reps], [S.title, S.text, S.sub, true, '10 balls with your 5 hybrid'], 'the next thing to work on is Home’s, with one of the page’s drills');
   eq(X.preview, '96% solid, 90% on line. ' + lines(X.well)[0] + '.', 'the line the inbox shows says how it went');
 }
 
 section('the weekly email: a drill with the club he’s working on');
 {
-  // one club spraying, for each of the family's drills and everybody else's: the drill's card names clubs of its own ("10 balls
-  // with the hybrid or 5 wood"), but he's told to hit it with the one that needs it, as the range plan has it
-  const drills = (who) => (TIPS[who] || TIPS.anyone).focus, at = (who, k) => { const [id, i] = k.split(':'), p = drills(who).find((x) => x.id === id); return p && p.drills[+i]; };
-  const got = Object.keys(CLUBS).flatMap((club) => ['dad', 'brother', null].map((id) => {
-    const f = golfer({ sessions: [day('2026-12-30', Object.assign({ PW: [20], '8i': [20], '6i': [20], '5hy': [20] }, { [club]: [5, 15] }))] }), X = letter(f, { id }), lately = C.clubsLately(f.sessions), clubs = {};
+  // one club spraying: the drill's card names clubs of its own ("10 balls with the hybrid or 5 wood"), but he's told to hit it
+  // with the one that needs it, as the range plan has it
+  const at = (k) => { const [id, i] = k.split(':'); return TIPS.focus.find((x) => x.id === id).drills[+i]; };
+  const got = Object.keys(CLUBS).map((club) => {
+    const f = golfer({ sessions: [day('2026-12-30', Object.assign({ PW: [20], '8i': [20], '6i': [20], '5hy': [20] }, { [club]: [5, 15] }))] }), X = letter(f), lately = C.clubsLately(f.sessions), clubs = {};
     Object.keys(lately).forEach((c) => { clubs[c] = { entry: lately[c].entry, typical: lately[c].typical, last: lately[c].last }; });
-    const step = PLAN.build({ clubs, have: Object.keys(CLUBS), equipment: f.equipment, today: NEXT, drill: (focus, c) => C.focusDrills(focus, c).find((k) => at(id, k)) || null }, 50).blocks.find((b) => b.id === 'work').steps[0];
-    return [X.work.title, X.work.drill.name, X.work.drill.reps, at(id, step.drill).name, step.club];
-  }));
+    const step = PLAN.build({ clubs, have: Object.keys(CLUBS), equipment: f.equipment, today: NEXT, drill: C.focusDrill }, 50).blocks.find((b) => b.id === 'work').steps[0];
+    return [X.work.title, X.work.drill.name, X.work.drill.reps, at(step.drill).name, step.club];
+  });
   const name = (c) => CLUBS[c].charAt(0).toLowerCase() + CLUBS[c].slice(1), gate = 'Gate drill for start line';
-  eq(got, Object.keys(CLUBS).flatMap((c) => Array(3).fill(['Work on your ' + name(c), gate, '10 balls with your ' + name(c), gate, c])), 'the club he’s told to work on, the drill and what to hit it with all agree, and with the range plan');
+  eq(got, Object.keys(CLUBS).map((c) => ['Work on your ' + name(c), gate, '10 balls with your ' + name(c), gate, c]), 'the club he’s told to work on, the drill and what to hit it with all agree, and with the range plan');
   // one that's a half swing with a set club stays as its card has it, and so does one that names none
   const topped = letter(golfer({ sessions: [day('2026-12-30', { PW: [20], '6i': [12, 0, 8] })] }));
-  eq([topped.work.title, topped.work.drill.reps], ['Work on your 6 iron', TIPS.anyone.focus.flatMap((x) => x.drills).find((d) => d.name === topped.work.drill.name).reps], 'any other drill is as its card has it');
+  eq([topped.work.title, topped.work.drill.reps], ['Work on your 6 iron', TIPS.focus.flatMap((x) => x.drills).find((d) => d.name === topped.work.drill.name).reps], 'any other drill is as its card has it');
 }
 
 section('the weekly email: a bad week, and a first one');
@@ -132,24 +133,11 @@ section('the weekly email: rounds, tests and goals');
   ok(!/Dec 20/.test(JSON.stringify([other.well, other.less, other.played])), 'a green is never set against a mat');
 }
 
-section('the weekly email: the family’s challenge, and somebody else’s email');
+section('the weekly email: nothing in it about anybody else, or how the site’s kept');
 {
-  const now = day('2026-12-30', { PW: [24, 1, 0, 7], '8i': [22, 2, 1], '6i': [19, 4, 2] }), f = golfer({ sessions: BEFORE.concat(now) });
-  const other = (id, name, hit) => ({ id, name, sessions: [day('2026-12-05', { PW: [15, 15] }), day('2026-12-12', { '8i': [14, 16] }), day('2026-12-29', { PW: [hit, 30 - hit] })], tests: [] });
-  const F = [{ id: 'dad', name: 'Dad', sessions: f.sessions, tests: [] }, other('matthew', 'M2', 19), other('brother', 'M3', 14)], T = WEEK.table(F, M);
-  const X = letter(f, { id: 'dad', family: F }), Z = letter({ ...f, sessions: F[2].sessions }, { id: 'brother', family: F });
-  eq([X.week.title, X.week.won, X.week.rows.map((r) => [r.name, r.score])], ['The family challenge: Keep it on line', `You won it with ${T[0].go.score}, where 50 is a usual week.`, T.map((r) => [r.who.id === 'dad' ? 'You' : r.who.name, String(r.go.score)])], 'the week’s table, as Home has it');
-  ok(Z.week.won.startsWith('Dad won it with ') && Z.week.rows.some((r) => r.name === 'You') && !Z.week.rows.some((r) => r.name === 'M3'), 'each one’s own email calls him “you”', Z.week);
-  ok(/^This week’s is Hit your number: how many /.test(X.week.next), 'and says what this week’s is', X.week.next);
-  eq(letter({ ...f, sessions: BEFORE }, { id: 'dad', family: F, monday: '2026-12-07' }).week, null, 'there was no challenge before December 28');
-
-  // somebody who isn't one of the family: nothing about them, or about how the site's kept
-  const lone = letter(f), mail = L.letter({ id: null, file: f, family: null }, M, NEXT, { stop: 'abcd1234' });
-  eq(lone.week, null, 'nobody else has a challenge');
+  const f = golfer({ sessions: BEFORE.concat(day('2026-12-30', { PW: [24, 1, 0, 7], '8i': [22, 2, 1], '6i': [19, 4, 2] })) }), mail = L.letter(f, M, NEXT, { stop: 'abcd1234' });
   const all = (mail.subject + mail.html + mail.text).split(L.SITE).join('').replace(/font-family/g, '');
-  ok(!/\b(dad|m2|m3|matthew|family|github|repositor|data file|firebase)/i.test(all), 'their email doesn’t name the family, or say where anything’s kept', /.{20}\b(dad|m2|m3|matthew|family|github|repositor|data file|firebase).{20}/i.exec(all));
-  // a drill of each of the family's own, for the family
-  ok(TIPS.dad && L.of({ id: 'dad', file: f, family: F }, M, NEXT).work.drill !== null, 'one of the family gets a drill from his own page');
+  ok(!/\b(family|github|repositor|data file|firebase|challenge)/i.test(all), 'it doesn’t say where anything’s kept, or how anybody else did', /.{20}\b(family|github|repositor|data file|firebase|challenge).{20}/i.exec(all));
 }
 
 section('the weekly email: its two copies');
@@ -157,14 +145,14 @@ section('the weekly email: its two copies');
   // everything someone could have typed has a tag in it
   const bad = '<img src=x onerror=alert(1)>"\'&', r = round('cccc', '2027-01-02', bad, eighteen((i) => i % 2)), now = day('2026-12-30', { PW: [24, 1, 0, 7], '8i': [22, 2, 1] });
   const f = golfer({ clubs: { PW: bad + ' wedge', '8i': '8 iron' }, sessions: BEFORE.concat(now), stat_book_rounds: [r], personal_goals: [{ id: 'g', text: 'Hit 10 in a row ' + bad, source: 'me', added: '2026-12-01', done: false }] });
-  const mail = L.letter({ id: null, file: f, family: null }, M, NEXT, { stop: 'ab"><b', note: 'A <b>note</b>' }), html = mail.html;
+  const mail = L.letter(f, M, NEXT, { stop: 'ab"><b', note: 'A <b>note</b>' }), html = mail.html;
   ok(html.indexOf('<img') < 0 && html.indexOf('<b>') < 0 && html.indexOf('"><b') < 0 && html.indexOf('&lt;img src=x onerror=alert(1)&gt;&quot;&#39;&amp;') > 0, 'nothing typed on the site can be a tag in it');
   ok(mail.text.indexOf('at ' + bad + ', Saturday') > 0, 'and the plain copy has it as it was typed');
   const tags = [], open = [];   // (every tag closed, in order: a mail app won't mend it the way a browser does)
   html.replace(/<!--[\s\S]*?-->/g, '').replace(/<(\/?)([a-z0-9]+)([^>]*)>/gi, (all, end, t) => { tags.push(t.toLowerCase()); if (/^(meta|br)$/i.test(t)) return ''; if (!end) open.push(t); else if (open.pop() !== t) ok(false, 'a tag that doesn’t match: ' + all); return ''; });
   eq([open, Array.from(new Set(tags)).filter((t) => 'html head meta title style body div table tr td th p h1 h2 h3 strong span a br'.split(' ').indexOf(t) < 0)], [[], []], 'its tags match, and they’re only the ones mail apps know');
 
-  const full = L.letter({ id: null, file: golfer({ sessions: BEFORE.concat(now), stat_book_rounds: [round('aaaa', '2026-12-19', 'Sharp Park', eighteen(() => 1)), round('cccc', '2027-01-02', 'Lincoln Park', eighteen((i) => i % 2))], short_game_tests: [putts('2026-12-31', { 3: 5, 4: 5, 5: 4, 6: 4 })] }), family: null }, M, NEXT, { stop: 'abcd1234' });
+  const full = L.letter(golfer({ sessions: BEFORE.concat(now), stat_book_rounds: [round('aaaa', '2026-12-19', 'Sharp Park', eighteen(() => 1)), round('cccc', '2027-01-02', 'Lincoln Park', eighteen((i) => i % 2))], short_game_tests: [putts('2026-12-31', { 3: 5, 4: 5, 5: 4, 6: 4 })] }), M, NEXT, { stop: 'abcd1234' });
   eq(Array.from(new Set(full.html.match(/(href|src)="[^"]*"/g))).filter((x) => x !== `href="${L.SITE}"` && x !== `href="${L.SITE}#stop=abcd1234"` && !/^href="https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}"$/.test(x)), [], 'its only links are the site, the one that stops it, and a coach’s video');
   ok(!/<script|<link|@import|url\(|https?:\/\/(?!matthewhong29\.github\.io\/KH-golf-shot-tracker\/|www\.youtube\.com\/watch)/i.test(full.html), 'nothing’s fetched when it’s opened, so nobody’s told it was');
   eq(Array.from(new Set(full.html.match(/font-size:\d+px/g))).map((x) => +x.match(/\d+/)[0]).filter((n) => n > 1 && n < 16), [], 'no small print');
@@ -180,13 +168,13 @@ section('the weekly email: its two copies');
   eq(digits(full.text).filter((n) => digits(plain).indexOf(n) < 0), [], 'the plain copy has no number the other one hasn’t');
 }
 
-section('the weekly email: the family’s own weeks');
+section('the weekly email: weeks with real shots in them');
 {
-  const F = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'players.json'), 'utf8')).players.map((p) => { const file = JSON.parse(fs.readFileSync(path.join(ROOT, p.file), 'utf8')); return { id: p.id, name: p.name, file, sessions: file.sessions, tests: file.short_game_tests || [] }; });
+  const F = GOLFERS.LIST.map(({ id, name }) => { const file = GOLFERS.file(id); return { id, name, file, sessions: file.sessions }; });
   let weeks = 0;
   const odd = [];
   F.forEach((p) => Array.from(new Set(p.sessions.concat(p.file.stat_book_rounds || []).map((s) => WEEK.mondayOf(s.date)))).filter(Boolean).forEach((m) => {
-    const who = { id: p.id, file: p.file, family: F }, mail = L.letter(who, m, NEXT, { stop: 'x' }), range = p.sessions.filter((s) => WEEK.mondayOf(s.date) === m && !C.dateApprox(s));
+    const mail = L.letter(p.file, m, NEXT, { stop: 'x' }), range = p.sessions.filter((s) => WEEK.mondayOf(s.date) === m && !C.dateApprox(s));
     if (!mail) { if (range.some((s) => C.sessionShots(s).length)) odd.push(p.id + ' ' + m + ': no email'); return; }
     weeks++;
     const N = C.sessionNumbers(range), t = mail.text;
@@ -195,10 +183,10 @@ section('the weekly email: the family’s own weeks');
     if (N.solid && t.indexOf(`Solid: ${C.roundHalfEven(N.solid.pct, 0)}%`) < 0) odd.push(p.id + ' ' + m + ': solid');
     if (N.line && t.indexOf(`On line: ${C.roundHalfEven(N.line.pct, 0)}%`) < 0) odd.push(p.id + ' ' + m + ': on line');
     if (N.best && t.indexOf(`Longest: ${C.roundHalfEven(N.best.carry_yds, 0)} yds`) < 0) odd.push(p.id + ' ' + m + ': the longest');
-    if (F.some((x) => x.file.player && x.file.player.name && !/^(Dad|M2|M3)$/.test(x.file.player.name) && t.split(L.SITE).join('').indexOf(x.file.player.name) >= 0)) odd.push(p.id + ' ' + m + ': a real name');
+    if (F.some((x) => t.split(L.SITE).join('').indexOf(x.name) >= 0)) odd.push(p.id + ' ' + m + ': a name');
   }));
   ok(weeks >= 9, 'there are weeks to try it on', weeks);
-  eq(odd, [], 'every week of theirs makes an email, with the numbers Stats has');
+  eq(odd, [], 'every one of them makes an email, with the numbers Stats has');
 }
 
 // ----- An email as it's sent -----
@@ -308,31 +296,35 @@ const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLen
 const PROJECT = ACCOUNT.CONFIG.projectId, WHO = 'weekly@example.iam.gserviceaccount.com';
 const KEY = JSON.stringify({ type: 'service_account', project_id: PROJECT, private_key_id: 'k1', private_key: privateKey, client_email: WHO });
 const NOW = Date.parse('2027-01-05T01:41:00Z');   // Monday, January 4, 5:41 pm in California
-// A pretend Firebase with these people in it: [{ name, email, weekly, sure, family, file }].
+// A pretend Firebase with these people in it: [{ name, email, weekly, sure, file }].
 async function town(list) {
-  const cl = cloud({ now: () => NOW }), uids = {};
+  const cl = cloud({ now: () => NOW, project: PROJECT }), uids = {};
+  await moreIn(cl, uids, list);
+  cl.service = { email: WHO, key: publicKey };
+  return { cl, uids };
+}
+async function moreIn(cl, uids, list) {
   for (const p of list) {
     let kept = null;
+    await already(cl, { name: p.name, email: p.email, password: 'a long password', more: { weekly: !!p.weekly } });
     const acc = ACCOUNT.make({ config: { apiKey: 'a-key', projectId: PROJECT }, fetch: cl.fetch, keep: { get: () => kept, set: (v) => { kept = v; } }, now: () => NOW });
-    await acc.create({ name: p.name, email: p.email, password: 'a long password', weekly: p.weekly, family: p.family || null });
+    await acc.signIn(p.email, 'a long password');
     if (p.sure) { cl.byEmail(p.email).sure = true; await acc.confirmed(); }
     if (p.file) await acc.putFile(typeof p.file === 'string' ? p.file : JSON.stringify(p.file), null);
     uids[p.name] = acc.me().uid;
   }
-  cl.service = { email: WHO, key: publicKey };
   cl.asked.length = 0;
-  return { cl, uids };
 }
 const fail = (p) => p.then(() => 'fine', (e) => `${e.code} ${e.said || 0}`);
 async function peopleTests() {
   section('the weekly email: who’s asked for it, out of a pretend Firebase');
   const file = golfer({ sessions: BEFORE.concat(day('2026-12-30', { PW: [20, 5] })) }), big = JSON.stringify(golfer({ pad: '✓'.repeat(ACCOUNT.PIECE * 2) }));
   const { cl, uids } = await town([{ name: 'Sam', email: 'sam@example.com', weekly: true, sure: true, file }, { name: 'Alex', email: 'alex@example.com', weekly: true, sure: false, file }, { name: 'Kim', email: 'kim@example.com', weekly: false, sure: true, file },
-    { name: 'One of them', email: 'one@example.com', weekly: true, sure: true, family: 'dad' }, { name: 'Big', email: 'big@example.com', weekly: false, sure: true, file: big }]);
+    { name: 'New', email: 'new@example.com', weekly: true, sure: true }, { name: 'Big', email: 'big@example.com', weekly: false, sure: true, file: big }]);
   const reader = (o) => PEOPLE.reader(Object.assign({ key: KEY, project: PROJECT, fetch: cl.fetch, now: NOW, waits: [1, 1, 1] }, o)), r = reader();
   const all = (await r.people()).sort((a, b) => (a.name < b.name ? -1 : 1));
-  eq(all, [{ uid: uids.Alex, name: 'Alex', email: 'alex@example.com', sure: false, family: null }, { uid: uids['One of them'], name: 'One of them', email: 'one@example.com', sure: true, family: 'dad' }, { uid: uids.Sam, name: 'Sam', email: 'sam@example.com', sure: true, family: null }], 'only the ones who’ve ticked the box');
-  eq([JSON.stringify(await r.file(uids.Sam)) === JSON.stringify(file), JSON.stringify(await r.file(uids.Big)) === big, await r.file(uids['One of them'])], [true, true, {}], 'their golf, in however many pieces it’s kept; none yet is an empty file');
+  eq(all, [{ uid: uids.Alex, name: 'Alex', email: 'alex@example.com', sure: false }, { uid: uids.New, name: 'New', email: 'new@example.com', sure: true }, { uid: uids.Sam, name: 'Sam', email: 'sam@example.com', sure: true }], 'only the ones who’ve ticked the box');
+  eq([JSON.stringify(await r.file(uids.Sam)) === JSON.stringify(file), JSON.stringify(await r.file(uids.Big)) === big, await r.file(uids.New)], [true, true, {}], 'their golf, in however many pieces it’s kept; none yet is an empty file');
   eq(cl.asked, ['token', 'runQuery', 'batchGet', 'batchGet', 'batchGet', 'batchGet'], 'one pass does for the lot, and it only ever reads');
   // half of one save and half of another
   const piece = `projects/${PROJECT}/databases/(default)/documents/people/${uids.Big}/file/1`, was = cl.docs.get(piece);
@@ -370,29 +362,26 @@ async function jobTests() {
   eq([JOB.dayThere(NOW), JOB.dayThere(Date.parse('2027-01-05T07:59:00Z')), JOB.dayThere(Date.parse('2027-01-05T08:00:00Z')), JOB.startThere('2027-01-04'), JOB.startThere('2027-07-05')], ['2027-01-04', '2027-01-04', '2027-01-05', '2027-01-04T08:00:00.000Z', '2027-07-05T07:00:00.000Z'], 'by California’s clock, winter and summer');
 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'weekly-')), now = day('2026-12-30', { PW: [20, 5] }), file = golfer({ sessions: BEFORE.concat(now) });
-  fs.mkdirSync(path.join(root, 'data'));
-  const put = (f, v) => fs.writeFileSync(path.join(root, f), JSON.stringify(v)), theirs = golfer({ sessions: BEFORE.concat(day('2026-12-29', { '8i': [22, 8] })) });
-  put('data/players.json', { players: [['dad', 'Dad'], ['matthew', 'M2'], ['brother', 'M3']].map(([id, name]) => ({ id, name, file: `data/${id}.json` })) });
-  put('data/dad.json', theirs); put('data/matthew.json', golfer({ sessions: BEFORE })); put('data/brother.json', golfer());
+  const theirs = golfer({ sessions: BEFORE.concat(day('2026-12-29', { '8i': [22, 8] })) });
   const PEOPLE1 = [{ name: 'Sam', email: 'sam@example.com', weekly: true, sure: true, file }, { name: 'Alex', email: 'alex@example.com', weekly: true, sure: false, file }, { name: 'Kim', email: 'kim@example.com', weekly: false, sure: true, file },
-    { name: 'Pat', email: 'pat@example.com', weekly: true, sure: true, file: golfer({ sessions: BEFORE }) }, { name: 'Robin', email: 'robin@example.com', weekly: true, sure: true }, { name: 'One of them', email: 'one@example.com', weekly: true, sure: true, family: 'dad' }];
+    { name: 'Pat', email: 'pat@example.com', weekly: true, sure: true, file: golfer({ sessions: BEFORE }) }, { name: 'Robin', email: 'robin@example.com', weekly: true, sure: true }, { name: 'Jo', email: 'jo@example.com', weekly: true, sure: true, file: theirs }];
   const { cl, uids } = await town(PEOPLE1);
   // runs it. o: { env, runs (GitHub's), mail (the pretend Gmail's o) } → what it ended with, printed, sent, and whether it said this week's have gone
   const go = async (o = {}) => {
     const g = await gmail(o.mail), out = path.join(root, 'out'), printed = [];
     fs.writeFileSync(out, '');
-    const code = await JOB.run({ env: Object.assign({ GITHUB_EVENT_NAME: 'schedule', FIREBASE_KEY: KEY, GMAIL_ADDRESS: 'site@example.com ', GMAIL_APP_PASSWORD: 'abcd efgh ijkl mnop', GITHUB_REPOSITORY: 'someone/something', GITHUB_TOKEN: 't', GITHUB_OUTPUT: out }, o.env), now: NOW, root, waits: [1, 1, 1], say: (l) => printed.push(l),
+    const code = await JOB.run({ env: Object.assign({ GITHUB_EVENT_NAME: 'schedule', FIREBASE_KEY: KEY, GMAIL_ADDRESS: 'site@example.com ', GMAIL_APP_PASSWORD: 'abcd efgh ijkl mnop', GITHUB_REPOSITORY: 'someone/something', GITHUB_TOKEN: 't', GITHUB_OUTPUT: out }, o.env), now: NOW, waits: [1, 1, 1], say: (l) => printed.push(l),
       mail: { connect: g.connect }, fetch: (u, q) => (/^https:\/\/api\.github\.com\//.test(u) ? github(o.runs || [])(u, q) : cl.fetch(u, q)) });
     g.stop();
     return { code, printed, mail: g.mail.map((x) => ({ to: x.to, ...opened(x.raw) })), talks: g.talks, handed: g.told.filter((l) => l === 'DATA').length, gone: fs.readFileSync(out, 'utf8') };
   };
   const hand = { GITHUB_EVENT_NAME: 'workflow_dispatch' }, first = await go();
   eq([first.code, first.printed, first.gone, first.talks], [0, [JOB.DONE.everyone], 'gone=yes\n', 1], 'Monday evening: it goes, and says only that it has');
-  eq(first.mail.map((x) => x.to).sort(), ['one@example.com', 'sam@example.com'], 'to the ones who’ve ticked the box, confirmed the address and played that week, and nobody else');
-  const sam = first.mail.find((x) => x.to === 'sam@example.com'), dad = first.mail.find((x) => x.to === 'one@example.com');
-  eq([sam.copies['text/plain'], sam.headers.Subject, sam.headers.From], [L.letter({ id: null, file, family: null }, M, NEXT, { stop: uids.Sam.slice(0, 8) }).text, 'Your golf week, Dec 28 to Jan 3', '"The H Golf Shot Tracker" <site@example.com>'], 'each with their own week, out of their account');
-  eq([sam.headers['List-Unsubscribe'], dad.headers['List-Unsubscribe']], [`<${L.SITE}#stop=${uids.Sam.slice(0, 8)}>`, `<${L.SITE}#stop=${uids['One of them'].slice(0, 8)}>`], 'and a link that stops only their own');
-  ok(/You hit 30 balls at the range on Tuesday\./.test(dad.copies['text/plain']) && /THE FAMILY CHALLENGE/.test(dad.copies['text/plain']) && !/FAMILY/.test(sam.copies['text/plain']), 'one of the family’s comes from his data file, with the challenge');
+  eq(first.mail.map((x) => x.to).sort(), ['jo@example.com', 'sam@example.com'], 'to the ones who’ve ticked the box, confirmed the address and played that week, and nobody else');
+  const sam = first.mail.find((x) => x.to === 'sam@example.com'), jo = first.mail.find((x) => x.to === 'jo@example.com');
+  eq([sam.copies['text/plain'], sam.headers.Subject, sam.headers.From], [L.letter(file, M, NEXT, { stop: uids.Sam.slice(0, 8) }).text, 'Your golf week, Dec 28 to Jan 3', '"The H Golf Shot Tracker" <site@example.com>'], 'each with their own week, out of their account');
+  eq([sam.headers['List-Unsubscribe'], jo.headers['List-Unsubscribe']], [`<${L.SITE}#stop=${uids.Sam.slice(0, 8)}>`, `<${L.SITE}#stop=${uids.Jo.slice(0, 8)}>`], 'and a link that stops only their own');
+  ok(/You hit 30 balls at the range on Tuesday\./.test(jo.copies['text/plain']) && !/Tuesday/.test(sam.copies['text/plain']), 'and nobody else’s');
 
   const again = await go({ runs: [{ id: 7, at: '2027-01-05T01:41:30Z', steps: step('success') }] });
   eq([again.code, again.printed, again.mail, again.gone], [0, [JOB.DONE.before], [], ''], 'two hours later: they’ve gone, so nothing more does');
@@ -405,18 +394,22 @@ async function jobTests() {
   eq([[none.code, none.printed, none.gone], [asked.code, asked.printed]], [[0, [JOB.DONE.unset], ''], [1, [`::error::${JOB.SAYS.MISSING} FIREBASE_KEY, GMAIL_APP_PASSWORD.`]]], 'before it’s set up: nothing on its own, and what’s missing when it’s run by hand');
 
   const test = await go({ env: { ...hand, WHO: 'Just me, as a test' } }), t = test.mail[0];
-  eq([test.code, test.printed, test.gone, test.mail.length, t.to, t.headers.Subject], [0, [JOB.DONE.test], '', 1, 'site@example.com', 'Test: Your golf week, Dec 28 to Jan 3'], 'a test only goes to the address it’s from');
-  ok(t.copies['text/plain'].startsWith('This is a test, and it only came to you. It’s Dad’s week, the family’s latest with golf in it.\nAsked for it so far: ') && ['Sam', 'Alex (hasn’t confirmed the address yet)', 'Pat', 'Robin', 'One of them'].every((n) => t.copies['text/plain'].split('\n')[1].indexOf(n) > 0) && !/Kim/.test(t.copies['text/plain']), 'with whose week it is, and who’s asked for it', t.copies['text/plain'].slice(0, 300));
+  eq([test.code, test.printed, test.gone, test.mail.length, t.to, t.headers.Subject], [0, [JOB.DONE.test], '', 1, 'site@example.com', 'Test: Your golf week, Nov 30 to Dec 6'], 'a test only goes to the address it’s from');
+  ok(t.copies['text/plain'].startsWith('This is a test, and it only came to you. It’s a made-up golfer’s week, to show what one looks like.\nAsked for it so far: ') && ['Sam', 'Alex (hasn’t confirmed the address yet)', 'Pat', 'Robin', 'Jo'].every((n) => t.copies['text/plain'].split('\n')[1].indexOf(n) > 0) && !/Kim/.test(t.copies['text/plain']), 'with whose week it is, and who’s asked for it', t.copies['text/plain'].slice(0, 300));
   ok(t.headers['List-Unsubscribe'] === `<${L.SITE}#stop=test>`, 'its stop link has nobody to stop');
+  await moreIn(cl, uids, [{ name: 'Me', email: 'site@example.com', weekly: true, sure: false, file }]);
+  const own = (await go({ env: { ...hand, WHO: 'Just me, as a test' } })).mail;
+  eq([own.map((x) => x.to), own[0].headers.Subject], [['site@example.com'], 'Test: Your golf week, Dec 28 to Jan 3'], 'once he’s asked for it himself, at that address, a test has his own week');
+  ok(own[0].copies['text/plain'].indexOf('It’s your own latest week with golf in it.\n') > 0 && /You hit 25 balls at the range on Wednesday\./.test(own[0].copies['text/plain']), 'and says so');
   eq((await go({ env: { ...hand, WHO: 'Everyone, please' } })).mail.map((x) => x.to), ['site@example.com'], 'a choice it doesn’t know is a test too');
   eq((await go({ env: { ...hand, WHO: JOB.EVERYONE } })).mail.length, 2, 'and run by hand for everyone, it goes to everyone');
 
-  // things going wrong: the others still get theirs, it's never twice, and GitHub tells Matthew it failed
+  // things going wrong: the others still get theirs, it's never twice, and GitHub tells whoever runs the site it failed
   const kept = cl.docs.get(`projects/${PROJECT}/databases/(default)/documents/people/${uids.Sam}/file/0`).fields, was = kept.text;
   kept.text = { stringValue: JSON.stringify(Object.assign({}, file, { clubs: { PW: { a: 1 } } })) };
   const broken = await go();
   kept.text = was;
-  eq([broken.code, broken.printed, broken.gone, broken.mail.map((x) => x.to)], [1, ['::error::' + JOB.SAYS.OTHER], 'gone=yes\n', ['one@example.com']], 'somebody’s data it can’t make sense of');
+  eq([broken.code, broken.printed, broken.gone, broken.mail.map((x) => x.to)], [1, ['::error::' + JOB.SAYS.OTHER], 'gone=yes\n', ['jo@example.com']], 'somebody’s data it can’t make sense of');
   const shut = await go({ mail: { pass: 'something else!!' } });
   eq([shut.code, shut.printed, shut.gone, shut.mail, shut.talks], [1, [`::error::${JOB.SAYS.SIGN_IN} (It said 535.)`], '', [], 1], 'an app password that’s stopped working: asked once, and the next run tries again');
   const dropped = await go({ mail: { cuts: ['END'] } });

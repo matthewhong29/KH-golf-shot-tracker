@@ -4,8 +4,8 @@
    then the columns under them and the rows, and reads each number by itself with the network the range game uses
    (js/live-net.js). It takes a screenshot or a photo of the screen, straight or at an angle.
    What it isn't sure of it says so, for the page to ask him: a wrong number is worse than none. Its network was taught on
-   made-up screens only; it's been checked on those, on Dad's real screenshots of Toptracer's own app and on the family's real
-   photos of the range's screen, and none of those can be in this public repo.
+   made-up screens only; it's been checked on those, and on real screenshots of Toptracer's own app and real
+   photos of a range's screen, and none of those can be in this public repo.
    reader() reads one picture, join() puts several pictures of one long list together, settle() makes up its mind about each
    number (with what he's said), table() is the list as rows for js/files.js, which knows the units, the clubs and the days,
    and check() looks at the shots that come out. Plain pixels and no DOM, so the tests load it. */

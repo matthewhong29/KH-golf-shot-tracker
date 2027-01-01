@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Checks adding shots from a file (README, "Shots from a file") end to end in a browser, with made-up files laid out the way each
-// launch monitor's app does (tests/shotfiles.js), a pretend GitHub (hub.js) and a pretend Firebase (tests/cloud.js): a day's file
-// saved for every phone, and the same one again; days to tick; a club, a unit and a day the file doesn't say; two people's shots;
-// files that can't be read, and photos picked by mistake; a column read wrong; a range plan marking the balls; no signal, no key;
-// somebody new with an account; a long history; and every page of it at three sizes, against ui-check.js's rules. Needs Playwright
-// (preinstalled in Claude's cloud sessions). Usage: node scripts/file-check.js [dir for screenshots]
+// launch monitor's app does (tests/shotfiles.js), made-up golfers and a pretend Firebase (hub.js): a day's file saved to his account,
+// and the same one again; days to tick; a club, a unit and a day the file doesn't say; two people's shots; files that can't be read,
+// and photos picked by mistake; a column read wrong; a range plan marking the balls; no signal, and signed out; somebody new; a long
+// history; and every page of it at three sizes, against ui-check.js's rules. Needs Playwright (preinstalled in Claude's cloud
+// sessions). Usage: node scripts/file-check.js [dir for screenshots]
 //        (PORT=8876 to choose the port, ONLY=part of a check's name for just those)
 'use strict';
 const fs = require('fs');
@@ -13,17 +13,16 @@ const path = require('path');
 const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const C = require('../js/core.js'), F = require('../js/files.js');
-const { SHOTS, LAY, NAME, excel, zip } = require('../tests/shotfiles.js'), { cloud } = require('../tests/cloud.js'), { audit } = require('./ui-check.js');
-const { hub, until, ours, firebase, person, CONFIG } = require('./hub.js');
+const { SHOTS, LAY, NAME, excel, zip } = require('../tests/shotfiles.js'), { audit } = require('./ui-check.js');
+const { hub, until, ours, signedOut, person } = require('./hub.js');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`, OUT = process.argv[2] || '', LS = 'golfTracker.v3';
 const DAY = '2026-11-15';   // the day in the made-up files
 let bad = 0, good = 0;
 function ok(cond, msg, more) { if (cond) good++; else { bad++; console.error(`  ✗ ${msg}${more === undefined ? '' : `: ${JSON.stringify(more).slice(0, 600)}`}`); } }
 
-// A phone: its own storage, looking at this pretend GitHub. x: somebody with an account (person), on the pretend Firebase g;
-// without one it's Dad's, or player's.
-async function phone(browser, h, { player = 'dad', key = true, width = 390, height = 844, g = null, x = null, tab = '#sessions' } = {}) {
+// A phone with its own storage, in this pretend world: Gus's or player's, or somebody else's (x, a person).
+async function phone(browser, h, { player = 'gus', width = 390, height = 844, x = null, tab = '#sessions' } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: OUT ? 2 : 1, serviceWorkers: 'block', isMobile: width < 1024, hasTouch: width < 1024, reducedMotion: 'reduce' });
   const p = await ctx.newPage(), errors = [], sent = [];
   p.setDefaultTimeout(8000);
@@ -32,13 +31,7 @@ async function phone(browser, h, { player = 'dad', key = true, width = 390, heig
   p.on('dialog', (d) => d.accept());
   ctx.on('request', (r) => { if (r.method() !== 'GET') sent.push(`${r.url()} ${r.postData() || ''}`); });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|ytimg/, (r) => r.abort());
-  await ctx.route(/api\.github\.com/, h.route);
-  await ctx.route(new RegExp(`localhost:${PORT}/data/\\w+_golf_data\\.json`), h.site);
-  if (x) {
-    await firebase(ctx, g, p);
-    await ctx.addInitScript(([c, k, v]) => { window.GOLF_ACCOUNTS = c; if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [CONFIG, LS + '.account', JSON.stringify(x.box)]);
-  } else await ours(ctx);
-  if (key && !x) await ctx.addInitScript((k) => localStorage.setItem(k, 'test-key-not-real'), LS + '.githubToken'); // (not a key: the pretend GitHub takes anything)
+  await ours(ctx, h, { as: x });
   await p.goto(`${BASE}${x ? '' : `?player=${player}`}${tab}`);
   await p.waitForFunction(() => document.querySelector('main') && document.body.innerText.length > 40);
   if (tab === '#sessions') await p.waitForSelector('.pic-start');
@@ -57,32 +50,32 @@ const pick = async (p, ...files) => { await p.setInputFiles('#filFile', files); 
 const set = async (p, q, v) => { await p.fill(q, v); await p.dispatchEvent(q, 'change'); };
 const choose = (p, q, v) => p.selectOption(q, v);
 const save = async (p) => { await p.click(A('fil-save')); await p.waitForFunction(() => !document.querySelector('[data-action="fil-save"]')); };
-const session = (h, id, pid = 'dad') => h.file(pid).sessions.find((s) => s.id === id) || { shots: [], notes: [] };
+const session = (h, id, pid = 'gus') => h.file(pid).sessions.find((s) => s.id === id) || { shots: [], notes: [] };
 const nums = (s) => s.shots.map((x) => [x.time, x.club, x.carry_yds, x.total_yds, x.ball_speed_mph, x.offline_ft].join(' '));
 const picture = async (p, name) => { if (OUT) { await p.waitForTimeout(60); await p.screenshot({ path: path.join(OUT, `file-${name}.png`), fullPage: true }); } };
 // (what the made-up shots come to: the side in feet, as the tracker keeps it)
 const WANT = SHOTS.map((x) => [x.t.slice(0, 5), x.club, x.carry, x.total, x.ball, C.roundHalfEven(x.side * 3, 1)].join(' '));
 
 const CHECKS = {
-  async 'a day’s file, to every phone'(b) {
+  async 'a day’s file, to his account'(b) {
     const h = hub(), p = await phone(b, h);
     ok((await all(p, '.pic-start .set-title')).join() === 'Add shots from photos,Add shots from a file', 'Sessions has a row for photos and one for a file', await all(p, '.pic-start .set-title'));
     await pick(p, laid('garmin'));
     ok(await text(p, '#view-sessions h3') === '10 shots read' && /From a Garmin Approach R10 file, 10:02 AM to 10:34 AM/.test(await view(p)), 'every shot, and whose file it is', (await view(p)).slice(0, 300));
     ok(await p.inputValue('#filDate') === DAY && /From the file\./.test(await view(p)) && await p.inputValue('#filDev') === 'Garmin Approach R10', 'the day and the launch monitor come from the file', [await p.inputValue('#filDate'), await p.inputValue('#filDev')]);
-    ok(!(await p.locator('#filAsks').count()) && await button(p) === 'Add 10 shots to Dad’s', 'nothing to ask, so it’s ready', await button(p));
+    ok(!(await p.locator('#filAsks').count()) && await button(p) === 'Add 10 shots', 'nothing to ask, so it’s ready', await button(p));
     ok(!(await p.locator(A('pic-who')).count()), 'and it doesn’t ask whose they are: they’re whoever’s signed in');
     await picture(p, 'ready');
     await set(p, '#filBay', 'Bay 12'); await set(p, '#filTemp', '61');
     await save(p);
-    ok(await until(() => h.puts.length === 1) && h.puts[0].message === `Add 10 shots for Dad from ${DAY} (PW, 7i, 5hy, Driver) from the tracker`, 'one save to GitHub, with a clear message', h.puts);
+    ok(await until(() => h.puts.length === 1) && h.puts[0].id === 'gus', 'one save, to his account', h.puts);
     const s = session(h, `${DAY}-garmin`);
     ok(JSON.stringify(nums(s)) === JSON.stringify(WANT), 'every number as the file has it, in the order they were hit (the file has the newest first)', nums(s));
     ok(s.device === 'Garmin Approach R10' && s.bay === 12 && s.temp_f === 61 && s.shot_level_data === true && !C.fileTrouble(s) && s.shots.every((x, i) => x.id === `${DAY}-garmin-${String(i + 1).padStart(3, '0')}`), 'a session like the others', { ...s, shots: s.shots[0] });
-    ok(/From a file/.test(s.notes[0]) && /Date from the file/.test(s.date_note) && !/Someone|DrivingRange|\.csv/.test(JSON.stringify(h.file('dad').sessions)), 'it says it came from a file, and nothing of the file’s name or the name in it is kept', [s.notes, s.date_note]);
+    ok(/From a file/.test(s.notes[0]) && /Date from the file/.test(s.date_note) && !/Someone|DrivingRange|\.csv/.test(JSON.stringify(h.file('gus').sessions)), 'it says it came from a file, and nothing of the file’s name or the name in it is kept', [s.notes, s.date_note]);
     ok(s.shots.every((x) => C.isNum(x.launch_dir_deg) && C.isNum(x.club_speed_mph) && C.isNum(x.spin_rpm) && x.curve_ft === null) && !('partial' in s.shots[2]) && s.metrics_not_available.indexOf('curve_ft') >= 0, 'what it measures that Toptracer doesn’t is kept, and what it doesn’t is blank', s.shots[3]);
     ok(!p.sent.some((q) => /Someone|DrivingRange/.test(q)), 'and the file itself went nowhere');
-    ok(/Garmin Approach R10/.test(await view(p)) && /10 shots/.test(await view(p)) && await until(() => p.evaluate((k) => { const l = JSON.parse(localStorage.getItem(k) || '{}'); return !(l.sessions || []).length && !Object.keys(l.outbox || {}).length; }, `${LS}.dad.local`)), 'it opens on the session, with nothing left waiting', (await view(p)).slice(0, 200));
+    ok(/Garmin Approach R10/.test(await view(p)) && /10 shots/.test(await view(p)) && await until(() => p.evaluate((k) => { const l = JSON.parse(localStorage.getItem(k) || '{}'); return !(l.sessions || []).length && !Object.keys(l.outbox || {}).length; }, `${LS}.gus.local`)), 'it opens on the session, with nothing left waiting', (await view(p)).slice(0, 200));
     await p.click(A('close-session'));
     // the same one again, and Home, which knows how his shots get here now
     await pick(p, laid('garmin'));
@@ -93,7 +86,7 @@ const CHECKS = {
     ok(/Shots from a file/.test(await view(p)), 'and goes back to it');
     await p.click(A('fil-close'));
     await p.click('nav.tabs [data-tab="home"]');
-    const was = await text(p, A('hm-after')), dates = h.file('dad').sessions.map((x) => x.date).sort().pop();
+    const was = await text(p, A('hm-after')), dates = h.file('gus').sessions.map((x) => x.date).sort().pop();
     ok(/Add your photos/.test(was) && dates > DAY, 'his last session was Toptracer’s, so After the range is for photos', [was, dates]);
     // it gives the direction a ball starts in and no curve: Stats works the shape out from that, and says so
     await p.click('nav.tabs [data-tab="stats"]');
@@ -109,22 +102,22 @@ const CHECKS = {
     const t = ['DateTime,Club,Carry (yds),Total (yds),BallSpeed (mph),Offline (yds),ShotNo'].concat(...[21, 18, 16, 15].map(day)).join('\n'), h = hub(), p = await phone(b, h);
     await pick(p, file('GSPro_range.csv', t));
     ok(await text(p, '#view-sessions h3') === '40 shots read' && (await all(p, '.fil-day strong')).join() === 'Nov 21, 2026,Nov 18, 2026,Nov 16, 2026,Nov 15, 2026', 'four days, the newest first', await all(p, '.fil-day'));
-    ok(await button(p) === 'Add 40 shots to Dad’s' && !(await p.locator('#filDate, #filBay').count()), 'all of them ticked, with no one day to change', await button(p));
+    ok(await button(p) === 'Add 40 shots' && !(await p.locator('#filDate, #filBay').count()), 'all of them ticked, with no one day to change', await button(p));
     await p.click('.fil-day >> nth=1');
-    ok(await button(p) === 'Add 30 shots to Dad’s' && !/Nov 18, 2026/.test((await all(p, '.fil-dayh')).join()) && (await all(p, '.fil-dayh'))[0] === 'Nov 15, 2026', 'one unticked, and its shots aren’t listed', [await button(p), await all(p, '.fil-dayh')]);
+    ok(await button(p) === 'Add 30 shots' && !/Nov 18, 2026/.test((await all(p, '.fil-dayh')).join()) && (await all(p, '.fil-dayh'))[0] === 'Nov 15, 2026', 'one unticked, and its shots aren’t listed', [await button(p), await all(p, '.fil-dayh')]);
     await picture(p, 'days');
     await p.click(A('fil-days'));
-    ok(await button(p) === 'Add 40 shots to Dad’s', 'all of them again');
+    ok(await button(p) === 'Add 40 shots', 'all of them again');
     await p.click(A('fil-days'));
     ok(/Tick a day to add its shots/.test(await text(p, '.pic-save')), 'none of them', await text(p, '.pic-save'));
     for (const n of [0, 3]) await p.click(`.fil-day >> nth=${n}`);
     await save(p);
-    ok(await until(() => h.puts.length === 1) && h.puts[0].message === 'Add 20 shots for Dad from 2 sessions (2026-11-15 to 2026-11-21) from the tracker', 'two days in one save', h.puts);
-    ok(session(h, '2026-11-15-gspro').shots.length === 10 && session(h, '2026-11-21-gspro').shots.length === 10 && !session(h, '2026-11-18-gspro').shots.length, 'a session each, and not the ones he left', h.file('dad').sessions.map((s) => s.id));
+    ok(await until(() => h.puts.length === 1) && h.puts[0].id === 'gus', 'two days in one save', h.puts);
+    ok(session(h, '2026-11-15-gspro').shots.length === 10 && session(h, '2026-11-21-gspro').shots.length === 10 && !session(h, '2026-11-18-gspro').shots.length, 'a session each, and not the ones he left', h.file('gus').sessions.map((s) => s.id));
     ok(/Sessions/.test(await text(p, '#view-sessions h2')) && await p.locator('.session-card').count() > 2, 'and back to the list');
     // the same file later on: only what isn't there
     await pick(p, file('GSPro_range.csv', t));
-    ok((await all(p, '.fil-sub')).map((x) => /all here already/.test(x)).join() === 'true,false,false,true' && await button(p) === 'Add 20 shots to Dad’s', 'the same history later: it says which days are here', await all(p, '.fil-sub'));
+    ok((await all(p, '.fil-sub')).map((x) => /all here already/.test(x)).join() === 'true,false,false,true' && await button(p) === 'Add 20 shots', 'the same history later: it says which days are here', await all(p, '.fil-sub'));
     await p.close();
   },
   async 'a club, a unit and a day it doesn’t say'(b) {
@@ -146,7 +139,7 @@ const CHECKS = {
     ok(/The file doesn’t say which day/.test(await view(p)) && /when the file was saved/.test(await text(p, A('fil-saved'))), 'it says the day isn’t in it, with the day it was saved to tap', await view(p));
     await p.click(A('fil-saved'));
     const day = await p.inputValue('#filDate');
-    ok(/^20\d\d-\d\d-\d\d$/.test(day) && await button(p) === 'Add 11 shots to Dad’s', 'tapped', [day, await button(p)]);
+    ok(/^20\d\d-\d\d-\d\d$/.test(day) && await button(p) === 'Add 11 shots', 'tapped', [day, await button(p)]);
     await set(p, '#filDate', '2026-11-20');
     await choose(p, '#filDev', 'SkyTrak');
     await save(p);
@@ -159,12 +152,12 @@ const CHECKS = {
   async 'two people’s shots'(b) {
     const h = hub(), p = await phone(b, h), t = ['Date,Time,Player,Club,Carry (yds),Total (yds),Offline (yds)'].concat(SHOTS.map((x, i) => [DAY, x.t, i % 5 ? 'Somebody' : 'Another One', NAME[x.club], x.carry, x.total, x.side].join(','))).join('\n');
     await pick(p, file('trackman.csv', t));
-    ok(/There are 2 people’s shots in it\. Which are Dad’s\?/.test(await text(p, '#filAsks')) && await button(p) === 'Check 1 thing first', 'it asks which are his', await text(p, '#filAsks'));
+    ok(/There are 2 people’s shots in it\. Which are yours\?/.test(await text(p, '#filAsks')) && await button(p) === 'Check 1 thing first', 'it asks which are his', await text(p, '#filAsks'));
     await picture(p, 'who');
     await p.click(`${A('fil-who')}:has-text("Somebody")`);
     ok(await text(p, '#view-sessions h3') === '8 shots read' && /2 shots by somebody else were left out/.test(await view(p)) && /Only Somebody’s shots/.test(await text(p, '#filAsks')), 'and only those are left', (await view(p)).slice(0, 300));
     await save(p);
-    ok(await until(() => h.puts.length === 1) && session(h, `${DAY}-trackman`).shots.length === 8 && !/Somebody|Another One/.test(h.files['data/dad_golf_data.json'].text), 'eight saved, and neither name', h.puts);
+    ok(await until(() => h.puts.length === 1) && session(h, `${DAY}-trackman`).shots.length === 8 && !/Somebody|Another One/.test(h.text('gus')), 'eight saved, and neither name', h.puts);
     await p.close();
   },
   async 'files that can’t be read, and pictures'(b) {
@@ -219,7 +212,7 @@ const CHECKS = {
     await picture(p, 'shot');
     await p.click('.pic-row:nth-of-type(3) .pic-rowbtn');
     await p.click(A('fil-out'));
-    ok(await button(p) === 'Add 9 shots to Dad’s' && /Left out/.test(await text(p, '.pic-row:nth-of-type(3)')), 'and one left out', await button(p));
+    ok(await button(p) === 'Add 9 shots' && /Left out/.test(await text(p, '.pic-row:nth-of-type(3)')), 'and one left out', await button(p));
     await save(p);
     await until(() => h.puts.length === 1);
     const s = session(h, `${DAY}-flightscope-mevo`);
@@ -228,7 +221,7 @@ const CHECKS = {
   },
   async 'a range plan marks the balls'(b) {
     const h = hub(), at = (from, to) => ({ from, to });
-    h.change('dad', (f) => { (f.range_plans = f.range_plans || []).push({ id: `plan-${DAY}-100100`, date: DAY, steps: [{ kind: 'wedge', club: 'PW', balls: 3, partial: true, swing: '9:00', ...at('10:01:00', '10:05:00') }, { kind: 'full', club: '7i', balls: 3, ...at('10:05:00', '10:15:00') }, { kind: 'full', club: '5hy', balls: 2, ...at('10:15:00', '10:25:00') }, { kind: 'target', club: 'Driver', balls: 2, target_yds: 200, ...at('10:25:00', '10:36:00') }] }); });
+    h.change('gus', (f) => { (f.range_plans = f.range_plans || []).push({ id: `plan-${DAY}-100100`, date: DAY, steps: [{ kind: 'wedge', club: 'PW', balls: 3, partial: true, swing: '9:00', ...at('10:01:00', '10:05:00') }, { kind: 'full', club: '7i', balls: 3, ...at('10:05:00', '10:15:00') }, { kind: 'full', club: '5hy', balls: 2, ...at('10:15:00', '10:25:00') }, { kind: 'target', club: 'Driver', balls: 2, target_yds: 200, ...at('10:25:00', '10:36:00') }] }); });
     const p = await phone(b, h);
     await pick(p, laid('garmin'));
     ok(await p.locator('#picUse').isChecked() && /3wedge swings/.test(await text(p, '#picPlan')) && /2combine balls/.test(await text(p, '#picPlan')) && /5full swings/.test(await text(p, '#picPlan')), 'the file’s times say which balls were which', await text(p, '#picPlan'));
@@ -241,27 +234,31 @@ const CHECKS = {
     ok(session(h, `${DAY}-garmin`).shots.map((x) => x.swing || (x.target_yds ? 't' + x.target_yds : '-')).join(' ') === '- 9:00 9:00 - - - - - t200 t200' && session(h, `${DAY}-garmin`).notes.some((n) => /range plan/.test(n)), 'saved with their marks', session(h, `${DAY}-garmin`).shots.map((x) => [x.club, x.swing, x.target_yds]));
     await p.close();
   },
-  async 'no signal, and no key'(b) {
-    const h = hub(), p = await phone(b, h);
+  async 'no signal, and signed out'(b) {
+    const h = hub({ share: 'change' }), p = await phone(b, h);
     await pick(p, laid('foresight'));
     ok(await p.inputValue('#filDate') === DAY && await p.inputValue('#filDev') === 'Foresight', 'a file with its day over the clubs');
     h.down = true;
     await save(p);
-    ok(await until(async () => /Not on other phones yet/.test(await text(p, '#seSync'))) && !h.puts.length, 'no signal: it’s on this phone, and says so', await text(p, '#seSync'));
+    ok(await until(async () => /^Not in your account yet\./.test(await text(p, '#seSync'))) && !h.puts.length, 'no signal: it’s on this phone, and says so', await text(p, '#seSync'));
     h.down = false;
     await p.click(A('session-sync'));
     ok(await until(() => h.puts.length === 1) && session(h, `${DAY}-foresight`).shots.length === 10, '“Try again” saves it', h.puts);
     await p.close();
-    const q = await phone(b, h, { key: false, player: 'brother' });
+    // signed out since (and Home had Gus's shots by then, for the week's challenge)
+    const q = await phone(b, h, { player: 'leo', tab: '' });
+    await until(() => q.evaluate((k) => !!localStorage.getItem(k), LS + '.u-gus.bundle'));
+    await signedOut(q);
+    await q.click('nav.tabs [data-tab="stats"]'); await q.click('#subTabs [data-tab="sessions"]');
     await pick(q, laid('skytrak'));
-    ok(/saved on this phone only/.test(await text(q, '.pic-save')), 'without the key it says so first', await text(q, '.pic-save'));
-    ok(await until(async () => /Dad’s Nov 15 session already has \d+ of these 10 shots, so check whose they are/.test(await view(q))), 'and somebody else’s shots are noticed', await all(q, '.pic-warn'));
+    ok(/You’ve been signed out, so they’re kept on this phone until you sign in again/.test(await text(q, '.pic-save')), 'signed out, it says so first', await text(q, '.pic-save'));
+    ok(await until(async () => /Gus’s Nov 15 session already has \d+ of these 10 shots, so check whose they are/.test(await view(q))), 'and somebody else’s shots are noticed', await all(q, '.pic-warn'));
     await save(q);
-    ok(/Saved on this phone only/.test(await text(q, '#seSync')) && h.puts.length === 1, 'and after', await text(q, '#seSync'));
+    ok(await text(q, '#seSync') === 'You’ve been signed out, so it’s saved on this phone only. Sign in again' && h.puts.length === 1, 'and after', await text(q, '#seSync'));
     await q.close();
   },
-  async 'somebody new, with an account'(b) {
-    const h = hub(), g = cloud(), x = await person(g, { name: 'Uncle Ray', email: 'ray@example.com', password: 'fairway-nine', family: null }), p = await phone(b, h, { g, x, tab: '' });
+  async 'somebody new'(b) {
+    const h = hub(), x = await person(h, { name: 'Ray Park', email: 'ray@example.com', password: 'fairway-nine' }), p = await phone(b, h, { x, tab: '' });
     await p.waitForSelector(A('hm-after'));
     ok(/After the range ?Add your shots/.test(await text(p, A('hm-after'))), 'Home asks for his shots', await text(p, A('hm-after')));
     await p.click(A('hm-after'));
@@ -270,18 +267,18 @@ const CHECKS = {
     const page = await view(p);
     ok(/10 shots read/.test(page) && await p.inputValue('#filDate') === DAY && await p.inputValue('#filDev') === '' && await button(p) === 'Pick the launch monitor first', 'a file from abroad, with the day first and commas for points: only the launch monitor to say', [await p.inputValue('#filDate'), await button(p)]);
     await choose(p, '#filDev', 'Inrange');
-    ok(/They go in your account/.test(await text(p, '.pic-save')) && !/\bDad\b|\bM[23]\b|GitHub|Matthew|data file/.test(await view(p)), 'in his own words', await view(p));
+    ok(/They go in your account/.test(await text(p, '.pic-save')) && !/\b(Gus|Nate|Leo|Ray)\b|GitHub|data file/.test(await view(p)), 'in words for anybody', await view(p));
     await picture(p, 'account');
     await save(p);
-    const his = () => x.acc.getFile().then((f) => JSON.parse(f.text) || {}, () => ({}));   // (nothing there until his first save lands)
-    ok(await until(async () => ((await his()).sessions || []).length === 1), 'they’re in his account');
-    const s = ((await his()).sessions || [])[0] || { shots: [] };
+    const his = () => (h.text(x.uid) ? h.file(x.uid).sessions : []);   // (nothing there until his first save lands)
+    ok(await until(() => his().length === 1), 'they’re in his account');
+    const s = his()[0] || { shots: [] };
     ok(s.id === `${DAY}-inrange` && s.shots.length === 10 && s.shots.every((q, i) => Math.abs(q.carry_yds - SHOTS[i].carry) < 0.11 && Math.abs(q.ball_speed_mph - SHOTS[i].ball) < 0.11 && Math.abs(q.offline_ft - SHOTS[i].side * 3) < 0.31), 'in yards, feet and mph', nums(s));
     await p.click('nav.tabs [data-tab="home"]');
     ok(/After the range ?Add your file/.test(await text(p, A('hm-after'))), 'and After the range asks for a file from now on', await text(p, A('hm-after')));
     const [chooser] = await Promise.all([p.waitForEvent('filechooser'), p.click(A('hm-after'))]);
     ok(chooser.isMultiple(), 'straight to picking it');
-    ok(!h.puts.length, 'nothing went to the family’s files');
+    ok(h.puts.length > 0 && h.puts.every((w) => w.id === x.uid && w.by === x.uid), 'and nowhere else', h.puts);
     await p.close();
   },
   async 'a long history'(b) {
@@ -300,7 +297,7 @@ const CHECKS = {
     await p.click(A('fil-days')); await p.click(A('fil-days'));
     await p.click('.fil-day >> nth=0');
     await save(p);
-    ok(await until(() => h.puts.length === 1) && /^Add 60 shots for Dad from 2026-11-18/.test(h.puts[0].message), 'just the newest day saved', h.puts);
+    ok(await until(() => h.puts.length === 1) && h.file('gus').sessions.filter((s) => /-toptracer$|^2026-11-18/.test(s.id) && s.date === '2026-11-18').map((s) => s.shots.length).join() === '60', 'just the newest day saved', h.file('gus').sessions.map((s) => [s.id, s.shots.length]));
     await p.close();
   },
   async 'every page of it, at three sizes'(b) {

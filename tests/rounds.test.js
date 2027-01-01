@@ -331,7 +331,7 @@ const rnd = (cards, o) => Object.assign({ v: 2, id: 'r-t', date: '2026-11-29', n
   const GC = require('../js/courses.js'), HP = GC.get('harding-park'), blue = HP.tees.find((t) => t.id === 'blue'), white = HP.tees.find((t) => t.id === 'white');
   const nums = (t) => [t.id, t.rating, t.slope, t.nines.front.rating, t.nines.front.slope, t.nines.back.rating, t.nines.back.slope];
   eq(HP.tees.map(nums), [['blue', 73.5, 131, 36.6, 131, 36.9, 131], ['white', 71.2, 127, 35.6, 126, 35.6, 128], ['red', 67.7, 122, 34.2, 123, 33.5, 121], ['gold', 65.5, 116, 32.8, 116, 32.7, 116]],
-    'Harding Park: the USGA’s men’s numbers for every set of tees, for the 18 holes and each nine (as Matthew sent them on Dec 5, 2026)');
+    'Harding Park: the USGA’s men’s numbers for every set of tees, for the 18 holes and each nine (as Nate sent them on Dec 5, 2026)');
   GC.list.forEach((c) => c.tees.filter((t) => t.rating != null || t.slope != null || t.nines != null).forEach((t) => {
     ok(B.okRating(t.rating) && B.okSlope(t.slope) && (!t.nines || B.ninesAddUp(t.rating, t.slope, t.nines)),
       `${c.name}, ${t.name} tees: a rating and slope that make sense, and nines that add up to them (the ratings to the rating, the slopes’ average to the slope)`);
@@ -652,22 +652,22 @@ section('Rounds: everyone’s cards for one round');
   const g = B.newGroup('2026-12-27', 'ab12'), GC = require('../js/courses.js'), SP = GC.card('sharp-park');
   eq([g, B.okGroup(g), B.okGroup(B.newGroup('2026-12-27')), B.okGroup('g-1'), B.okGroup(null)], ['g-20261227-ab12', true, true, false, false], 'a round played together has an id of its own');
   const mk = (tee, scores, o) => { const r = B.newRound(Object.assign({ date: '2026-12-27', course: 'sharp-park', name: 'Sharp Park', tee, teeName: tee, group: g, holes: B.courseHoles(SP, tee, [], (n) => n <= 9) }, o)); scores.forEach(([sc, p], i) => { if (sc) { B.setScore(r.cards[i], sc); if (p != null) B.setPutts(r.cards[i], p); } }); return r; };
-  const dad = mk('white', [[5, 2], [4, 2], [6, 3]]), son = mk('red', [[4, 1], [7, 2], [5, null]]), gone = mk('white', [], { group: 'g-20261226-zzzz' });
-  const F = B.together(g, [{ id: 'dad', name: 'Dad', rounds: [gone, dad] }, { id: 'matthew', name: 'M2', rounds: [gone] }, { id: 'brother', name: 'M3', rounds: [son] }]);
+  const gus = mk('white', [[5, 2], [4, 2], [6, 3]]), leo = mk('red', [[4, 1], [7, 2], [5, null]]), gone = mk('white', [], { group: 'g-20261226-zzzz' });
+  const F = B.together(g, [{ id: 'gus', name: 'Gus', rounds: [gone, gus] }, { id: 'nate', name: 'Nate', rounds: [gone] }, { id: 'leo', name: 'Leo', rounds: [leo] }]);
   eq([F.name, F.date, F.holes.length, F.holes[0], F.cards.map((x) => [x.name, x.holes, x.score, x.over, x.putts, x.scores])],
-    ['Sharp Park', '2026-12-27', 9, { n: 1, par: SP.holes[0].par, hcp: SP.holes[0].hcp }, [['Dad', 3, 15, 15 - SP.holes.slice(0, 3).reduce((t, h) => t + h.par, 0), 7, { 1: 5, 2: 4, 3: 6 }], ['M3', 2, 11, 11 - SP.holes.slice(0, 2).reduce((t, h) => t + h.par, 0), 3, { 1: 4, 2: 7 }]]],
+    ['Sharp Park', '2026-12-27', 9, { n: 1, par: SP.holes[0].par, hcp: SP.holes[0].hcp }, [['Gus', 3, 15, 15 - SP.holes.slice(0, 3).reduce((t, h) => t + h.par, 0), 7, { 1: 5, 2: 4, 3: 6 }], ['Leo', 2, 11, 11 - SP.holes.slice(0, 2).reduce((t, h) => t + h.par, 0), 3, { 1: 4, 2: 7 }]]],
     'side by side: only who played, only the holes finished (a score still waiting for its putts isn’t)');
-  eq([B.together(g, []), B.together('nope', [{ id: 'dad', rounds: [dad] }]), B.together(g, [{ id: 'dad', name: 'Dad', rounds: [gone] }])], [null, null, null], 'and nothing when nobody has a card in it');
+  eq([B.together(g, []), B.together('nope', [{ id: 'gus', rounds: [gus] }]), B.together(g, [{ id: 'gus', name: 'Gus', rounds: [gone] }])], [null, null, null], 'and nothing when nobody has a card in it');
   // it's saved with each round, and a phone reads it back
-  const file = B.applyRounds({ sessions: [] }, [dad], []), back = B.mergeRounds({ rounds: [], pending: {}, gone: [] }, file.stat_book_rounds, []);
-  eq([file.stat_book_rounds[0].group, back.rounds[0].group, B.check(file.stat_book_rounds[0]), B.together(g, [{ id: 'dad', name: 'Dad', rounds: back.rounds }]).cards[0].score], [g, g, [], 15], 'the group goes up with each card, and another phone puts them side by side');
+  const file = B.applyRounds({ sessions: [] }, [gus], []), back = B.mergeRounds({ rounds: [], pending: {}, gone: [] }, file.stat_book_rounds, []);
+  eq([file.stat_book_rounds[0].group, back.rounds[0].group, B.check(file.stat_book_rounds[0]), B.together(g, [{ id: 'gus', name: 'Gus', rounds: back.rounds }]).cards[0].score], [g, g, [], 15], 'the group goes up with each card, and another phone puts them side by side');
   const w = [];
-  eq([B.check(Object.assign({}, dad, { group: 'x' })).length, B.check(son, w), w.length], [1, [], 1], 'the check knows a bad one, and mentions a score with no putts');
+  eq([B.check(Object.assign({}, gus, { group: 'x' })).length, B.check(leo, w), w.length], [1, [], 1], 'the check knows a bad one, and mentions a score with no putts');
   // other tees, once it's going
-  son.cards[1].yds = 300; B.fixHole(son.cards[1], { par: SP.holes[1].par, yds: SP.holes[1].yds.red, hcp: SP.holes[1].hcp });
-  B.setTees(son, SP, 'gold');
-  eq([son.tee, son.teeName, son.cards.map((c) => c.yds), B.scoreOf(son.cards[0])], ['gold', 'Gold', SP.holes.slice(0, 9).map((h, i) => (i === 1 ? 300 : h.yds.gold)), 4], 'moved to other tees: their yardages (but the one he changed himself stays), and the scores as they were');
-  eq(B.setTees(son, SP, 'plaid').tee, 'gold', 'and only to tees the course has');
+  leo.cards[1].yds = 300; B.fixHole(leo.cards[1], { par: SP.holes[1].par, yds: SP.holes[1].yds.red, hcp: SP.holes[1].hcp });
+  B.setTees(leo, SP, 'gold');
+  eq([leo.tee, leo.teeName, leo.cards.map((c) => c.yds), B.scoreOf(leo.cards[0])], ['gold', 'Gold', SP.holes.slice(0, 9).map((h, i) => (i === 1 ? 300 : h.yds.gold)), 4], 'moved to other tees: their yardages (but the one he changed himself stays), and the scores as they were');
+  eq(B.setTees(leo, SP, 'plaid').tee, 'gold', 'and only to tees the course has');
 }
 
 // It goes to their own page (js/group.js's roundText), which reads it as if anybody had written it.

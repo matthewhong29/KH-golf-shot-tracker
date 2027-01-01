@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Checks the game plan (README, "Game plan") end to end in a browser, with a pretend GitHub and a pretend Firebase: every row of
+// Checks the game plan (README, "Game plan") end to end in a browser, with a pretend Firebase: every row of
 // it against the plan worked out here, a hole opened (why, its picture and its clubs), other courses and tees, from a round's
 // set-up and back, the line on a hole's page, plain yards, everyone's cards, somebody who hasn't said how far his clubs go, no signal, the
 // page at three sizes, and that nothing about it is kept or sent. Needs Playwright (preinstalled in Claude's cloud sessions).
@@ -10,12 +10,13 @@ const http = require('http');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
 const ROOT = path.join(__dirname, '..');
-const C = require('../js/core.js'), GM = require('../js/game.js'), COURSES = require('../js/courses.js'), CD = require('../js/caddie.js');
+const C = require('../js/core.js'), GM = require('../js/game.js'), COURSES = require('../js/courses.js'), CD = require('../js/caddie.js'), PEOPLE = require('../tests/people.js');
 
-// What the page should say: a player's plan for a course's tees, worked out here from his data file. Eighteen holes take a few
-// seconds, so each is done by a copy of this script of its own, all at once: node caddie-check.js --plan ID COURSE TEE
+// What the page should say: a golfer's plan for a course's tees, worked out here from his file. Eighteen holes take a few
+// seconds, so each is done by a copy of this script of its own, all at once: node caddie-check.js --plan WHO COURSE TEE, where WHO
+// is one of the made-up golfers (gus, nate or leo) or a copy of somebody's page (Data & backup, Save a copy)
 if (process.argv[2] === '--plan') {
-  const [id, cid, tee] = process.argv.slice(3), f = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', id + '_golf_data.json'), 'utf8')), course = COURSES.get(cid);
+  const [id, cid, tee] = process.argv.slice(3), f = PEOPLE.IDS.indexOf(id) >= 0 ? PEOPLE.file(id) : JSON.parse(fs.readFileSync(id, 'utf8')), course = COURSES.get(cid);
   const bag = CD.bag(GM.playPools(f.sessions, f.equipment, C.yardageChart(f.yardage_chart), (l) => C.recentSessions(l)), GM.clubPools(f.sessions, f.equipment), f.equipment), flat = CD.plain(bag);
   const name = (c) => { const n = C.clubName(c, f.clubs || {}); return n.charAt(0).toLowerCase() + n.slice(1); }, cap = (s) => s.charAt(0).toUpperCase() + s.slice(1), hit = (x) => (x.p < 0.97 ? 'easy ' : '') + name(x.club), at = (x) => x.at.replace(/^the /, '');
   const plans = course.holes.map((h) => CD.hole(GM.buildHole(course, h.n, tee), bag, flat)), top = CD.headline(plans);
@@ -26,31 +27,25 @@ if (process.argv[2] === '--plan') {
   return;
 }
 
-const { cloud } = require('../tests/cloud.js'), { audit } = require('./ui-check.js'), { hub, until, ours, firebase, person, CONFIG } = require('./hub.js');
+const { audit } = require('./ui-check.js'), { hub, until, ours, person } = require('./hub.js');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`, OUT = process.argv[2] || '';
 let bad = 0, good = 0;
 function ok(cond, msg, more) { if (cond) good++; else { bad++; console.error(`  ✗ ${msg}${more === undefined ? '' : `: ${JSON.stringify(more).slice(0, 700)}`}`); } }
 const wanted = {}, want = (id, course, tee) => { const k = [id, course, tee].join(); return wanted[k] || (wanted[k] = new Promise((res, rej) => execFile(process.execPath, [__filename, '--plan', id, course, tee], { maxBuffer: 1e7 }, (e, out) => (e ? rej(e) : res(JSON.parse(out)))))); };
 
-// A phone (or a computer) on Rounds: one of the family's, or (who) somebody's with an account and nothing in it yet. off: what won't
-// load on it (change off.what to let it through). asked: everything it asked for.
-async function phone(browser, { player = 'matthew', width = 390, height = 844, who = null, off = { what: null } } = {}) {
-  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, serviceWorkers: 'block', isMobile: width < 1024, hasTouch: width < 1024 }), h = hub();
+// A phone (or a computer) on Rounds: one of the three's, or (who) somebody's with nothing on their page yet. off: what won't
+// load on it (change off.what to let it through). asked: everything it asked for. share: the three can see each other's pages.
+async function phone(browser, { player = 'nate', width = 390, height = 844, who = null, off = { what: null }, share } = {}) {
+  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, serviceWorkers: 'block', isMobile: width < 1024, hasTouch: width < 1024 }), h = hub({ share });
   const p = await ctx.newPage(), errors = [], asked = [];
   p.setDefaultTimeout(6000);
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('dialog', (d) => d.accept());
   p.on('request', (q) => asked.push([q.method(), q.url(), q.postData() || '']));
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|ytimg/, (r) => r.abort());
-  await ctx.route(/api\.github\.com/, h.route);
-  await ctx.route(new RegExp(`localhost:${PORT}/data/\\w+_golf_data\\.json`), h.site);
   await ctx.route(new RegExp(`localhost:${PORT}/js/`), (r) => (off.what && off.what.test(r.request().url()) ? r.abort('internetdisconnected') : r.continue()));
-  if (who) {
-    const g = cloud(), x = await person(g, who, null);
-    await firebase(ctx, g, {});
-    await ctx.addInitScript(([box, config]) => { window.GOLF_ACCOUNTS = config; if (!localStorage.getItem('golfTracker.v3.account')) localStorage.setItem('golfTracker.v3.account', JSON.stringify(box)); }, [x.box, CONFIG]);
-  } else await ours(ctx);
+  await ours(ctx, h, { as: who && await person(h, who) });
   await p.goto(`${BASE}?player=${player}#rounds`);
   await p.waitForSelector('[data-action="bk-new"]');
   return Object.assign(p, { errors, asked, h, off, close: async () => { ok(!errors.length, 'no errors on the page', errors); await ctx.close(); } });
@@ -66,7 +61,8 @@ const done = (p, ms = 25000) => until(async () => !(await count(p, '.cp-count'))
 // What's drawn on the open hole's picture: how much of it (0 to 1), and a number that changes when it does.
 const drawn = (p) => p.evaluate(() => { const c = document.querySelector('.cp-canvas'); if (!c || !c.width) return [0, 0, 0]; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let on = 0, h = 7; for (let i = 0; i < d.length; i += 4) { on += d[i + 3] > 200; h = (h * 31 + d[i] + 3 * d[i + 1] + 7 * d[i + 2]) | 0; } return [on / (d.length / 4), h, c.width]; });
 const focus = (p) => p.evaluate(() => { const a = document.activeElement; return a && a.dataset ? [a.dataset.action, a.dataset.n || a.dataset.v || a.dataset.k || ''].join() : ''; });
-const kept = (p) => p.evaluate(() => JSON.stringify(Object.entries(localStorage).sort()) + JSON.stringify(Object.entries(sessionStorage)));
+// (but for which parts of the site he's used, which Home goes by)
+const kept = (p) => p.evaluate(() => JSON.stringify(Object.entries(localStorage).filter((x) => !/\.seen$/.test(x[0])).sort()) + JSON.stringify(Object.entries(sessionStorage)));
 async function pick(p, course, tee) {
   if (!(await count(p, '.cp-pick'))) await p.click(A('cp-pick'));
   await p.click(A('cp-set', { k: 'course', v: course }));
@@ -88,7 +84,7 @@ const line = (p) => text(p, '[data-live="plan"]'), ready = (p) => until(async ()
 
 const CHECKS = {
   async 'the whole plan'(b) {
-    const w = await want('matthew', 'poplar-creek', 'gold'), p = await phone(b), was = await kept(p);
+    const w = await want('nate', 'poplar-creek', 'gold'), p = await phone(b), was = await kept(p);
     ok((await all(p, '.wy-tabs button')).join() === 'Stat book,Yardages & wind,Game plan' && await pressed(p, A('wy-close')) === 'true', 'the third of Rounds’ pages', await all(p, '.wy-tabs button'));
     await p.click('.wy-tabs ' + A('cp-open'));
     ok(await text(p, '.cp-for h3') === 'TPC Harding Park' && /^White tees · 6,405 yds$/.test(await text(p, '.cp-for p:last-child')) && await pressed(p, A('cp-open')) === 'true', 'it opens on a course and tees', await text(p, '.cp-for'));
@@ -113,14 +109,14 @@ const CHECKS = {
     await p.click(A('wy-close')); await p.click('.wy-tabs ' + A('cp-open'));
     ok((await rows(p)).join() === got.join() && !(await count(p, '.cp-count')), 'gone and back: still there');
     const now = await kept(p);
-    ok(now.replace(/\["golfTracker\.v3\.\w+\.seen",[^\]]*\],?/g, '') === was.replace(/\["golfTracker\.v3\.\w+\.seen",[^\]]*\],?/g, ''), 'nothing about it’s kept on the phone', now.length - was.length);
+    ok(now === was, 'nothing about it’s kept on the phone', now.length - was.length);
     ok(!p.asked.some(([m, u, t]) => (m !== 'GET' && !/googleapis\.com/.test(u)) || /plan|caddie/.test(t)) && !p.h.puts.length, 'or sent anywhere', p.asked.filter(([m]) => m !== 'GET'));
     await picture(p, 'plan');
     await p.close();
   },
 
   async 'a hole of it'(b) {
-    const w = await want('matthew', 'poplar-creek', 'gold'), p = await phone(b), h = w.holes[12];
+    const w = await want('nate', 'poplar-creek', 'gold'), p = await phone(b), h = w.holes[12];
     await p.click('.wy-tabs ' + A('cp-open'));
     await pick(p, 'poplar-creek', 'gold');
     await done(p);
@@ -154,7 +150,7 @@ const CHECKS = {
   },
 
   async 'from a round’s set-up, and back'(b) {
-    const p = await phone(b, { player: 'brother' });
+    const p = await phone(b, { player: 'leo' });
     await p.click(A('bk-new'));
     await p.click(A('bk-set', { k: 'course', v: 'crystal-springs' }));
     await p.click(A('bk-set', { k: 'tee', v: 'red' }));
@@ -175,7 +171,7 @@ const CHECKS = {
   },
 
   async 'on a hole’s page'(b) {
-    const w = await want('dad', 'sharp-park', 'white'), p = await phone(b, { player: 'dad' }), sug = () => p.evaluate(() => [...document.querySelectorAll('.bk-clubs [data-action="bk-tclub"][data-sug]')].map((x) => x.dataset.v).join());
+    const w = await want('gus', 'sharp-park', 'white'), p = await phone(b, { player: 'gus' }), sug = () => p.evaluate(() => [...document.querySelectorAll('.bk-clubs [data-action="bk-tclub"][data-sug]')].map((x) => x.dataset.v).join());
     await start(p, 'sharp-park', 'white', { n: 14 });
     ok(/working it out/.test(await line(p)) || /^Game plan: \w/.test(await line(p)), 'it says it’s on its way', await line(p));
     const h = w.holes[13];
@@ -216,21 +212,21 @@ const CHECKS = {
   },
 
   async 'everyone’s cards'(b) {
-    const p = await phone(b, { player: 'dad' });
-    await start(p, 'crystal-springs', 'white', { who: ['brother', 'matthew'], n: 2 });
+    const p = await phone(b, { player: 'gus', share: 'change' });
+    await start(p, 'crystal-springs', 'white', { who: ['u-leo', 'u-nate'], n: 2 });
     ok(await count(p, '.cp-l') === 0, 'everyone’s page has no one player’s plan on it');
     const said = {};
-    for (const id of ['brother', 'dad', 'matthew']) {
+    for (const id of ['u-leo', 'u-gus', 'u-nate']) {
       await p.locator(A('bk-as', { v: id })).first().click();
       ok(await ready(p), `${id}’s card has his`);
       said[id] = await line(p);
       await p.locator(A('bk-as', { v: '' })).first().click().catch(() => p.locator('.bk-page .back, ' + A('bk-as')).first().click());
     }
-    ok(said.dad !== said.matthew && Object.values(said).every((x) => /^Game plan: /.test(x)), 'each by his own clubs', said);
-    await p.locator(A('bk-as', { v: 'brother' })).first().click();
+    ok(said['u-gus'] !== said['u-nate'] && Object.values(said).every((x) => /^Game plan: /.test(x)), 'each by his own clubs', said);
+    await p.locator(A('bk-as', { v: 'u-leo' })).first().click();
     await p.click('button.cp-l');
-    ok(await text(p, '.cp .bk-kick') === 'M3’s game plan' && /from their own shots/.test(await text(p, '.cp-say')) && await done(p), 'and opened, it says whose it is', [await text(p, '.cp-for'), await text(p, '.cp-say')]);
-    ok(/shots like M3’s with the/i.test(await text(p, '#cp-h-2 .hint')) && !/\byour?s?\b/i.test((await text(p, '#cp-h-2')) + (await text(p, '.cp-top')) + (await text(p, '.cp-notes > .hint:first-child'))), 'in words for somebody else’s', await text(p, '#cp-h-2 .hint'));
+    ok(await text(p, '.cp .bk-kick') === 'Leo’s game plan' && /from their own shots/.test(await text(p, '.cp-say')) && await done(p), 'and opened, it says whose it is', [await text(p, '.cp-for'), await text(p, '.cp-say')]);
+    ok(/shots like Leo’s with the/i.test(await text(p, '#cp-h-2 .hint')) && !/\byour?s?\b/i.test((await text(p, '#cp-h-2')) + (await text(p, '.cp-top')) + (await text(p, '.cp-notes > .hint:first-child'))), 'in words for somebody else’s', await text(p, '#cp-h-2 .hint'));
     await picture(p, 'theirs');
     await p.close();
   },
@@ -247,7 +243,7 @@ const CHECKS = {
     const got = await rows(p), t = await text(p, '#view-rounds');
     ok(got.every((x) => /^[A-Z\d][\w ]+\|[A-Z][\w ]+$/.test(x)) && /are the ones you typed in, and how the shots spread is an ordinary golfer’s/.test(await text(p, '.cp-notes')), 'every hole, and what it’s going by', [got, await text(p, '.cp-notes')]);
     await p.click(A('cp-hole', { n: 1 }));
-    ok((await drawn(p))[0] > 0.98 && !/\b(Dad|M2|M3|GitHub|Matthew)\b/.test(t), 'with nothing on the page about anybody else');
+    ok((await drawn(p))[0] > 0.98 && !/\b(Gus|Nate|Leo|GitHub)\b/.test(t), 'with nothing on the page about anybody else');
     await p.close();
   },
 
@@ -271,7 +267,7 @@ const CHECKS = {
   },
 
   async 'every size'(b) {
-    for (const [width, player, course, n] of [[320, 'brother', 'poplar-creek', 13], [390, 'dad', 'edgewood-tahoe', 6], [1280, 'matthew', 'sharp-park', 5]]) {
+    for (const [width, player, course, n] of [[320, 'leo', 'poplar-creek', 13], [390, 'gus', 'edgewood-tahoe', 6], [1280, 'nate', 'sharp-park', 5]]) {
       const p = await phone(b, { player, width, height: width < 1024 ? 844 : 900 });
       const look = async (name) => {
         await p.waitForTimeout(120);
@@ -303,8 +299,8 @@ const CHECKS = {
   const only = process.env.ONLY, queue = Object.keys(CHECKS).filter((n) => !only || n.includes(only));
   const srv = spawn('python3', ['-m', 'http.server', String(PORT)], { cwd: ROOT, stdio: 'ignore' });
   process.on('exit', () => srv.kill());
-  if (queue.some((n) => /whole plan|a hole of it/.test(n))) want('matthew', 'poplar-creek', 'gold');
-  if (queue.some((n) => /hole’s page/.test(n))) want('dad', 'sharp-park', 'white');
+  if (queue.some((n) => /whole plan|a hole of it/.test(n))) want('nate', 'poplar-creek', 'gold');
+  if (queue.some((n) => /hole’s page/.test(n))) want('gus', 'sharp-park', 'white');
   await until(() => new Promise((res) => http.get(BASE, (r) => { r.resume(); res(true); }).on('error', () => res(false))), 8000);
   if (OUT) fs.mkdirSync(OUT, { recursive: true });
   const b = await require('playwright').chromium.launch();

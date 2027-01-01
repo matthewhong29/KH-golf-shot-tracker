@@ -86,7 +86,7 @@
   }
   // What saving the bag changes in his data file: { equipment, yardage_chart }, only the ones that change
   // (yardage_chart: null takes the chart out). A club he's taken out of the bag comes off the chart too. A
-  // chart that isn't his own typing (M2's, from a chat) keeps its date, its source and every number he
+  // chart that isn't his own typing (from a fitting, say) keeps its date, its source and every number he
   // hasn't changed; a carry he changes moves its total with it, and its speeds go, because they were the
   // old carry's.
   function toFile(bag, equipment, chart, today) {

@@ -1,6 +1,6 @@
 // Made-up swings behind real shots, as the live swing tracker would have kept them (js/pairs.js, keep()), for the tests and
 // the browser checks: which ball each of them hit is known, and so is what's different about the ones behind his misses.
-// The shots are the family's own, at the pace they hit them, and are never changed.
+// The shots are real ones (tests/people), at the pace they were hit, and are never changed.
 'use strict';
 const C = require('../js/core.js'), P = require('../js/pairs.js'), K = require('../js/track.js');
 

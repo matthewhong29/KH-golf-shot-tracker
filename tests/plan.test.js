@@ -7,6 +7,7 @@ const path = require('path');
 const { eq, ok, section, C } = global.T;
 const P = require('../js/plan.js');
 const TIPS = require('../js/tips.js');
+const PEOPLE = require('./people.js');
 
 section('range plan');
 
@@ -24,10 +25,10 @@ function golfer(sessions, o = {}) {
     const e = C.clubData([s]);
     Object.keys(e).forEach((c) => { const car = e[c].solid.map((x) => x.carry_yds).filter(C.isNum); clubs[c] = { entry: e[c], typical: car.length ? Math.round(C.median(car)) : null, last: s.date, date: s.date }; });
   });
-  const bag = Object.keys((o.equipment || {}).bag || {}), have = bag.length ? bag : Object.keys(clubs), focus = ((TIPS[o.tips || 'dad'] || {}).focus) || [];
+  const bag = Object.keys((o.equipment || {}).bag || {}), have = bag.length ? bag : Object.keys(clubs);
   have.forEach((c) => { if (clubs[c] && C.isNum(clubs[c].typical)) plays[c] = clubs[c].typical; });
   return Object.assign({ clubs, have, matrix: C.wedgeMatrix(sessions, 3), combine: C.combinePlan(plays, sessions, null, null), lastCombine: last((x) => C.isNum(x.target_yds)), lastWedges: last((x) => !!x.swing), equipment: o.equipment || null, today: o.today || TODAY,
-    drill: (f, c) => C.focusDrills(f, c).find((k) => { const [id, i] = k.split(':'), d = focus.find((x) => x.id === id); return d && d.drills[+i]; }) || null }, o.me);
+    drill: C.focusDrill }, o.me);
 }
 const base = [].concat(shots('PW', 12, 95), shots('9i', 12, 108), shots('8i', 12, 120), shots('7i', 13, 132, 8), shots('5hy', 12, 160, 4), shots('Driver', 10, 200));
 const he = golfer([session('2026-06-10', base)]);
@@ -80,7 +81,7 @@ P.SIZES.forEach((size) => {
 {
   // the drill for a wedge that won't go the same distance is the wedge ladder: the wedge swings
   const pw = [60, 95, 70, 100, 82, 64, 101, 90, 72, 99, 68, 88].map((c, i) => Object.assign(shots('PW', 1, c)[0], { id: 'v' + i, ball_speed_mph: Math.round(c * 0.8), launch_deg: 30 }));
-  const me = golfer([session('2026-06-10', pw.concat(shots('8i', 12, 120), shots('7i', 12, 132)))], { tips: 'brother', equipment: { bag: { PW: {}, SW: {}, '8i': {}, '7i': {} } } }), p = P.build(me, 40, {}), need = P.needs(me)[0];
+  const me = golfer([session('2026-06-10', pw.concat(shots('8i', 12, 120), shots('7i', 12, 132)))], { tips: 'leo', equipment: { bag: { PW: {}, SW: {}, '8i': {}, '7i': {} } } }), p = P.build(me, 40, {}), need = P.needs(me)[0];
   ok(need.club === 'PW' && need.focus.kind === 'distance', 'the wedge needs it most', need && [need.club, need.focus.kind]);
   ok(p.blocks.some((b) => b.id === 'wedges' && b.club === 'PW'), 'so the wedge swings go in, with that wedge, even in a small bucket', ids(p));
 }
@@ -95,15 +96,14 @@ P.SIZES.forEach((size) => {
   ok(!/wedges/.test(ids(P.build(done, 40, {}))) || /combine/.test(ids(P.build(done, 40, {}))), 'wedge swings five days ago and no combine yet: the combine has first call', ids(P.build(done, 40, {})));
 }
 eq(P.build(golfer([]), 60, {}).blocks, [], 'nobody’s clubs, no plan');
-// the family's own numbers, whatever they are today: a plan that fits the bucket, with their clubs
-const repo = path.join(__dirname, '..'), read = (f) => JSON.parse(fs.readFileSync(path.join(repo, f), 'utf8'));
-read('data/players.json').players.forEach(({ id: pid, file }) => {
-  const d = read(file), me = golfer(d.sessions, { equipment: d.equipment, today: '2026-12-26', tips: pid });
+// three golfers with real numbers: a plan that fits the bucket, with their clubs
+PEOPLE.IDS.forEach((pid) => {
+  const d = PEOPLE.file(pid), me = golfer(d.sessions, { equipment: d.equipment, today: '2026-12-26' });
   P.SIZES.forEach((size) => {
     const p = P.build(me, size, {}), steps = P.stepsOf(p);
     ok(p.balls > 0 && p.balls <= size + 4 && steps.every((s) => P.KINDS.indexOf(s.kind) >= 0 && me.have.indexOf(s.club) >= 0 && s.balls > 0), `${pid}: a plan for ${size} balls`, words(p));
     ok(!P.trouble({ id: 'x', date: TODAY, steps: steps.map((s) => Object.assign({ from: '10:00:00', to: '10:05:00' }, s)) }), `${pid}, ${size}: one the data check takes`);
-    ok(steps.every((s) => s.kind !== 'drill' || !(TIPS[pid]) || TIPS[pid].focus.some((f) => s.drill.split(':')[0] === f.id)), `${pid}, ${size}: its drills are his`);
+    ok(steps.every((s) => s.kind !== 'drill' || TIPS.focus.some((f) => s.drill.split(':')[0] === f.id && f.drills[+s.drill.split(':')[1]])), `${pid}, ${size}: its drills are the page’s`);
   });
 });
 
@@ -204,7 +204,7 @@ const at = (club, ...times) => times.map((time) => ({ time, club }));
   const plan = (id, date, from = '10:00:00') => ({ id, date, steps: [st('full', '7i', 10, from, '10:20:00')] });
   const done = P.forFile({ id: 'plan-1', date: TODAY, at: 2, tapped: 5, steps: [st('warm', 'PW', 5, '10:00:00', '10:04:00', { partial: true }), Object.assign(st('drill', '7i', 5), { skipped: true }), { kind: 'full', club: '7i', balls: 10, from: '10:04:00' }] });
   eq(done, { id: 'plan-1', date: TODAY, steps: [{ kind: 'warm', club: 'PW', balls: 5, partial: true, from: '10:00:00', to: '10:04:00' }] }, 'only the steps he hit go in the file, with their times');
-  const file = { player: { name: 'Dad' }, personal_goals: [], sessions: [] }, one = P.put(file, [plan('a', '2026-06-01')]);
+  const file = { player: { name: 'Gus' }, personal_goals: [], sessions: [] }, one = P.put(file, [plan('a', '2026-06-01')]);
   eq(Object.keys(one), ['player', 'personal_goals', 'range_plans', 'sessions'], 'before the sessions, so they’re easy to find');
   ok(!file.range_plans && one.range_plans.length === 1, 'as a new file, the old one left alone');
   eq(P.put(one, [plan('a', '2026-06-01')]), null, 'one it has already: nothing to save');

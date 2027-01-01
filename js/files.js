@@ -223,7 +223,7 @@
   }
   var LETTER = { d: 'Driver', p: 'PW', a: 'GW', g: 'GW', s: 'SW', l: 'LW' };
   var CLUB_IN = /(?:^|[^a-z0-9])(driver|pitching wedge|gap wedge|approach wedge|sand wedge|lob wedge|pw|gw|aw|sw|lw|[2-9]\s?-?\s?(?:fairway wood|fairway|wood|w)|[1-9]\s?-?\s?(?:hybrid|hyb|hy|h|utility|ut)|[1-9]\s?-?\s?(?:iron|i)|(?:iron|hybrid|wood)\s?-?\s?[1-9]|(?:4[6-9]|5\d|6[0-4])\s?(?:°|º|deg(?:rees?)?)(?:\s?wedge)?|(?:4[6-9]|5\d|6[0-4])\s?wedge)(?=$|[^a-z0-9])/gi;
-  // The club some words mean ("7 Iron", "I7", "PitchingWedge", "Callaway Edge 7-Iron", "56°", "Vokey 56.10"), 'putter',
+  // The club some words mean ("7 Iron", "I7", "PitchingWedge", "Mizuno JPX 7-Iron", "56°", "Vokey 56.10"), 'putter',
   // or null when it's not one the tracker has, or they don't say. named: only when they name it (a file's name can
   // have any number in it).
   function clubOf(words, bag, named) {
@@ -247,7 +247,7 @@
 
   // ----- Units nobody said -----
   // What a golf ball does says what its numbers are in. How fast it left goes with how far it carried, much the same
-  // for every club: 3.31 × the carry to the 0.7, in mph and yards (every club each of the family has hit, sand wedge to
+  // for every club: 3.31 × the carry to the 0.7, in mph and yards (every club each golfer in the tests has hit, sand wedge to
   // driver, comes within a tenth of that), so km/h is 1.6 times it and m/s under half. How high it went goes with how
   // far and how steeply it left, and a side in feet is 3 times one in yards, against how far it went and the way it
   // started. A straight hitter's feet can look like a wild one's yards, though, so when it's close he's asked.

@@ -1,4 +1,4 @@
-// Tests for the whole site (accessibility, offline, the GitHub key, loading). Loaded by tests/core.test.js, which runs them all:
+// Tests for the whole site (accessibility, offline, where a page's data comes from, loading). Loaded by tests/core.test.js, which runs them all:
 //   node tests/core.test.js
 'use strict';
 const { eq, ok, section, C } = global.T;
@@ -84,59 +84,53 @@ ok(!/behavior: 'smooth'/.test(app) && (app.match(/behavior: REDUCED \? 'auto' : 
 // Focus survives a redraw: actions, changes and data arriving put the focus back on the control's
 // new copy (same id, or same data-action and data-*), or on the part of the page around it.
 {
-  ok(/actions\[a\.dataset\.action\] && !a\.disabled\) act\(actions\[a\.dataset\.action\], a, e\)/.test(app) && /changes\[el\.dataset\.change\]\) act\(changes\[el\.dataset\.change\], el, e\)/.test(app),
+  ok(/actions\[a\.dataset\.action\] && !a\.disabled && mayUse\(a\.dataset\.action\)\) act\(actions\[a\.dataset\.action\], a, e\)/.test(app) && /changes\[el\.dataset\.change\] && mayUse\(el\.dataset\.change\)\) act\(changes\[el\.dataset\.change\], el, e\)/.test(app),
     'clicks and changes go through act(), which keeps the focus');
   ok(/function refresh\(\) \{ const spot = focusSpot\(document\.activeElement\);[^\n]*keepFocus\(spot\); \}/.test(app) && /function refreshGoals\(\) \{ const spot = focusSpot\(document\.activeElement\);[^\n]*keepFocus\(spot\); \}/.test(app),
     'a redraw when data arrives keeps the focus too');
 }
 
-// The tab is in the address (?player=dad#rounds) and the window's title; a session's details are
+// The tab is in the address (#rounds) and the window's title; a session's details are
 // a history entry of their own, so Back closes them.
 {
-  ok(/function savedTab\(\) \{ const h = hashTab\(\); if \(h\) return h;/.test(app) && /want = q \+ '#' \+ tabHash\(ui\.tab\)/.test(app) && /function render\(\) \{\s*if \(mode === 'door'\) \{ renderDoor\(\); return; \}\s*saveTab\(ui\.tab\);\s*setURL\(\);/.test(app),
-    'the page opens on the tab in its address and keeps the address in step');
+  ok(/function savedTab\(\) \{ const h = hashTab\(\); if \(h\) return h;/.test(app) && /want = '#' \+ tabHash\(ui\.tab\)/.test(app) && /function render\(\) \{\s*if \(mode === 'door'\) \{ renderDoor\(\); return; \}\s*saveTab\(ui\.tab\);\s*setURL\(\);/.test(app),
+    'the page opens on the tab in its address and keeps the address in step, with nobody’s name or anything else in it');
   // the page's own functions, handed an address: a new visit opens on Home, and so does an old
   // bookmark's #stats, from when the site opened there; Stats' address is #numbers now
-  const at = (hash, kept, acct) => new Function('window', 'sessionStorage', 'LS', 'acct', (app.match(/  const TAB_KEY = [\s\S]*?\n {2}function saveTab/) || [''])[0].replace(/\n {2}function saveTab$/, '') + '\nreturn [savedTab(), tabHash(savedTab())];')({ location: { hash } }, { getItem: () => kept || null }, 'x', acct || null);
+  const at = (hash, kept) => new Function('window', 'sessionStorage', 'LS', (app.match(/  const TAB_KEY = [\s\S]*?\n {2}function saveTab/) || [''])[0].replace(/\n {2}function saveTab$/, '') + '\nreturn [savedTab(), tabHash(savedTab())];')({ location: { hash } }, { getItem: () => kept || null }, 'x');
   eq(['', '#stats', '#numbers', '#progress', '#sessions', '#tips', '#rounds', '#game', '#home', '#nonsense'].map((h) => at(h)[0]), ['home', 'home', 'stats', 'progress', 'sessions', 'tips', 'rounds', 'game', 'home', 'home'], 'which tab each address opens on');
   eq([at('', 'rounds')[0], at('', 'stats'), at('#game', 'rounds')[0]], ['rounds', ['stats', 'numbers'], 'game'], 'with no tab in the address, the one open before a reload');
-  eq([at('#account')[0], at('#account', null, {})[0]], ['home', 'account'], 'the Account page has an address only when the site has accounts');
-  ok(/document\.title = \(PAGE_HEADS\[ui\.tab\] \? PAGE_HEADS\[ui\.tab\]\[0\] \+ ' · ' : ''\) \+ playerName\(\)/.test(app), 'the title names the tab: “Rounds · Dad · The H Golf”');
+  eq(at('#account'), ['account', 'account'], 'the Account page has one too');
+  ok(/document\.title = \(PAGE_HEADS\[ui\.tab\] \? PAGE_HEADS\[ui\.tab\]\[0\] \+ ' · ' : ''\) \+ playerName\(\)/.test(app), 'the title names the tab: “Rounds · Gus · The H Golf”');
   ok(/'open-session'\(b\) \{[^\n]*pushSession\(b\.dataset\.id\)/.test(app) && /'close-session'\(\) \{ if \(pushedSession\(\) === ui\.sessionId\) \{ history\.back\(\); return; \}/.test(app) && /addEventListener\('popstate'/.test(app),
     'opening a session pushes a history entry, its back button and Back close it');
 }
 
-// Loading the data file: no signal, an HTTP error and a damaged file are told apart, in plain words,
-// and a player never loaded on this phone isn't shown "No sessions yet" (nor a developer's note).
+// Loading a page: no signal and a fault are told apart, in plain words, and somebody whose shots have never been on this
+// phone isn't shown "No sessions yet".
 {
-  ok(/throw failed\('http', r\.status\)/.test(app) && /catch \(e\) \{ throw failed\('bad'\); \}/.test(app) && /\}, \(\) => \{ throw failed\('offline'\); \}\);/.test(app),
-    'fetchBundle tags each failure: http (with its status), bad (cut-off or not a data file), offline');
-  ok(/No signal: \$\{who\}’s shots aren’t on this phone yet\./.test(app) && /The site answered \$\{bundleError\.status/.test(app) && /The newest copy didn’t download properly/.test(app) && !/Offline: showing the last downloaded copy/.test(app),
-    'the banner says “No signal”, “The site answered 500” or “didn’t download properly”, never “Offline” for a broken file');
-  ok(/if \(bundleStatus === 'missing' && window\.location\.protocol !== 'file:'\) \{\s*return `<div class="card empty-card">\$\{EMPTY_ART\}<h3>Not on this phone yet<\/h3>/.test(app),
+  ok(/No signal: \$\{shots\} aren’t on this phone yet\./.test(app) && /No signal: showing \$\{shots\} as this phone saved them last time\./.test(app) && /function whyNot\(\) \{ return bundleError && bundleError\.code && bundleError\.code !== 'OFFLINE' \? ACC\.says\(bundleError\)/.test(app),
+    'the banner says “No signal” only when that’s what it is, and anything else the way js/account.js puts it');
+  ok(/if \(bundleStatus === 'missing'\) \{\s*return `<div class="card empty-card">\$\{EMPTY_ART\}<h3>Not on this phone yet<\/h3>/.test(app),
     'with nothing loaded, the empty state says the shots aren’t on this phone yet instead of “No sessions yet”');
-  ok(/r\.headers\.get\('X-Offline-Copy'\)/.test(app) && /if \(!bundle && d\.offlineCopy/.test(app), 'the service worker’s offline copy counts as no signal and never replaces a newer copy saved on this phone');
 }
 
-// A page left open keeps up with the file, so a goal changed on another phone or computer shows
-// without a reload: it looks again when the page is back on screen, its window gets the focus or
-// Safari restores it, when the phone is back online, and every two minutes while it's showing.
-// With a key, the folder's list (each file's sha) says whether the whole file needs reading. Only
-// the goals bar is drawn again when only the goals changed, and a look that fails changes nothing.
-// (Checked in a browser too: a goal added in the served file shows after a focus, and so on.)
+// A page left open keeps up with the account, so a goal changed on another phone or computer shows without a reload: it
+// looks again when the page is back on screen, its window gets the focus or Safari restores it, when the phone is back
+// online, and every two minutes while it's showing. It asks for the newest version's name first, and reads the whole file
+// only when that's changed. Only the goals bar is drawn again when only the goals changed, and a look that fails changes nothing.
 {
-  ok(/document\.addEventListener\('visibilitychange', \(\) => \{ if \(!document\.hidden\) \{ recheck\(RECHECK_SOON\); frTick\(\); \} else hideShare\(\); \}\);/.test(app)
+  ok(/document\.addEventListener\('visibilitychange', \(\) => \{ if \(!document\.hidden\) \{ recheck\(RECHECK_SOON\); frTick\(\); if \(ui\.tab === 'account'\) shLook\(\); \} \}\);/.test(app)
     && /window\.addEventListener\('pageshow', \(e\) => \{ if \(e\.persisted\) recheck\(RECHECK_SOON\); \}\);/.test(app)
     && /window\.addEventListener\('focus', \(\) => recheck\(RECHECK_SOON\)\);/.test(app)
     && /setInterval\(\(\) => \{ if \(!userBusy\(\)\) recheck\(RECHECK_EVERY\); frTick\(\); \}, RECHECK_SOON\);/.test(app)
     && /const RECHECK_SOON = 30000, RECHECK_EVERY = 120000;/.test(app)
     && /fetchBundle\(\); else recheck\(0\); syncGoals\(\); syncRounds\(false\); bkGive\(\); \}\);/.test(app),
-    'the file is looked at again back on screen, on focus, restored, back online, and every 2 minutes while showing');
-  ok(/if \(document\.hidden \|\| navigator\.onLine === false \|\| Date\.now\(\) - lastFetch < Math\.max\(age, fetching \? 60000 : 0\)\) return;/.test(app),
-    'never while hidden or offline, nor within 30 s of the last look, nor while one is loading (unless it’s been stuck a minute)');
-  ok(/ghRequest\('GET', `contents\/\$\{dir\}\?ref=\$\{encodeURIComponent\(github\.branch\)\}/.test(app) && /if \(f && f\.sha === sha && bundleSha === sha\) \{ syncGoals\(\); syncRounds\(false\); return; \}/.test(app)
-    && /bundleSha = sha;\s*bundleStatus = 'fresh';/.test(app) && /return up\(\{ saved: next, sha: put && put\.content \? put\.content\.sha : null \}\);/.test(app),
-    'with a key, the folder list’s sha says whether the file changed (a save keeps the sha it made), and the whole file is read only then');
+    'the account is looked at again back on screen, on focus, restored, back online, and every 2 minutes while showing');
+  ok(/if \(mode === 'door' \|\| document\.hidden \|\| navigator\.onLine === false \|\| Date\.now\(\) - lastFetch < Math\.max\(age, fetching \? 60000 : 0\)\) return;/.test(app),
+    'never while hidden or offline, nor within 30 s of the last look, nor while one is loading (unless it’s been stuck a minute), nor with nobody signed in');
+  ok(/acct\.look\(id === MINE \? null : playerInfo\(\)\.uid\)\.then\(\(now\) => \{/.test(app) && /if \(now === sha && bundleSha === sha\) \{ syncGoals\(\); syncRounds\(false\); \} else fetchBundle\(true\);/.test(app) && /return \{ saved: next, sha \};/.test(app),
+    'the version’s name says whether anything changed (a save keeps the one it made), and the whole file is read only then');
   ok(/goalsOnly = changed && onlyGoalsDiffer\(d, bundle\)/.test(app) && /refreshWhenFree\(goalsOnly && data\.sessions\.length > 0\)/.test(app)
     && /if \(all\) refresh\(\); else \{ refreshGoals\(\); renderBanner\(\); \}/.test(app) && /if \(!goalsOnly\) refreshAll = true;/.test(app),
     'only the goals bar is drawn again when only the goals changed, unless a full redraw is already waiting');
@@ -149,69 +143,12 @@ ok(!/behavior: 'smooth'/.test(app) && (app.match(/behavior: REDUCED \? 'auto' : 
 ok(/if \(!bundle && bundleStatus === 'loading'\) \{\s*el\.innerHTML = `<div class="gb gb-loading" role="status">/.test(app) && /\} aren’t on this phone yet: they come with the shots\./.test(app),
   'goals: a skeleton while the file loads, “not on this phone yet” when it couldn’t');
 
-// Past 1 MB GitHub's contents API leaves the file out (encoding "none"): it's fetched raw then,
-// keeping the sha from the metadata, so saves keep working as the file grows.
-ok(/if \(typeof j\.content !== 'string' \|\| !j\.content \|\| j\.encoding === 'none'\) return \{ text: await ghRequest\('GET', path, null, token, true\), sha: j\.sha \};/.test(app) && /Accept: raw \? 'application\/vnd\.github\.raw'/.test(app),
-  'a data file past 1 MB is read raw from GitHub, with the sha from its metadata');
-
-// A key is saved only when it can save: any key can read a public repo, so the check makes a blob
-// (Contents: write; no commit, no branch changes) and says what to change on GitHub when it can't.
+// Everything anybody saves goes to an account and nowhere else: nothing in the page holds a key to anything, and it only ever
+// talks to this site and to Google's sign-in and database (index.html's Content Security Policy).
 {
-  const connect = (app.match(/async 'gh-connect'\(b\) \{[\s\S]*?\n {4}\},/) || [''])[0];
-  ok(/await ghGetFile\(\(mode === 'family' \? playerInfo\(\) : DEFAULT_PLAYERS\[0\]\)\.file, token\);[^\n]*\n\s*await ghCanWrite\(token\);[^\n]*\n\s*try \{ localStorage\.setItem\(GH_TOKEN, token\);/.test(connect), 'gh-connect reads the file, then checks it can write, before saving the key');
-  ok(/ghRequest\('POST', 'git\/blobs', \{ content: [^}]*encoding: 'utf-8' \}, token\)/.test(app) && /can read the repo but can’t save to it/.test(app) && /id="ghKeyMsg" role="alert"/.test(app), 'the write check is a blob (no commit), and a read-only key gets a clear note in the card');
-}
-
-// Setting up another phone or computer: a phone with the key shows a setup code (a QR code of a link
-// with the key in its # part, which never goes to the site). The phone that scans it opens with the
-// key filled in, out of the address at once, and saves it only when he taps Save, after the same
-// checks as a pasted key. The code hides itself (3 minutes, the page in the background, leaving
-// Data & backup). (A browser check decoded the code from a screenshot and saved the key on a
-// second phone, with GitHub answered by the test.)
-{
-  const key = 'github_pat_11TESTONLY0000000000AB_' + 'x'.repeat(31) + 'Y7'.repeat(13) + 'zq'; // a fine-grained key's 93 characters, made up
-  const link = C.setupLink('https://example.github.io/KH-golf-shot-tracker/?player=dad#rounds', key);
-  eq(link, 'https://example.github.io/KH-golf-shot-tracker/?player=dad#ghkey=' + key, 'the setup link: the page’s address with the key in the # part (anything after # replaced)');
-  eq(C.setupKeyFrom(new URL(link).hash), { key, rest: '' }, 'the key comes back out of the # part');
-  eq(C.setupKeyFrom('#rounds&ghkey=' + key), { key, rest: 'rounds' }, 'with what else the # part held left as it was');
-  eq(C.setupKeyFrom('#ghkey=github_pat_11AB'), { key: '', rest: '' }, 'a link cut short gives no key ("")');
-  eq(C.setupKeyFrom('#ghkey=%E0%A4%A'), { key: '', rest: '' }, 'nor does a broken one');
-  eq(C.setupKeyFrom('#ghkey=' + key + '%22%3E%3Cscript%3E'), { key: '', rest: '' }, 'a key is only letters, digits and underscores');
-  eq([C.setupKeyFrom('#stats'), C.setupKeyFrom(''), C.setupKeyFrom(null)], [null, null, null], 'no ghkey in the # part: null');
-
-  // the library, unchanged, and the code drawn square for square from it
-  const qrcode = require('../vendor/qrcode/qrcode.js');
-  const lib = fs.readFileSync(path.join(root, 'vendor', 'qrcode', 'qrcode.js'));
-  eq(require('crypto').createHash('sha256').update(lib).digest('hex'), '79ec86f82856005b1c887905cfccfcfbec3821ca61c7fd5a952faa5f778f791c', 'vendor/qrcode/qrcode.js is qrcode-generator 2.0.4’s dist/qrcode.js, unchanged');
-  ok(/Copyright \(c\) 2009 Kazuhiko Arase/.test(fs.readFileSync(path.join(root, 'vendor', 'qrcode', 'LICENSE'), 'utf8')) && /Licensed under the MIT license/.test(String(lib)), 'with its MIT licence');
-  const q = qrcode(0, 'M');
-  q.addData('https://matthewhong29.github.io/KH-golf-shot-tracker/#ghkey=' + key, 'Byte');
-  q.make();
-  const n = q.getModuleCount();
-  eq(n, 53, 'a setup link makes a 53-module code (version 9, error correction M)');
-  const drawn = Array.from({ length: n }, () => Array(n).fill(false));
-  const d = C.qrPath(q.isDark, n, 4);
-  for (const m of d.matchAll(/M(\d+) (\d+)h(\d+)v1h-\3z/g)) for (let i = 0; i < +m[3]; i++) drawn[+m[2] - 4][+m[1] - 4 + i] = true;
-  let same = d.replace(/M\d+ \d+h(\d+)v1h-\1z/g, '') === '';
-  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (drawn[r][c] !== q.isDark(r, c)) same = false;
-  ok(same, 'qrPath draws exactly the code’s dark modules, a run along a row at a time, inside a margin of 4');
-
-  // the page
-  ok(app.indexOf('let setupKey = takeSetupKey();') >= 0 && app.indexOf('let setupKey = takeSetupKey();') < app.indexOf('const ui = freshUI();')
-    && /history\.replaceState\(history\.state, '', window\.location\.pathname \+ window\.location\.search \+ \(got\.rest \? '#' \+ got\.rest : ''\)\)/.test(app),
-    'the key is taken out of the address before anything else reads it');
-  ok(/if \(setupKey !== null && mode !== 'door'\) Object\.assign\(ui, \{ tab: 'sessions', sessionsView: 'data' \}\);/.test(app) && /window\.addEventListener\('hashchange', \(\) => \{\s*const k = takeSetupKey\(\);/.test(app),
-    'a setup link opens Data & backup (the sign-in page has a card of its own for it), also in a tab that was already open');
-  ok(/addEventListener\('popstate', \(\) => \{\s*if \(C\.setupKeyFrom\(window\.location\.hash\) \|\| \(GROUP && GROUP\.joinFrom\(window\.location\.hash\)\) \|\| STOP_LINK\.test\(window\.location\.hash\)\) return;/.test(app), 'the back-button handler leaves a setup link, an invitation, or the link that stops the weekly email, to the hashchange (it would rewrite the address first)');
-  ok(/if \(box && setupKey\) box\.value = setupKey;/.test(app) && !/\$\{(esc\()?setupKey\)?\}/.test(app), 'the key goes into the box as its value, never into the page’s markup');
-  ok(/'gh-setup-skip'\(\) \{ setupKey = null;/.test(app) && /if \(setupKey && setupKey === ghToken\(\)\) \{ setupKey = null; toast\('This phone already has this key\.'\); \}/.test(app),
-    'saved only by tapping Save (Don’t save it drops it; the same key is just noted)');
-  ok(/s\.src = 'vendor\/qrcode\/qrcode\.js';/.test(app) && !/vendor\/qrcode/.test(html), 'the QR library loads only when the code is shown, never with the page');
-  ok(/const SHARE_MS = 3 \* 60 \* 1000;/.test(app) && /shareTimer = setTimeout\(hideShare, SHARE_MS\)/.test(app) && /else hideShare\(\); \}\);/.test(app)
-    && /if \(ui\.tab !== 'sessions'\) leaveData\(\);/.test(app) && /renderData\(el\); return; \}\s*leaveData\(\);/.test(app),
-    'the code hides after 3 minutes, with the page in the background, and on leaving Data & backup');
-  ok(/ui\.ghCopyHint = !!setupKey && navigator\.standalone === false && navigator\.maxTouchPoints > 0;/.test(app), 'a key saved from a setup link in iPhone Safari says how to give the home-screen app the key too');
-  ok(/\.qr-bg\{fill:var\(--surface\)\}/.test(css) && /\.qr-ink\{fill:var\(--ink\)\}/.test(css) && /role="img" aria-label="Setup code with this phone’s GitHub key"/.test(app), 'the code is drawn in the tokens’ white and ink, and is labelled for screen readers');
+  ok(!/github_pat|ghp_|GH_TOKEN|ghRequest|gh-connect|Authorization/.test(app + html), 'the page has no key to anything, and no box to type one in');
+  const csp = (/http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html) || [])[1] || '', to = ((/connect-src ([^;]+)/.exec(csp) || [])[1] || '').split(/\s+/);
+  ok(to.length > 2 && to.every((x) => ["'self'", 'https://identitytoolkit.googleapis.com', 'https://securetoken.googleapis.com', 'https://firestore.googleapis.com', 'https://api.github.com'].indexOf(x) >= 0), 'the browser keeps it to those', to);
 }
 
 // The live swing tracker: Google's body tracker is kept here unchanged, in the last version that doesn't
@@ -243,10 +180,10 @@ ok(/if \(typeof j\.content !== 'string' \|\| !j\.content \|\| j\.encoding === 'n
   ok(!/vendor\/mediapipe/.test(html) && /var BASE = 'vendor\/mediapipe\/'/.test(js) && !/BODY\.start/.test(app.replace(mine, '')), 'its 13 MB come only when he starts the camera');
 }
 
-// Persistent storage (a Safari tab can lose a site's data after 7 days without a visit): asked for
-// when a key is saved, and at start for somebody signed in, or when this phone holds goals, rounds or sessions saved nowhere else.
-ok(/localStorage\.setItem\(GH_TOKEN, token\); \} catch \(e\) \{ throw new Error\('storage'\); \}\s*keepStorage\(\);/.test(app) && /if \(signedIn \|\| unsavedHere\(\)\) keepStorage\(\);/.test(app) && /st\.persisted\(\)\.then\(\(yes\) => yes \|\| st\.persist\(\)\)/.test(app),
-  'navigator.storage.persist() is asked for when a key is saved, and at start for somebody signed in or with unsaved changes');
+// Persistent storage (a Safari tab can lose a site's data after 7 days without a visit): asked for at start for somebody
+// signed in, or when this phone holds goals, rounds or sessions saved nowhere else.
+ok(/if \(signedIn \|\| unsavedHere\(\)\) keepStorage\(\);/.test(app) && /st\.persisted\(\)\.then\(\(yes\) => yes \|\| st\.persist\(\)\)/.test(app),
+  'navigator.storage.persist() is asked for at start for somebody signed in or with unsaved changes');
 
 // The service worker: stamp.js keeps its list (index.html and each stamped script) and version in
 // step with index.html, so a deploy that changes a script installs a new worker. Its rules: the page

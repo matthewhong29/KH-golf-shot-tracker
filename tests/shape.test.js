@@ -9,6 +9,7 @@ const SH = require('../js/shape.js');
 const C = require('../js/core.js');
 const FL = require('../js/flight.js');
 const GM = require('../js/game.js');
+const PEOPLE = require('./people.js');
 
 // A shot that would finish `start` yds off line with no curve, and curves `curve` yds more. With no
 // roll the curve in the air is all of it, so these are the screen's own numbers.
@@ -33,8 +34,8 @@ eq([SH.split(null), SH.split({}), SH.split(ball(1, 1, 1))], [null, null, null], 
 ok(SH.split(Object.assign(ball(3, 3), { total_yds: null })) != null, 'a shot with no total still splits');
 near(FL.trajectory(ball(5, 4), { kind: 'iron', club: '7i' }).straight, 5, 1e-9, 'the flight says where it would finish with no curve');
 
-// every shot the family has hit
-const files = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'players.json'), 'utf8')).players.map((p) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', p.file), 'utf8')));
+// every shot three golfers hit
+const files = PEOPLE.IDS.map(PEOPLE.file);
 let seen = 0, off = 0, angle = 0;
 files.forEach((d) => d.sessions.forEach((s) => C.sessionShots(s).forEach((x) => {
   const r = SH.split(x);
@@ -43,7 +44,7 @@ files.forEach((d) => d.sessions.forEach((s) => C.sessionShots(s).forEach((x) => 
   off = Math.max(off, Math.abs(r.start + r.curve - x.offline_ft / 3));
   angle = Math.max(angle, Math.abs(r.deg - GM.facePathOf(x).start));
 })));
-ok(seen > 700, `splits the family’s shots (${seen})`);
+ok(seen > 700, `splits their shots (${seen})`);
 ok(off < 1e-9, 'start and curve add up to the offline for every one');
 ok(angle < 1e-9, 'the start line is the one the game and the replay use');
 
@@ -64,7 +65,7 @@ files.forEach((d) => d.sessions.forEach((s) => C.sessionShots(s).forEach((x) => 
   yds = Math.max(yds, Math.abs(a.start - b.start), Math.abs(a.curve - b.curve));
   if (a.finish !== b.finish) ok(false, `${x.id} finishes somewhere else`);
 })));
-ok(both > 700 && yds < 0.25, `every one of the family’s ${both} shots splits the same from its direction, to ${yds.toFixed(2)} yds`);
+ok(both > 700 && yds < 0.25, `every one of their ${both} shots splits the same from its direction, to ${yds.toFixed(2)} yds`);
 let told = 0, alike = 0;
 files.forEach((d) => { const e = C.clubData(d.sessions); Object.keys(e).forEach((c) => { const p = SH.ofClub(c, e[c].solid), q = SH.ofClub(c, e[c].solid.map(inDir)); if (!p) return; told++; if (SH.title(p) === SH.title(q)) alike++; if (SH.workedOut(p) || !SH.workedOut(q)) ok(false, `${c}: says wrongly where its curve came from`); }); });
 ok(told >= 20 && alike >= told - 1, `and ${alike} of their ${told} clubs are called the same (one that’s right on a line can go either way)`);
@@ -156,12 +157,10 @@ eq(SH.advice(club(times(4, 0, 0))), null, 'four good ones are too few to call it
 eq(SH.why(club(times(5, -4, -11)), false), 'It starts 4 yds left and curves 11 yds more to the left.', 'why a club misses to one side');
 eq([SH.why(st, true), SH.why(cv, true), SH.why(ev, true)], ['That’s mostly the line it starts on.', 'That’s mostly how much it curves.', 'That’s where it starts and how much it curves, about equally.'], 'why a club misses all over');
 eq([SH.why(club(times(9, 5, 39)), true), SH.why(club(times(2, 5, 39)), false)], ['', ''], '...said only with enough shots');
-// the drill each gets: the first of C.focusDrills' that he has (Dad's, M3's, and everybody else's)
+// the drill for each
 const TIPS = require('../js/tips.js');
-const drill = (who, kind) => C.focusDrills({ kind }, '7i').map((k) => k.split(':')).map(([f, d]) => (TIPS[who].focus.find((x) => x.id === f) || { drills: [] }).drills[+d]).filter(Boolean).map((d) => d.name)[0];
-eq([drill('dad', 'start'), drill('dad', 'curve')], ['Gate drill for start line', 'Toe up to toe up'], 'Dad’s drills for the start line and the curve');
-eq([drill('anyone', 'start'), drill('anyone', 'curve')], ['Gate drill for start line', 'Toe up to toe up'], 'and anyone else’s');
-eq([drill('brother', 'start'), drill('brother', 'curve')], ['Gate drill for start line', 'Gate drill for start line'], 'M3’s: the gate, which has a step for a hook');
+const drill = (kind) => { const [f, d] = C.focusDrill({ kind }, '7i').split(':'); return TIPS.focus.find((x) => x.id === f).drills[+d].name; };
+eq([drill('start'), drill('curve')], ['Gate drill for start line', 'Toe up to toe up'], 'the drills for the start line and for the curve');
 
 section('shot shape: the face and the path');
 
@@ -188,7 +187,7 @@ eq(bag([['9i', 7, 0], ['8i', 7, -8], ['7i', 0, -8]])[0], '2 of your 3 clubs star
 eq(bag([['9i', 7, -8], ['8i', 7, -8, 4]]), [], 'one club with enough shots is no pattern');
 eq([bag([]), bag([['9i', 7, -8]])], [[], []], 'nor is none, or one');
 
-// what the page says about the family’s own clubs, whatever they hit next
+// what the page says about the three golfers' clubs, whatever they hit next
 files.forEach((d) => {
   const by = d.sessions.filter((s) => C.sessionShots(s).length).map((s) => [s.date, [s]]).concat([['recent', C.recentSessions(d.sessions)]]);
   by.forEach(([when, ss]) => {

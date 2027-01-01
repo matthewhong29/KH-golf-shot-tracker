@@ -3,6 +3,7 @@
 // scripts/home-check.js taps its buttons in a browser. Loaded by tests/core.test.js, which runs them
 // all: node tests/core.test.js
 'use strict';
+const PEOPLE = require('./people.js');
 const fs = require('fs');
 const path = require('path');
 const { eq, ok, section, C } = global.T;
@@ -97,8 +98,8 @@ section('Home');
   eq(C.sessionNumbers([s('c', '2026-06-02', [x('7i', 130, null)])]).line, null, 'no offline number: no “on line”');
   eq([C.sessionNumbers([]).balls, C.sessionNumbers([]).solid, C.sessionNumbers([]).best], [0, null, null], 'no shots: nothing');
   // every player's real sessions: the news is never more than two lines, and never an empty one
-  ['dad', 'matthew', 'brother'].forEach((p) => {
-    const d = JSON.parse(fs.readFileSync(path.join(root, 'data', p + '_golf_data.json'), 'utf8')), m = C.mainSession(d.sessions), bests = G.newBests(d.sessions, m.id).map((b) => G.bestWords(b, (c) => C.clubName(c, d.clubs)));
+  ['gus', 'nate', 'leo'].forEach((p) => {
+    const d = PEOPLE.file(p), m = C.mainSession(d.sessions), bests = G.newBests(d.sessions, m.id).map((b) => G.bestWords(b, (c) => C.clubName(c, d.clubs)));
     const news = H.news({ bests, solid: null, line: null, run: (C.bestRun([m]) || { n: 0 }).n }), num = C.sessionNumbers([m]);
     ok(num.solid && num.solid.n <= num.solid.of && num.best && news.length <= 2 && news.every((q) => q.lead && q.text && !/undefined|NaN|null/.test(q.lead + q.text)), `${p}: his last session’s numbers and news are whole`);
   });

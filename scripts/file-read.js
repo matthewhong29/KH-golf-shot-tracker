@@ -1,21 +1,16 @@
 #!/usr/bin/env node
-// Reads a launch monitor's file the way the page does (js/files.js), for one sent to Claude instead of picked on a phone:
-//   node scripts/file-read.js [what he's said] FILE…
-//     prints which column each number came from and what it's in, the days, every shot, what was left out, and what
-//     it would ask him. It changes nothing.
-//   node scripts/file-read.js --player dad --add [what he's said] FILE…
-//     puts the shots in the player's data file as the page would: a session for each day on each launch monitor, or
-//     the one that's there already, skipping any shot it has. Not while there's something still to ask.
-// What he's said, once he has: --date 2026-11-15 and --device "SkyTrak" (for a file that doesn't say), --days
+// Reads a launch monitor's file the way the page does (js/files.js), for one sent to Claude to check or to put right:
+//   node scripts/file-read.js [--of COPY.json] [what he's said] FILE…
+// It prints which column each number came from and what it's in, the days, every shot, what was left out, and what the page would
+// ask him. It changes nothing: whoever's shots they are adds them on his own page (Stats → Sessions → Add shots from a file).
+// --of: a copy of his page (Data & backup, Save a copy), when he's sent one, for which clubs and wedge lofts he has.
+// What he's said, to see what it makes of it: --date 2026-11-15 and --device "SkyTrak" (for a file that doesn't say), --days
 // 2026-11-15,2026-11-21 (only these), --club "Big Bertha=Driver" (or =out, to leave them out), --unit offline_ft=yd,
-// --col "Dist=carry_yds", --who "Name" (whose, when it has two people's), --flip (left and right the other way round),
-// --bay 12 and --temp 64 (for one day), --photos 3 (it's the shots.csv that list-read.js made of that many pictures, once
-// it's been checked against them).
-// It never guesses the day and never commits. Keep the file out of the repo, which is public.
+// --col "Dist=carry_yds", --who "Name" (whose, when it has two people's), --flip (left and right the other way round).
+// It never guesses the day. Keep the file out of the repo, which is public.
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const ROOT = path.join(__dirname, '..');
 const C = require('../js/core.js');
 const F = require('../js/files.js');
 const args = process.argv.slice(2), main = require.main === module;
@@ -25,7 +20,6 @@ const flag = (name) => { const i = args.indexOf('--' + name); if (i >= 0) args.s
 const stop = (msg) => { console.error(msg); process.exit(1); };
 const pairs = (list) => Object.fromEntries(list.map((x) => { const i = x.lastIndexOf('='); return i < 0 ? stop(`“${x}” needs an =`) : [x.slice(0, i), x.slice(i + 1)]; }));
 const KEYS = ['carry_yds', 'total_yds', 'ball_speed_mph', 'launch_deg', 'apex_ft', 'landing_deg', 'hang_time_s', 'curve_ft', 'offline_ft', 'club_speed_mph', 'spin_rpm', 'launch_dir_deg'];
-const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'session';
 
 // Prints what was read (got, from js/files.js): the columns, every shot by its session (list), and what was left out.
 // mark(shot, key): whether that number needs a ? after it.
@@ -44,20 +38,17 @@ function show(got, list, { mark = () => false } = {}) {
 module.exports = { show };
 
 if (main) (async () => {
-  const id = take('player'), date = take('date'), device = take('device'), days = (take('days') || '').split(',').filter(Boolean), bay = String(take('bay') || '').trim(), temp = take('temp'), add = flag('add'), photos = Math.max(0, Math.round(+take('photos') || 0));
+  const of = take('of'), date = take('date'), device = take('device'), days = (take('days') || '').split(',').filter(Boolean);
   const fix = { clubs: pairs(all('club')), units: pairs(all('unit')), cols: pairs(all('col')), who: take('who'), flip: flag('flip') };
-  const players = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'players.json'), 'utf8')).players, p = players.find((x) => x.id === id);
-  if ((id || add) && !p) stop(`--player: one of ${players.map((x) => x.id).join(', ')}`);
   [date].concat(days).forEach((d) => { if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) stop('A day is YYYY-MM-DD'); });
   if (!args.length || args.some((x) => x.startsWith('--'))) stop(`Which file? node scripts/file-read.js FILE…${args.length ? ` (it doesn’t know ${args.find((x) => x.startsWith('--'))})` : ''}`);
   if (args.some((f) => /\.(?:png|jpe?g|webp|heic|heif)$/i.test(f))) stop('That’s a picture: node scripts/list-read.js --out DIR reads those, and makes a shots.csv for this.');
-  // (list-read.js leaves a ? after whatever it wasn't sure of, for somebody to check against the picture)
-  const left = [].concat(...(photos ? args : []).map((f) => fs.readFileSync(f, 'utf8').split('\n').map((l, i) => (/\?\s*(?:,|"|$)/.test(l) ? `  ${path.basename(f)}, line ${i + 1}: ${l}` : '')).filter(Boolean)));
+  // (list-read.js and photo-read.js leave a ? after whatever they weren't sure of, for somebody to check against the picture)
+  const left = [].concat(...args.filter((f) => /^(?:shots|toptracer)(?:-\d+)*\.csv$/.test(path.basename(f))).map((f) => fs.readFileSync(f, 'utf8').split('\n').map((l, i) => (/\?\s*(?:,|"|$)/.test(l) ? `  ${path.basename(f)}, line ${i + 1}: ${l}` : '')).filter(Boolean)));
   if (left.length) stop(`Still to check against the pictures:\n${left.join('\n')}`);
-  const at = p && path.join(ROOT, p.file), text = p && fs.readFileSync(at, 'utf8'), data = p ? JSON.parse(text) : { sessions: [] }, now = new Date();
-  const files = [];
+  const bag = of ? (JSON.parse(fs.readFileSync(of, 'utf8')).equipment || {}).bag || {} : {}, now = new Date(), files = [];
   for (const f of args) { const name = path.basename(f), b = fs.statSync(f).size > F.BIG ? null : new Uint8Array(fs.readFileSync(f)); files.push(Object.assign({ id: files.length, name }, b ? await F.open(b, name) : { cant: 'big' })); }
-  const got = F.read(files, { bag: (data.equipment || {}).bag || {}, today: [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-'), fix });
+  const got = F.read(files, { bag, today: [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-'), fix });
 
   got.bad.forEach((b) => console.log(`✗ ${b.name}: ${F.CANT[b.why]}`));
   const list = F.sessions(got.shots, date, device).filter((s) => !days.length || days.indexOf(s.date) >= 0), n = show(got, list);
@@ -66,25 +57,6 @@ if (main) (async () => {
   if (got.who.length && !fix.who) ask.push(`Whose? ${got.who.map((w) => `${w.name} has ${w.n}`).join(', ')} (--who "Name")`);
   if (list.some((s) => !s.date)) ask.push('Which day? (--date YYYY-MM-DD)');
   if (list.some((s) => !s.device)) ask.push('Which launch monitor? (--device "SkyTrak")');
-  console.log(ask.length ? `\nTo ask:\n${ask.map((a) => '  ' + a).join('\n')}` : '\nNothing to ask.');
-  if (!add) return;
-  if (!n || ask.length) stop(n ? 'Nothing added: ask those first.' : 'Nothing added: no shots.');
-
-  const taken = (x) => data.sessions.some((s) => s.id === x) || sent.some((s) => s.id === x), sent = [];
-  list.forEach((s) => {
-    const shots = s.shots.map((x) => Object.assign({ time: x.time, club: x.club }, Object.fromEntries(C.CORE_KEYS.map((k) => [k, C.isNum(x[k]) ? x[k] : null])), Object.fromEntries(['club_speed_mph', 'smash_factor', 'spin_rpm', 'launch_dir_deg'].filter((k) => C.isNum(x[k])).map((k) => [k, x[k]]))));
-    const old = data.sessions.find((o) => o.date === s.date && C.shortDevice(o.device) === C.shortDevice(s.device) && o.shot_level_data !== false), base = `${s.date}-${slug(C.shortDevice(s.device))}`;
-    let sid = base;
-    for (let k = 2; !old && taken(sid); k++) sid = `${base}-${k}`;
-    if (old) { sent.push({ id: old.id, edit: { added: shots } }); return; }
-    const made = Object.assign({ id: sid, date: s.date, date_note: `Date ${got.shots.some((x) => x.date === s.date) ? 'from' : 'given with'} the ${!photos ? 'file' : photos > 1 ? 'photos' : 'photo'}${shots.some((x) => x.time) ? '; times are the launch monitor’s.' : '.'}`, device: s.device }, bay && list.length === 1 ? (/^\d{1,3}$/.test(bay) ? { bay: +bay } : { location: bay }) : {}, temp && list.length === 1 ? { temp_f: Math.round(+temp) } : {},
-      { shot_level_data: true, metrics_not_available: C.notGiven(shots), notes: F.sessionNotes(got, photos ? shots.map((x) => Object.assign({ from: 1 }, x)) : shots, photos), coaching_notes: [], shots });
-    const why = C.fileTrouble(made);
-    if (why) stop(why);
-    sent.push({ id: sid, session: made });
-  });
-  const next = C.putSessions(data, sent), count = (f) => f.sessions.reduce((t, s) => t + C.sessionShots(s).length, 0);
-  if (!next) { console.log(`\n${path.basename(at)} has every one of these shots already.`); return; }
-  fs.writeFileSync(at, JSON.stringify(next, null, 2) + (text.endsWith('\n') ? '\n' : ''));
-  console.log(`\n✓ ${count(next) - count(data)} shots added to ${path.basename(at)}: ${sent.map((s) => s.id).join(', ')}. Now: node scripts/check-data.js && node tests/core.test.js`);
+  console.log(ask.length ? `\nThe page will ask:\n${ask.map((a) => '  ' + a).join('\n')}` : '\nNothing for the page to ask.');
+  if (!n) process.exit(1);
 })().catch((e) => stop(e.stack));

@@ -95,7 +95,7 @@ const say = (m) => (!m ? '' : [m.kind, m.kind === 'run' ? m.n + (m.ft == null ? 
 
 // Swing thoughts, the short game and anything it isn't sure of stay plain reminders.
 ['', 'Test', 'Keep your head still through impact', 'Hold your finish for 3 seconds', 'Hold my finish 10 times in a row', 'Keep my head still 10 swings in a row', 'Keep my head down for better contact',
-  'Stop coming over the top', 'Pause at the top', 'Swing straight back and through', 'Keep my weight on my left foot', 'Don’t rush the backswing', 'Swing easy', 'Have fun', 'Beat Dad', 'Keep up with my friends on the team',
+  'Stop coming over the top', 'Pause at the top', 'Swing straight back and through', 'Keep my weight on my left foot', 'Don’t rush the backswing', 'Swing easy', 'Have fun', 'Beat Gus', 'Keep up with my friends on the team',
   'Make 10 putts in a row', 'Make a 10 foot putt', 'Hit 10 chips in a row to 6 feet', 'Make 5 up and downs in a row', 'Work on my short game', '3 pars in a row', 'Practice 5 days in a row', 'Practice putting every day',
   'Play 9 holes a week', 'One lesson a month', 'Get better every week', 'Practice harder', 'Play faster', 'Get better', 'Be more consistent', 'Distance control', 'Consistent distance with wedges', 'Land it on the green from 100 yards',
   'Get to even par', 'Shoot 3 over par', 'Swing speed 90 mph', 'Hit 50 balls with my 7 iron', 'Hit 5 good shots with every club', 'Hit the ball first, then the ground', 'Learn to hit a draw', 'Lower my scores']

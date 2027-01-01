@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Checks signing in (README, "Accounts") end to end in a browser, with a pretend Firebase (tests/cloud.js)
-// and a pretend GitHub (hub.js): someone new from the sign-in page to his first session, his clubs and his
-// courses; the sign-in page on a computer, from a small laptop to a big monitor; the same person on two phones, and
-// two people on one; a forgotten password and a changed one; the email that confirms an address, the link that stops
-// the weekly one, and how that one looks (its words and its sending are tests/weekly.test.js's); no signal; the
-// family's phones, with the key and without; one of the family with a sign-in of his own; an account deleted; the
-// site's own settings, and with accounts switched off; and that nothing goes anywhere but Google's three addresses and
-// GitHub, with no password kept. Then every page as someone new has it, at three sizes, against ui-check.js's rules.
+// Checks signing in, codes and shared pages (README, "Accounts") end to end in a browser, with a pretend Firebase (hub.js): someone
+// new, with a code, from the sign-in page to his first session, his clubs and his courses; the codes whoever runs the site lets people
+// in with; an account whose code never went through; the sign-in page on a computer, from a small laptop to a big monitor; the same
+// person on two phones, and two people on one; a forgotten password and a changed one; the email that confirms an address, the link that
+// stops the weekly one, and how that one looks (its words and its sending are tests/weekly.test.js's); no signal; a page shared to
+// change and one only to look at, with everything on that one tapped to see that nothing changes; a page from before there were
+// accounts, moved into one; an account deleted; the site's own settings; and that nothing goes anywhere but Google's three addresses,
+// with no password kept. Then every page as someone new has it, and somebody else's, at three sizes, against ui-check.js's rules.
 // Needs Playwright (preinstalled in Claude's cloud sessions).
 // Usage: node scripts/account-check.js [dir for screenshots]
 //        (PORT=8871 to choose the port, ONLY=part of a check's name for just those)
@@ -16,37 +16,50 @@ const http = require('http');
 const path = require('path');
 const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
-const ACC = require('../js/account.js'), SETUP = require('../js/setup.js');
-const { cloud } = require('../tests/cloud.js'), { audit } = require('./ui-check.js'), { hub, until, firebase, FILES, GOOGLE, CONFIG } = require('./hub.js');
+const ACC = require('../js/account.js'), SETUP = require('../js/setup.js'), PEOPLE = require('../tests/people.js');
+const { audit } = require('./ui-check.js'), { hub, until, firebase, person, letIn, GOOGLE, CONFIG } = require('./hub.js');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`, OUT = process.argv[2] || '', LS = 'golfTracker.v3';
-const FONTS = /fonts\.(googleapis|gstatic)\.com|ytimg/;
+// (the fonts, and a drill's video: its picture, and the video itself once it's tapped)
+const FONTS = /fonts\.(googleapis|gstatic)\.com|ytimg|youtube-nocookie/, HOSTS = /^(localhost|(identitytoolkit|securetoken|firestore)\.googleapis\.com|fonts\.(googleapis|gstatic)\.com|i\.ytimg\.com|www\.youtube-nocookie\.com)$/;
+const OLD = /api\.github\.com\/repos\/[\w-]+\/[\w-]+\/contents\/(data\/\w+\.json)$/;   // (where a page from before accounts is asked for)
 let bad = 0, good = 0;
 function ok(cond, msg, more) { if (cond) good++; else { bad++; console.error(`  ✗ ${msg}${more === undefined ? '' : `: ${JSON.stringify(more).slice(0, 600)}`}`); } }
 
-// A phone (or a computer) with its own storage. g: the pretend Google (none: accounts are off), which takes the site's real settings
-// too (own: the page as it's put up). store: what's on it already. many: made-up courses beside the real ones, for a long list. still:
-// nothing fades in. said: what its confirm boxes asked (all answered OK); hosts: everywhere it asked for anything; google: what it
-// asked Google's accounts.
-async function phone(browser, g, h, { width = 390, height = 844, go = '', store = {}, many = 0, still = false, own = false } = {}) {
+// A phone (or a computer) with its own storage, in the pretend world h. as: who's signed in on it (a person). own: the site's real
+// settings (the page as it's put up). store: what's on it already. many: made-up courses beside the real ones, for a long list. still:
+// nothing fades in. old: the files pages were in before accounts, { where: what's there } (js/app.js, bringIn), where a number is
+// what it answers instead. said: what its confirm boxes asked (all answered OK); hosts: everywhere it asked for anything; google:
+// what it asked Google's accounts.
+async function phone(browser, h, { width = 390, height = 844, go = '', as = null, store = {}, many = 0, still = false, own = false, old = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, serviceWorkers: 'block', isMobile: width < 1024, hasTouch: width < 1024, reducedMotion: still ? 'reduce' : 'no-preference' });
-  const p = await ctx.newPage(), errors = [], said = [], hosts = new Set(), google = [];
+  const p = await ctx.newPage(), errors = [], said = [], hosts = new Set(), google = [], asked = [];
   p.setDefaultTimeout(5000);
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
   p.on('dialog', (d) => { said.push(d.message()); d.accept(); });
   ctx.on('request', (r) => { if (/^https?:/.test(r.url())) hosts.add(new URL(r.url()).hostname); if (GOOGLE.test(r.url())) google.push(r.url()); });
-  await ctx.route(FONTS, (r) => r.abort());
-  await ctx.route(/api\.github\.com/, h.route);
-  await ctx.route(new RegExp(`localhost:${PORT}/data/\\w+_golf_data\\.json`), h.site);
-  await firebase(ctx, g, p);
-  if (g && !own) await ctx.addInitScript((c) => { window.GOLF_ACCOUNTS = c; }, CONFIG);
-  if (!g) await ctx.route(/\/js\/account\.js/, (r) => r.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(ROOT, 'js/account.js'), 'utf8').replace(/var CONFIG = .*/, 'var CONFIG = null;') }));
-  await ctx.addInitScript((s) => { if (!localStorage.getItem('check.filled')) { localStorage.setItem('check.filled', '1'); Object.keys(s).forEach((k) => localStorage.setItem(k, s[k])); } }, store);
+  await ctx.route((u) => u.hostname !== 'localhost', (r) => r.abort());
+  if (old) {
+    const give = (k) => (r) => { asked.push(k); return typeof old[k] === 'number' ? (old[k] ? r.fulfill({ status: old[k], body: '' }) : r.abort()) : r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(old[k]) }); };
+    await ctx.route(OLD, give('github'));
+    await ctx.route(new RegExp(`localhost:${PORT}/data/first_golf_data\\.json`), give('site'));
+  }
+  await firebase(ctx, h, p);
+  if (!own) await ctx.addInitScript((c) => { window.GOLF_ACCOUNTS = c; }, CONFIG);
+  const first = Object.assign(as ? { [LS + '.account']: JSON.stringify(as.box) } : {}, store);
+  await ctx.addInitScript((s) => { if (window.location.protocol === 'http:' && !localStorage.getItem('check.filled')) { localStorage.setItem('check.filled', '1'); Object.keys(s).forEach((k) => localStorage.setItem(k, s[k])); } }, first);
   if (many) await ctx.addInitScript(moreCourses, many);
   await p.goto(BASE + go);
   await p.waitForFunction(() => document.querySelector('main') && document.body.innerText.length > 40);
-  return Object.assign(p, { errors, said, hosts, google, close: async () => { ok(!errors.length, 'no errors on the page', errors); await ctx.close(); } });
+  return Object.assign(p, {
+    errors, said, hosts, google, asked, ctx,
+    close: async () => {
+      ok(!errors.length, 'no errors on the page', errors);
+      ok([...hosts].every((x) => HOSTS.test(x) || (old && x === 'api.github.com')), 'and nothing asked of anybody else', [...hosts]);
+      await ctx.close();
+    }
+  });
 }
 // (runs in the page) Copies of Sharp Park's card under made-up names, put in the course list as it loads.
 function moreCourses(n) {
@@ -57,32 +70,81 @@ function moreCourses(n) {
     kept = v;
   } });
 }
+// (runs in the page) Taps and types in everything on a tab, one of each kind, whether it's shown or not, with its parts all open. What
+// shuts something or goes to another view comes last, so that what's there gets its turn. → { shown, hidden: what there was of each, lost:
+// whether it ended up somewhere else }
+async function tapAll(hash) {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms)), done = { shown: [], hidden: [] }, seen = new Set();
+  const SKIP = /^(tab|player|play-video|ac-\w+|sh-\w+)\b/;   // (these go somewhere else: another page, a video, the Account page)
+  const kind = (e) => [e.dataset.action || 'change ' + (e.dataset.change || e.dataset.input), e.dataset.v || e.dataset.view || e.dataset.mode || e.dataset.k || ''].join(' ').trim(), shuts = (e) => /(^|-)(back|close|shut|home|view)(-|$)/.test(e.dataset.action || '');
+  const back = async () => {
+    if (window.location.hash.slice(1) !== hash) { window.location.hash = hash; await wait(40); }
+    for (let i = 0; i < 4; i++) { const l = [...document.querySelectorAll('main > section:not([hidden]) details:not([open]) > summary')].filter((e) => e.getClientRects().length); if (!l.length) break; l.forEach((e) => e.click()); await wait(20); }
+  };
+  for (let i = 0, outs = 0; i < 400 && outs < 5; i++) {
+    await back();
+    const here = ['main > section:not([hidden])', '#goalsBar', '#banner'].flatMap((q) => ['action', 'change', 'input'].flatMap((k) => [...document.querySelectorAll(`${q} [data-${k}]`)])), fresh = here.filter((x) => !seen.has(kind(x)) && !SKIP.test(kind(x)));
+    const e = fresh.find((x) => !shuts(x)) || fresh[0] || here.find((x) => shuts(x) && x.getClientRects().length);
+    if (!e) break;
+    if (fresh.length) { outs = 0; seen.add(kind(e)); done[e.getClientRects().length ? 'shown' : 'hidden'].push(kind(e)); } else outs++;
+    if (e.dataset.action || e.type === 'checkbox' || e.type === 'radio') e.click();
+    else {
+      if (e.type !== 'file') e.value = e.tagName === 'SELECT' ? e.options[e.options.length - 1].value : e.type === 'number' ? '7' : e.type === 'date' ? '2026-12-19' : 'something';
+      e.dispatchEvent(new Event(e.dataset.input ? 'input' : 'change', { bubbles: true }));
+    }
+    await wait(25);
+  }
+  await back();
+  return Object.assign(done, { lost: window.location.hash.slice(1) !== hash });
+}
 const A = (a, o = {}) => `[data-action="${a}"]` + Object.keys(o).map((k) => `[data-${k}="${o[k]}"]`).join('');
 const text = (p, q) => p.locator(q).first().textContent({ timeout: 2500 }).then((t) => t.replace(/\s+/g, ' ').trim()).catch(() => '');
 const all = (p, q) => p.locator(q).allTextContents().then((l) => l.map((t) => t.replace(/\s+/g, ' ').trim()));
 const shown = (p, q) => p.locator(q).first().isVisible().catch(() => false);
+// Whose page is open, by its title.
+const on = (p, name) => until(async () => (await p.title()).split(' · ').slice(-2)[0] === name);
 const pressed = (p, q) => p.locator(q).first().getAttribute('aria-pressed');
 const tab = (p, id) => p.click(`nav.tabs [data-tab="${id}"]`);
 const picture = async (p, name) => { if (OUT) await p.screenshot({ path: path.join(OUT, `account-${name}.png`), fullPage: true }); };
 // Everything this browser's keeping, in one string (the check's own mark aside).
 const kept = (p) => p.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([k]) => k !== 'check.filled')) + JSON.stringify(Object.entries(sessionStorage)));
+// Every part of the page that's up, opened (and the parts of those).
+async function openAll(p) {
+  for (let i = 0; i < 6; i++) {
+    const n = await p.evaluate(() => { const l = [...document.querySelectorAll('main > section:not([hidden]) details:not([open]) > summary')].filter((e) => e.getClientRects().length); l.forEach((e) => e.click()); return l.length; });
+    if (!n) return;
+    await p.waitForTimeout(80);
+  }
+}
 
-// The sign-in page: making an account, and signing in to one.
+// The sign-in page: making an account, and signing in to one. (code: the one he was given; none: whoever runs the site makes one now.)
 const RAY = { name: 'Uncle Ray', email: 'ray@example.com', password: 'fairway-nine' }, SUE = { name: 'Sue', email: 'sue@example.com', password: 'birdie-putts' };
-async function join(p, who, more = {}) {
-  await p.fill('#acName', who.name); await p.fill('#acEmail', who.email); await p.fill('#acPass', who.password);
-  if (more.whose) await p.click(A('ac-whose', { v: more.whose }));
+async function join(p, h, who, more = {}) {
+  await p.fill('#acCode', more.code || await letIn(h)); await p.fill('#acName', who.name); await p.fill('#acEmail', who.email); await p.fill('#acPass', who.password);
   if (more.weekly) await p.check('input[name="weekly"]');
   await Promise.all([p.waitForEvent('load'), p.click('#acGo')]);
   await p.waitForSelector('#acBtn.in');
 }
 async function enter(p, who) {
-  await p.click(A('ac-view', { v: 'in' }));
+  if (await shown(p, A('ac-view', { v: 'in' }))) await p.click(A('ac-view', { v: 'in' }));
   await p.fill('#acEmail', who.email); await p.fill('#acPass', who.password);
   await Promise.all([p.waitForEvent('load'), p.click('#acGo')]);
   await p.waitForSelector('#acBtn.in');
 }
 async function leave(p) { await p.click('#acBtn'); await Promise.all([p.waitForEvent('load'), p.click(A('ac-out'))]); await until(async () => await shown(p, '.door-card') || await shown(p, '#view-home')); }
+// A part of the Account page, open.
+async function part(p, id) { if (!(await shown(p, '#view-account'))) await p.click('#acBtn'); if (!(await p.locator(`#fold-ac-${id}[open]`).count())) await p.click(`#fold-ac-${id} > summary`); }
+// A code made on the Account page: to let somebody in ('let'), or for his own page ('share'), to look at or to change.
+async function make(p, id, can) {
+  await part(p, id);
+  const box = '#ac' + (id === 'let' ? 'Let' : 'Share'), had = await text(p, box + ' .sh-code');
+  if (can) await p.click(box + ' ' + A('sh-can', { v: can }));
+  await p.click(box + ' ' + A('sh-make'));
+  await until(async () => { const t = await text(p, box + ' .sh-code'); return t && t !== had; });
+  return text(p, box + ' .sh-code');
+}
+// Somebody's code typed in under Pages shared with you.
+async function type(p, code) { await part(p, 'pages'); await p.fill('#acPage', code); await p.click('#acPages button[type="submit"]'); }
 // Rounds, with Your courses open (a part he's opened stays open for the visit).
 async function courses(p) { await tab(p, 'rounds'); if (!(await shown(p, '#fold-courses .crs'))) await p.click('#fold-courses > summary'); }
 // What's in somebody's account, read as another phone would: signed in with his own email and password.
@@ -94,6 +156,10 @@ async function file(g, who) {
   return f.text ? JSON.parse(f.text) : null;
 }
 const has = (g, who, test) => until(async () => { const f = await file(g, who).catch(() => null); return !!f && !!test(f); }, 7000);
+// What's kept of him and his: every record with who he is in its name.
+const records = async (g, uid) => (await g.records()).filter((x) => x.split('/').indexOf(uid) >= 0);
+// The page's clock on a while, as the minutes would go by (a bit at a time, so that what it asks is answered).
+async function later(p, seconds) { for (let i = 0; i < seconds; i += 10) { await p.clock.runFor(10000); await p.waitForTimeout(40); } }
 // A few shots typed into a session of his own on Sessions, as he'd paste them from a screen.
 const ROWS = ['12:52 PM 7i 128 134 98 19 60 42 6 ▶ 9 ▶', '12:53 PM 7i 131 137 99 18 62 42 4 ▶ 3 ▶', '12:54 PM 7i 126 133 97 20 61 43 ◀ 5 ◀ 8', '12:55 PM 7i 130 136 99 19 63 43 2 ▶ 5 ▶', '12:56 PM 7i 127 133 98 19 60 42 ◀ 3 ◀ 6', '12:57 PM 7i 129 135 98 18 60 41 5 ▶ 11 ▶'];
 async function typeShots(p, date) {
@@ -106,26 +172,31 @@ async function typeShots(p, date) {
 }
 
 const CHECKS = {
-  async 'someone new, from the sign-in page to his first session'(b) {
-    const g = cloud(), h = hub(), p = await phone(b, g, h);
+  async 'someone new, with a code, from the sign-in page to his first session'(b) {
+    const h = hub(), g = h.g, code = await letIn(h), p = await phone(b, h);
+    g.asked.length = 0;
     ok(await shown(p, '.door-card') && !(await shown(p, 'nav.tabs')) && !(await shown(p, '#players')) && (await all(p, 'main > section:not([hidden]) h2')).join() === 'Make your account', 'the sign-in page and nothing else', await all(p, 'main > section:not([hidden]) h2'));
-    ok(!g.asked.length && !h.reads.length && !p.hosts.has('api.github.com'), 'and nothing’s asked of anybody yet', [g.asked, [...p.hosts]]);
-    ok(!/Dad|M2|M3/.test(await p.evaluate(() => document.body.innerText)), 'with nothing on it about the family');
+    ok(!p.google.length, 'and nothing’s asked of anybody yet', p.google);
+    ok(!/Gus|Nate|Leo/.test(await p.evaluate(() => document.body.innerText)), 'with nobody’s name on it');
     // what's missing or won't do is said in words, by the box it's about
-    const says = async (want, focus) => ok((await text(p, '#acSay')).indexOf(want) >= 0 && await p.evaluate(() => document.activeElement.id) === focus, `asks for it: ${want}`, [await text(p, '#acSay'), await p.evaluate(() => document.activeElement.id)]);
+    const says = async (want, focus, at = '#acSay') => ok(await until(async () => (await text(p, at)).indexOf(want) >= 0) && await p.evaluate(() => document.activeElement.id) === focus, `asks for it: ${want}`, [await text(p, at), await p.evaluate(() => document.activeElement.id)]);
     await p.click('#acGo'); await says('name', 'acName');
     await p.fill('#acName', RAY.name); await p.fill('#acEmail', 'ray@example'); await p.fill('#acPass', RAY.password); await p.click('#acGo'); await says('email', 'acEmail');
     await p.fill('#acEmail', RAY.email); await p.fill('#acPass', 'short'); await p.click('#acGo'); await says(String(ACC.SHORTEST), 'acPass');
+    await p.fill('#acPass', RAY.password); await p.click('#acGo'); await says('Type the code you were given.', 'acCode', '#acCodeS');
+    await p.fill('#acCode', 'K7QM'); await p.click('#acGo'); await says('That doesn’t look like a code.', 'acCode', '#acCodeS');
     ok(!g.asked.length, 'before Google hears of it', g.asked);
     await p.click(A('ac-show')); ok(await p.locator('#acPass').getAttribute('type') === 'text', 'he can look at what he typed'); await p.click(A('ac-show'));
+    await p.fill('#acCode', 'ABCD-EFGH'); await p.click('#acGo'); await says('There’s no code like that.', 'acCode', '#acCodeS');
+    ok(!g.byEmail(RAY.email) && await p.locator('#acPass').inputValue() === RAY.password && await p.locator('#acEmail').inputValue() === RAY.email, 'and one that isn’t right makes no account, with what he typed still there', await p.locator('#acEmail').inputValue());
     await picture(p, 'door');
-    await p.fill('#acPass', RAY.password); await p.check('input[name="weekly"]');
+    await p.fill('#acCode', code.toLowerCase().replace('-', ' ')); await p.check('input[name="weekly"]');
     await Promise.all([p.waitForEvent('load'), p.press('#acPass', 'Enter')]);
-    ok(await shown(p, '#view-home') && await text(p, '#toast') === 'You’re in, Uncle Ray. We’ve emailed you a link to confirm your address. Look in spam too.' && !(await shown(p, '#players')) && await shown(p, 'nav.tabs'), 'in, on Home, with no players to pick from', await text(p, '#toast'));
+    ok(await until(() => shown(p, '#view-home')) && await text(p, '#toast') === 'You’re in, Uncle Ray. We’ve emailed you a link to confirm your address. Look in spam too.' && !(await shown(p, '#players')) && await shown(p, 'nav.tabs'), 'in, on Home, with a page of his own and nobody else’s', await text(p, '#toast'));
     const u = g.byEmail(RAY.email), me = u && await g.person(u.uid);
     ok(me && me.name === 'Uncle Ray' && me.email === RAY.email && me.weekly === true && me.sure === false && !me.family && g.mail.length === 1 && g.mail[0].type === 'VERIFY_EMAIL', 'his record: his name, his email and a yes to emails, and the email to confirm it is on its way', [me, g.mail]);
     ok(!(await kept(p)).includes(RAY.password), 'his password isn’t kept on the phone');
-
+    h.puts.length = 0;
     // "Get set up": three things, each ticked as it's done
     const ticks = async () => (await p.locator('.hm-step').evaluateAll((l) => l.map((x) => +x.classList.contains('done')))).join('');
     ok((await all(p, '.hm-step .set-title')).join() === 'Your clubs,Your courses,Your first range session' && await ticks() === '000', 'three things to do', [await all(p, '.hm-step'), await ticks()]);
@@ -157,7 +228,7 @@ const CHECKS = {
     await tab(p, 'game');
     ok(/^Crystal Springs/.test(await text(p, '.gm-setup')) && (await all(p, '#crsChips-game .chip')).join() === 'Crystal Springs,Sharp Park' && await pressed(p, A('gm-set', { k: 'mode', v: 'swing' })) !== null, 'the Game opens on his own course, with a swing to play it with', [await all(p, '#crsChips-game .chip'), (await text(p, '.gm-setup')).slice(0, 80)]);
     ok(!(await p.locator('#view-game input[data-change="gm-hand"], #view-game [data-k="hand"]').count()), 'without asking which way round he plays');
-    ok((await all(p, '#tgBox .chip')).join() === 'Uncle Ray,+ Someone else' && await text(p, '#tgGo') === 'Tee off' && !/Dad|M2|M3/.test(await text(p, '#tgBox')), 'it’s just him to start with, one tap from teeing off', [await text(p, '#tgBox'), await text(p, '#tgGo')]);
+    ok((await all(p, '#tgBox .chip')).join() === 'Uncle Ray,+ Someone else' && await text(p, '#tgGo') === 'Tee off' && !/Gus|Nate|Leo/.test(await text(p, '#tgBox')), 'it’s just him to start with, one tap from teeing off', [await text(p, '#tgBox'), await text(p, '#tgGo')]);
     await p.click(A('fr-add'));
     ok(await shown(p, '#tgBox [data-action="fr-make"]'), 'and with a link to make behind Someone else, as there’s nobody to pick yet', await text(p, '#tgBox'));
     await tab(p, 'rounds'); await p.click(A('bk-new'));
@@ -174,8 +245,88 @@ const CHECKS = {
     await enter(p, RAY);
     await until(async () => /6 shots/.test(await text(p, '#view-home')));
     ok(await text(p, '#toast') === 'Welcome back, Uncle Ray' && /6 shots/.test(await text(p, '#view-home')) && /Break 100/.test(await text(p, '#goalsBar')) && !(await shown(p, '.hm-setup')), 'back in, with everything', [await text(p, '#toast'), (await text(p, '#view-home')).slice(0, 200)]);
-    ok(!h.puts.length && !p.hosts.has('api.github.com') && [...p.hosts].every((x) => /^(localhost|(identitytoolkit|securetoken|firestore)\.googleapis\.com|fonts\.(googleapis|gstatic)\.com)$/.test(x)), 'and nothing of his went anywhere but to Google', [...p.hosts]);
+    ok(h.puts.length && h.puts.every((x) => x.id === u.uid && x.by === u.uid) && [...p.hosts].every((x) => /^(localhost|(identitytoolkit|securetoken|firestore)\.googleapis\.com|fonts\.(googleapis|gstatic)\.com)$/.test(x)), 'and nothing of his went anywhere but to his own account', [h.puts, [...p.hosts]]);
     await p.close();
+  },
+  async 'codes that let somebody in'(b) {
+    const h = hub(), g = h.g; h.runs('nate');
+    const n = await phone(b, h, { as: await person(h, 'nate'), go: '#account', still: true }), say = (id) => text(n, `#fold-ac-${id} .fold-say`);
+    ok(await until(() => shown(n, '#fold-ac-let')) && await say('let') === 'Make a code for them', 'whoever runs the site has somewhere to make one', await say('let'));
+    const one = await make(n, 'let');
+    ok(/^[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$/.test(one) && await say('let') === '1 code not used yet' && /It works once, until /.test(await text(n, '#acLet')), 'made, with what it does', [one, await text(n, '#acLet')]);
+    await picture(n, 'code');
+    const two = await make(n, 'let');
+    ok(two !== one && await say('let') === '2 codes not used yet' && (await all(n, '#acLet .fr-list li')).join().includes(one), 'another, and the first’s still there', await all(n, '#acLet .fr-list li'));
+    await n.click('#acLet ' + A('sh-drop', { v: one }));
+    ok(await until(async () => await say('let') === '1 code not used yet') && !g.docs.has([...g.docs.keys()].find((x) => x.endsWith('/codes/' + one.replace('-', '')))), 'one that’s cancelled is gone', await say('let'));
+    // somebody who doesn't run it has no such thing
+    const o = await phone(b, h, { as: await person(h, 'gus'), go: '#account' });
+    ok(await until(() => shown(o, '#fold-ac-share')) && await until(async () => g.asked.length && !(await shown(o, '#fold-ac-let'))) && !/let somebody in/i.test(await text(o, '#view-account')), 'and nobody else has', await all(o, '#view-account .fold > summary'));
+    const page = await make(o, 'share', 'look');
+    // the cancelled one, one for somebody's page, and one that's run out: none of them makes an account
+    g.put('codes/PASTCDE2', { v: 1, kind: 'join', by: 'nate', from: 'Nate', can: '', made: '2026-12-01T00:00:00.000Z', until: Date.parse('2026-12-08'), used: '', who: '', at: '' });
+    const p = await phone(b, h), refused = async (code, want) => { await p.fill('#acCode', code); await p.click('#acGo'); ok(await until(async () => (await text(p, '#acCodeS')).indexOf(want) >= 0) && g.users.size === 3, want, await text(p, '#acCodeS')); };
+    await p.fill('#acName', RAY.name); await p.fill('#acEmail', RAY.email); await p.fill('#acPass', RAY.password);
+    await refused(one, 'There’s no code like that.');
+    await refused(page, 'That code’s for seeing somebody’s page, once you have an account.');
+    await refused('PAST-CDE2', 'That code has run out.');
+    await join(p, h, RAY, { code: two });
+    ok(await until(() => shown(p, '#view-home')) && g.users.size === 4, 'and the one that’s good does');
+    // it works once
+    const q = await phone(b, h);
+    await q.fill('#acCode', two); await q.fill('#acName', SUE.name); await q.fill('#acEmail', SUE.email); await q.fill('#acPass', SUE.password); await q.click('#acGo');
+    ok(await until(async () => /^That code doesn’t work any more\. Each one works once/.test(await text(q, '#acCodeS'))) && !g.byEmail(SUE.email), 'once', await text(q, '#acCodeS'));
+    // one to make an account with isn't for somebody's page, and nobody opens their own with their own
+    await type(o, await letIn(h));
+    ok(await until(async () => /^That code’s for making a new account\./.test(await text(o, '#acPages .ac-say'))), 'nor does it open anybody’s page', await text(o, '#acPages .ac-say'));
+    await type(o, page);
+    ok(await until(async () => /^That’s your own code\./.test(await text(o, '#acPages .ac-say'))), 'and his own code’s for somebody else', await text(o, '#acPages .ac-say'));
+    // whoever made it sees who came in, and the one that had run out is cleared away
+    await n.reload(); await n.click('#acBtn'); await part(n, 'let');
+    ok(await until(async () => /Who’s come in with one \(1\)/.test(await text(n, '#acLet'))), 'whoever made it sees somebody’s come in', await text(n, '#acLet'));
+    await n.click('#acLet details.more > summary');
+    ok((await all(n, '#acLet details.more li')).join().startsWith('Uncle Ray'), 'and who', await all(n, '#acLet details.more li'));
+    ok(await until(async () => !(await g.records()).includes('codes/PASTCDE2')), 'one that ran out is cleared away', await g.records());
+    await n.close(); await o.close(); await p.close(); await q.close();
+  },
+  async 'somebody coming in while the one who let them in is looking'(b) {
+    const h = hub(), g = h.g; h.runs('nate');
+    const n = await phone(b, h, { as: await person(h, 'nate'), still: true });
+    await n.clock.install();
+    await n.click('#acBtn'); await until(() => shown(n, '#fold-ac-let'));
+    const code = await make(n, 'let'), p = await phone(b, h);
+    await join(p, h, RAY, { code });
+    await later(n, 30);
+    ok(await until(async () => /Who’s come in with one \(1\)/.test(await text(n, '#acLet'))) && await text(n, '#fold-ac-let .fold-say') === 'Make a code for them' && !(await shown(n, '#acLet .sh-code')), 'it says so by itself', await text(n, '#acLet'));
+    await n.close(); await p.close();
+  },
+  async 'an account whose code never went through'(b) {
+    const h = hub(), g = h.g, code = await letIn(h), p = await phone(b, h);
+    // the signal goes once Google has his email and password, before the code's been used
+    p.lost = (body) => /"used"/.test(body) && /updateMask|"writes"/.test(body);
+    await p.fill('#acCode', code); await p.fill('#acName', RAY.name); await p.fill('#acEmail', RAY.email); await p.fill('#acPass', RAY.password); await p.click('#acGo');
+    ok(await until(async () => await text(p, '.door-h') === 'One more thing: your code') && /^The signal went before your page was ready\./.test(await text(p, '#acCodeS')) && await p.locator('#acCode').inputValue() === code, 'he’s asked for it again, with it still typed', await text(p, '.door-card'));
+    ok(!!g.byEmail(RAY.email) && !(await g.person(g.byEmail(RAY.email).uid)) && !(await shown(p, 'nav.tabs')), 'and until then there’s nothing of his but a way in', await records(g, g.byEmail(RAY.email).uid));
+    await picture(p, 'one-more-thing');
+    // he shuts it and comes back: it's waiting
+    await p.reload();
+    ok(await until(async () => await text(p, '.door-h') === 'One more thing: your code') && await p.locator('#acCode').inputValue() === code && !(await shown(p, 'nav.tabs')), 'it waits for him', await text(p, '.door-card'));
+    p.lost = null;
+    await Promise.all([p.waitForEvent('load'), p.click('#acGo')]);
+    ok(await until(() => shown(p, '#view-home')) && (await g.person(g.byEmail(RAY.email).uid)).name === 'Uncle Ray', 'and with the signal back he’s in', await text(p, '#toast'));
+    await p.close();
+    // somebody who made an email and a password at Google's address, and never had a code
+    await g.fetch('https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=a-key', { headers: {}, body: JSON.stringify({ email: SUE.email, password: SUE.password, displayName: SUE.name, returnSecureToken: true }) });
+    const q = await phone(b, h);
+    await q.click(A('ac-view', { v: 'in' })); await q.fill('#acEmail', SUE.email); await q.fill('#acPass', SUE.password); await q.click('#acGo');
+    ok(await until(async () => await text(q, '.door-h') === 'One more thing: your code') && !(await shown(q, 'nav.tabs')) && !(await g.person(g.byEmail(SUE.email).uid)), 'somebody with a password and no code gets no further', await text(q, '.door-card'));
+    await q.fill('#acCode', code); await q.click('#acGo');
+    ok(await until(async () => /^That code doesn’t work any more/.test(await text(q, '#acCodeS'))), 'nor with one that’s been used', await text(q, '#acCodeS'));
+    await q.goto(BASE + '#numbers'); await q.reload();
+    ok(await until(() => shown(q, '.door-card')) && !(await shown(q, 'nav.tabs')), 'nor by any other address');
+    await q.click(A('ac-out')); await until(async () => await text(q, '.door-h') !== 'One more thing: your code');
+    ok(!(await q.evaluate((k) => localStorage.getItem(k), LS + '.account')), 'and can sign out', await text(q, '.door-h'));
+    await q.close();
   },
   async 'the sign-in page on a computer'(b) {
     // (a small laptop's window, two usual ones on Windows, a full-HD monitor's and a big one's: from 1600px wide the other pages leave
@@ -183,7 +334,7 @@ const CHECKS = {
     const look = (p) => p.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), n = Math.round, c = r('.door-card'), a = r('.door-about'); return { go: n(r('#acGo').bottom), card: [n(c.left), n(c.top), n(c.width)], about: [n(a.left), n(a.top), n(a.width)], logo: n(r('.brand').left), wide: document.documentElement.scrollWidth - innerWidth, down: scrollY }; });
     const right = (m, tall) => m.go <= tall && !m.down && m.wide <= 0 && m.card[2] === 440 && m.about[2] >= 380 && m.card[0] >= m.about[0] + m.about[2] && m.card[1] === m.about[1] && m.about[0] === m.logo;
     for (const [width, height] of [[1024, 700], [1366, 650], [1536, 730], [1920, 950], [2560, 1300]]) {
-      const p = await phone(b, cloud(), hub(), { width, height });
+      const p = await phone(b, hub(), { width, height });
       await p.evaluate(() => document.fonts.ready);
       const fresh = await look(p);
       await picture(p, `door-${width}`);
@@ -192,15 +343,10 @@ const CHECKS = {
       ok(right(fresh, height) && right(back, height), `at ${width} by ${height}: what the site does beside the form, with its button in the window`, [fresh, back]);
       await p.close();
     }
-    // one of the family's, which asks whose page is his too
-    const f = await phone(b, cloud(), hub(), { width: 1920, height: 950, store: { [LS + '.dad.local']: JSON.stringify({ sessions: [] }) } });
-    await f.evaluate(() => document.fonts.ready);
-    ok((await all(f, A('ac-whose'))).length === 4 && right(await look(f), 950), 'the family’s, which is longer, fits a full-HD monitor too', await look(f));
-    await f.close();
     // by the keyboard alone: an account made; then every page across its column; then a forgotten password
-    const g = cloud(), p = await phone(b, g, hub(), { width: 1920, height: 950 });
+    const h = hub(), g = h.g, code = await letIn(h), p = await phone(b, h, { width: 1920, height: 950 });
     const key = async (...keys) => { for (const x of keys) await p.keyboard.press(x); };
-    await p.focus('#acName'); await p.keyboard.type(RAY.name); await key('Tab'); await p.keyboard.type(RAY.email); await key('Tab'); await p.keyboard.type(RAY.password);
+    await p.focus('#acCode'); await p.keyboard.type(code); await key('Tab'); await p.keyboard.type(RAY.name); await key('Tab'); await p.keyboard.type(RAY.email); await key('Tab'); await p.keyboard.type(RAY.password);
     await Promise.all([p.waitForEvent('load'), key('Enter')]);
     await p.waitForSelector('#acBtn.in');
     ok(await shown(p, '#view-home') && !!g.byEmail(RAY.email), 'an account made without touching the mouse');
@@ -218,9 +364,9 @@ const CHECKS = {
     await p.close();
   },
   async 'one person, two phones'(b) {
-    const g = cloud(), h = hub(), p = await phone(b, g, h);
-    await join(p, RAY);
-    const q = await phone(b, g, h, { width: 1280, height: 860 });
+    const h = hub(), g = h.g, p = await phone(b, h);
+    await join(p, h, RAY);
+    const q = await phone(b, h, { width: 1280, height: 860 });
     await enter(q, RAY);
     // each changes something at the same time: both are kept
     await courses(p); await p.click(A('crs-star', { id: 'lincoln-park' }));
@@ -240,19 +386,19 @@ const CHECKS = {
     await p.close(); await q.close();
   },
   async 'two people on one phone'(b) {
-    const g = cloud(), h = hub(), p = await phone(b, g, h);
-    await join(p, RAY);
+    const h = hub(), g = h.g, p = await phone(b, h);
+    await join(p, h, RAY);
     await courses(p); await p.click(A('crs-star', { id: 'poplar-creek' }));
     await has(g, RAY, (f) => (f.my_courses || []).length === 1);
     await leave(p);
     await p.click(A('ac-view', { v: 'new' }));
-    await join(p, SUE);
+    await join(p, h, SUE);
     await tab(p, 'rounds');
     ok(await text(p, '#fold-courses .fold-say') === 'Pick the ones you play' && !/Ray|Poplar/.test(await kept(p)), 'the second has a page of her own, with nothing of the first’s', await text(p, '#fold-courses summary'));
     // the same email can't be used twice
     await leave(p);
     await p.click(A('ac-view', { v: 'new' }));
-    await p.fill('#acName', 'Someone'); await p.fill('#acEmail', RAY.email); await p.fill('#acPass', 'another-one'); await p.click('#acGo');
+    await p.fill('#acCode', await letIn(h)); await p.fill('#acName', 'Someone'); await p.fill('#acEmail', RAY.email); await p.fill('#acPass', 'another-one'); await p.click('#acGo');
     ok(await until(() => shown(p, '#acSay')) && /already/.test(await text(p, '#acSay')), 'and an email with an account says so', await text(p, '#acSay'));
     await enter(p, RAY);
     await tab(p, 'rounds');
@@ -260,9 +406,9 @@ const CHECKS = {
     await p.close();
   },
   async 'a forgotten password, a changed one, and an email confirmed'(b) {
-    const g = cloud(), h = hub(), p = await phone(b, g, h);
-    await join(p, RAY);
-    const q = await phone(b, g, h);
+    const h = hub(), g = h.g, p = await phone(b, h);
+    await join(p, h, RAY);
+    const q = await phone(b, h);
     await q.click(A('ac-view', { v: 'in' })); await q.click(A('ac-view', { v: 'forgot' }));
     await q.fill('#acEmail', RAY.email); await q.click('#acGo');
     ok(await until(async () => await text(q, '.door-h') === 'Check your email') && g.mail.slice(-1)[0].type === 'PASSWORD_RESET', 'a link to set a new one goes to his email', [await text(q, '.door-h'), g.mail]);
@@ -289,8 +435,8 @@ const CHECKS = {
     await p.close(); await q.close();
   },
   async 'an email confirmed, and emails switched on and off'(b) {
-    const g = cloud(), h = hub(), p = await phone(b, g, h);
-    await join(p, RAY);
+    const h = hub(), g = h.g, p = await phone(b, h);
+    await join(p, h, RAY);
     await p.click('#acBtn');
     const asks = (x) => text(x, '#acMe .ac-sure'), had = async (x) => x.evaluate(() => { const e = document.activeElement; return [e.dataset.action || e.id, getComputedStyle(e).outlineStyle].join(); });
     ok(/^Is that your email\? We sent it a link today\./.test(await asks(p)) && await text(p, '.ac-mailto') === RAY.email, 'the Account page asks for his email to be confirmed', await asks(p));
@@ -304,7 +450,7 @@ const CHECKS = {
     ok(await until(() => g.mail.length === 1) && g.mail[0].type === 'VERIFY_EMAIL' && g.mail[0].to === RAY.email, 'the email’s sent again', g.mail);
     ok(await until(async () => /^Sent to ray@example\.com\./.test(await text(p, '#toast'))) && /^ac-confirm,/.test(await had(p)), 'with the button he pressed still picked', [await text(p, '#toast'), await had(p)]);
     // another phone of his hasn't sent one, so it doesn't say that one's been sent
-    const q = await phone(b, g, h);
+    const q = await phone(b, h);
     await enter(q, RAY); await q.click('#acBtn');
     ok(/We’ll send it a link/.test(await asks(q)) && await text(q, A('ac-confirm')) === 'Send me the link', 'another phone offers to send him one', await asks(q));
     await q.click(A('ac-confirm'));
@@ -334,7 +480,7 @@ const CHECKS = {
     // someone whose email won't go: her account's made all the same, and nothing says that it went
     await leave(p); await p.click(A('ac-view', { v: 'new' }));
     g.soon = true; g.mail.length = 0;
-    await join(p, SUE);
+    await join(p, h, SUE);
     ok(await text(p, '#toast') === 'You’re in, Sue.' && !g.mail.length, 'with no email sent, it doesn’t say there is one', await text(p, '#toast'));
     await p.click('#acBtn');
     ok(await text(p, A('ac-confirm')) === 'Send me the link', 'and Account offers it', await asks(p));
@@ -347,8 +493,8 @@ const CHECKS = {
     await p.close();
   },
   async 'the link that stops the weekly email'(b) {
-    const g = cloud(), h = hub(), p = await phone(b, g, h);
-    await join(p, RAY, { weekly: true });
+    const h = hub(), g = h.g, p = await phone(b, h);
+    await join(p, h, RAY, { weekly: true });
     const uid = g.byEmail(RAY.email).uid, wants = async () => (await g.person(uid)).weekly, box = (x) => x.locator('input[data-change="ac-weekly"]'), code = uid.slice(0, 8), line = (x) => text(x, '.ac-stopped');
     // tapped in his mail, it opens the site in a new tab, signed in as he is
     await p.goto(BASE + 'favicon.svg'); await p.goto(BASE + '#stop=' + code);
@@ -380,7 +526,7 @@ const CHECKS = {
     // signed out, it asks him in first; nobody's asked to make an account
     await p.click('#acBtn'); await box(p).click(); await until(async () => await wants() === true);
     await p.close();
-    const q = await phone(b, g, h, { go: '#stop=' + code });
+    const q = await phone(b, h, { go: '#stop=' + code });
     ok(await text(q, '.door-h') === 'Welcome back' && await text(q, '.door-join') === 'Sign in, and the weekly email stops.' && !/stop/.test(await q.evaluate(() => window.location.href)), 'on a phone nobody’s signed in on, it asks him to', [await text(q, '.door-h'), await text(q, '.door-join')]);
     await picture(q, 'stop-door');
     ok(!(await q.evaluate(audit, 390)).small.length, 'in words big enough to read');
@@ -390,16 +536,16 @@ const CHECKS = {
     await q.close();
     // signed out by Google (his password was changed on another phone, say): the same, once he's back in
     g.byEmail(RAY.email).since = 1e9;
-    const r = await phone(b, g, h, { go: '#stop=' + code, store: { [LS + '.account']: JSON.stringify({ uid, email: RAY.email, name: RAY.name, sure: true, weekly: true, refresh: '' }) } });
+    const r = await phone(b, h, { go: '#stop=' + code, store: { [LS + '.account']: JSON.stringify({ uid, email: RAY.email, name: RAY.name, sure: true, weekly: true, refresh: '' }) } });
     ok(await until(async () => await text(r, '.door-h') === 'Sign in again') && await text(r, '.door-join') === 'Sign in, and the weekly email stops.', 'signed out by Google: it says why he’s there', [await text(r, '.door-h'), await text(r, '.door-join')]);
     await r.close();
   },
   async 'the weekly email on a phone and a computer'(b) {
-    const LETTER = require('./weekly/letter.js'), family = Object.keys(FILES).map((id) => { const f = JSON.parse(fs.readFileSync(path.join(ROOT, FILES[id]), 'utf8')); return { id, name: id, file: f, sessions: f.sessions, tests: f.short_game_tests || [] }; }), today = new Date().toISOString().slice(0, 10);
+    const LETTER = require('./weekly/letter.js'), today = new Date().toISOString().slice(0, 10);
     const ctx = await b.newContext({ deviceScaleFactor: 1 }), p = await ctx.newPage(), asked = [];
     ctx.on('request', (r) => { if (/^https?:/.test(r.url())) asked.push(r.url()); });
-    for (const x of family) {
-      const week = LETTER.lastWeek(x.file, today), mail = LETTER.letter({ id: x.id, file: x.file, family }, week, today, { stop: 'abcd1234', note: 'A test, with a note over it.' });
+    for (const x of PEOPLE.LIST) {
+      const f = PEOPLE.file(x.id), mail = LETTER.letter(f, LETTER.lastWeek(f, today), today, { stop: 'abcd1234', note: 'A test, with a note over it.' });
       for (const w of [320, 390, 800]) {
         await p.setViewportSize({ width: w, height: 900 });
         await p.setContent(mail.html);
@@ -412,9 +558,9 @@ const CHECKS = {
     await ctx.close();
   },
   async 'no signal'(b) {
-    const g = cloud(), h = hub(), p = await phone(b, g, h);
+    const h = hub(), g = h.g, p = await phone(b, h);
     p.offline = true;
-    await p.fill('#acName', RAY.name); await p.fill('#acEmail', RAY.email); await p.fill('#acPass', RAY.password); await p.click('#acGo');
+    await p.fill('#acCode', await letIn(h)); await p.fill('#acName', RAY.name); await p.fill('#acEmail', RAY.email); await p.fill('#acPass', RAY.password); await p.click('#acGo');
     ok(await until(() => shown(p, '#acSay')) && /signal/.test(await text(p, '#acSay')) && await p.locator('#acPass').inputValue() === RAY.password && await p.locator('#acGo').isEnabled(), 'the sign-in page says there’s no signal, and keeps what he typed', await text(p, '#acSay'));
     p.offline = false;
     await Promise.all([p.waitForEvent('load'), p.click('#acGo')]);
@@ -442,8 +588,8 @@ const CHECKS = {
     await p.close();
   },
   async 'a long list of courses'(b) {
-    const g = cloud(), h = hub(), p = await phone(b, g, h, { many: 9 });
-    await join(p, RAY);
+    const h = hub(), p = await phone(b, h, { many: 9 });
+    await join(p, h, RAY);
     await tab(p, 'game');
     ok(await p.locator('#crsChips-game .chip').count() === 6 && await text(p, A('crs-more', { at: 'game' })) === 'More courses', 'the first few, and the rest a tap away', await all(p, '#crsChips-game .chip'));
     await p.click(A('crs-more', { at: 'game' }));
@@ -463,130 +609,184 @@ const CHECKS = {
     ok(await p.locator('#bkName').inputValue() === 'pebble' && await pressed(p, '#crsChips-book .chip:last-child') === 'true', 'a card for it can be kept all the same', await p.locator('#bkName').inputValue().catch(() => null));
     await p.close();
   },
-  async 'a family phone with the key'(b) {
-    // what the site was before there were accounts: everyone's pages on one phone, the key, and a goal of Dad's that never got sent
-    const goal = { id: 'goal-2026-12-28-9', text: 'Hit 5 in a row', source: 'me', added: '2026-12-28', done: false };
-    const g = cloud(), h = hub(), p = await phone(b, g, h, { go: '?player=dad#numbers', store: { [LS + '.githubToken']: 'test-key-not-real', [LS + '.lastPlayer']: 'dad', // (not a key: the pretend GitHub takes anything)
-      [LS + '.dad.local']: JSON.stringify({ sessions: [], goals: { added: [goal], edits: {}, removed: [] } }) } });
-    ok(await shown(p, '.door-card') && !(await shown(p, 'nav.tabs')) && !(await shown(p, '#players')) && (await all(p, A('ac-whose'))).join() === 'Dad,M2,M3,I’m new here' && !g.asked.length, 'it opens on the sign-in page, which asks whose page is his', await all(p, A('ac-whose')));
-    ok(/All your shots and rounds are still there/.test(await text(p, '.door-card')) && !h.puts.length, 'and says nothing’s been lost', await text(p, '.door-card'));
-    await picture(p, 'door-family');
-    // M3 makes his: the family can set their clubs and courses too, and they're saved for every phone
-    await join(p, { name: 'M3', email: 'm3@example.com', password: 'team-practice' }, { whose: 'brother' });
-    ok(await shown(p, '#view-home') && !(await shown(p, '#players')) && /M3 · The H Golf/.test(await p.title()) && !/player=/.test(p.url()), 'in: M3’s page and nobody else’s', [await p.title(), p.url()]);
-    ok(await until(() => h.puts.length === 1, 9000) && h.puts[0].file === FILES.dad && h.puts[0].message === 'Update Dad’s page from the tracker' && h.file('dad').personal_goals.some((x) => x.id === goal.id), 'and Dad’s goal, waiting here for a signal, goes up to his page', h.puts);
-    await courses(p);
-    await p.click(A('crs-star', { id: 'sharp-park' })); await p.click(A('crs-star', { id: 'poplar-creek' }));
-    ok(await until(() => h.puts.length === 2, 9000) && h.puts[1].message === 'Update M3’s courses from the tracker' && h.puts[1].file === FILES.brother && h.file('brother').my_courses.join() === 'sharp-park,poplar-creek', 'M3’s courses go up', [h.puts, h.file('brother').my_courses]);
-    ok(!h.file('dad').my_courses, 'and only his');
-    const was = h.file('brother'), asked = g.asked.length;
-    await tab(p, 'tips'); await p.click('#fold-bag > summary'); await p.click(A('bag-open'));
-    ok(await p.locator(A('bag-club') + '[aria-pressed="true"]').count() === Object.keys(was.clubs).filter((c) => was.sessions.some((s) => (s.shots || []).some((x) => x.club === c))).length, 'his clubs are the ones he hits at the range', await all(p, A('bag-club') + '[aria-pressed="true"]'));
-    await p.click('#fold-bag-spec summary'); await p.fill('[data-input="bag-model"][data-club="7i"]', 'Test irons'); await p.fill('[data-input="bag-loft"][data-club="7i"]', '32');
-    await p.click(A('bag-save'));
-    ok(await until(() => h.puts.length === 3) && h.puts[2].message === 'Update M3’s clubs from the tracker' && h.file('brother').equipment.bag['7i'].loft_deg === 32 && h.file('brother').equipment.bag['7i'].model === 'Test irons' && !h.file('brother').yardage_chart && JSON.stringify(h.file('brother').sessions) === JSON.stringify(was.sessions), 'and his clubs, with nothing made up about how far they go', [h.puts.slice(2), h.file('brother').equipment, h.file('brother').yardage_chart]);
-    ok(g.asked.length === asked && (await g.records()).length === 1, 'none of it through his account', g.asked.slice(asked));
-    // his page wherever a link says, and whoever's was up before
-    await p.goto(BASE + '?player=dad#numbers'); await p.waitForSelector('#view-stats .summary');
-    ok(/M3 · The H Golf/.test(await p.title()) && !(await shown(p, '#players')) && /\/#numbers$/.test(p.url()), 'a link to Dad’s page opens his own', [await p.title(), p.url()]);
-    await p.close();
+  async 'a page shared, to look at and to change'(b) {
+    const h = hub(), g = h.g, was = h.text('nate');
+    const gus = await phone(b, h, { as: await person(h, 'gus'), still: true }), leo = await phone(b, h, { as: await person(h, 'leo'), still: true }), n = await phone(b, h, { as: await person(h, 'nate'), still: true });
+    ok(!(await shown(n, '#players')) && !(await shown(n, '#whose')), 'his own page, and nobody else’s');
+    const change = await make(gus, 'share', 'change');
+    ok(/With it they can see and change your page\./.test(await text(gus, '#acShare')), 'a code to change a page says so', await text(gus, '#acShare'));
+    await picture(gus, 'share');
+    const look = await make(leo, 'share', 'look');
+    ok(/With it they can see your page\./.test(await text(leo, '#acShare')), 'and so does one to look at it', await text(leo, '#acShare'));
+    // a page to change: what he adds there goes on it, and not on his own
+    await type(n, change);
+    const whose = () => text(n, '#whose'), names = () => all(n, '#players button');
+    ok(await on(n, 'Gus') && await text(n, '#toast') === 'This is Gus’s page. Your own is at the top, next to it.' && (await names()).join() === 'Nate, your own page,Gus' && /^You’re on Gus’s page\. What you add or change here goes on it\. Back to yours$/.test((await whose()).replace('it.Back', 'it. Back')), 'it opens, and says whose it is', [await n.title(), await names(), await whose()]);
+    await picture(n, 'shared-change');
+    await until(() => shown(n, A('goals-edit')));
+    h.puts.length = 0;
+    await n.click(A('goals-edit')); await n.fill('#goalText', 'Break 90'); await n.click(A('goal-add'));
+    ok(await until(() => h.puts.length === 1) && h.puts[0].id === 'gus' && h.puts[0].by === 'nate' && h.file('gus').personal_goals.some((x) => x.text === 'Break 90') && h.text('nate') === was && await until(async () => await text(n, '#toast') === 'Saved to Gus’s page'), 'a goal he adds there is on Gus’s page, and not on his', [h.puts, await text(n, '#toast')]);
+    // both of them at once: neither's lost
+    await gus.click(`nav.tabs [data-tab="home"]`);
+    await gus.click(A('goals-edit')); await gus.fill('#goalText', 'Hit 10 in a row'); await n.fill('#goalText', 'Swing easy');
+    await Promise.all([gus.click(A('goal-add')), n.click(A('goal-add'))]);
+    ok(await until(() => ['Break 90', 'Hit 10 in a row', 'Swing easy'].every((t) => h.file('gus').personal_goals.some((x) => x.text === t))), 'both of them at once, and neither one’s is lost', h.file('gus').personal_goals.map((x) => x.text));
+    // it's still up after a reload; a new visit opens on his own; the names switch
+    await n.reload();
+    ok(await on(n, 'Gus'), 'a reload stays on it', await n.title());
+    const again = await n.ctx.newPage(); await again.goto(BASE); await again.waitForSelector('#acBtn.in');
+    ok(await on(again, 'Nate') && !(await shown(again, '#whose')), 'a new visit opens on his own', await again.title());
+    await again.close();
+    await n.click('#whose ' + A('player'));
+    ok(await on(n, 'Nate') && !(await shown(n, '#whose')) && await pressed(n, A('player', { id: 'u-nate' })) === 'true', 'and Back to yours is his own', await n.title());
+    // one that's only to look at
+    await type(n, look);
+    ok(await on(n, 'Leo') && /You can look, but not change anything\./.test(await whose()) && (await names()).length === 3 && !(await shown(n, A('goals-edit'))), 'one to look at says so, with nothing on it to change it with', [await n.title(), await whose()]);
+    await n.click(A('player', { id: 'u-gus' }));
+    ok(await on(n, 'Gus') && await shown(n, A('goals-edit')), 'and the names go between them', await n.title());
+    // the same code again, by somebody else
+    const s = await phone(b, h, { as: await person(h, { ...SUE, uid: 'sue' }) });
+    await type(s, change);
+    ok(await until(async () => /^That code doesn’t work any more/.test(await text(s, '#acPages .ac-say'))) && !(await records(g, 'sue')).some((x) => /viewers|sees/.test(x)), 'a code lets one person in', await text(s, '#acPages .ac-say'));
+    await s.close();
+    // whoever's page it is can see who can see it, and stop it
+    await gus.reload(); await part(gus, 'share');
+    ok(await until(async () => await text(gus, '#fold-ac-share .fold-say') === 'Nate can see it') && /Nate can look and change/.test(await text(gus, '#acShare')), 'Gus can see who can', await text(gus, '#acShare'));
+    await gus.click('#acShare ' + A('sh-stop', { v: 'nate' }));
+    ok(await until(async () => await text(gus, '#fold-ac-share .fold-say') === 'Let somebody else open it') && !(await g.records()).some((x) => /gus\/viewers|nate\/sees\/gus/.test(x)), 'and stop it', await text(gus, '#fold-ac-share .fold-say'));
+    h.puts.length = 0;
+    await n.fill('#goalText', 'One too many').catch(() => n.click(A('goals-edit')).then(() => n.fill('#goalText', 'One too many'))); await n.click(A('goal-add'));
+    ok(await on(n, 'Nate') && await until(async () => (await names()).join() === 'Nate, your own page,Leo') && !h.puts.length && !h.file('gus').personal_goals.some((x) => x.text === 'One too many'), 'then Nate’s back on his own, and nothing he adds gets there', [await n.title(), await names(), h.puts]);
+    ok(!/u-gus|Hit 10 in a row/.test(await kept(n)), 'with nothing of Gus’s left on his phone', (await kept(n)).match(/.{0,80}(u-gus|Hit 10 in a row).{0,40}/g));
+    // and whoever's been given one can give it up
+    await part(n, 'pages');
+    await n.click('#acPages ' + A('sh-close', { v: 'leo' }));
+    ok(await until(async () => !(await shown(n, '#players'))) && await until(async () => !(await g.records()).some((x) => /leo\/viewers|nate\/sees/.test(x))) && await until(async () => !/u-leo/.test(await kept(n))), 'he can take one off too', [await names(), await g.records()]);
+    await gus.close(); await leo.close(); await n.close();
   },
-  async 'one of the family, with a sign-in of his own'(b) {
-    // an old phone of theirs, without the key: it had their pages before there were accounts
-    const g = cloud(), h = hub(), p = await phone(b, g, h, { store: { [LS + '.dad.local']: JSON.stringify({ sessions: [] }) } });
-    ok(await shown(p, '.door-card') && !(await shown(p, 'nav.tabs')) && (await all(p, A('ac-whose'))).length === 4, 'a phone that had their pages asks who he is, first', await all(p, A('ac-whose')));
-    await p.fill('#acName', 'M3'); await p.fill('#acEmail', 'm3@example.com'); await p.fill('#acPass', 'team-practice'); await p.click('#acGo');
-    ok(await until(async () => await text(p, '#acSay') === 'Say whose page is yours, or “I’m new here”.') && !g.asked.length, 'it won’t go on until he says whose page is his', await text(p, '#acSay'));
-    await p.click(A('ac-whose', { v: 'none' }));
-    ok(/kept in your account.*Nobody else can/.test(await text(p, '#acKept')), 'somebody new: his shots are his own', await text(p, '#acKept'));
-    await p.click(A('ac-whose', { v: 'brother' }));
-    ok(/stay in the tracker’s own files/.test(await text(p, '#acKept')) && !/Nobody else/.test(await text(p, '#acKept')), 'one of the family: they’re in the files, which anybody can read', await text(p, '#acKept'));
-    await Promise.all([p.waitForEvent('load'), p.click('#acGo')]);
-    await p.waitForSelector('#acBtn.in');
-    ok(/M3 · The H Golf/.test(await p.title()) && !(await shown(p, '#players')), 'in, on his own page', await p.title());
-    const M3 = { email: 'm3@example.com', password: 'team-practice' };
-    ok((await g.person(g.byEmail(M3.email).uid)).family === 'brother' && (await g.records()).length === 1, 'his record says so, and holds nothing else', await g.records());
-    // a new phone of his, never the family's: signing in is enough
-    const q = await phone(b, g, h);
-    ok(await shown(q, '.door-card') && !(await q.locator(A('ac-whose')).count()), 'a phone nobody’s signed in on shows the sign-in page, and doesn’t ask about the family');
-    await enter(q, M3);
-    ok(!(await shown(q, '#players')) && /M3 · The H Golf/.test(await q.title()) && await until(async () => /shots/.test(await text(q, '#view-home'))), 'and signed in, his page', await q.title());
-    // the wrong name picked: put right on the Account page
-    await q.click('#acBtn'); await q.click('#fold-ac-whose > summary');
-    await Promise.all([q.waitForEvent('load'), q.click(A('ac-mine', { v: 'dad' }))]);
-    await q.waitForSelector('#acBtn.in');
-    ok(await until(async () => /Dad · The H Golf/.test(await q.title())) && (await g.person(g.byEmail(M3.email).uid)).family === 'dad', 'a wrong pick is put right on Account', [await q.title(), await g.person(g.byEmail(M3.email).uid)]);
-    // one of them who made his as somebody new, on a phone with nothing of theirs on it: his old link finds it
-    const r = await phone(b, g, h);
-    await join(r, { name: 'Dad', email: 'dad@example.com', password: 'black-cat-irons' });
-    await r.click('#acBtn');
-    ok(!(await r.locator('#fold-ac-whose').count()) && !/\bM[23]\b/.test(await text(r, '#view-account')), 'somebody new isn’t asked about the family');
-    await r.goto(BASE + '?player=dad'); await r.waitForSelector('#acBtn.in'); await r.click('#acBtn'); await r.click('#fold-ac-whose > summary');
-    await Promise.all([r.waitForEvent('load'), r.click(A('ac-mine', { v: 'dad' }))]);
-    await r.waitForSelector('#acBtn.in');
-    ok(await until(async () => /Dad · The H Golf/.test(await r.title()) && /shots/.test(await text(r, '#view-home'))) && (await g.person(g.byEmail('dad@example.com').uid)).family === 'dad', 'then says the page is his, and has all his shots', await r.title());
+  async 'signing out with other people’s pages on the phone'(b) {
+    const h = hub({ share: 'change' }), n = await phone(b, h, { as: await person(h, 'nate') });
+    await until(() => shown(n, '#players')); await n.click(A('player', { id: 'u-gus' })); await on(n, 'Gus');
+    await n.click(A('player', { id: 'u-leo' })); await on(n, 'Leo');
+    ok(await until(async () => /u-gus\.bundle/.test(await kept(n)) && /u-leo\.bundle/.test(await kept(n))), 'their pages are kept here for no signal');
+    await leave(n);
+    ok(await shown(n, '.door-card') && !/u-(gus|leo|nate)|Gus|Leo|Nate/.test(await kept(n)), 'signed out, none of them is', (await kept(n)).slice(0, 400));
+    await n.close();
+  },
+  // Everything there is to tap or type in on a page he can only look at, one of each kind, shown or not: nothing on it changes, and
+  // nothing's left on the phone waiting to go up.
+  async 'a page only to look at, with everything on it tapped'(b) {
+    const h = hub({ share: 'look' }), g = h.g, TABS = ['home', 'numbers', 'progress', 'sessions', 'tips', 'rounds'];
+    h.change('gus', (f) => {   // (some of everything on it)
+      f.stat_book_rounds = [{ v: 1, id: 'made-up-round', date: '2026-12-18', course: 'sharp-park', name: 'Sharp Park', tee: 'white', teeName: 'White', holes: 'front', updated: 1, cards: Array.from({ length: 9 }, (q, i) => ({ n: i + 1, par: 4, yds: 350, hcp: i + 1, tee: { to: 'fairway' }, app: { to: 'green' }, putts: i < 6 ? 3 : 2 })) }];
+      f.short_game_tests = [{ id: 'putt-2026-12-20-1', test: 'putt', date: '2026-12-20', where: 'mat', got: { 3: 5, 4: 4, 5: 3, 6: 1, 7: 1, 8: 1, 9: 0 } }];
+      f.personal_goals.push({ id: 'goal-2026-12-20-gus2', text: 'Hit 5 in a row', source: 'coach', added: '2026-12-20', done: true });
+      f.my_courses = ['sharp-park'];
+    });
+    const was = JSON.stringify([...g.docs].filter(([x]) => /\/people\/gus(\/|$)/.test(x))), n = await phone(b, h, { as: await person(h, 'nate'), still: true });
+    await until(() => shown(n, '#players')); await n.click(A('player', { id: 'u-gus' })); await on(n, 'Gus'); await until(async () => /shots/.test(await text(n, '#view-home')));
+    const own = (x) => x.evaluate(() => JSON.stringify(Object.keys(localStorage).filter((k) => /\.u-gus\.(?!bundle|weeks|practice|seen)/.test(k)).sort().map((k) => [k, localStorage.getItem(k)]))), before = await own(n);   // (not which club he was looking at, and what he's seen)
+    h.puts.length = 0;
+    const tapped = { shown: [], hidden: [] };
+    for (const t of TABS) {
+      const r = await n.evaluate(tapAll, t);
+      tapped.shown.push(...r.shown.map((x) => `${t}: ${x}`)); tapped.hidden.push(...r.hidden.map((x) => `${t}: ${x}`));
+      ok(await on(n, 'Gus') && !r.lost, `${t}: ${r.shown.length} shown and ${r.hidden.length} that aren’t, and still on Gus’s page`, [await n.title(), r.lost]);
+    }
+    if (OUT) fs.writeFileSync(path.join(OUT, 'look-only-taps.txt'), [...tapped.shown.map((x) => 'shown  ' + x), ...tapped.hidden.map((x) => 'hidden ' + x)].join('\n'));
+    ok(tapped.shown.length > 50 && ['home: hm-last', 'sessions: open-session', 'rounds: bk-open', 'rounds: cp-hole', 'progress: prog-num', 'tips: practice-club'].every((x) => tapped.shown.includes(x)) && ['goals-edit', 'goal-done', 'crs-star', 'bag-open', 'sg-start', 'pl-open', 'bk-edit', 'bk-delete'].every((x) => tapped.hidden.some((y) => y.includes(': ' + x)) && !tapped.shown.some((y) => y.includes(': ' + x))), 'plenty to look at, and what would change it isn’t shown', [tapped.shown.length, tapped.hidden.length]);
+    await n.waitForTimeout(3500);   // (what's changed goes up within a few seconds)
+    ok(!h.puts.length && JSON.stringify([...g.docs].filter(([x]) => /\/people\/gus(\/|$)/.test(x))) === was, 'nothing on it has changed', h.puts);
+    ok(await own(n) === before, 'and nothing’s waiting here to go up', [await own(n), before]);
+    await n.close();
+  },
+  // (The first pages here were files in the site's own folder. This goes, with bringIn in js/app.js, once they've all moved.)
+  async 'a page from before accounts, moved into one'(b) {
+    const goal = { id: 'goal-2026-12-28-9', text: 'Hit 5 in a row', source: 'me', added: '2026-12-28', done: false }, FILE = PEOPLE.file('gus'), PAT = { name: 'Pat', email: 'pat@example.com', password: 'from-before-codes', uid: 'pat', more: { family: 'first', sure: true } };
+    FILE.player = { name: 'The first', relationship: 'Somebody’s somebody', age: 50, height_in: 72 };
+    const h = hub(), g = h.g, old = { github: 0, site: 0 }, pat = await person(h, PAT);
+    // what was on his phone: the key it saved with, somebody else's page as well as his, and a goal that never got sent
+    const store = { [LS + '.githubToken']: 'an-old-key-not-real', [LS + '.github']: '{}', [LS + '.players']: '[]', [LS + '.lastPlayer']: 'first', [LS + '.second.bundle']: JSON.stringify({ sessions: [] }), [LS + '.first.local']: JSON.stringify({ sessions: [], goals: { added: [goal], edits: {}, removed: [] } }) };
+    const p = await phone(b, h, { as: pat, store, old, still: true });
+    ok(await until(() => shown(p, '#banner')) && h.text('pat') === null && p.asked.join() === 'github,site', 'with no way to get at his old page, nothing goes in his account', [await text(p, '#banner'), h.text('pat'), p.asked]);
+    ok(/first\.|u-pat\.local/.test(await kept(p)) && /Hit 5 in a row/.test(await kept(p)), 'and what’s waiting here stays');
+    Object.assign(old, { github: 500, site: FILE });   // (GitHub's having a bad day: the site's own copy will do)
+    await p.click('#banner ' + A('reload-data'));
+    ok(await until(async () => /shots/.test(await text(p, '#view-home'))) && await until(() => h.text('pat') !== null), 'then it’s there', (await text(p, '#view-home')).slice(0, 200));
+    const now = h.file('pat');
+    ok(JSON.stringify(now.sessions) === JSON.stringify(FILE.sessions) && now.player.name === 'Pat' && !now.player.relationship && now.player.age === 50 && now.was === 'first', 'every shot of it, under the name he signed up with', [now.player, now.was, now.sessions.length]);
+    ok(await until(() => h.file('pat').personal_goals.some((x) => x.id === goal.id)), 'and the goal that was waiting', h.file('pat').personal_goals);
+    ok(await until(async () => !/an-old-key|second\.bundle|lastPlayer|\.first\./.test(await kept(p))), 'with the old key gone from the phone, and the rest of what it kept', (await kept(p)).match(/.{0,60}(an-old-key|second\.bundle|lastPlayer|\.first\.).{0,60}/g));
+    ok(await on(p, 'Pat') && !(await shown(p, '#players')), 'one page, his own', await p.title());
+    // another phone of his has it from his account, whatever's in the file by now
+    FILE.sessions = []; old.github = FILE; h.reads.length = 0;
+    const q = await phone(b, h, { as: pat, old, still: true });
+    ok(await until(async () => /shots/.test(await text(q, '#view-home'))) && !q.asked.length && h.file('pat').sessions.length === 7, 'after that it’s only ever in his account', [q.asked, h.reads]);
+    await q.close(); await p.close();
+    // his own copy goes in when the file's gone for good
+    const KIT = { name: 'Kit', email: 'kit@example.com', password: 'from-before-codes', uid: 'kit', more: { family: 'first', sure: true } }, r = await phone(b, h, { as: await person(h, KIT), old: { github: 404, site: 404 }, still: true, store: { [LS + '.first.bundle']: PEOPLE.text('leo') } });
+    ok(await until(() => h.text('kit') !== null) && h.file('kit').sessions.length === PEOPLE.file('leo').sessions.length, 'a file that’s gone, with a copy still on his phone: that goes in', h.text('kit') && h.file('kit').sessions.length);
     await r.close();
-    await leave(q);
-    ok(await shown(q, '.door-card') && !(await shown(q, '#players')) && !/brother|dad_golf/.test((await kept(q)).replace(/"golfTracker\.v3\.(players|github|lastPlayer)[^\]]*\]/g, '')), 'and out again, they’re gone from it', (await kept(q)).slice(0, 500));
-    await leave(p);
-    ok(await shown(p, '.door-card') && !(await shown(p, 'nav.tabs')), 'signed out, the family’s phone shows the sign-in page too');
-    await p.close(); await q.close();
+    // somebody he's let change his page, who was keeping a goal for it from then
+    h.share('pat', 'nate', 'change');
+    const n = await phone(b, h, { as: await person(h, 'nate'), still: true, store: { [LS + '.first.local']: JSON.stringify({ sessions: [], goals: { added: [{ ...goal, id: 'goal-2026-12-28-8', text: 'Two-putt every green' }], edits: {}, removed: [] } }) } });
+    await until(() => shown(n, '#players')); await n.click(A('player', { id: 'u-pat' }));
+    ok(await until(() => h.file('pat').personal_goals.some((x) => x.text === 'Two-putt every green')), 'and what somebody else’s phone was keeping for him goes up from there', h.file('pat').personal_goals.map((x) => x.text));
+    await n.close();
   },
   async 'an account deleted'(b) {
-    const g = cloud(), h = hub(), p = await phone(b, g, h);
-    await join(p, RAY);
+    const h = hub(), g = h.g, p = await phone(b, h);
+    await join(p, h, RAY);
     await courses(p); await p.click(A('crs-star', { id: 'sharp-park' }));
     await has(g, RAY, (f) => (f.my_courses || []).length === 1);
-    await p.click('#acBtn'); await p.click('#fold-ac-data summary'); await p.locator('details.more summary', { hasText: 'Delete my account' }).click();
+    const uid = g.byEmail(RAY.email).uid;
+    h.share(uid, 'gus', 'look'); h.share('leo', uid, 'change');
+    await make(p, 'share', 'look');
+    await part(p, 'data'); await p.locator('details.more summary', { hasText: 'Delete my account' }).click();
     await p.fill('#acGone', 'not-it-at-all'); await p.click('[data-form="gone"] button[type=submit]');
-    ok(await until(() => shown(p, '[data-form="gone"] .ac-say')) && g.users.size === 1 && (await g.records()).length === 2, 'not without his password', await text(p, '[data-form="gone"] .ac-say'));
+    ok(await until(() => shown(p, '[data-form="gone"] .ac-say')) && g.users.has(uid) && (await records(g, uid)).length === 6, 'not without his password', [await text(p, '[data-form="gone"] .ac-say'), await records(g, uid)]);
     await p.fill('#acGone', RAY.password);
     await Promise.all([p.waitForEvent('load'), p.click('[data-form="gone"] button[type=submit]')]);
     await p.waitForSelector('.door-card');
-    ok(g.users.size === 0 && !(await g.records()).length && !/Ray|example|sharp-park/.test(await kept(p)), 'then it’s gone, with everything in it, from Google and from the phone', [await g.records(), (await kept(p)).slice(0, 300)]);
+    ok(!g.users.has(uid) && !(await records(g, uid)).length && ![...g.docs].some(([x, d]) => /\/codes\//.test(x) && JSON.stringify(d.fields.by).includes(uid)) && !/Ray|example|sharp-park/.test(await kept(p)), 'then it’s gone, with everything in it, whoever could see it and whoever’s he could, from Google and from the phone', [await records(g, uid), (await kept(p)).slice(0, 300)]);
     ok(/everything in it\? This can’t be undone/.test(p.said.join(' ')), 'after being asked', p.said);
+    ok(h.text('leo') && h.text('gus'), 'and nobody else’s');
     await p.close();
   },
   async 'the site’s own settings'(b) {
-    if (!ACC.CONFIG) return;   // (they've been taken out: accounts are off)
-    const g = cloud(), h = hub(), p = await phone(b, g, h, { own: true });
+    const h = hub({ config: ACC.CONFIG }), g = h.g, p = await phone(b, h, { own: true });
     ok(await shown(p, '.door-card') && !(await shown(p, '#players')) && !p.google.length, 'as it’s put up, somebody new gets the sign-in page', p.google);
-    await join(p, RAY);
+    await join(p, h, RAY);
     await courses(p); await p.click(A('crs-star', { id: 'sharp-park' }));
-    ok(g.users.size === 1 && await until(async () => (await g.records()).length === 2, 7000) && p.google.length > 2 && p.google.every((u) => u.includes('key=' + ACC.CONFIG.apiKey) || u.includes(`/projects/${ACC.CONFIG.projectId}/databases/(default)/`)), 'and all he’s asked goes to the site’s own project', p.google);
-    await p.close();
-    const f = await phone(b, g, h, { own: true, store: { [LS + '.dad.bundle']: fs.readFileSync(path.join(ROOT, FILES.dad), 'utf8') } });
-    ok(await shown(f, '.door-card') && !(await shown(f, 'nav.tabs')) && (await all(f, A('ac-whose'))).join() === 'Dad,M2,M3,I’m new here' && !f.google.length, 'a phone the family used asks whose page is his', [await all(f, A('ac-whose')), f.google]);
-    await f.close();
-  },
-  async 'accounts switched off'(b) {
-    const h = hub(), p = await phone(b, null, h);
-    ok(await shown(p, '#view-home') && !(await shown(p, '#acBtn')) && (await all(p, '#players button')).join() === 'Dad,M2,M3', 'no Google settings, no sign-in: the family’s pages, as they were', await all(p, '#players button'));
-    ok(!p.google.length, 'and Google isn’t asked for anything', p.google);
+    const uid = g.byEmail(RAY.email).uid;
+    ok(await until(async () => (await records(g, uid)).length === 2, 7000) && p.google.length > 2 && p.google.every((u) => u.includes('key=' + ACC.CONFIG.apiKey) || u.includes(`/projects/${ACC.CONFIG.projectId}/databases/(default)/`)), 'and all he’s asked goes to the site’s own project', p.google);
     await p.close();
   }
+};
+// What ui-check.js's rules make of a page (found: where anything that breaks them goes), and that it says nothing about how the site's
+// kept, or who it began with.
+const looker = (p, w, found, names) => async (where) => {
+  await p.waitForTimeout(120);
+  const r = await p.evaluate(audit, w);
+  if (r.scroll > 1) found.push(`${where}: ${r.scroll}px too wide (${r.overflow.slice(0, 2).join(', ')})`);
+  ['off', 'small', 'taps', 'contrast'].forEach((k) => r[k].forEach((x) => found.push(`${where}: ${k === 'small' ? 'under 16px' : k} ${x[0]} ${x[1]}`)));
+  const m = (names ? /.{0,50}(GitHub|[Dd]ata file|[Ff]amily).{0,30}/ : /.{0,50}(Nate|\bGus\b|\bLeo\b|GitHub|[Dd]ata file|[Ff]amily).{0,30}/).exec(await p.evaluate(() => document.body.innerText));
+  if (m) found.push(`${where}: “${m[0]}”`);
 };
 // Every page as someone new has it: with nothing, with his clubs and courses picked, and with a first session.
 [320, 390, 1280].forEach((w) => {
   CHECKS[`every page, ${w} px`] = async (b) => {
-    const g = cloud(), h = hub(), p = await phone(b, g, h, { width: w, height: w < 1024 ? 844 : 860, many: 9, still: true }), found = [];
-    const look = async (where) => {
-      await p.waitForTimeout(120);
-      const r = await p.evaluate(audit, w);
-      if (r.scroll > 1) found.push(`${where}: ${r.scroll}px too wide (${r.overflow.slice(0, 2).join(', ')})`);
-      ['off', 'small', 'taps', 'contrast'].forEach((k) => r[k].forEach((x) => found.push(`${where}: ${k === 'small' ? 'under 16px' : k} ${x[0]} ${x[1]}`)));
-      // and nothing on it that's only so for the family
-      const m = /.{0,50}(Matthew|\bDad\b|\bM[23]\b|GitHub|[Dd]ata file|[Ff]amily).{0,30}/.exec(await p.evaluate(() => document.body.innerText));
-      if (m) found.push(`${where}: “${m[0]}”`);
-    };
+    const h = hub(), p = await phone(b, h, { width: w, height: w < 1024 ? 844 : 860, many: 9, still: true }), found = [], look = looker(p, w, found);
     const open = (sel) => p.evaluate((q) => document.querySelectorAll(q).forEach((s) => { if (s.isConnected && s.getClientRects().length && !s.parentElement.open) s.click(); }), sel);
     await look('the sign-in page');
     await p.click('#acGo'); await look('the sign-in page, told what’s missing');
+    await p.fill('#acCode', 'K7QM'); await p.fill('#acName', 'X'); await p.fill('#acEmail', 'x@example.com'); await p.fill('#acPass', 'a-long-one'); await p.click('#acGo'); await look('the sign-in page, a code that isn’t one');
     await p.click(A('ac-view', { v: 'in' })); await look('signing in');
     await p.click(A('ac-view', { v: 'forgot' })); await look('a forgotten password');
     await p.fill('#acEmail', RAY.email); await p.click('#acGo'); await until(async () => await text(p, '.door-h') === 'Check your email'); await look('the link’s on its way');
     await p.click(A('ac-view', { v: 'in' })); await p.click(A('ac-view', { v: 'new' }));
-    await join(p, RAY);
+    await join(p, h, RAY);
     // the game plan for a real course: what it needs first, or all of it worked out with a hole open (a made-up course has no map)
     const plan = async (when) => {
       await p.click('#view-rounds .wy-tabs ' + A('cp-open')); await p.click(A('cp-pick')); await p.click(A('crs-more', { at: 'plan' }));
@@ -629,6 +829,30 @@ const CHECKS = {
     await p.evaluate(() => { window.location.hash = 'sessions'; }); if (await shown(p, A('close-data'))) await p.click(A('close-data'));
     await typeShots(p, '2026-12-20');
     await tabs('a first session');
+    ok(!found.length, `at ${w} px`, [...new Set(found)].slice(0, 12));
+    await p.close();
+  };
+});
+
+// Everything to do with codes, and somebody else's page, one to change and one only to look at, with every part of it open.
+[320, 390, 1280].forEach((w) => {
+  CHECKS[`every page, codes and somebody else’s, ${w} px`] = async (b) => {
+    const h = hub(), g = h.g; h.runs('nate'); h.share('gus', 'nate', 'look');
+    g.users.get('leo').name = 'Bartholomew Fitzwilliam-Smythe'; g.put('people/leo', { name: 'Bartholomew Fitzwilliam-Smythe' }); h.share('leo', 'nate', 'change'); h.share('nate', 'leo', 'look');
+    const p = await phone(b, h, { as: await person(h, 'nate'), width: w, height: w < 1024 ? 844 : 860, still: true }), found = [], look = looker(p, w, found, true);
+    await until(() => shown(p, '#players')); await look('Home, with other people’s pages');
+    await make(p, 'let'); await make(p, 'let'); await look('Account, letting somebody in'); await make(p, 'share', 'look'); await make(p, 'share', 'change'); await part(p, 'pages'); await look('Account, sharing'); await picture(p, `${w}-codes`);
+    await p.fill('#acPage', 'nonsense'); await p.click('#acPages button[type="submit"]'); await until(() => shown(p, '#acPages .ac-say')); await look('Account, a code that isn’t one');
+    for (const [id, what] of [['u-gus', 'to look at'], ['u-leo', 'to change']]) {
+      await p.click(A('player', { id })); await until(async () => /shots/.test(await text(p, '#view-home')));
+      for (const t of ['home', 'numbers', 'progress', 'sessions', 'tips', 'rounds']) {
+        await p.evaluate((x) => { window.location.hash = x; }, t); await p.waitForTimeout(150);
+        await look(`somebody’s ${t}, ${what}`);
+        await openAll(p); await look(`somebody’s ${t}, ${what}, all open`); await picture(p, `${w}-${id.slice(2)}-${t}`);
+        if (t === 'tips') for (const v of ['short', 'drills']) { await p.click(A('practice-view', { view: v })); await openAll(p); await look(`somebody’s Practice, ${v}, ${what}`); }
+        if (t === 'sessions' && await shown(p, A('open-session'))) { await p.click(A('open-session')); await openAll(p); await look(`somebody’s session, ${what}`); await p.click(A('close-session')); }
+      }
+    }
     ok(!found.length, `at ${w} px`, [...new Set(found)].slice(0, 12));
     await p.close();
   };

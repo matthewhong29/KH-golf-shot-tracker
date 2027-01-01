@@ -10,13 +10,13 @@ const G = require('../js/group.js');
 const GM = require('../js/game.js');
 const COURSES = require('../js/courses.js');
 
-const file = (f) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', f), 'utf8'));
+const PEOPLE = require('./people.js');
 const recent = (l) => C.recentSessions(l);
 const GID = 'AbCdEfGhIjKlMnOpQrStUvWx';
 
 section('playing together: the link');
 {
-  eq(G.linkTo('https://golf.example/site/?player=dad#game', GID), 'https://golf.example/site/#join=' + GID, 'the site’s address, with nothing of his own on it');
+  eq(G.linkTo('https://golf.example/site/?player=gus#game', GID), 'https://golf.example/site/#join=' + GID, 'the site’s address, with nothing of his own on it');
   eq([G.joinFrom('#join=' + GID), G.joinFrom('#home&join=' + GID), G.joinFrom('#join=' + GID.slice(0, 11)), G.joinFrom('#join='), G.joinFrom('#rounds'), G.joinFrom(''), G.joinFrom(null)],
     [{ gid: GID, rest: '' }, { gid: GID, rest: 'home' }, { gid: '', rest: '' }, { gid: '', rest: '' }, null, null, null], 'read back; one cut short in the text says so; anything else isn’t one');
   eq([G.joinFrom('#join=' + GID + '/../people'), G.joinFrom('#join=<b>' + GID)], [{ gid: '', rest: '' }, { gid: '', rest: '' }], 'nothing but letters and numbers gets through');
@@ -27,8 +27,8 @@ section('playing together: the copy of someone’s clubs and shots');
   // what the game makes of a set of shots, without the shots' own names, and where two of them part
   const pools = (d, chart) => JSON.stringify(GM.playPools(d.sessions, d.equipment, C.yardageChart(chart), recent), (k, v) => (k === 'id' || k === 'target_yds' || v === null ? undefined : v));
   const parts2 = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return a === b ? '' : `${a.slice(Math.max(0, i - 60), i + 60)} | ${b.slice(Math.max(0, i - 60), i + 60)}`; };
-  ['dad_golf_data.json', 'matthew_golf_data.json', 'brother_golf_data.json'].forEach((f) => {
-    const d = file(f), t = G.copyOf({ clubs: d.clubs, hand: 'R', equipment: d.equipment, chart: d.yardage_chart, index: 18.4, sessions: d.sessions }), r = G.readCopy(t);
+  PEOPLE.IDS.forEach((f) => {
+    const d = PEOPLE.file(f), t = G.copyOf({ clubs: d.clubs, hand: 'R', equipment: d.equipment, chart: d.yardage_chart, index: 18.4, sessions: d.sessions }), r = G.readCopy(t);
     eq(parts2(pools(r, r.yardage_chart), pools(d, d.yardage_chart)), '', `${f}: every club plays just as it does from his own data`);
     eq([r.index, r.equipment.hand, C.sortClubs(Object.keys(r.clubs))], [18.4, 'R', C.sortClubs(Object.keys(d.clubs))], `${f}: his index, his hand and his clubs`);
     ok(t.length < 250000 && !/"(goal|note|swing_review|stat_book|coach|model|source|baseline|personal)/i.test(t), `${f}: and nothing else of his (${Math.round(t.length / 1000)} thousand characters)`);
@@ -36,8 +36,8 @@ section('playing together: the copy of someone’s clubs and shots');
     eq(parts2(G.copyOf({ clubs: r.clubs, hand: r.equipment.hand, equipment: r.equipment, chart: r.yardage_chart, index: r.index, sessions: r.sessions }), t), '', `${f}: a copy of the copy is the same`);
     eq(G.stampOf(t), G.stampOf(t.slice()), `${f}: and has the same stamp`);
   });
-  const m3 = file('brother_golf_data.json'), say = (d) => G.copyOf(Object.assign({ clubs: m3.clubs, hand: 'R', equipment: m3.equipment, chart: null, index: null, sessions: m3.sessions }, d));
-  ok(new Set([say({}), say({ index: 20 }), say({ hand: 'L' }), say({ sessions: m3.sessions.slice(0, -1) }), say({ clubs: { '7i': '7 iron' } })].map(G.stampOf)).size === 5, 'a new stamp once anything in it changes');
+  const leo = PEOPLE.file('leo'), say = (d) => G.copyOf(Object.assign({ clubs: leo.clubs, hand: 'R', equipment: leo.equipment, chart: null, index: null, sessions: leo.sessions }, d));
+  ok(new Set([say({}), say({ index: 20 }), say({ hand: 'L' }), say({ sessions: leo.sessions.slice(0, -1) }), say({ clubs: { '7i': '7 iron' } })].map(G.stampOf)).size === 5, 'a new stamp once anything in it changes');
 
   // somebody who's hit thousands: the newest, and no more than it may hold
   const lots = Array.from({ length: 60 }, (_, i) => ({ id: 's' + i, date: `2026-${String(1 + Math.floor(i / 25)).padStart(2, '0')}-${String(1 + i % 25).padStart(2, '0')}`, device: 'Toptracer', shots: Array.from({ length: 100 }, (_, k) => ({ id: 'x', time: '10:' + String(k % 60).padStart(2, '0'), club: '7i', carry_yds: 120.123456 + k, total_yds: 130.654321, ball_speed_mph: 90.111111, launch_deg: 20.222222, apex_ft: 60.333333, landing_deg: 40.444444, hang_time_s: 4.555555, curve_ft: 5.666666, offline_ft: -5.777777, club_speed_mph: 70.888888, smash_factor: 1.3333333, spin_rpm: 6000.123456 })) }));
@@ -91,7 +91,7 @@ const hole = (p, i, score, o) => { strike(p, i, o); while (p.round.cards[i].stro
 const pickUp = (p, i) => { const c = p.round.cards[i]; Object.assign(c, { done: true, picked: true, score: GM.MAX_OVER * c.par }); p.at = c.n; };
 const holes = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 const ask = { course: 'harding-park', tee: 'white', label: 'Front 9', game: 'stroke', holes, seed: 4242, easy: false };
-const PLAYERS = [{ uid: 'uA', id: 'matthew', name: 'M2', strokes: 0 }, { uid: 'uA', id: 'dad', name: 'Dad', strokes: 5 }, { uid: 'uB', id: 'u-uB', name: 'Sam', strokes: 9 }];
+const PLAYERS = [{ uid: 'uA', id: 'nate', name: 'Nate', strokes: 0 }, { uid: 'uA', id: 'gus', name: 'Gus', strokes: 5 }, { uid: 'uB', id: 'u-uB', name: 'Sam', strokes: 9 }];
 // the record in the database, and what each phone does with it
 const server = (players = PLAYERS, more = {}) => Object.assign({ id: 'game1', v: 1, by: 'uA', made: '2026-12-29T18:00:00.000Z', over: false }, G.startOf(Object.assign({}, ask, { players }, more)));
 const phone = (rec, uid) => G.toMatch(G.readGame(rec, card9), uid, course, (s) => ({ id: s.who, name: s.name, hand: 'R' }));
@@ -149,7 +149,7 @@ section('playing together: a game’s record');
 {
   const rec = server(), g = G.readGame(rec, card9);
   eq([g.course, g.tee, g.label, g.game, g.holes, g.seed, g.easy, g.by, g.over], ['harding-park', 'white', 'Front 9', 'stroke', holes, 4242, false, 'uA', false], 'the game as it was set up');
-  eq(g.seats.map((s) => [s.i, s.uid, s.who, s.name, s.strokes, s.out]), [[0, 'uA', 'matthew', 'M2', 0, false], [1, 'uA', 'dad', 'Dad', 5, false], [2, 'uB', 'u-uB', 'Sam', 9, false]], 'who’s in it, and whose phone plays them');
+  eq(g.seats.map((s) => [s.i, s.uid, s.who, s.name, s.strokes, s.out]), [[0, 'uA', 'nate', 'Nate', 0, false], [1, 'uA', 'gus', 'Gus', 5, false], [2, 'uB', 'u-uB', 'Sam', 9, false]], 'who’s in it, and whose phone plays them');
   ok(rec.setup.length < 4000 && server(PLAYERS, { holes: course.holes.map((h) => h.n) }).setup.length < 1000, 'well inside what the rules allow');
   const bad = (d) => G.readGame(Object.assign({}, rec, d), card9), set = (d) => bad({ setup: JSON.stringify(Object.assign(JSON.parse(rec.setup), d)) });
   eq([null, undefined, {}, [], 'x'].map((x) => G.readGame(x, card9)), Array(5).fill(null), 'not a game');
@@ -203,11 +203,11 @@ section('playing together: when things cross');
   out.forEach((x) => { rec['c' + x.i] = x.text; G.wentUp(a, x); });
   eq([me.due, send(a, rec), me.due], [true, 1, false], 'isn’t lost: it goes up next');
   // or one hit as an older copy of the game, asked for before his last card went up, comes in
-  const rec2 = server(), a2 = phone(rec2, 'uA'), m2 = a2.players[0];
-  strike(m2, 0, { left: 90 }); send(a2, rec2);
+  const rec2 = server(), a2 = phone(rec2, 'uA'), nate = a2.players[0];
+  strike(nate, 0, { left: 90 }); send(a2, rec2);
   const old = Object.assign({}, rec2);
-  strike(m2, 0, { left: 3 }); send(a2, rec2); hole(m2, 0, 4);
-  eq([look(a2, old), m2.round.cards[0].score, m2.due, send(a2, rec2), G.readCard(rec2.c0).h, look(a2, rec2).news], [{ news: false, mine: false }, 4, true, 1, [{ n: 1, s: 4, d: 1 }], false], 'and nor is one hit as an older copy of the game comes in');
+  strike(nate, 0, { left: 3 }); send(a2, rec2); hole(nate, 0, 4);
+  eq([look(a2, old), nate.round.cards[0].score, nate.due, send(a2, rec2), G.readCard(rec2.c0).h, look(a2, rec2).news], [{ news: false, mine: false }, 4, true, 1, [{ n: 1, s: 4, d: 1 }], false], 'and nor is one hit as an older copy of the game comes in');
 
   // he puts his phone down and carries on at his computer, and then picks the phone up again
   const pc = phone(rec, 'uA'), him = pc.players[0];
@@ -272,7 +272,7 @@ section('playing together: the page’s part');
   ok((app.match(/GROUP\.copyOf\(/g) || []).length === 1 && /GROUP\.copyOf\(\{ clubs: data\.clubs, hand: gmHandOf\(gmState\(\), data\), equipment: data\.equipment, chart: file\.yardage_chart, index: tgIndex\(playerId\), sessions: data\.sessions, weeks: wkMine\(\) \}\)/.test(fn('frMine'))
     && !/email|goal|note|round/i.test(fn('frMine')) && /list: WEEK\.weeksOf\(\{ sessions: data\.sessions, tests: data\.tests, from \}, m\)/.test(fn('wkMine')), 'the others see his clubs, hand, shots, index and how his weeks went: no goals, notes, rounds or email go up');
   ok(/can see each other’s name, clubs, range shots and handicap index, so the game can play them, and everyone’s score in the week’s challenge\. Nobody sees your goals, notes, rounds or email\./.test(app) && /can see your name, clubs, range shots, handicap index, your score in the week’s challenge and the games/.test(app), 'and it says so before he makes or takes a link');
-  ok((app.match(/acct\.share\(/g) || []).length === 1 && /bundleStatus !== 'fresh'\) return/.test(fn('frShare')) && /if \(!frBegun \|\| !frGid\(\)\) return;/.test(fn('frTick')), 'they go up from his newest data, never from a page that hasn’t read them yet');
+  ok((app.match(/acct\.share\(/g) || []).length === 1 && /bundleStatus !== 'fresh'\) return/.test(fn('frShare')) && /if \(!gid \|\| !ownPage\(\) \|\|/.test(fn('frShare')) && /if \(!frBegun \|\| !frGid\(\) \|\| !ownPage\(\)\) return;/.test(fn('frTick')), 'they go up from his newest data, never from a page that hasn’t read them yet, or from somebody else’s');
   // the link
   ok(app.indexOf('\n  takeJoin();') > 0 && app.indexOf('\n  takeJoin();') < app.indexOf('const ui = freshUI();') && /history\.replaceState\(/.test(fn('takeJoin')) && !/\$\{[^}]*\bgid\b[^}]*\}/.test(fn('jnHtml')), 'an invitation comes out of the address before anything else reads it, and never goes in the page’s markup');
   ok(/acct\.joinGroup\(/.test(fn('jnJoin')) && (app.match(/acct\.joinGroup\(/g) || []).length === 1 && /'jn-go'\(\) \{ jnJoin\(\); \}/.test(app), 'nobody’s joined without tapping Join');
@@ -282,10 +282,10 @@ section('playing together: the page’s part');
   // a hole he's playing
   ok(/else if \(gm && !r\.mine && !r\.m\.over\) ogOthersDraw\(r\.m\);/.test(fn('ogShow')) && !/renderGame|gmMount/.test(fn('ogOthersDraw')), 'what the others do never touches the hole he’s playing');
   ok(/m\.on && !more/.test(fn('smGo')) && /See how everyone’s doing/.test(fn('smHoledHtml')), 'the big screen goes on without the ones at home');
-  // shots hit on this phone by somebody outside the family
-  ok(/key\('guest\.' \+ frUid\(id\)\)/.test(fn('lvLogKey')) && /canSave\(id\)\) \? 'file' : lvTo\(id\) \? 'send' : ''/.test(fn('lvWay')) && /acct\.give\(to, GROUP\.shotsText\(his\)\)\.then\(\(\) => \{\s*lvShotsKeep\(/.test(fn('lvSendTo')), 'are kept apart, go to them alone, and stay here until they’ve gone');
-  // a real round's card kept on this phone for somebody outside the family
-  ok(/return bkMate\(id\) \? key\('mate\.' \+ frUid\(id\)\) : /.test(fn('bkKey')) && /const p = BK && players\.find\(/.test(fn('syncOthers')) && !/tgPeople|bkPeople|bkMate/.test(fn('syncOthers') + fn('syncLeft')), 'their card is kept apart, and only the family’s are ever saved in the data files');
+  // shots hit on this phone by somebody whose page he can't change
+  ok(/mineKey\('guest\.' \+ sendUid\(id\)\)/.test(fn('lvLogKey')) && /canChange\(id\) \? \(canSave\(id\) \? 'file' : ''\) : lvTo\(id\) \? 'send' : ''/.test(fn('lvWay')) && /acct\.give\(to, GROUP\.shotsText\(his\)\)\.then\(\(\) => \{\s*lvShotsKeep\(/.test(fn('lvSendTo')), 'are kept apart, go to them alone, and stay here until they’ve gone');
+  // a real round's card kept on this phone for one of them
+  ok(/return bkMate\(id\) \? mineKey\('mate\.' \+ sendUid\(id\)\) : /.test(fn('bkKey')) && /const p = BK && players\.find\(\(x\) => x\.id !== playerId && canSave\(x\.id\)/.test(fn('syncOthers')) && !/tgPeople|bkPeople|bkMate/.test(fn('syncOthers') + fn('syncLeft')), 'their card is kept apart, and nothing’s saved on a page he hasn’t been let change');
   ok((app.match(/GROUP\.roundText\(/g) || []).length === 1 && /card = BK\.cardOf\(BK\.cleanRound\(r\), bkCourse\)/.test(fn('bkGive')) && /acct\.give\(lvTo\(p\.id\), GROUP\.roundText\(card\)\)/.test(fn('bkGive')), 'it goes to them alone, with only what cardOf says a round has');
   ok(/GROUP\.readRound\(x\.text, \(d\) => BK\.cardOf\(d, bkCourse\)\)/.test(fn('dcHave')) && !/bkMark|bkStore|saveJSON/.test(fn('dcHave')) && (app.match(/\bdcAdd\(/g) || []).length === 2 && /dcAdd\(x\)/.test(act('dc-add')), 'one that comes is read as if anybody had written it, and it’s in nobody’s rounds till he taps Add');
   ok(/bkMate\(bkPid\(\)\) \? '' : `<section class="bk-sec"><label class="bk-sub" for="bkNote">Notes/.test(app), 'there’s nowhere to type a note on their page of a hole');

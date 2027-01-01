@@ -5,14 +5,15 @@
       Length, frame rate and size.
   python3 scripts/swing-frames.py sheet VIDEO --out sheet.jpg [--every 0.1] [--start S] [--end S]
       A contact sheet: small frames with their times, for picking setup, top, impact and finish.
-  python3 scripts/swing-frames.py extract VIDEO --out media/dad/REVIEW-ID --at 0.40:address,1.12:top,1.36:impact,2.10:finish
+  python3 scripts/swing-frames.py extract VIDEO --out DIR/media --at 0.40:address,1.12:top,1.36:impact,2.10:finish
           [--width 720] [--blur X,Y,W,H] [--blur 2:X,Y,W,H]
       Saves 1-address.jpg, 2-top.jpg, ... and prints the "frames" JSON to paste into the review.
       --blur hides a box (in output pixels) on every frame, or only frame N with N:X,Y,W,H (faces).
   python3 scripts/swing-frames.py grid FRAME.jpg --out grid.png [--step 40]
       The frame with a labelled pixel grid, for reading the x, y of the marks.
 
-The video itself is never committed: only the small frames under media/ (the repo is public).
+DIR is a folder outside the repo, which is public: never commit a video, or a frame from one. Put the review in DIR/review.json,
+and node scripts/review-preview.js DIR/review.json draws it.
 """
 import argparse
 import json
@@ -23,8 +24,6 @@ import sys
 import tempfile
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
-
-ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 
 
 def run(cmd):
@@ -122,8 +121,7 @@ def cmd_extract(a):
                 small = region.resize((max(1, region.width // 12), max(1, region.height // 12)))
                 im.paste(small.resize(region.size, Image.NEAREST).filter(ImageFilter.GaussianBlur(6)), box[:2])
         im.save(path, quality=82, optimize=True, progressive=True)
-        rel = os.path.relpath(path, ROOT) if os.path.abspath(path).startswith(ROOT + os.sep) else path
-        frames.append({'src': rel.replace(os.sep, '/'), 'w': im.width, 'h': im.height, 'time_s': round(t, 2),
+        frames.append({'src': 'media/' + os.path.basename(path), 'w': im.width, 'h': im.height, 'time_s': round(t, 2),
                        'label': label[:1].upper() + label[1:], 'marks': [], 'notes': []})
     print(json.dumps({'video': {'duration_s': info['duration_s'], 'fps': info['fps']}, 'frames': frames}, indent=2))
 

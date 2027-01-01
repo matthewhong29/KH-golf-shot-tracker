@@ -3,6 +3,7 @@
 // what's assumed, and everything it says.
 // Loaded by tests/core.test.js, which runs them all: node tests/core.test.js
 'use strict';
+const PEOPLE = require('./people.js');
 const fs = require('fs');
 const path = require('path');
 const { eq, ok, section } = global.T;
@@ -18,12 +19,12 @@ function golfer(sessions, equip, chart) {
   const pools = GM.playPools(sessions, equip, chart && C.yardageChart(chart), (l) => C.recentSessions(l)), all = GM.clubPools(sessions, equip), clubs = CD.bag(pools, all, equip);
   return { pools, all, equip, clubs, flat: clubs.length ? CD.plain(clubs) : null };
 }
-// The family as they were on Dec 6, 2026, so that new sessions and new clubs don't change what's checked here. M2 plays his
+// The three golfers as they were on Dec 6, 2026, so that new sessions and new clubs don't change what's checked here. Nate plays his
 // yardage chart.
-const FILE = (id) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', id + '_golf_data.json'), 'utf8')), then = (id) => FILE(id).sessions.filter((s) => s.date <= '2026-12-06');
+const FILE = (id) => PEOPLE.file(id), then = (id) => FILE(id).sessions.filter((s) => s.date <= '2026-12-06');
 const CHART = { date: '2026-11-25', source: 'your clubs', clubs: { Driver: [250, 268], '3w': [235, 248], '5w': [220, 231], '5hy': [205, 213], '4i': [190, 197], '5i': [180, 186], '6i': [168, 173], '7i': [153, 160], '8i': [140, 144], '9i': [127, 130], PW: [113, 115], GW: [98, 99], SW: [84, 85] } };
 Object.keys(CHART.clubs).forEach((c) => { const [carry_yds, total_yds] = CHART.clubs[c]; CHART.clubs[c] = { carry_yds, total_yds }; });
-const WHO = { dad: golfer(then('dad'), {}), matthew: golfer(then('matthew').filter((s) => s.date < CHART.date), {}, CHART), brother: golfer(then('brother'), {}) };
+const WHO = { gus: golfer(then('gus'), {}), nate: golfer(then('nate').filter((s) => s.date < CHART.date), {}, CHART), leo: golfer(then('leo'), {}) };
 const tees = (course) => (course.tees.find((t) => t.id === 'white') || course.tees[1]).id;
 const built = {}, holeOf = (id, n) => { const k = id + n, course = COURSES.get(id); return built[k] || (built[k] = GM.buildHole(course, n, tees(course))); };
 const plan = (g, id, n) => CD.hole(holeOf(id, n), g.clubs, g.flat);
@@ -60,12 +61,12 @@ section('game plan: his clubs');
     const off = g.clubs.map((b) => { const l = b.many.filter((f) => !f.mis), w = sum(l, (f) => f.w), mean = (v) => sum(l, (f) => f.w * v(f)) / w; return [b.club, mean((f) => (f.C + f.R) * f.len) / b.T - 1, mean((f) => (f.lr + (f.C + f.R) * f.turn) / b.T), Math.abs(sum(b.many.filter((f) => f.mis), (f) => f.w) - b.mis)]; });
     ok(off.every(([, len, side, mis]) => Math.abs(len) < 0.05 && Math.abs(side) < 0.035 && mis < 1e-6), `${id}: solid ones go as far as the club does on average, round where he aims, with its share of mis-hits`, off);
   });
-  const d = WHO.dad.clubs.find((b) => b.club === '7i'), own = WHO.dad.pools['7i'];
+  const d = WHO.gus.clubs.find((b) => b.club === '7i'), own = WHO.gus.pools['7i'];
   eq([d.n, d.bad, d.chart], [own.ranked.length + own.mis.length, own.mis.length, false], 'a club knows how many shots it goes by');
-  const m = WHO.matthew.clubs.find((b) => b.club === 'Driver');
+  const m = WHO.nate.clubs.find((b) => b.club === 'Driver');
   ok(m.T === 268 && m.chart && m.n > 0, 'one from a chart goes the chart’s distance, with his own shots’ spread');
   // mis-hits: a club's own share, leaning on his usual one while it has few shots
-  const few = golfer(then('dad'), {}).clubs.find((b) => b.club === '5w');
+  const few = golfer(then('gus'), {}).clubs.find((b) => b.club === '5w');
   ok(few.n < CD.ENOUGH && few.mis > 0.1 && few.mis < few.bad / few.n, 'a club with few shots isn’t as wild as those few', [few.mis, few.bad, few.n]);
   // somebody with nothing hit yet, who's said how far his clubs go
   const said = (clubs) => golfer([], {}, { date: '2026-12-01', typed: true, source: 'you', clubs }), one = said({ Driver: { carry_yds: 230, total_yds: 250 } });
@@ -89,7 +90,7 @@ const PLANS = [];
 section('game plan: a hole');
 {
   Object.entries(WHO).forEach(([id, g]) => COURSES.list.forEach((course, i) => [3, 5 + 2 * i, 13].forEach((n) => {
-    if (id !== 'matthew' && n !== 5 + 2 * i) return;
+    if (id !== 'nate' && n !== 5 + 2 * i) return;
     const H = holeOf(course.id, n), p = plan(g, course.id, n), a = p.list[0], at = `${id}, ${course.id} ${n}`;
     PLANS.push({ p, H, at });
     const rest = p.list.slice(1), good = p.list.every((x) => Math.abs(sum(x.what.w, (v) => v) - 1) < 1e-6 && num(x.e) && x.e <= x.mid + 1e-9 && x.what.leave >= 0 && !!x.at && (x.down === null) === (x.off === 0) && x.y > 0 && x.p > 0 && x.p <= 1);
@@ -106,7 +107,7 @@ section('game plan: a hole');
   ok(gap >= 3 && put.every((d, i) => d.i === i && d.lie === CD.TREES && Math.hypot(d.x - pile[i].x, d.z - pile[i].z) < 12) && put.slice(20).every((d, i) => d.x === pile[20 + i].x) && pile[3].x === 5, 'twenty at one spot: none on top of another, all of them close by, and the ones elsewhere where they were', [gap, put.slice(0, 5)]);
   // a slice at a time comes to exactly the same
   const line = (p) => JSON.stringify([p.least, p.list.map((x) => [x.club, x.e, x.off, x.what])]);
-  [['matthew', 'poplar-creek', 13], ['dad', 'sharp-park', 5]].forEach(([id, c, n]) => {
+  [['nate', 'poplar-creek', 13], ['gus', 'sharp-park', 5]].forEach(([id, c, n]) => {
     const g = WHO[id], j = CD.job(holeOf(c, n), g.clubs, g.flat); let k = 0;
     while (!j.step(2) && k < 5000) k++;
     ok(k > 5 && line(j.plan) === line(plan(g, c, n)), `${id}, ${c} ${n}: done in ${k} slices, it’s the same plan`);
@@ -123,7 +124,7 @@ section('game plan: is it right? Holes played out by the game’s own engine');
 {
   // his shots drawn at random and played shot by shot: the exact flight, the exact ground, and the game's own choice of club
   // and aim after the tee shot
-  const g = WHO.matthew, ok1 = (s) => num(s.offline_ft), rows = (p) => { const K = GM.planCarry(p), T = GM.planYds(p), ang = (s) => Math.atan2(s.offline_ft / 3, GM.totalOf(s)), l = p.ranked.filter(ok1), m = l.length ? sum(l, ang) / l.length : 0, row = (s) => { const t = GM.totalOf(s); return { c: s.carry_yds / K, t: t / T, a: ang(s) - m, b: (FL.curveOf(s, t - s.carry_yds) || 0) / 3 / t }; }; return { solid: l.map(row), mis: p.mis.filter(ok1).map(row) }; };
+  const g = WHO.nate, ok1 = (s) => num(s.offline_ft), rows = (p) => { const K = GM.planCarry(p), T = GM.planYds(p), ang = (s) => Math.atan2(s.offline_ft / 3, GM.totalOf(s)), l = p.ranked.filter(ok1), m = l.length ? sum(l, ang) / l.length : 0, row = (s) => { const t = GM.totalOf(s); return { c: s.carry_yds / K, t: t / T, a: ang(s) - m, b: (FL.curveOf(s, t - s.carry_yds) || 0) / 3 / t }; }; return { solid: l.map(row), mis: p.mis.filter(ok1).map(row) }; };
   const R = {}, every = { solid: [], mis: [] };
   Object.keys(g.all).forEach((c) => { R[c] = rows(g.all[c]); if (R[c].solid.length >= 8) { every.solid.push(...R[c].solid); every.mis.push(...R[c].mis); } });
   const rng = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
@@ -171,7 +172,7 @@ section('game plan: is it right? Holes played out by the game’s own engine');
 section('game plan: what’s assumed hardly matters');
 {
   // his short game half a stroke better or worse, and trouble twice as bad: what following the changed plan would cost by the first one
-  const g = WHO.matthew, was = JSON.parse(JSON.stringify(CD.ASSUME)), holes = [['poplar-creek', 13], ['sharp-park', 5], ['harding-park', 13]], first = holes.map(([c, n]) => plan(g, c, n));
+  const g = WHO.nate, was = JSON.parse(JSON.stringify(CD.ASSUME)), holes = [['poplar-creek', 13], ['sharp-park', 5], ['harding-park', 13]], first = holes.map(([c, n]) => plan(g, c, n));
   [['a worse short game', { base: 2.9, per: 0.02 }], ['a better one', { base: 2.2, per: 0.012 }], ['trouble that costs more', { toll: [0, 0, 0.5, 0.35] }]].forEach(([what, o]) => {
     Object.assign(CD.ASSUME, o);
     const flat = CD.plain(g.clubs), cost = holes.map(([c, n], i) => { const pick = CD.hole(holeOf(c, n), g.clubs, flat).list[0].club, x = first[i].list.find((y) => y.club === pick); return x.e - first[i].least; });
@@ -221,7 +222,7 @@ section('game plan: in words');
   eq([h.main, h.on, h.of, h.not, h.shorter, h.also, h.most, h.long, Math.round(100 * h.saves)], ['Driver', 3, 4, [3], true, { club: '5hy', on: 2 }, [['Driver', 3], ['5hy', 1]], 'Driver', 70], 'the club for most of the longer holes, where it isn’t, the one as good, and what it saves over the longest club every time');
   eq([CD.and(['1']), CD.and([1, 2]), CD.and([1, 2, 3])], ['1', '1 and 2', '1, 2 and 3'], 'a list in words');
   // …and it goes by the clubs the rows show
-  const course = COURSES.get('poplar-creek'), all = course.holes.map((x) => plan(WHO.matthew, course.id, x.n)), top = CD.headline(all), rows = all.filter((p) => p.par > 3);
+  const course = COURSES.get('poplar-creek'), all = course.holes.map((x) => plan(WHO.nate, course.id, x.n)), top = CD.headline(all), rows = all.filter((p) => p.par > 3);
   eq([top.on, top.of, top.not], [rows.filter((p) => p.list[0].club === top.main).length, rows.length, rows.filter((p) => p.list[0].club !== top.main).map((p) => p.n)], 'a whole course: the line says what its rows do');
   ok(top.saves > 0.8 && top.long === 'Driver', `on a tight one the plan saves ${top.saves.toFixed(1)} strokes a round over a driver every time`);
 }

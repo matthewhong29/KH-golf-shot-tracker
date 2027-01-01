@@ -179,8 +179,8 @@ eq(S.merge([A, B], [D], [B.id]).map((t) => t.id), [A.id, D.id], 'less the ones d
   ok(none[0] === 1 && /"short_game_tests" must be an array/.test(none[1]), 'and a list that isn’t one', none);
   fs.unlinkSync(f); fs.rmdirSync(dir);
 }
-// each player with drills has one for putting and one for chipping, for the cards to send him to
-Object.keys(TIPS).forEach((p) => {
-  const f = TIPS[p].focus.find((x) => x.id === 'short'), names = (re) => f.drills.filter((d) => re.test(d.search || d.name)).length;
-  ok(f && names(/putt/i) && names(/chip|up.and.down/i), `${p}: a putting drill and a chipping one`);
-});
+// the drills have one for putting and one for chipping, for the cards to send him to
+{
+  const f = TIPS.focus.find((x) => x.id === 'short'), names = (re) => f.drills.filter((d) => re.test(d.search || d.name)).length;
+  ok(f && names(/putt/i) && names(/chip|up.and.down/i), 'a putting drill and a chipping one');
+}

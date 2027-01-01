@@ -1,14 +1,13 @@
 // Run with: node tests/core.test.js   (no dependencies)
 'use strict';
+const PEOPLE = require('./people.js');
 const fs = require('fs');
 const path = require('path');
 const C = require('../js/core.js');
 
-const fileText = fs.readFileSync(path.join(__dirname, '..', 'data', 'dad_golf_data.json'), 'utf8');
+const fileText = PEOPLE.text('gus');
 const fileData = JSON.parse(fileText);
-// The tests check numbers worked out by hand from Dad's first two sessions (Aug 2026 and
-// Nov 1), with no goals. Pinning to those keeps them passing as new range sessions and
-// goals are added to the real file; scripts/check-data.js checks the file itself.
+// Most of what's here was worked out by hand from the first two sessions in Gus's file (Aug 2026 and Nov 1), with no goals.
 const FIXTURE_SESSIONS = ['2026-08-rapsodo', '2026-11-01-toptracer'];
 const data = Object.assign({}, fileData, { personal_goals: [], sessions: fileData.sessions.filter((s) => FIXTURE_SESSIONS.indexOf(s.id) >= 0) });
 
@@ -143,7 +142,7 @@ eq([C.mishits([{ club: 'Driver', carry_yds: 200, launch_deg: 9 }]).length, C.mis
 const allShots = data.sessions.concat(fileData.sessions).reduce((a, x) => a.concat(C.sessionShots(x)), []);
 const thinIds = ['2026-11-10-toptracer-064', '2026-11-12-toptracer-042', '2026-11-22-toptracer-006'];
 eq(fileData.sessions.filter((x) => C.sessionShots(x).length).reduce((a, x) => a.concat(C.mishits(C.sessionShots(x)).map((m) => m.shot.id)), []).filter((id) => thinIds.includes(id)), thinIds,
-  'Dad’s 8° and 7° hybrids and his 11° pitching wedge count as thin');
+  'Gus’s 8° and 7° hybrids and his 11° pitching wedge count as thin');
 ok(allShots.length > 0, 'shots to check');
 const hlNov = C.buildHighlights([nov], aug).map((h) => h.text);
 eq(hlNov, [
@@ -259,7 +258,7 @@ eq(C.launchWindow('Driver'), [14, 18], 'a driver with no loft listed: 14–18°,
 eq(C.checkShot(novE['5hy'], '3w', { launch_deg: 17 }) && C.checkShot(novE['5hy'], '3w', { launch_deg: 17 }).lines.find((l) => l.key === 'launch').text,
   'Launch 17° is a little high (aim for 11–15°), which is fine with a wood.', 'a 3 wood a little high: no hands-ahead cue');
 eq(C.clubGoals(novE['5w'], '5w').focus.text, 'Solid contact first: a shallow strike that brushes the grass.', 'contact focus for a wood: a shallow strike, not ball-then-turf');
-// A scattered session can't widen the zone and pass: Dad's Nov 10 7 iron (81–132 yds) doesn't meet it.
+// A scattered session can't widen the zone and pass: Gus's Nov 10 7 iron (81–132 yds) doesn't meet it.
 ok(!C.clubGoals(C.clubData([fileData.sessions.find((x) => x.id === '2026-11-10-toptracer')])['7i'], '7i').goals[0].met, 'a scattered 7 iron doesn’t pass the same-distance goal');
 eq(goalsOf('9i')[0], 'direction', '9i focus: direction (7 of 15 within 10 yds)');
 eq(C.clubGoals(null, 'PW'), null, 'no shots, no goals');
@@ -292,24 +291,24 @@ eq(C.checkShot(novE['5hy'], '5hy', { carry_yds: 150, launch_deg: 17 }).verdict, 
 eq(C.checkShot(null, 'PW', { carry_yds: 80 }), null, 'no data for the club: nothing to check');
 
 section('Launch targets from his club lofts');
-const blackCats = { bag: { '7i': { model: 'Lynx Black Cat', loft_deg: 33 }, '9i': { model: 'Lynx Black Cat', loft_deg: 41 }, PW: { model: 'Lynx Black Cat', loft_deg: 45 },
-  '3i': { model: 'Lynx Black Cat', loft_deg: 20 }, '5hy': { model: 'Callaway Edge', loft_deg: null }, Driver: { model: 'Callaway Edge', loft_deg: 10.5 } } };
-eq(['7i', '9i', 'PW', '5hy', 'SW'].map((c) => C.launchWindow(c, blackCats)), [[19, 23], [24, 28], [27, 31], [15, 19], [34, 38]],
+const older = { bag: { '7i': { model: 'Oakmoor Classic', loft_deg: 33 }, '9i': { model: 'Oakmoor Classic', loft_deg: 41 }, PW: { model: 'Oakmoor Classic', loft_deg: 45 },
+  '3i': { model: 'Oakmoor Classic', loft_deg: 20 }, '5hy': { model: 'Tern 5', loft_deg: null }, Driver: { model: 'Tern 5', loft_deg: 10.5 } } };
+eq(['7i', '9i', 'PW', '5hy', 'SW'].map((c) => C.launchWindow(c, older)), [[19, 23], [24, 28], [27, 31], [15, 19], [34, 38]],
   'windows from loft (64%, ±2°); clubs without a loft keep the general windows');
-eq([C.clubLoft('7i', blackCats), C.clubLoft('5hy', blackCats), C.clubLoft('7i', null)], [33, null, null], 'club loft lookup');
+eq([C.clubLoft('7i', older), C.clubLoft('5hy', older), C.clubLoft('7i', null)], [33, null, null], 'club loft lookup');
 eq(C.launchWindow('PW', null), [26, 30], 'no equipment: general window');
-const pwG = C.clubGoals(novE.PW, 'PW', blackCats).goals.find((g) => g.id === 'launch');
-eq([pwG.lo, pwG.hi, pwG.status], [27, 31, 'high'], 'PW goal uses the Black Cat loft');
-eq(C.checkShot(novE.PW, 'PW', { launch_deg: 31 }, blackCats).lines[0].ok, true, 'a 31° PW launch is on target with a 45° PW');
+const pwG = C.clubGoals(novE.PW, 'PW', older).goals.find((g) => g.id === 'launch');
+eq([pwG.lo, pwG.hi, pwG.status], [27, 31, 'high'], 'the PW’s goal uses its loft');
+eq(C.checkShot(novE.PW, 'PW', { launch_deg: 31 }, older).lines[0].ok, true, 'a 31° PW launch is on target with a 45° PW');
 eq(C.checkShot(novE.PW, 'PW', { launch_deg: 31 }).lines[0].ok, null, 'but a little high against the general 26–30° window: a note, not a fault');
-eq(['3i', 'Driver', '5hy'].map((c) => C.launchWindow(c, blackCats)), [[11, 15], [12, 16], [15, 19]], '3 iron from its loft, driver loft + 3°, hybrid without a loft keeps the general window');
+eq(['3i', 'Driver', '5hy'].map((c) => C.launchWindow(c, older)), [[11, 15], [12, 16], [15, 19]], '3 iron from its loft, driver loft + 3°, hybrid without a loft keeps the general window');
 eq(C.launchWindow('5hy', { bag: { '5hy': { loft_deg: 25 } } }), [15, 19], 'a 25° hybrid: 68% of loft');
 eq(C.launchWindow('3w', { bag: { '3w': { loft_deg: 15 } } }), [9, 13], 'a 15° 3 wood: 75% of loft');
 eq(['PW', '7i', 'Driver', '5w', 'SW'].map(C.clubKind), ['iron', 'iron', 'driver', 'wood', 'iron'], 'club kinds');
-eq([C.clubSpec('5hy', blackCats).model, C.clubSpec('SW', blackCats)], ['Callaway Edge', null], 'club spec lookup');
-eq(Object.keys(fileData.equipment.bag).map((c) => [c, fileData.equipment.bag[c].model]).filter((x) => x[1] === 'Callaway Edge').map((x) => x[0]), ['5hy', 'Driver'],
-  'Dad\u2019s file: the 5 hybrid and driver are Callaway Edge');
-eq(['3i', '4i', '5i', '6i', '7i', '8i', '9i', 'PW'].every((c) => fileData.equipment.bag[c].model === 'Lynx Black Cat'), true, 'Dad\u2019s file: 3 iron to PW are Lynx Black Cats');
+eq([C.clubSpec('5hy', older).model, C.clubSpec('SW', older)], ['Tern 5', null], 'club spec lookup');
+eq(Object.keys(fileData.equipment.bag).map((c) => [c, fileData.equipment.bag[c].model]).filter((x) => x[1] === 'Tern 5').map((x) => x[0]), ['5hy', 'Driver'],
+  'Gus\u2019s file: the 5 hybrid and driver are Tern 5');
+eq(['3i', '4i', '5i', '6i', '7i', '8i', '9i', 'PW'].every((c) => fileData.equipment.bag[c].model === 'Oakmoor Classic'), true, 'Gus\u2019s file: 3 iron to PW are the older set');
 const w56 = { club: '56°', shots: [{ club: '56°', carry_yds: 60, launch_deg: 33 }], mis: [], ranges: {} };
 w56.solid = w56.shots;
 eq(C.clubGoals(w56, '56°').goals.map((g) => g.id), ['carry', 'contact'], 'no launch window or offline data: carry and contact goals only');
@@ -326,18 +325,18 @@ eq(C.mergeGoals(fileGoals, { added: [{ id: 'g4', text: 'Ball first, then turf', 
 eq(C.mergeGoals([{ id: 'x', text: 'Keep your head still', source: 'Coach Jim' }, { id: 'x', text: 'dupe', source: 'me' }, { id: 'y', text: '' }, null, 'junk'])
   .map((g) => [g.id, g.source, g.text]), [['x', 'coach', 'Keep your head still']], 'bad entries skipped, first id wins, "Coach …" counts as a coach goal');
 eq(C.mergeGoals(null, null), [], 'no goals');
-eq(Array.isArray(fileData.personal_goals), true, 'Dad\u2019s file has a goals list');
+eq(Array.isArray(fileData.personal_goals), true, 'Gus\u2019s file has a goals list');
 eq(FIXTURE_SESSIONS.every((id) => fileData.sessions.some((s) => s.id === id)), true, 'the hand-checked sessions are still in the file');
 // Saving goals back to the repo: only personal_goals changes, key order and formatting are kept.
-const dadObj = JSON.parse(JSON.stringify(data));
-const dadText = JSON.stringify(dadObj, null, 2) + (fileText.endsWith('\n') ? '\n' : '');
-eq(C.applyGoals(dadObj, { added: [], edits: {}, removed: [] }), null, 'no goal changes: nothing to save');
-const saved = C.applyGoals(dadObj, { added: [{ id: 'goal-2026-11-02-1', text: 'Keep your head still', source: 'coach', added: '2026-11-02' }], edits: {}, removed: [] });
-eq(Object.keys(saved), Object.keys(dadObj), 'key order kept');
+const gusObj = JSON.parse(JSON.stringify(data));
+const gusText = JSON.stringify(gusObj, null, 2) + (fileText.endsWith('\n') ? '\n' : '');
+eq(C.applyGoals(gusObj, { added: [], edits: {}, removed: [] }), null, 'no goal changes: nothing to save');
+const saved = C.applyGoals(gusObj, { added: [{ id: 'goal-2026-11-02-1', text: 'Keep your head still', source: 'coach', added: '2026-11-02' }], edits: {}, removed: [] });
+eq(Object.keys(saved), Object.keys(gusObj), 'key order kept');
 eq(saved.personal_goals, [{ id: 'goal-2026-11-02-1', text: 'Keep your head still', source: 'coach', added: '2026-11-02', done: false }], 'goal written in the file format');
-eq(JSON.stringify(saved.sessions) === JSON.stringify(dadObj.sessions) && saved.player === dadObj.player, true, 'sessions and player untouched');
-const savedText = JSON.stringify(saved, null, 2) + (dadText.endsWith('\n') ? '\n' : '');
-const lineDiff = savedText.split('\n').filter((l, i, a) => dadText.split('\n').indexOf(l) < 0);
+eq(JSON.stringify(saved.sessions) === JSON.stringify(gusObj.sessions) && saved.player === gusObj.player, true, 'sessions and player untouched');
+const savedText = JSON.stringify(saved, null, 2) + (gusText.endsWith('\n') ? '\n' : '');
+const lineDiff = savedText.split('\n').filter((l, i, a) => gusText.split('\n').indexOf(l) < 0);
 eq(lineDiff.every((l) => /goal-2026-11-02-1|Keep your head still|"source": "coach"|"added": "2026-11-02"|"done": false|"personal_goals": \[|^\s*[{}\]],?$/.test(l)), true, 'rewritten file differs only in the goals lines');
 const done1 = C.applyGoals(saved, { added: [], edits: { 'goal-2026-11-02-1': { done: true } }, removed: [] });
 eq(done1.personal_goals[0].done, true, 'mark done saves to the file');
@@ -367,9 +366,9 @@ eq(tr('carry_yds', around(100, 12, 4), around(104, 12, 4)), ['same', 0, 'average
 eq(tr('ball_speed_mph', around(80, 1.5, 20), around(82, 1.5, 20)), ['better', 1, 'average'], 'ball speed +2.5% over 20 shots: a little better');
 eq(tr('launch_deg', around(26, 1, 10), around(23, 1, 10), [19, 23]), ['better', 2, 'target'], 'launch moving into its window: better');
 eq(tr('launch_deg', around(21, 1, 10), around(27, 1, 10), [19, 23]), ['worse', 3, 'target'], 'launch moving 4° past its window: much worse');
-// Dad’s 7 iron, Nov 1 (8 shots) to Nov 22: 114.5 to 111.4 yds is within the noise.
-const dad7 = (id) => C.metricStat(C.clubData([fileData.sessions.find((x) => x.id === id)])['7i'], 'carry_yds');
-eq(C.trend('carry_yds', dad7('2026-11-01-toptracer'), dad7('2026-11-22-toptracer')).dir, 'same', 'Dad’s 7 iron 114.5 → 111.4 yds: about the same, not worse');
+// Gus’s 7 iron, Nov 1 (8 shots) to Nov 22: 114.5 to 111.4 yds is within the noise.
+const gus7 = (id) => C.metricStat(C.clubData([fileData.sessions.find((x) => x.id === id)])['7i'], 'carry_yds');
+eq(C.trend('carry_yds', gus7('2026-11-01-toptracer'), gus7('2026-11-22-toptracer')).dir, 'same', 'Gus’s 7 iron 114.5 → 111.4 yds: about the same, not worse');
 eq(C.trend('launch_deg', sum('launch_deg', [26]), sum('launch_deg', [23]), {}), null, 'launch with no window: no arrow');
 eq(tr('offline_ft', [80, 90, 85, 88, 82], [-60, 20, 40, 30, 10, -5]), ['better', 3, 'line'], 'offline closer to the line on average is better, even with a wider spread');
 eq(tr('curve_ft', [5, -6, 4, -5, 6, -4], [20, -22, 18, -20, 21, -19]), ['worse', 3, 'line'], 'more bend: worse');
@@ -405,72 +404,56 @@ eq([C.sessionCallout('mishits', [aug]), C.sessionCallout('launch', []), C.sessio
 
 section('Players and tips content');
 const root = path.join(__dirname, '..');
-const players = JSON.parse(fs.readFileSync(path.join(root, 'data', 'players.json'), 'utf8')).players;
-eq(players.map((p) => [p.id, p.name, p.file]), [['dad', 'Dad', 'data/dad_golf_data.json'], ['matthew', 'M2', 'data/matthew_golf_data.json'], ['brother', 'M3', 'data/brother_golf_data.json']], 'players.json: Dad, M2 (Matthew) and M3');
+eq(PEOPLE.LIST.map((p) => [p.id, PEOPLE.file(p.id).player.name, Array.isArray(PEOPLE.file(p.id).sessions), Array.isArray(PEOPLE.file(p.id).personal_goals)]), [['gus', 'Gus', true, true], ['nate', 'Nate', true, true], ['leo', 'Leo', true, true]], 'the three golfers the tests play as');
+const leo = PEOPLE.file('leo');
+eq([leo.player.age, leo.player.height_in, leo.baseline_session_id], [16, 62, null], 'Leo’s: his age and height, and each club’s first session as its baseline');
+ok(leo.sessions.every((s) => (s.shots || []).every((x) => leo.clubs[x.club])), 'every club Leo has hit is in his clubs map');
+const leoNov12 = leo.sessions.find((s) => s.id === '2026-11-12-toptracer');
+eq([C.outliers(C.sessionShots(leoNov12)).length, C.mishits(C.sessionShots(leoNov12)).filter((m) => m.shot.club === 'Driver').map((m) => [m.shot.id, m.shot.carry_yds, C.misKind(m)])],
+  [0, [['2026-11-12-toptracer-071', 132, 'thin']]], 'Leo Nov 12: the 132-yd driver launched at 6°, so it was thin, not a solid outlier');
+// Nate's: six August days on a launch monitor, partly filled, two in May off a range's app, and a yardage chart.
 {
-  const m2 = JSON.parse(fs.readFileSync(path.join(root, 'data', 'matthew_golf_data.json'), 'utf8'));
-  eq([m2.player.name, m2.baseline_session_id, Array.isArray(m2.personal_goals)], ['M2', null, true], 'M2’s file: his name on the tab, each club’s first session as its baseline');
-}
-for (const p of players) {
-  const d = JSON.parse(fs.readFileSync(path.join(root, p.file), 'utf8'));
-  eq([d.player.name, Array.isArray(d.sessions)], [p.name, true], `${p.id}: data file name matches and has sessions`);
-}
-const bro = JSON.parse(fs.readFileSync(path.join(root, 'data', 'brother_golf_data.json'), 'utf8'));
-eq([bro.player.relationship, bro.player.level, bro.player.age, bro.player.height_in, bro.baseline_session_id],
-  ["Matthew's brother", undefined, 14, 60, null], 'brother file: player details (no level: he’s had lessons), baseline is each club’s first session');
-ok(bro.sessions.every((s) => (s.shots || []).every((x) => bro.clubs[x.club])), 'brother file: every club he has hit is in the clubs map');
-const broNov12 = bro.sessions.find((s) => s.id === '2026-11-12-toptracer');
-eq([C.outliers(C.sessionShots(broNov12)).length, C.mishits(C.sessionShots(broNov12)).filter((m) => m.shot.club === 'Driver').map((m) => [m.shot.id, m.shot.carry_yds, C.misKind(m)])],
-  [0, [['2026-11-12-toptracer-071', 132, 'thin']]], 'M3 Nov 12: the 132-yd driver launched at 6°, so it was thin, not a solid outlier');
-eq(Object.keys(bro).filter((k) => k !== 'rounds_reset'), Object.keys(data).filter((k) => k !== 'equipment'), 'brother file has the same top-level keys as Dad’s (equipment and rounds_reset are optional)');
-eq(bro.rounds_reset, '2026-11-25', 'M3’s rounds before Nov 26 (Matthew’s test rounds) are erased on every phone');
-// M2's launch monitor data, from the file Matthew sent: six August sessions, partly filled.
-{
-  const m2 = JSON.parse(fs.readFileSync(path.join(root, 'data', 'matthew_golf_data.json'), 'utf8'));
-  const aug = m2.sessions.filter((s) => /^2026-08/.test(s.date));
-  eq([aug.length, aug.reduce((t, s) => t + s.shots.length, 0)], [6, 22], 'M2: the six August sessions from his file, 22 shots');
-  ok(m2.sessions.every((s) => s.shots.every((x) => m2.clubs[x.club])), 'M2: every club he has hit is in the clubs map');
-  // May 1 and 3, every row of the Toptracer Range app's game tables (offline was in yards there).
-  // The screens date May 1's last two games May 2, a day Matthew didn't hit, so they're filed with May 1.
-  const may1 = m2.sessions.find((s) => s.id === '2026-05-01-toptracer'), late = may1.shots.slice(45);
+  const nate = PEOPLE.file('nate');
+  const aug = nate.sessions.filter((s) => /^2026-08/.test(s.date));
+  eq([aug.length, aug.reduce((t, s) => t + s.shots.length, 0)], [6, 22], 'Nate: six August sessions, 22 shots');
+  ok(nate.sessions.every((s) => s.shots.every((x) => nate.clubs[x.club])), 'Nate: every club he has hit is in the clubs map');
+  const may1 = nate.sessions.find((s) => s.id === '2026-05-01-toptracer'), late = may1.shots.slice(45);
   const byClub = (sh) => sh.reduce((o, x) => Object.assign(o, { [x.club]: (o[x.club] || 0) + 1 }), {});
-  const may3 = m2.sessions.find((s) => s.id === '2026-05-03-toptracer');
-  eq([byClub(may1.shots.slice(0, 45)), byClub(late), byClub(may3.shots), m2.sessions.some((s) => s.date === '2026-05-02')],
-    [{ PW: 8, '7i': 14, '9i': 23 }, { Driver: 30, '7i': 19, '3w': 19, '5hy': 33 }, { PW: 13, '9i': 25 }, false],
-    'M2 in May: 8 pitching wedges, 14 7 irons and 23 9 irons, then 30 drivers, 19 7 irons, 19 3 woods and 33 5 hybrids, on the 1st (none on the 2nd); 13 wedges and 25 9 irons on the 3rd');
-  const yc = C.yardageChart(m2.yardage_chart);
-  eq([yc.date, Object.keys(yc.clubs).length, yc.clubs.Driver.carry_yds, yc.clubs['7i'].carry_yds, yc.clubs.SW.total_yds, m2.equipment.bag.GW.loft_deg, m2.equipment.bag.SW.loft_deg],
-    ['2026-11-25', 13, [248, 253], 153, 85, 52, 56], 'M2’s yardage chart: 13 clubs, the driver’s carry a range, the 52° gap wedge and 56° sand wedge in his bag');
-  ok(Object.keys(yc.clubs).every((c) => m2.clubs[c]), 'every club on his chart is in his clubs map');
+  const may3 = nate.sessions.find((s) => s.id === '2026-05-03-toptracer');
+  eq([byClub(may1.shots.slice(0, 45)), byClub(late), byClub(may3.shots)],
+    [{ PW: 8, '7i': 14, '9i': 23 }, { Driver: 30, '7i': 19, '3w': 19, '5hy': 33 }, { PW: 13, '9i': 25 }],
+    'Nate in May: 8 pitching wedges, 14 7 irons and 23 9 irons, then 30 drivers, 19 7 irons, 19 3 woods and 33 5 hybrids, on the 1st; 13 wedges and 25 9 irons on the 3rd');
+  const yc = C.yardageChart(nate.yardage_chart);
+  eq([yc.date, Object.keys(yc.clubs).length, yc.clubs.Driver.carry_yds, yc.clubs['7i'].carry_yds, yc.clubs.SW.total_yds, nate.equipment.bag.GW.loft_deg, nate.equipment.bag.SW.loft_deg],
+    ['2026-11-25', 13, [248, 253], 153, 85, 52, 56], 'Nate’s yardage chart: 13 clubs, the driver’s carry a range, the 52° gap wedge and 56° sand wedge in his bag');
+  ok(Object.keys(yc.clubs).every((c) => nate.clubs[c]), 'every club on his chart is in his clubs map');
   eq([C.yardageChart(null), C.yardageChart({ date: 'Nov 25', clubs: { '7i': { carry_yds: 153 } } }), C.yardageChart({ date: '2026-11-25', clubs: { '7i': { total_yds: 160 }, Bat: { carry_yds: 1 } } }),
     C.yardageChart({ date: '2026-11-25', clubs: { '7i': { carry_yds: [160, 150], total_yds: 'far' }, PW: { carry_yds: 113 } } })],
     [null, null, null, { date: '2026-11-25', source: '', clubs: { PW: { carry_yds: 113 } } }], 'a chart needs a date and a carry; anything else on it is left out');
   eq([late[13].offline_ft, late[20].offline_ft, late[20].curve_ft, late[5].curve_ft, may1.shots[0].total_yds], [252, -15, 45, null, 68],
     'offline in yards became feet (R 84 yd is 252 ft, L 5 yd is -15); a bare “1 ft” curve with no side is null; “Distance trend” is the total');
-  const nine = C.clubData([m2.sessions.find((s) => s.id === '2026-08-d-9i-12-shots')])['9i'];
+  const nine = C.clubData([nate.sessions.find((s) => s.id === '2026-08-d-9i-12-shots')])['9i'];
   const car = C.summarize(nine.solid, 'carry_yds');
-  eq([nine.mis.map((m) => m.id.slice(-3)), C.roundHalfEven(car.avg, 1), car.min, car.max], [['008'], 122.1, 109.4, 136.7], 'M2’s 9 iron: shot 8 (5.4° launch) is the thin mis-hit, and the rest average 122.1 yds (109.4–136.7), as his file says');
-  // Each shot's club speed, ball speed, launch and smash, from Matthew's notes of the same chat.
+  eq([nine.mis.map((m) => m.id.slice(-3)), C.roundHalfEven(car.avg, 1), car.min, car.max], [['008'], 122.1, 109.4, 136.7], 'Nate’s 9 iron: shot 8 (5.4° launch) is the thin mis-hit, and the rest average 122.1 yds (109.4–136.7)');
+  // Each shot's club speed, ball speed, launch and smash.
   eq([['club_speed_mph', 1], ['ball_speed_mph', 2], ['launch_deg', 0], ['smash_factor', 2]].map(([k, dec]) => { const st = C.metricStat(nine, k); return [st.n, C.roundHalfEven(st.avg, dec), !!st.summaryOnly]; }),
-    [[11, 77.5, false], [11, 91.75, false], [11, 23, false], [11, 1.18, false]], 'and each of the 12 has its own club speed, ball speed, launch and smash, which average what his file had for the session');
+    [[11, 77.5, false], [11, 91.75, false], [11, 23, false], [11, 1.18, false]], 'and each of the 12 has its own club speed, ball speed, launch and smash');
   ok(nine.shots.length === 12 && nine.shots.every((x) => Math.abs(x.ball_speed_mph / x.club_speed_mph - x.smash_factor) < 0.0015), 'every smash is that shot’s ball speed over its club speed');
-  const seven = C.clubData([m2.sessions.find((s) => s.id === '2026-08-05-rapsodo-7i')])['7i'], bs = C.metricStat(seven, 'ball_speed_mph');
-  eq([bs.summaryOnly, bs.min, bs.max, C.metricStat(seven, 'landing_deg').max, C.metricStat(seven, 'total_yds').n], [true, 107, 109, 34, 4], 'M2’s Aug 5 7 iron: ball speed and landing from the session’s ranges, totals from its shots');
-  ok(m2.sessions.every((s) => s.shots.every((x) => !('descent_deg' in x))) && m2.sessions.some((s) => s.estimated), 'M2: descent became landing_deg; the estimated blocks are kept beside the shots, not in them');
+  const seven = C.clubData([nate.sessions.find((s) => s.id === '2026-08-05-rapsodo-7i')])['7i'], bs = C.metricStat(seven, 'ball_speed_mph');
+  eq([bs.summaryOnly, bs.min, bs.max, C.metricStat(seven, 'landing_deg').max, C.metricStat(seven, 'total_yds').n], [true, 107, 109, 34, 4], 'Nate’s Aug 5 7 iron: ball speed and landing from the session’s ranges, totals from its shots');
+  ok(nate.sessions.every((s) => s.shots.every((x) => !('descent_deg' in x))) && nate.sessions.some((s) => s.estimated), 'Nate: descent became landing_deg; the estimated blocks are kept beside the shots, not in them');
 }
-eq([data.player.age, data.player.height_in], [56, 73], 'Dad: age and height');
+eq([data.player.age, data.player.height_in], [50, 72], 'Gus: age and height');
 eq([C.buildHighlights([], null), C.sessionCallout('carry', []), C.progressFor([], 'PW', null).rows.length], [[], null, 0], 'no data: no highlights, callouts or progress rows');
-eq([C.resolvePlayer(players, 'brother', 'dad'), C.resolvePlayer(players, 'nobody', 'brother'), C.resolvePlayer(players, null, null), C.resolvePlayer([], 'x', 'y')],
-  ['brother', 'brother', 'dad', null], 'resolvePlayer: URL, then last used, then first');
 eq([C.fmtHeight(73), C.fmtHeight(60), C.fmtHeight(null)], ['6′1″', '5′0″', ''], 'fmtHeight');
 eq(C.youtubeSearchUrl('golf towel drill'), 'https://www.youtube.com/results?search_query=golf%20towel%20drill', 'YouTube search link');
 const TIPS = require('../js/tips.js');
 // Warm-ups and half swings: left out of every number, the mis-hits and the hit rates.
 {
-  const m3s = bro.sessions.find((x) => x.id === '2026-11-12-toptracer'), sh = C.sessionShots(m3s);
+  const m3s = leo.sessions.find((x) => x.id === '2026-11-12-toptracer'), sh = C.sessionShots(m3s);
   const easy = C.practiceSwings(sh);
   eq([...easy].map(([x, why]) => x.id.slice(-3) + ' ' + why), ['001 warm-up', '002 warm-up', '004 warm-up', '005 warm-up', '006 warm-up'],
-    'M3’s Nov 12 warm-up: the soft pitching wedges in his first few minutes (44–50 yds at 51–53 mph)');
+    'Leo’s Nov 12 warm-up: the soft pitching wedges in his first few minutes (44–50 yds at 51–53 mph)');
   eq(C.mishits(sh).length, 6, 'and they aren’t mis-hits: 6 left of 11');
   ok(C.mishits(sh).some((m) => m.shot.id === '2026-11-12-toptracer-083'), 'a fat-looking PW an hour later is still a mis-hit');
   const e = C.clubData([m3s]).PW;
@@ -489,10 +472,10 @@ const TIPS = require('../js/tips.js');
   const pm = C.practiceSwings(marked);
   eq([pm.get(marked[82]), C.mishits(marked).some((m) => m.shot === marked[82]), C.clubData([{ shots: marked }]).PW.easy.length], ['partial', false, 6], 'partial: true is a half swing, never a mis-hit');
   eq(C.practiceText(pm), '5 warm-up swings to start (PW, 44–50 yds) and 1 half swing or drill ball (PW, 41 yds): left out of the numbers, and not counted as mis-hits.', 'both kinds, named');
-  // M3's Dec 6: his first ball (a 53-yd PW) looks fat only once the two soft balls after it are out (0.6 of the
+  // Leo's Dec 6: his first ball (a 53-yd PW) looks fat only once the two soft balls after it are out (0.6 of the
   // PW's top quarter is 52.95 yds with them and 53.25 without), and the mis-hits are judged without them
-  const d6 = C.sessionShots(bro.sessions.find((x) => x.id === '2026-12-06-toptracer')), w6 = C.practiceSwings(d6);
-  eq([...w6].map(([x, why]) => x.id.slice(-3) + ' ' + why).sort(), ['001 warm-up', '003 warm-up', '005 warm-up'], 'M3’s Dec 6 warm-up: his first ball too, judged against the full swings as the mis-hits are');
+  const d6 = C.sessionShots(leo.sessions.find((x) => x.id === '2026-12-06-toptracer')), w6 = C.practiceSwings(d6);
+  eq([...w6].map(([x, why]) => x.id.slice(-3) + ' ' + why).sort(), ['001 warm-up', '003 warm-up', '005 warm-up'], 'Leo’s Dec 6 warm-up: his first ball too, judged against the full swings as the mis-hits are');
   eq([C.mishits(d6).some((m) => m.shot === d6[0]), C.clubData([{ id: 'd6', shots: d6 }]).PW.mis.length], [false, 0], 'so it isn’t a fat mis-hit in his first minute');
   eq(C.practiceText(w6), '3 warm-up swings to start (PW, 44–53 yds): left out of the numbers, and not counted as mis-hits.', 'all three in the highlights');
   const late = d6.map((x) => (x.id.endsWith('-012') ? Object.assign({}, x, { carry_yds: 53 }) : x));
@@ -504,48 +487,35 @@ const TIPS = require('../js/tips.js');
   ok(stamped(html) === html && /js\/app\.js\?v=[0-9a-f]{8}/.test(html), 'index.html’s script stamps are current (run node scripts/stamp.js after changing a file in js/)');
   ok(stampedCourses(cs) === cs && /js\/courses\/edgewood-tahoe\.js\?v=[0-9a-f]{8}/.test(cs), 'js/courses.js stamps each course’s files too (node scripts/stamp.js)');
 }
-eq(TIPS.dad.focus.map((f) => f.id), ['straight', 'hands', 'turn', 'contact', 'short', 'fit', 'plan'], 'Dad focus areas: his biggest leaks first (the hybrid’s start line, then launch)');
-eq(TIPS.brother.focus.map((f) => f.id), ['clubs', 'strike', 'short', 'speed', 'games', 'plan'], 'M3 focus areas');
-// A player without a set of his own (M2, and anyone new) gets the one for anybody.
-ok(TIPS.dad && TIPS.brother && !TIPS.matthew, 'sets of their own for Dad and M3');
-eq(TIPS.anyone.focus.map((f) => f.id), ['contact', 'straight', 'hands', 'turn', 'short', 'speed', 'games', 'plan'], 'everybody else’s focus areas');
+eq(TIPS.focus.map((f) => f.id), ['contact', 'straight', 'hands', 'turn', 'short', 'speed', 'games', 'plan'], 'what the drills are for');
 {
-  // it's put together from theirs, so nothing in it may be about them; and every drill the club advice sends him to is there
-  const said = JSON.stringify(TIPS.anyone), hand = (k) => { const [f, d] = k.split(':'), x = TIPS.anyone.focus.find((q) => q.id === f); return x && x.drills[+d]; };
-  eq((said.match(/\b(Dad|M2|M3|Matthew|Lynx|Black Cat|Callaway|hybrid’s|your team|junior|kids?)\b/gi) || []), [], 'and it says nothing about them, or their clubs');
-  const lost = [];
-  ['Driver', '3w', '5hy', '7i', 'PW'].forEach((c) => [{ kind: 'contact' }, { kind: 'direction' }, { kind: 'start' }, { kind: 'curve' }, { kind: 'launch', status: 'low' }, { kind: 'launch', status: 'high' }, { kind: 'distance' }].forEach((f) => { if (!C.focusDrills(f, c).some(hand)) lost.push(c + ' ' + f.kind); }));
-  eq(lost, [], 'every club that needs work has a drill in it');
-  ok(/tipsFor\(\) \{ return TIPS\[playerId\] \|\| TIPS\.anyone; \}/.test(fs.readFileSync(path.join(root, 'js', 'app.js'), 'utf8')), 'the page falls back to it');
-  eq([TIPS.dad.focus.find((f) => f.id === 'plan').drills[1].art.frames.length, TIPS.brother.focus.find((f) => f.id === 'speed').drills[1].steps.join(' ').includes('Home, then After the range')], [4, false], 'and theirs are as they were');
+  // one set for everybody, so nothing in it may be about anybody, or their clubs; and every drill the club advice sends him to is there
+  eq((JSON.stringify(TIPS).match(/\b(Gus|Nate|Leo|your team|junior|kids?|hybrid’s)\b|\{\w+\}/gi) || []), [], 'it says nothing about anybody, or their clubs');
+  const lost = [], hand = (k) => { const [id, d] = k.split(':'), x = TIPS.focus.find((q) => q.id === id); return x && x.drills[+d]; };
+  ['Driver', '3w', '5hy', '7i', 'PW'].forEach((c) => [{ kind: 'contact' }, { kind: 'direction' }, { kind: 'start' }, { kind: 'curve' }, { kind: 'launch', status: 'low' }, { kind: 'launch', status: 'high' }, { kind: 'distance' }].forEach((f) => { if (!hand(C.focusDrill(f, c))) lost.push(c + ' ' + f.kind); }));
+  eq([lost, C.focusDrill(null, '7i'), C.focusDrill({ kind: 'anything else' }, '7i')], [[], null, null], 'every club that needs work has a drill in it');
 }
-for (const p of Object.keys(TIPS).map((id) => ({ id }))) {
-  const t = TIPS[p.id];
-  ok(t && t.intro && /coach/i.test(t.lesson || ''), `${p.id}: intro and a coach line`);
-  ok(!/brother/i.test(JSON.stringify(t)), `${p.id}: tips don't say "brother" (names come from the data)`);
-  t.focus.forEach((f) => {
-    ok(f.title && f.why && f.drills.length >= 2 && f.drills.length <= 4, `${p.id}/${f.id}: title, why, 2–4 drills`);
-    ok(!f.callout || ['mishits', 'launch', 'miss', 'carry'].indexOf(f.callout) >= 0, `${p.id}/${f.id}: known callout`);
-    f.drills.forEach((d) => ok(d.name && d.reps && d.search && d.steps.length >= 2, `${p.id}/${f.id}/${d.name}: steps, reps, search`));
-  });
-}
+ok(TIPS.intro && /coach/i.test(TIPS.lesson), 'an intro and a coach line');
+TIPS.focus.forEach((f) => {
+  ok(f.title && f.why && f.drills.length >= 2 && f.drills.length <= 4, `${f.id}: title, why, 2–4 drills`);
+  ok(!f.callout || ['mishits', 'launch', 'miss', 'carry'].indexOf(f.callout) >= 0, `${f.id}: known callout`);
+  f.drills.forEach((d) => ok(d.name && d.reps && d.search && d.steps.length >= 2, `${f.id}/${d.name}: steps, reps, search`));
+});
 
 // ---------------------------------------------------------------------------
 section('Drill animations and coach videos');
 const DA = require('../js/drillart.js');
-for (const p of Object.keys(TIPS).map((id) => ({ id }))) {
-  TIPS[p.id].focus.forEach((f) => f.drills.forEach((d, i) => {
-    const w = `${p.id}/${f.id}:${i} ${d.name}`;
-    eq(DA.validate(d.art), [], `${w}: animation is valid`);
-    const big = DA.render(d.art, 0, { label: d.name }), thumb = DA.render(d.art, d.art.frames.length - 1, { thumb: true });
-    ok(/^<svg class="da"/.test(big) && /role="img"/.test(big) && /aria-label="/.test(big), `${w}: stage frame is a labelled SVG`);
-    ok(!/<text/.test(thumb), `${w}: strip frames have no text`);
-    if (d.video) ok(/^[\w-]{11}$/.test(d.video.id) && d.video.title && d.video.by, `${w}: video has an id, title and coach`);
-  }));
-}
-const towel = TIPS.dad.focus.find((f) => f.id === 'contact').drills[0].art;
+TIPS.focus.forEach((f) => f.drills.forEach((d, i) => {
+  const w = `${f.id}:${i} ${d.name}`;
+  eq(DA.validate(d.art), [], `${w}: animation is valid`);
+  const big = DA.render(d.art, 0, { label: d.name }), thumb = DA.render(d.art, d.art.frames.length - 1, { thumb: true });
+  ok(/^<svg class="da"/.test(big) && /role="img"/.test(big) && /aria-label="/.test(big), `${w}: stage frame is a labelled SVG`);
+  ok(!/<text/.test(thumb), `${w}: strip frames have no text`);
+  if (d.video) ok(/^[\w-]{11}$/.test(d.video.id) && d.video.title && d.video.by, `${w}: video has an id, title and coach`);
+}));
+const towel = TIPS.focus.find((f) => f.id === 'contact').drills[0].art;
 ok(/da-towel/.test(DA.render(towel, 0)), 'towel drill frame draws the towel');
-ok(DA.moves(towel) && !DA.moves(TIPS.brother.focus.find((f) => f.id === 'short').drills[0].art), 'swing scenes move; putting games cut');
+ok(DA.moves(towel) && !DA.moves(TIPS.focus.find((f) => f.id === 'short').drills[0].art), 'swing scenes move; putting games cut');
 const mid = DA.tween(towel, 0, 1, 0.5, {});
 ok(mid !== DA.render(towel, 0) && mid !== DA.render(towel, 1), 'tween draws an in-between position');
 eq(DA.tween(towel, 0, 1, 1, {}), DA.render(towel, 1, {}), 'tween at the end = the next frame');
@@ -601,10 +571,10 @@ ok(near(bare.launch, 30, 1e-9) && near(bare.rest.z, 90 * 1.03, 1e-9) && bare.lan
 const back = FL.trajectory({ club: 'SW', carry_yds: 60, total_yds: 57, launch_deg: 34, apex_ft: 50, landing_deg: 50, curve_ft: 0, offline_ft: 0 }, { kind: 'iron' });
 ok(back.rest.z === 57 && back.at(back.duration).z === 57, 'spins back to a total shorter than the carry');
 eq([FL.trajectory({ club: '7i' }), FL.trajectory({ club: '7i', carry_yds: 0 })], [null, null], 'no replay without a carry');
-// Every real shot in both data files flies to its own numbers.
+// Every shot in two of the files flies to its own numbers.
 let flown = 0, wrong = [];
-['dad', 'brother'].forEach((pid) => {
-  const d = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', `${pid}_golf_data.json`), 'utf8'));
+['gus', 'leo'].forEach((pid) => {
+  const d = PEOPLE.file(pid);
   d.sessions.forEach((s) => C.sessionShots(s).forEach((x) => {
     if (!C.isNum(x.carry_yds)) return;
     const tr = FL.trajectory(x, { kind: C.clubKind(x.club) });
@@ -676,13 +646,13 @@ ok(bsAll.findIndex((s) => s.id === 'c') < bsAll.findIndex((s) => s.id === 'd'), 
 eq(bsBest.slice(0, 2).map((s) => s.id), ['e', 'a'], 'equal scores (3): the faster ball speed first');
 eq([C.bestShots(bsEntry, '7i', null, 3).length, C.bestShots(null, '7i', null).length], [3, 0], 'n caps the list; no shots, no list');
 eq(C.pinFor(bsEntry, '7i', null), 123, 'the pin is at his typical finish: the middle of his solid shots’ totals, carry plus roll (119 + 4)');
-const dadNov22 = C.clubData([fileData.sessions.find((s) => s.id === '2026-11-22-toptracer')]);
-eq(C.bestShots(dadNov22['5hy'], '5hy', fileData.equipment, 10).slice(0, 2).map((s) => [s.id, s.carry_yds]), [['2026-11-22-toptracer-080', 146], ['2026-11-22-toptracer-067', 152]],
-  'Dad Nov 22: the best hybrids are his longest straight ones (146 yds 6 right, 152 yds 7 left)');
+const gusNov22 = C.clubData([fileData.sessions.find((s) => s.id === '2026-11-22-toptracer')]);
+eq(C.bestShots(gusNov22['5hy'], '5hy', fileData.equipment, 10).slice(0, 2).map((s) => [s.id, s.carry_yds]), [['2026-11-22-toptracer-080', 146], ['2026-11-22-toptracer-067', 152]],
+  'Gus Nov 22: the best hybrids are his longest straight ones (146 yds 6 right, 152 yds 7 left)');
 
 section('Swing reviews');
 const SR = require('../js/review.js');
-const rf = { src: 'media/dad/r1/1-top.jpg', w: 720, h: 1280, label: 'Top', marks: [
+const rf = { src: 'media/r1/1-top.jpg', w: 720, h: 1280, label: 'Top', marks: [
   { type: 'line', from: [360, 80], to: [360, 1200], kind: 'ref', dash: true },
   { type: 'circle', at: [360, 300], r: 60, kind: 'issue', n: 1 },
   { type: 'arrow', from: [600, 400], to: [420, 520], kind: 'fix', n: 2, label: 'turn here' },
@@ -751,11 +721,11 @@ eq(r.p.hasHeader && r.p.columns, C.TOPTRACER_ORDER, 'whitespace header found by 
 eq(pick(r.rows[0].shot, K), { club: 'PW', time: '11:58', carry_yds: 82, total_yds: 82, ball_speed_mph: 70, launch_deg: 41, apex_ft: 73, landing_deg: 53, hang_time_s: 4.7, curve_ft: 5, offline_ft: 15 }, 'row under a whitespace header');
 
 const RAPSODO = [
-  'Rapsodo MLM2PRO: Dad - 08/09/2026 10:12 AM',
+  'Rapsodo MLM2PRO: Gus - 08/09/2026 10:12 AM',
   '',
   '"Club Type","Club Brand","Club Model","Carry Distance (yds)","Total Distance (yds)","Ball Speed (mph)","Launch Angle (deg)","Launch Direction (deg)","Apex (ft)","Side Carry (yds)","Side Total (yds)","Club Speed (mph)","Smash Factor","Descent Angle (deg)","Attack Angle (deg)","Club Path (deg)","Spin Rate (rpm)","Spin Axis (deg)"',
-  '"Pitching Wedge","Callaway","Edge",88.2,92.1,72.4,28.3,1.2,61.0,"3.1 R","4.0 R",63.5,1.14,48.2,-3.1,2.0,"7,812",4.1',
-  '"Pitching Wedge","Callaway","Edge",9.4,31.0,40.2,1.7,-0.5,0.8,"0.4 L","1.2 L",62.0,0.65,2.1,-1.0,1.0,"1,204",-2.0',
+  '"Pitching Wedge","Mizuno","JPX",88.2,92.1,72.4,28.3,1.2,61.0,"3.1 R","4.0 R",63.5,1.14,48.2,-3.1,2.0,"7,812",4.1',
+  '"Pitching Wedge","Mizuno","JPX",9.4,31.0,40.2,1.7,-0.5,0.8,"0.4 L","1.2 L",62.0,0.65,2.1,-1.0,1.0,"1,204",-2.0',
   '"Average","","",48.8,61.6,56.3,15.0,0.4,30.9,"1.4 R","1.4 R",62.8,0.90,25.2,-2.1,1.5,"4,508",1.1',
   '"Std. Dev.","","",39.4,30.6,16.1,13.3,0.9,30.1,"1.8","2.6",0.8,0.25,23.1,1.1,0.5,"3,304",3.1',
 ].join('\n');
@@ -999,7 +969,7 @@ section('Game: Edgewood Tahoe');
 const EW = CO.get('edgewood-tahoe'), EM = EW.map;
 ok(CO.list.every((c) => CO.FILES[c.id] && CO.FILES[c.id].length === 2 && CO.FILES[c.id].every((f) => fs.existsSync(path.join(__dirname, '..', f.split('?')[0])))) && CO.list.every((c) => CO.loaded(c.id)), 'every course lists its two files (map and heights), and they’re there');
 
-eq([CO.list.map((c) => c.id), EW.holes.map((h) => h.n)], [['harding-park', 'edgewood-tahoe', 'sharp-park', 'lincoln-park', 'poplar-creek', 'crystal-springs'], Array.from({ length: 18 }, (_, i) => i + 1)], 'six courses (tests/courses.test.js has the four near home); Edgewood’s holes 1–18 in order');
+eq([CO.list.map((c) => c.id), EW.holes.map((h) => h.n)], [['harding-park', 'edgewood-tahoe', 'sharp-park', 'lincoln-park', 'poplar-creek', 'crystal-springs'], Array.from({ length: 18 }, (_, i) => i + 1)], 'six courses (tests/courses.test.js has the four surveyed ones); Edgewood’s holes 1–18 in order');
 eq(EW.holes.map((h) => h.par), [4, 4, 5, 5, 3, 4, 3, 4, 4, 4, 4, 3, 4, 4, 4, 5, 3, 5], 'pars from the scorecard (OSM has the 17th, a par 3, as a par 4)');
 eq([CO.par(EW), CO.par(EW, [1, 2, 3, 4, 5, 6, 7, 8, 9])], [72, 36], 'par 72: 36 out, 36 in');
 eq(EW.holes.map((h) => h.yds.red), [343, 322, 413, 378, 107, 309, 112, 325, 342, 353, 259, 127, 315, 334, 309, 451, 107, 437], 'Edgewood: Red yardages (GolfPass and Greenskeeper.org)');
@@ -1081,16 +1051,16 @@ section('Game: his own shots');
 // The game's tests use each player's sessions through Nov 25, 2026, so new range sessions
 // don't move their answers (scripts/check-data.js checks the files themselves).
 const gameSessions = (sessions) => sessions.filter((s) => (s.date || '') <= '2026-11-25');
-const dadPools = GG.clubPools(gameSessions(fileData.sessions), fileData.equipment);
-const m3Data = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'brother_golf_data.json'), 'utf8'));
-const m3Pools = GG.clubPools(gameSessions(m3Data.sessions), m3Data.equipment);
-const allDad = C.clubData(gameSessions(fileData.sessions));
-eq(Object.keys(dadPools).sort(), Object.keys(allDad).filter((c) => allDad[c].solid.length).sort(), 'a pool for every club with a solid shot');
-eq(GG.rankShots(allDad['7i'], '7i', fileData.equipment).slice(0, 10).map((s) => s.id), C.bestShots(allDad['7i'], '7i', fileData.equipment, 10).map((s) => s.id), 'ranked the same way as Best 10');
-eq(dadPools['5w'].misRate, 3 / 5, '5 wood: 3 of 5 shots were mis-hits');
-ok(Object.keys(dadPools).every((c) => dadPools[c].full >= dadPools[c].carry), 'a good swing’s total is at least its carry');
+const gusPools = GG.clubPools(gameSessions(fileData.sessions), fileData.equipment);
+const leoData = PEOPLE.file('leo');
+const leoPools = GG.clubPools(gameSessions(leoData.sessions), leoData.equipment);
+const allGus = C.clubData(gameSessions(fileData.sessions));
+eq(Object.keys(gusPools).sort(), Object.keys(allGus).filter((c) => allGus[c].solid.length).sort(), 'a pool for every club with a solid shot');
+eq(GG.rankShots(allGus['7i'], '7i', fileData.equipment).slice(0, 10).map((s) => s.id), C.bestShots(allGus['7i'], '7i', fileData.equipment, 10).map((s) => s.id), 'ranked the same way as Best 10');
+eq(gusPools['5w'].misRate, 3 / 5, '5 wood: 3 of 5 shots were mis-hits');
+ok(Object.keys(gusPools).every((c) => gusPools[c].full >= gusPools[c].carry), 'a good swing’s total is at least its carry');
 let rnd = FL.rng(5);
-const p7 = dadPools['7i'], n7 = p7.ranked.length;
+const p7 = gusPools['7i'], n7 = p7.ranked.length;
 const perfect = Array.from({ length: 60 }, () => GG.pickShot(p7, 0, rnd));
 ok(perfect.every((x) => x.rank <= 1 + 2 * Math.round(n7 * 0.08) && x.grade === 'perfect'), 'on the line: one of his very best');
 const early = Array.from({ length: 60 }, () => GG.pickShot(p7, -0.6, rnd)), late = Array.from({ length: 60 }, () => GG.pickShot(p7, 0.6, rnd));
@@ -1100,8 +1070,8 @@ const midRank = middle.reduce((s, x) => s + x.rank, 0) / middle.length / n7;
 ok(midRank > 0.35 && midRank < 0.65, `a third of the window off: from the middle of his list (${midRank.toFixed(2)})`);
 const way = GG.pickShot(p7, 1.4, rnd);
 eq([way.grade, p7.mis.indexOf(way.shot) >= 0], ['mishit', true], 'outside the window: one of his mis-hits');
-const noMis = Object.keys(m3Pools).find((c) => !m3Pools[c].mis.length), wayM3 = GG.pickShot(m3Pools[noMis], -1.4, rnd);
-ok(wayM3.grade === 'mishit' && wayM3.rank > m3Pools[noMis].ranked.length * 0.6, 'a club he has never mis-hit: one of his worst solid shots');
+const noMis = Object.keys(leoPools).find((c) => !leoPools[c].mis.length), wayLeo = GG.pickShot(leoPools[noMis], -1.4, rnd);
+ok(wayLeo.grade === 'mishit' && wayLeo.rank > leoPools[noMis].ranked.length * 0.6, 'a club he has never mis-hit: one of his worst solid shots');
 eq([GG.timingOf(0.06), GG.timingOf(-0.12), GG.timingOf(0), GG.timingOf(0.17, true)], [-0.5, 1, -0, -1], 'timing: early is negative, late positive, ±1 at the window’s edge');
 eq([0.05, -0.3, 0.7, -0.7, 1.3, -1.3].map(GG.timingWord), ['Perfect timing', 'Good timing', 'A little late', 'A little early', 'Way late', 'Way early'], 'timing in words');
 // The meters' pace: however short the shot, the bar takes half a second to reach the power
@@ -1230,13 +1200,13 @@ const m3 = makes(3, 0), m10 = makes(10, 0), m30 = makes(30, 0), mShort = makes(1
 ok(m3 > 0.75 && m10 > 0.25 && m10 < 0.6 && m30 < 0.25 && mShort === 0, `putts: 3 ft ${Math.round(m3 * 100)}%, 10 ft ${Math.round(m10 * 100)}%, 30 ft ${Math.round(m30 * 100)}%; never up, never in`);
 ok(Array.from({ length: 100 }, () => GG.putt(20, 0.5, rnd)).every((r) => r.holed ? r.along === 20 : r.along > 0), 'a putt goes forward and a holed one ends at the hole');
 ok([2, 6, 12, 25, 50, 90].map(GG.puttTarget).every((v, i, a) => v >= 0.14 && v <= 0.9 && (!i || v >= a[i - 1])), 'a longer putt needs a longer stroke');
-eq([GG.suggestClub(dadPools, 200, 'tee'), GG.suggestClub(dadPools, 88, 'fairway'), GG.suggestClub(dadPools, 88, 'rough')], ['5hy', 'PW', '9i'], 'Dad: his 5 hybrid over the 5 wood he often mis-hits; one more club from the rough');
-eq([GG.suggestClub(m3Pools, 250, 'tee'), GG.suggestClub(m3Pools, 250, 'fairway')], ['Driver', '3w'], 'M3: driver off the tee, 3 wood off the fairway');
+eq([GG.suggestClub(gusPools, 200, 'tee'), GG.suggestClub(gusPools, 88, 'fairway'), GG.suggestClub(gusPools, 88, 'rough')], ['5hy', 'PW', '9i'], 'Gus: his 5 hybrid over the 5 wood he often mis-hits; one more club from the rough');
+eq([GG.suggestClub(leoPools, 250, 'tee'), GG.suggestClub(leoPools, 250, 'fairway')], ['Driver', '3w'], 'Leo: driver off the tee, 3 wood off the fairway');
 const H4w = GG.buildHole(HP, 4, 'white'), aim4 = GG.aimFor(H4w, H4w.start, GG.pinFor(H4w, 1), 156);
 ok(!aim4.pin && Math.abs(GG.dist(H4w.start, aim4) - 156) < 10 && GG.lieAt(H4w, aim4.x, aim4.z) === 'fairway', 'a long hole: aim down the fairway as far as the club goes');
 const wetCarry = (H, a) => { let w = 0; for (let k = 1; k < 20; k++) { if (GG.lieAt(H, H.start.x + (a.x - H.start.x) * k / 20, H.start.z + (a.z - H.start.z) * k / 20) === 'water') w = k / 20; } return w * GG.dist(H.start, a); };
-const aimDad18 = GG.aimFor(H18w, H18w.start, GG.pinFor(H18w, 1), 156), aimM318 = GG.aimFor(H18w, H18w.start, GG.pinFor(H18w, 1), 185);
-ok(wetCarry(H18w, aimDad18) > 60 && wetCarry(H18w, aimDad18) < 156 - 30 && !/water|ob/.test(GG.lieAt(H18w, aimDad18.x, aimDad18.z)) && wetCarry(H18w, aimM318) > 80 && GG.lieAt(H18w, aimM318.x, aimM318.z) === 'fairway',
+const aimGus18 = GG.aimFor(H18w, H18w.start, GG.pinFor(H18w, 1), 156), aimM318 = GG.aimFor(H18w, H18w.start, GG.pinFor(H18w, 1), 185);
+ok(wetCarry(H18w, aimGus18) > 60 && wetCarry(H18w, aimGus18) < 156 - 30 && !/water|ob/.test(GG.lieAt(H18w, aimGus18.x, aimGus18.z)) && wetCarry(H18w, aimM318) > 80 && GG.lieAt(H18w, aimM318.x, aimM318.z) === 'fairway',
   '18: from the White tee the drive carries the inlet, as the course guides say: with 156 yds he clears it with room to spare, and 185 reaches the fairway');
 // The lines of play follow the middle of their fairways (16 and 18 were re-routed), and the
 // 13th's passes left of its fairway bunker, which the 2020 PGA Championship guides put down the right.
@@ -1286,11 +1256,11 @@ function botRound(d, pools, seed) {
     return 2 * h.par;
   });
 }
-[[fileData, dadPools, 'Dad'], [m3Data, m3Pools, 'M3']].forEach(([d, pools, name]) => {
+[[fileData, gusPools, 'Gus'], [leoData, leoPools, 'Leo']].forEach(([d, pools, name]) => {
   const scores = botRound(d, pools, 21), total = scores.reduce((a, b) => a + b, 0);
   ok(scores.length === 18 && scores.every((s, i) => s >= 1 && s <= 2 * HP.holes[i].par) && total > 72 && total < 130, `${name}: 18 holes played, ${total} on the White tees`);
 });
-eq(JSON.stringify(botRound(fileData, dadPools, 4)), JSON.stringify(botRound(fileData, dadPools, 4)), 'the same seed plays the same round');
+eq(JSON.stringify(botRound(fileData, gusPools, 4)), JSON.stringify(botRound(fileData, gusPools, 4)), 'the same seed plays the same round');
 
 
 section('Game: the real swing (reading a swipe)');
@@ -1332,10 +1302,10 @@ const flick = GG.readSwing(fakeSwipe({ back: 0.6, down: 0.12, stopShort: 8 }), P
 ok(flick.ok && flick.ratio > 4, 'a quick flick that leaves the glass just short of the ball still counts');
 
 section('Game: the real swing (face, path and the ball-flight laws)');
-const d7 = dadPools['7i'], d5 = dadPools['5hy'], m8 = m3Pools['8i'];
+const d7 = gusPools['7i'], d5 = gusPools['5hy'], m8 = leoPools['8i'];
 const pr5 = GG.swingProfile(d5), pr8 = GG.swingProfile(m8);
-ok(pr5.face > 2 && pr5.face > pr5.path && GG.swingProfile(d5) === pr5, `Dad’s 5 hybrid: the face ${pr5.face.toFixed(1)}° open, more than the path (${pr5.path.toFixed(1)}°): it starts right and fades`);
-ok(pr8.path > 2 && pr8.face < pr8.path, `M3’s 8 iron: the path ${pr8.path.toFixed(1)}° in-to-out, the face shut to it: a draw`);
+ok(pr5.face > 2 && pr5.face > pr5.path && GG.swingProfile(d5) === pr5, `Gus’s 5 hybrid: the face ${pr5.face.toFixed(1)}° open, more than the path (${pr5.path.toFixed(1)}°): it starts right and fades`);
+ok(pr8.path > 2 && pr8.face < pr8.path, `Leo’s 8 iron: the path ${pr8.path.toFixed(1)}° in-to-out, the face shut to it: a draw`);
 ok(Object.keys(GG.LAW).every((c) => GG.LAW[c][0] >= 0.6 && GG.LAW[c][0] <= 0.9) && GG.clubLaw('Driver').curve > GG.clubLaw('7i').curve && GG.clubLaw('7i').curve > GG.clubLaw('SW').curve,
   'the face sets most of the start line; a driver curves most for its face to path, a wedge least');
 const still = (pool, sw, o) => GG.swingShot(pool, sw, Object.assign({ still: true, equip: fileData.equipment }, o || {})).rep;
@@ -1347,7 +1317,7 @@ ok(Math.abs(fp.face - pQ.face) < 0.05 && Math.abs(fp.path - pQ.path) < 0.05, 'a 
 const pIn = still(d7, rs({ angle: 12 })), pOut = still(d7, rs({ angle: -12 }));
 ok(pIn.path > p0.path + 2.5 && pIn.curve < p0.curve - 5 && pOut.path < p0.path - 2.5 && pOut.curve > p0.curve + 5, `up and to the right is in-to-out and curves it left (${(pIn.curve - p0.curve).toFixed(0)} yds); up and to the left curves it right`);
 ok(Math.abs(pIn.start - p0.start) < Math.abs(pQ.start - p0.start), 'the path moves the start line far less than the face does');
-const drvM3 = m3Pools.Driver, w = still(drvM3, rs({ angle: 12 })), w0 = still(drvM3, s31), pw = still(dadPools.PW, rs({ angle: 12 })), pw0 = still(dadPools.PW, s31);
+const drvLeo = leoPools.Driver, w = still(drvLeo, rs({ angle: 12 })), w0 = still(drvLeo, s31), pw = still(gusPools.PW, rs({ angle: 12 })), pw0 = still(gusPools.PW, s31);
 ok((w0.curve - w.curve) / w0.carry > 2 * (pw0.curve - pw.curve) / pw0.carry, 'the same swipe curves a driver more than twice as much as a wedge, for its carry');
 const lefty = still(d7, s41, { hand: 'L' });
 ok(lefty.start > p0.start + 1.5 && lefty.face < 0 && still(d7, rs({ angle: 12 }), { hand: 'L' }).path < 0, 'left-handed: quick shuts the face and starts it right; up and to the right is out-to-in');
@@ -1357,7 +1327,7 @@ const carryOf = (pool, sw) => FL.trajectory(GG.swingShot(pool, sw, { still: true
 ok(Math.abs(carryOf(d7, s31) - d7.pure) / d7.pure < 0.06 && Math.abs(carryOf(d7, rs({ depth: 0.5, back: 0.5, down: 0.25 })) / carryOf(d7, s31) - 0.5) < 0.06, `a perfect full swing carries his pure-strike carry (${carryOf(d7, s31).toFixed(0)} of ${d7.pure}); half back, about half as far`);
 eq(JSON.stringify(GG.swingShot(d7, s41, { still: true })), JSON.stringify(GG.swingShot(d7, s41, { still: true })), 'a practice swing is the same every time');
 const allow = GG.shapeAllowance(d5, 1, 'fairway', { equip: fileData.equipment });
-ok(allow.side > 8 && /fade|slice/i.test(allow.shape), `the aim allows for his shape: Dad’s 5 hybrid finishes ${allow.side.toFixed(0)} yds right (${allow.shape})`);
+ok(allow.side > 8 && /fade|slice/i.test(allow.shape), `the aim allows for his shape: Gus’s 5 hybrid finishes ${allow.side.toFixed(0)} yds right (${allow.shape})`);
 
 section('Game: the real swing (strikes and mis-hits)');
 rnd = FL.rng(31);
@@ -1422,11 +1392,11 @@ function swingRound(d, pools, seed) {
     return 2 * h.par;
   });
 }
-[[fileData, dadPools, 'Dad'], [m3Data, m3Pools, 'M3']].forEach(([d, pools, name]) => {
+[[fileData, gusPools, 'Gus'], [leoData, leoPools, 'Leo']].forEach(([d, pools, name]) => {
   const scores = swingRound(d, pools, 8), total = scores.reduce((a, b) => a + b, 0);
   ok(scores.length === 18 && scores.every((x, i) => x >= 1 && x <= 2 * HP.holes[i].par) && total > 72 && total < 130, `${name}: 18 holes with the real swing, ${total} on the White tees`);
 });
-eq(JSON.stringify(swingRound(m3Data, m3Pools, 5)), JSON.stringify(swingRound(m3Data, m3Pools, 5)), 'the same seed plays the same round');
+eq(JSON.stringify(swingRound(leoData, leoPools, 5)), JSON.stringify(swingRound(leoData, leoPools, 5)), 'the same seed plays the same round');
 
 
 section('Game: the shot he means to hit');
@@ -1440,7 +1410,7 @@ eq([GG.shotTypes({ lie: 'fairway', d: 160, toGreen: 150 }), GG.shotTypes({ lie: 
   [['normal', 'draw', 'fade', 'high', 'low'], true, false], 'full shots, and a spinner only from a clean lie in range');
 eq([GG.shotFits('flop', 'SW'), GG.shotFits('flop', '7i'), GG.shotFits('splash', 'PW'), GG.shotFits('spinner', '9i'), GG.shotFits('spinner', '7i'), GG.shotFits('chip', '8i'), GG.shotFits('chip', 'Driver'), GG.shotFits('chip', '3w'), GG.shotFits('draw', 'Driver')],
   [true, false, true, true, false, true, false, false, true], 'a flop or a splash needs a wedge, a spinner a short iron, a chip anything but a wood');
-eq([GG.clubForShot('flop', m3Pools, '7i'), GG.clubForShot('chip', m3Pools, 'SW'), GG.clubForShot('chip', m3Pools, '9i'), GG.clubForShot('spinner', m3Pools, '6i'), GG.clubForShot('draw', m3Pools, 'Driver')],
+eq([GG.clubForShot('flop', leoPools, '7i'), GG.clubForShot('chip', leoPools, 'SW'), GG.clubForShot('chip', leoPools, '9i'), GG.clubForShot('spinner', leoPools, '6i'), GG.clubForShot('draw', leoPools, 'Driver')],
   ['SW', '8i', '9i', 'PW', 'Driver'], 'the club a shot wants: his most lofted wedge to flop, one that runs to chip');
 // A draw's setup: the ball starts right by as much as it curves back, so it finishes on line.
 const law7 = GG.clubLaw('7i'), suD = GG.shapeSetup(-0.06, '7i'), startD = law7.face * suD.face + (1 - law7.face) * suD.path;
@@ -1465,20 +1435,20 @@ ok(Math.abs(sSplash.carry_yds - 35) < 0.01 && sChip.total_yds > 1.4 * sChip.carr
 ok(['normal', 'pitch', 'punch'].every((t) => GG.typeShot(base7, t, 'R', 'fairway', 0.2) === base7 && GG.plainShot(t)) && !GG.plainShot('draw'), 'a normal shot, a pitch and a punch (the trees make it one) change nothing');
 // How far a full swing goes with each, so the power allows for it.
 ok(GG.shotReach('chip', 100, 8, '8i') > 1.3 && GG.shotReach('chip', 70, 3, 'SW') < 1.1 && GG.shotReach('high', 128, 10, '7i') < 1 && GG.shotReach('normal', 128, 10, '7i') === 1, 'a chip with an 8 iron runs well past a normal shot; with a sand wedge it goes about as far');
-ok(GG.powerFor(m3Pools['8i'], 20, 'fairway', 'chip') < GG.powerFor(m3Pools['8i'], 20, 'fairway') * 0.8, 'a 20-yd chip needs less swing than a 20-yd pitch with the same club');
+ok(GG.powerFor(leoPools['8i'], 20, 'fairway', 'chip') < GG.powerFor(leoPools['8i'], 20, 'fairway') * 0.8, 'a 20-yd chip needs less swing than a 20-yd pitch with the same club');
 // Through the real swing: the setup is built in, a perfect swing plays the shot, and the
 // report says what was planned.
 const stR = (pool, t, o) => GG.swingShot(pool, rs({}), Object.assign({ still: true, type: t }, o || {})).rep;
-const r0 = stR(m3Pools['7i'], 'normal'), rD = stR(m3Pools['7i'], 'draw'), rF = stR(m3Pools['7i'], 'fade');
+const r0 = stR(leoPools['7i'], 'normal'), rD = stR(leoPools['7i'], 'draw'), rF = stR(leoPools['7i'], 'fade');
 ok(rD.curve < r0.curve - 5 && rD.start > r0.start + 2 && rF.curve > r0.curve + 5 && rF.start < r0.start - 2 && rD.type === 'draw' && Math.abs(rD.plan.path - GG.shapeSetup(-0.06, '7i').path) < 1e-9,
   `a perfect swing set up for a draw starts ${(rD.start - r0.start).toFixed(1)}° further right and curves ${(r0.curve - rD.curve).toFixed(1)} yds further left than his normal one`);
 // Committed to a shape, his miss the other way is halved: over 400 swings, a fade finishes
 // right of where his normal shot does, and a draw left, as he planned.
-const sideAvg = (t) => { const r = FL.rng(7); let sum = 0; for (let i = 0; i < 400; i++) sum += GG.swingShot(m3Pools['7i'], s31, { rnd: r, type: t }).rep.side; return sum / 400; };
+const sideAvg = (t) => { const r = FL.rng(7); let sum = 0; for (let i = 0; i < 400; i++) sum += GG.swingShot(leoPools['7i'], s31, { rnd: r, type: t }).rep.side; return sum / 400; };
 const sN = sideAvg('normal'), sFd = sideAvg('fade'), sDr = sideAvg('draw');
 ok(sFd > sN + 0.2 && sDr < sN - 0.2, `the one-way miss: on average a fade finishes ${(sFd - sN).toFixed(1)} yds right of his normal shot, a draw ${(sN - sDr).toFixed(1)} left`);
-const rSp = GG.swingShot(m3Pools.PW, rs({}), { still: true, type: 'spinner', lie: 'fairway' });
-ok(rSp.rep.checked && !rSp.rep.spun && rSp.shot.total_yds >= rSp.shot.carry_yds && rSp.shot.total_yds - rSp.shot.carry_yds < 4, 'a pure wedge set up to spin at M3’s speed (about 76 mph) checks up instead of backing up');
+const rSp = GG.swingShot(leoPools.PW, rs({}), { still: true, type: 'spinner', lie: 'fairway' });
+ok(rSp.rep.checked && !rSp.rep.spun && rSp.shot.total_yds >= rSp.shot.carry_yds && rSp.shot.total_yds - rSp.shot.carry_yds < 4, 'a pure wedge set up to spin at Leo’s speed (about 76 mph) checks up instead of backing up');
 const fastSW = Object.assign({}, baseSW, { ball_speed_mph: 90 }), slowSW = Object.assign({}, baseSW, { ball_speed_mph: 70 });
 eq([GG.typeShot(fastSW, 'spinner', 'R', 'fairway', 0.2).spun, GG.typeShot(slowSW, 'spinner', 'R', 'fairway', 0.2).spun, GG.typeShot(slowSW, 'spinner', 'R', 'fairway', 0.2).checked],
   [true, undefined, true], 'a wedge backs up off a fast strike (85+ mph); a slower pure one checks');
@@ -1503,13 +1473,13 @@ const near = { types: ['pitch', 'chip', 'flop'], d: 25, reach: 70, club: 'SW' };
 eq([sg(Object.assign({ overSand: true, room: 3 }, near)).type, sg(Object.assign({ overSand: true, room: 7 }, near)).type, sg(Object.assign({ toGreen: 6, room: 15, chipClub: '8i' }, near)).type, sg(Object.assign({ toGreen: 6, room: 15, chipClub: null }, near)).type, sg(Object.assign({ overSand: true, room: 14, toGreen: 12 }, near)).type, sg(Object.assign({ toGreen: 6, room: 4, chipClub: '9i' }, near)).type],
   ['flop', 'pitch', 'chip', 'pitch', 'pitch', 'pitch'], 'round the green: flop only to a pin tucked right over the sand, chip when a club lands it on the green, otherwise pitch');
 // The chip club: the least lofted that still lands it a yard and a half on, as a golfer picks it.
-eq([GG.chipClub(m3Pools, 25, 2), GG.chipClub(m3Pools, 25, 4), GG.chipClub(m3Pools, 25, 7), GG.chipClub(m3Pools, 30, 12), GG.chipClub(m3Pools, 30, 15), GG.chipClub(m3Pools, 20, 18)], ['6i', '8i', 'SW', 'SW', null, null], 'chip with a 6 iron from just off, more loft from further off, and not at all when even a sand wedge can’t land it on');
+eq([GG.chipClub(leoPools, 25, 2), GG.chipClub(leoPools, 25, 4), GG.chipClub(leoPools, 25, 7), GG.chipClub(leoPools, 30, 12), GG.chipClub(leoPools, 30, 15), GG.chipClub(leoPools, 20, 18)], ['6i', '8i', 'SW', 'SW', null, null], 'chip with a 6 iron from just off, more loft from further off, and not at all when even a sand wedge can’t land it on');
 eq(['SW', 'PW', '8i', '6i'].map((c) => Math.round(GG.chipRun(c) * 10) / 10), [1, 2.2, 3.2, 4], 'how far a chip rolls for each yard it carries: the chipping ratios golfers are taught (1 : 1 sand wedge, 1 : 2 pitching wedge, 1 : 3 eight iron, 1 : 4 six iron)');
-ok(['6i', '7i', '8i', '9i', 'PW', 'SW'].map((c) => GG.chipShare(m3Pools[c])).every((v, i, a) => !i || v > a[i - 1]), 'the more loft, the more of a chip is carry');
-eq([GG.clubForShot('chip', m3Pools, 'SW', { d: 25, toGreen: 4 }), GG.clubForShot('chip', m3Pools, 'SW', { d: 20, toGreen: 18 })], ['8i', '8i'], 'tapping Chip switches to the club that lands it on the green');
+ok(['6i', '7i', '8i', '9i', 'PW', 'SW'].map((c) => GG.chipShare(leoPools[c])).every((v, i, a) => !i || v > a[i - 1]), 'the more loft, the more of a chip is carry');
+eq([GG.clubForShot('chip', leoPools, 'SW', { d: 25, toGreen: 4 }), GG.clubForShot('chip', leoPools, 'SW', { d: 20, toGreen: 18 })], ['8i', '8i'], 'tapping Chip switches to the club that lands it on the green');
 // A chip's stroke: his biggest goes about 50 yds with any club, so 20 yds is a real stroke.
-ok(['6i', '8i', 'PW'].every((c) => Math.abs(GG.strokeFor(m3Pools[c], 20, 'fairway', 'chip') - 0.4) < 0.01) && GG.strokeFor(m3Pools['8i'], 20, 'fairway') < 0.2, 'a 20-yd chip is a 40% stroke with any club (with a normal swing it would be a twitch)');
-const chipSh = GG.swingShot(m3Pools['8i'], rs({ depth: 0.4, back: 0.5, down: 0.25 }), { still: true, type: 'chip' }).shot;
+ok(['6i', '8i', 'PW'].every((c) => Math.abs(GG.strokeFor(leoPools[c], 20, 'fairway', 'chip') - 0.4) < 0.01) && GG.strokeFor(leoPools['8i'], 20, 'fairway') < 0.2, 'a 20-yd chip is a 40% stroke with any club (with a normal swing it would be a twitch)');
+const chipSh = GG.swingShot(leoPools['8i'], rs({ depth: 0.4, back: 0.5, down: 0.25 }), { still: true, type: 'chip' }).shot;
 ok(Math.abs(chipSh.total_yds - 20) < 2 && Math.abs(chipSh.total_yds / chipSh.carry_yds - 1 - GG.chipRun('8i')) < 0.01, `a 40% chip stroke with an 8 iron: ${chipSh.carry_yds.toFixed(1)} carry, ${chipSh.total_yds.toFixed(1)} total`);
 const water = side({ pen: 6, all: 6, what: 'water' }, {}), ob = side({}, { pen: 4, all: 4, what: 'ob' });
 eq([sg({ beside: water }).type, sg({ beside: water, hand: 'L' }).type, sg({ beside: ob }).type, sg({ beside: water }).why], ['fade', 'draw', 'draw', 'water on the left: curve it away from it'],
@@ -1525,11 +1495,11 @@ eq([sg({ beside: side({}, { all: 4, what: 'trees' }) }).type, sg({ beside: side(
 const appr = { d: 110, reach: 120, club: 'PW', types: full.concat('spinner'), spinSpeed: 92 };
 eq([sg(Object.assign({ overSand: true, room: 9 }, appr)).type, sg(Object.assign({ room: 5 }, appr)).type, sg(Object.assign({ room: 20, bend: -1 }, appr)).type, sg(Object.assign({ overSand: true, room: 9 }, appr, { d: 300, reach: 180, club: 'Driver' })).type],
   ['high', 'spinner', 'normal', 'normal'], 'approaches: high over a bunker to a tucked pin, a spinner to a tight one; no shaping a wedge; the pin out of reach, no high shot for a bunker by it');
-eq([sg(Object.assign({ room: 5 }, appr, { spinSpeed: 76 })).type, sg(Object.assign({ room: 5 }, appr, { spinSpeed: null })).type, m3Pools.PW.pureSpeed < GG.SPIN.back], ['normal', 'normal', true],
-  'no spinner suggested to a wedge too slow to back it up (M3’s pure PW is under 85 mph)');
+eq([sg(Object.assign({ room: 5 }, appr, { spinSpeed: 76 })).type, sg(Object.assign({ room: 5 }, appr, { spinSpeed: null })).type, leoPools.PW.pureSpeed < GG.SPIN.back], ['normal', 'normal', true],
+  'no spinner suggested to a wedge too slow to back it up (Leo’s pure PW is under 85 mph)');
 eq(GG.suggestShot({ lie: 'green', d: 5, toGreen: 0 }), null, 'no suggestion on the green');
 // The trouble on the real course, either side of his drive.
-const besideOf = (n, club) => { const H = GG.buildHole(HP, n, 'white'), pin = GG.pinFor(H, 9), b = { x: H.start.x, z: H.start.z, lie: 'tee' }, tg = GG.aimFor(H, b, pin, m3Pools[club].full, m3Pools[club].landing); return GG.worseSide(GG.troubleBeside(H, b, tg)); };
+const besideOf = (n, club) => { const H = GG.buildHole(HP, n, 'white'), pin = GG.pinFor(H, 9), b = { x: H.start.x, z: H.start.z, lie: 'tee' }, tg = GG.aimFor(H, b, pin, leoPools[club].full, leoPools[club].landing); return GG.worseSide(GG.troubleBeside(H, b, tg)); };
 eq([besideOf(12, 'Driver'), besideOf(17, '3w')], [{ side: -1, pen: true, what: 'ob' }, { side: -1, pen: true, what: 'water' }], 'out of bounds down the left of the 12th, Lake Merced left of the 17th');
 eq([GG.worseSide(side({ pen: 5 }, { pen: 4 })), GG.worseSide(side({ pen: 1 }, {})), GG.worseSide(side({ all: 2.4 }, {}))], [null, null, null], 'trouble on both sides, or not much of it: no side is worse');
 }
@@ -1606,7 +1576,7 @@ section('Game: swinging the phone (reading its gyroscope)');
   ok(mPutt.ok && Math.abs(mPutt.depth - 0.6) < 0.02 && Math.abs(mPutt.ratio - 2) < 0.12 && Math.abs(mPutt.face - mPutt.truth.face) < 0.5 && mShort.ok && Math.abs(mShort.depth - 8 / 30) < 0.02,
     `a putting stroke of 18° reads ${Math.round(mPutt.depth * 100)}% of a full one at ${mPutt.ratio.toFixed(2)} : 1; a slow-starting 8° one ${Math.round(mShort.depth * 100)}%`);
   // The shot: the phone's face and path, a share of them, in place of the tempo's.
-  const pool7 = m3Pools['7i'], shotOf = (sw) => GG.swingShot(pool7, sw, { still: true }).rep, base = shotOf(m31), opened = shotOf(Object.assign({}, m31, { face: 10 }));
+  const pool7 = leoPools['7i'], shotOf = (sw) => GG.swingShot(pool7, sw, { still: true }).rep, base = shotOf(m31), opened = shotOf(Object.assign({}, m31, { face: 10 }));
   ok(Math.abs(opened.face - base.face - GG.MOTION.face * (10 - GG.MOTION.faceDead)) < 0.05 && opened.start > base.start && opened.motion && Math.abs(opened.phoneFace - 10) < 1e-9,
     `the phone 10° open at impact opens the club ${(opened.face - base.face).toFixed(1)}° (past the 4° a phone can't be held to), and the ball starts further right`);
   const quickSq = shotOf(Object.assign({}, m31, { tempo: 0.3, ratio: 4 }));
@@ -1621,10 +1591,10 @@ section('Game: swinging the phone (reading its gyroscope)');
 }
 
 // ---------------------------------------------------------------------------
-section('Game: a yardage chart (M2’s), until range sessions replace it');
+section('Game: a yardage chart (Nate’s), until range sessions replace it');
 {
-  const m2 = JSON.parse(fs.readFileSync(path.join(root, 'data', 'matthew_golf_data.json'), 'utf8'));
-  const chart = C.yardageChart(m2.yardage_chart), pools = GG.playPools(m2.sessions, m2.equipment, chart);
+  const nate = PEOPLE.file('nate');
+  const chart = C.yardageChart(nate.yardage_chart), pools = GG.playPools(nate.sessions, nate.equipment, chart);
   eq(C.sortClubs(Object.keys(pools)), ['SW', 'GW', 'PW', '9i', '8i', '7i', '6i', '5i', '5hy', '4i', '5w', '3w', 'Driver'], 'every club on his chart plays, the ones his range sessions never had too');
   eq([pools.Driver.carry, pools.Driver.full, pools['7i'].carry, pools['7i'].full, pools.SW.carry, pools['7i'].misRate, pools['7i'].mis.length, pools['7i'].ranked.length, pools['7i'].chart],
     [250.5, 268.5, 153, 160, 84, 0, 0, 1, true], 'each plays the chart’s carry and total (the middle of a range), one clean shot, no mis-hits; his early-May range shots don’t count against it');
@@ -1638,12 +1608,12 @@ section('Game: a yardage chart (M2’s), until range sessions replace it');
   const later = { id: '2026-11-28-toptracer', date: '2026-11-28', shots: [
     { id: 'L-1', club: '7i', carry_yds: 158, total_yds: 165, ball_speed_mph: 110, launch_deg: 18, apex_ft: 80, landing_deg: 40, hang_time_s: 5, curve_ft: 10, offline_ft: 12 },
     { id: 'L-2', club: '7i', carry_yds: 150, total_yds: 157, ball_speed_mph: 106, launch_deg: 17, apex_ft: 74, landing_deg: 39, hang_time_s: 4.8, curve_ft: -6, offline_ft: -9 }] };
-  const p2 = GG.playPools(m2.sessions.concat([later]), m2.equipment, chart);
+  const p2 = GG.playPools(nate.sessions.concat([later]), nate.equipment, chart);
   ok(!p2['7i'].chart && p2['7i'].ranked.length === 2 && p2['9i'].chart && p2.Driver.chart, 'a range session after the chart has the 7 iron: the 7 iron plays it, the rest still play the chart');
-  const sameDay = GG.playPools(m2.sessions.concat([Object.assign({}, later, { date: '2026-11-25' })]), m2.equipment, chart);
+  const sameDay = GG.playPools(nate.sessions.concat([Object.assign({}, later, { date: '2026-11-25' })]), nate.equipment, chart);
   ok(!sameDay['7i'].chart, 'a range session on the chart’s own day counts as after it');
   // without a chart, only the clubs he has hit, from his range shots
-  const none = GG.playPools(m2.sessions, m2.equipment, null);
+  const none = GG.playPools(nate.sessions, nate.equipment, null);
   ok(!none.GW && !none['8i'] && none['7i'].ranked.length > 1 && !none['7i'].chart, 'with no chart, the game plays his range shots as before');
   // the meter plays the chart shot too: on the line, and off it the same clean strike
   const pk = GG.pickShot(pools['7i'], 0, FL.rng(3)), pk2 = GG.pickShot(pools['7i'], 0.8, FL.rng(3));
@@ -1661,10 +1631,10 @@ section('Game: a yardage chart (M2’s), until range sessions replace it');
   ok(mean(offY(wayE)) < mean(offY(erl)) && mean(offY(wayL)) > mean(offY(lat)), 'way early goes further left than a little early, way late further right');
   ok(mean(offY(lefty)) > 5, 'for a left-hander, early pulls it right');
   // a club with enough shots picks a real one, mis-hits too: the one that went the timing's way
-  const dad5hy = GG.clubPools(JSON.parse(fs.readFileSync(path.join(root, 'data', 'dad_golf_data.json'), 'utf8')).sessions)['5hy'];
-  const lefts = dad5hy.mis.filter((x) => x.offline_ft < 0), rights = dad5hy.mis.filter((x) => x.offline_ft > 0), rr = FL.rng(4);
-  ok(lefts.length && rights.length && Array.from({ length: 30 }, () => GG.pickShot(dad5hy, -1.5, rr)).every((x) => x.shot.offline_ft < 0 && x.play === x.shot && !x.made)
-    && Array.from({ length: 30 }, () => GG.pickShot(dad5hy, 1.5, rr)).every((x) => x.shot.offline_ft > 0), 'Dad’s 5 hybrid: way early is one of his mis-hits that went left, way late one that went right');
+  const gus5hy = GG.clubPools(PEOPLE.file('gus').sessions)['5hy'];
+  const lefts = gus5hy.mis.filter((x) => x.offline_ft < 0), rights = gus5hy.mis.filter((x) => x.offline_ft > 0), rr = FL.rng(4);
+  ok(lefts.length && rights.length && Array.from({ length: 30 }, () => GG.pickShot(gus5hy, -1.5, rr)).every((x) => x.shot.offline_ft < 0 && x.play === x.shot && !x.made)
+    && Array.from({ length: 30 }, () => GG.pickShot(gus5hy, 1.5, rr)).every((x) => x.shot.offline_ft > 0), 'Gus’s 5 hybrid: way early is one of his mis-hits that went left, way late one that went right');
 }
 // The swing clip (js/club.js): the clubs, the ball and the swing are plain maths, tested here
 // without WebGL; the drawing is checked in a browser.
@@ -1762,7 +1732,7 @@ section('Game: a yardage chart (M2’s), until range sessions replace it');
     [['A Theirs true', 'E From the file false', 'X Newer, mine true', 'C Sharp Park true'], { C: 1, X: 1 }, ['B'], 5, true],
     'a phone reads the file: the file’s copy unless this phone changed it later (A changed later on another phone, X here), a round deleted here stays out (B), one deleted on another phone goes (D), one not saved yet stays (C), the one open here stays open (E)');
   eq(B.mergeRounds({ rounds: [mk('N', '2026-11-29', 'n', { done: false })], cur: 'N', pending: {}, gone: [] }, []).rounds.map((r) => r.id), ['N'], 'the round being played is kept even before it’s marked to go up');
-  const f0 = { player: { name: 'Dad' }, personal_goals: [], sessions: [] };
+  const f0 = { player: { name: 'Gus' }, personal_goals: [], sessions: [] };
   const f1 = B.applyRounds(f0, [mk('r-20261129-1', '2026-11-29', 't2'), mk('r-20261101-1', '2026-11-01', 't1')], []);
   eq([Object.keys(f1), f1.stat_book_rounds.map((r) => r.id), 'stat_book_rounds' in f0, 'done' in f1.stat_book_rounds[0]],
     [['player', 'personal_goals', 'stat_book_rounds', 'sessions'], ['r-20261101-1', 'r-20261129-1'], false, false],

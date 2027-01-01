@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const C = window.GolfCore;
-  const TIPS = window.GolfTips || {};
+  const TIPS = window.GolfTips;
   const SETUP = window.GolfSetup || null;
   const PLAN = window.GolfPlan || null;
   const GG = window.GolfGoals || null;
@@ -13,30 +13,10 @@
   const WEEK = window.GolfWeek || null;
   const ACC = window.GolfAccount || null;
   const GROUP = window.GolfGroup || null;
-  const LS = 'golfTracker.v3', GH_TOKEN = LS + '.githubToken', ACCOUNT = LS + '.account', FAMILY = LS + '.family';
-  const REGISTRY_URL = 'data/players.json';
+  const LS = 'golfTracker.v3', ACCOUNT = LS + '.account', PAGES = LS + '.pages', PAGE = LS + '.page';
   const OPTIONAL_KEYS = ['club_speed_mph', 'smash_factor', 'spin_rpm'];
-  // Used until data/players.json loads (and if it can't).
-  const DEFAULT_PLAYERS = [
-    { id: 'dad', name: 'Dad', file: 'data/dad_golf_data.json' },
-    { id: 'matthew', name: 'M2', file: 'data/matthew_golf_data.json' },
-    { id: 'brother', name: 'M3', file: 'data/brother_golf_data.json' }
-  ];
-  // Where goals are saved when a phone has a GitHub key (players.json "github" overrides this).
-  const DEFAULT_GITHUB = { repo: 'matthewhong29/KH-golf-shot-tracker', branch: 'main' };
-  function validGithub(g) { return g && /^[\w.-]+\/[\w.-]+$/.test(g.repo || '') ? { repo: g.repo, branch: g.branch || 'main' } : null; }
-  // A setup link from another phone or computer (Data & backup → Set up another phone or
-  // computer) carries the GitHub key in the address's # part, which never goes to the site. It's
-  // taken out of the address at once, before anything else reads it, and saved only when he taps
-  // Save, after the same checks as a pasted key. null: no key came; '': the link was cut short.
-  let setupKey = takeSetupKey();
-  function takeSetupKey() {
-    const got = C.setupKeyFrom(window.location.hash);
-    if (!got) return null;
-    try { history.replaceState(history.state, '', window.location.pathname + window.location.search + (got.rest ? '#' + got.rest : '')); } catch (e) { /* sandboxed */ }
-    return got.key;
-  }
-  // A link from somebody to play golf with them (js/group.js, linkTo) comes out of the address at once too. It's
+  // A link from somebody to play golf with them (js/group.js, linkTo) comes out of the address at once, before anything
+  // else reads it. It's
   // kept on this phone until he's answered it, because he may have to make an account first: { gid ('' when the
   // link was cut short), at, seen (the site's opened on it once) }.
   const JOIN = LS + '.join', JOIN_KEEP_MS = 14 * 864e5;
@@ -127,76 +107,84 @@
   // ---------------------------------------------------------------------------
   function loadJSON(key) { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } }
   function saveJSON(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); return true; } catch (e) { return false; } }
-  function validPlayers(list) { return Array.isArray(list) && list.length && list.every((p) => p && p.id && p.file) ? list : null; }
-  function urlPlayer() { try { return new URLSearchParams(window.location.search).get('player'); } catch (e) { return null; } }
-  function lastPlayer() { try { return localStorage.getItem(LS + '.lastPlayer'); } catch (e) { return null; } }
-
-  // v2 kept Dad's edits under one key; carry them over once.
-  (function migrate() {
-    try {
-      const old = localStorage.getItem('golfTracker.v2');
-      if (old && !localStorage.getItem(LS + '.dad.local')) localStorage.setItem(LS + '.dad.local', old);
-      const oldB = localStorage.getItem('golfTracker.bundleCache');
-      if (oldB && !localStorage.getItem(LS + '.dad.bundle')) localStorage.setItem(LS + '.dad.bundle', oldB);
-    } catch (e) { /* storage blocked */ }
-  })();
 
   // ----- Whose pages these are -----
-  // With accounts on (js/account.js, CONFIG), everyone signs in with an email and a password, and has his own
-  // page and nobody else's. Someone new's is kept in his account. The family's data are files in the repo, as
-  // they were before accounts, so one of the family says which page is his when he makes his account. The site
-  // opens one of three ways, worked out as it loads (signing in or out loads it again):
-  //   'family'  the page of one of the family, whoever's signed in (while accounts are off, all their pages,
-  //             with a switch between them at the top)
-  //   'mine'    the page of somebody new
+  // Everyone signs in with an email and a password (js/account.js), and has a page of his own, kept in his account.
+  // He can open somebody else's too, once they've given him a code for it: theirs come after his own in `players`,
+  // each with what he can do there (can: 'change', or 'look' when it's only to look at), and the names at the top
+  // switch between them. The site opens one of two ways, worked out as it loads (signing in or out loads it again):
+  //   'mine'    his pages
   //   'door'    the sign-in page and nothing else
-  const acct = (() => {
-    const set = ACC && (window.GOLF_ACCOUNTS || ACC.CONFIG);
-    return set ? ACC.make({ config: set, fetch: (u, q) => fetch(u, q), keep: { get: () => loadJSON(ACCOUNT), set: (v) => (v ? saveJSON(ACCOUNT, v) : dropKeys((k) => k === ACCOUNT)) } }) : null;
-  })();
+  const acct = ACC.make({ config: window.GOLF_ACCOUNTS || ACC.CONFIG, fetch: (u, q) => fetch(u, q), keep: { get: () => loadJSON(ACCOUNT), set: (v) => (v ? saveJSON(ACCOUNT, v) : dropKeys((k) => k === ACCOUNT)) } });
   function dropKeys(which) { try { Object.keys(localStorage).filter(which).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* storage blocked */ } }
-  function familyId(id) { return DEFAULT_PLAYERS.some((p) => p.id === id); }
-  const signedIn = acct ? acct.me() : null;
-  // A phone the family uses, so whoever's making an account on it is asked which page is his: it has the
-  // GitHub key, or had their pages on it before there were accounts. (Having one because somebody's signed in
-  // to it doesn't make it one, and what it has goes when he signs out: acOut.)
-  function familyPhone() {
-    try {
-      if (localStorage.getItem(FAMILY) || localStorage.getItem(GH_TOKEN)) return true;
-      if (signedIn || !DEFAULT_PLAYERS.some((p) => localStorage.getItem(LS + '.' + p.id + '.bundle') || localStorage.getItem(LS + '.' + p.id + '.local'))) return false;
-      localStorage.setItem(FAMILY, '1');
-      return true;
-    } catch (e) { return false; }
+  const signedIn = acct.me();
+  const mode = signedIn && !signedIn.shut ? 'mine' : 'door';
+  const MINE = mode === 'mine' ? 'u-' + signedIn.uid : 'nobody';
+  // The ones shared with him are kept on the phone as his account last had them (pagesLook), so they're there with no
+  // signal: { uid (whose list it is), list: [{ uid, name, can }] }.
+  function pagesOf(kept) {
+    const own = { id: MINE, uid: mode === 'mine' ? signedIn.uid : '', name: mode === 'mine' ? (acct.me() || signedIn).name : '', can: 'change' };
+    const list = mode === 'mine' && kept && kept.uid === own.uid && Array.isArray(kept.list) ? kept.list : [];
+    return [own].concat(list.filter((x) => x && typeof x.uid === 'string' && x.uid && x.uid !== own.uid)
+      .map((x) => ({ id: 'u-' + x.uid, uid: x.uid, name: String(x.name || 'Somebody'), can: x.can === 'change' ? 'change' : 'look' })));
   }
-  const mode = !acct || (signedIn && familyId(signedIn.family)) ? 'family' : signedIn ? 'mine' : 'door';
+  let players = pagesOf(loadJSON(PAGES));
+  function pageOf(id) { return players.find((p) => p.id === id) || null; }
+  let playerId = pageKept();
+  // The page that was open, when it's this browser tab that's loading again. A new visit opens on his own, and so do
+  // an invitation and a link from an email, because that's where they show.
+  function pageKept() {
+    const j = joinNow();
+    let id = null;
+    try { id = sessionStorage.getItem(PAGE); } catch (e) { /* private mode */ }
+    return pageOf(id) && !(j && !j.seen) && !stopNow() && !/^#(game|account)\b/.test(window.location.hash) ? id : MINE;   // (OWN_TABS, below)
+  }
+  function ownPage() { return playerId === MINE; }
+  function canChange(id) { const p = pageOf(id || playerId); return !!p && p.can === 'change'; }
+  // Somebody he plays with whose page isn't one he can open: what's here of theirs is the copy they share (frData).
+  function frUid(id) { return !pageOf(id) && /^u-./.test(id) ? id.slice(2) : ''; }
+  // Somebody he can't save for. What he keeps for them (their card, shots they hit on this screen) is kept with his
+  // own things, by who they are, until it's sent to them.
+  function sendUid(id) { return id && id !== playerId && /^u-./.test(id) && !canChange(id) ? id.slice(2) : ''; }
+  // What a page was called when the site's data were files in its own folder (js/account.js, `was`), and what this phone
+  // kept under that name, put under the name it has now. Never over anything that's there already.
+  function renameKeys(from, to) {
+    const a = LS + '.' + from + '.', b = LS + '.' + to + '.';
+    try {
+      Object.keys(localStorage).filter((k) => k.indexOf(a) === 0).forEach((k) => {
+        const v = localStorage.getItem(k), n = b + k.slice(a.length);
+        if (localStorage.getItem(n) !== null) return;
+        localStorage.removeItem(k);   // (first: a phone that's nearly full can't hold both)
+        try { localStorage.setItem(n, v); } catch (e) { localStorage.setItem(k, v); }
+      });
+      const t = localStorage.getItem(LS + '.together'), old = JSON.stringify(from);   // (who's who in the games on this phone)
+      if (t && t.indexOf(old) >= 0) localStorage.setItem(LS + '.together', t.split(old).join(JSON.stringify(to)));
+    } catch (e) { /* storage blocked */ }
+  }
+  if (mode === 'mine' && signedIn.was) renameKeys(signedIn.was, MINE);
 
-  let players = mode === 'mine' ? [{ id: 'u-' + signedIn.uid, name: signedIn.name, file: 'your account', account: true }]
-    : mode === 'door' ? [{ id: 'nobody', name: '', file: '', account: true }] : validPlayers(loadJSON(LS + '.players')) || DEFAULT_PLAYERS;
-  let github = validGithub(loadJSON(LS + '.github')) || DEFAULT_GITHUB;
-  // The player the link asked for, kept until data/players.json has loaded: a player added since
-  // this phone last saw the list isn't in it yet, and the address is rewritten below.
-  // (With accounts on it's whoever's signed in, whatever the link says.)
-  let askedFor = urlPlayer();
-  let playerId = acct && mode === 'family' ? signedIn.family : C.resolvePlayer(players, askedFor, lastPlayer());
-  let bundle = null;            // this player's data file
-  let bundleSha = null;         // its sha on GitHub, when it came from there (to see if it's changed)
+  let bundle = null;            // the open page's data, as its account has it
+  let bundleSha = null;         // which version that is (to see if it's changed)
   let bundleStatus = 'loading'; // loading | fresh | offline (an older copy) | missing (no copy)
-  let bundleError = null;       // why the newest copy didn't load: { kind: 'offline' | 'http' | 'bad', status }
-  let local = null;             // this player's edits on this device
+  let bundleError = null;       // why the newest copy didn't load: { code } (js/account.js, says)
+  let local = null;             // what's been changed on it here, and hasn't gone up yet
   let data = null;              // merged view
-  // The tab is in the address (?player=dad#rounds), so a link or a reload opens on it; without
-  // one, the tab open before a reload, kept for this browser tab only (a new visit opens on Home).
+  // The tab is in the address (#rounds), so a link or a reload opens on it; without one, the tab
+  // open before a reload, kept for this browser tab only (a new visit opens on Home).
   // Stats has three pages: its own (called Numbers there), Progress and Sessions. Its address is
   // #numbers, because the site used to open on Stats, so every old bookmark and link ends in
   // #stats; those open on Home now, as a new visit does.
-  const TAB_KEY = LS + '.tab', TAB_IDS = ['home', 'stats', 'progress', 'sessions', 'tips', 'rounds', 'game'].concat(acct ? 'account' : []), STAT_TABS = ['stats', 'progress', 'sessions'];
+  const TAB_KEY = LS + '.tab', TAB_IDS = ['home', 'stats', 'progress', 'sessions', 'tips', 'rounds', 'game', 'account'], STAT_TABS = ['stats', 'progress', 'sessions'];
   function tabHash(t) { return t === 'stats' ? 'numbers' : t; }
   function hashTab() { const m = /^#([a-z]+)/.exec(window.location.hash || ''), t = !m ? '' : m[1] === 'stats' ? 'home' : m[1] === 'numbers' ? 'stats' : m[1]; return TAB_IDS.indexOf(t) >= 0 ? t : null; }
   function savedTab() { const h = hashTab(); if (h) return h; try { const t = sessionStorage.getItem(TAB_KEY); return TAB_IDS.indexOf(t) >= 0 ? t : 'home'; } catch (e) { return 'home'; } }
   function saveTab(t) { try { sessionStorage.setItem(TAB_KEY, t); } catch (e) { /* private mode: it just opens on Home */ } }
+  // The Game and the account are his alone, so on a page somebody's shared with him there's neither.
+  const OWN_TABS = ['game', 'account'];
+  function tabFor(t) { return ownPage() || OWN_TABS.indexOf(t) < 0 ? t : 'home'; }
   // Practice's club, section and the numbers typed into Check a shot, kept on this phone for each
-  // player, so a reload (Safari reloads a page left in the background, say while the camera takes
-  // the range screen) or a switch to another player and back keeps them. The typed numbers are
+  // page, so a reload (Safari reloads a page left in the background, say while the camera takes
+  // the range screen) or a switch to another page and back keeps them. The typed numbers are
   // kept for a range session's few hours; checked: their result was showing.
   const PRACTICE_VIEWS = ['range', 'swing', 'short', 'drills'], CHECK_NUMS = ['carry', 'ball', 'launch', 'off'], CHECK_KEEP_MS = 4 * 3600 * 1000;
   function checkState(ck) {
@@ -232,12 +220,11 @@
     return !!n && Array.isArray(n.steps) && Date.now() - (Number(n.tapped) || 0) < TRIP_KEEP_MS;
   }
   const ui = freshUI();
-  if (setupKey !== null && mode !== 'door') Object.assign(ui, { tab: 'sessions', sessionsView: 'data' });
-  else if (!stOpen()) jnOpen();
+  if (!stOpen()) jnOpen();
   // Come from a link to play with somebody (or just signed in, with one waiting): the Game tab, where the
   // invitation's at the top. Once only; after that it waits there, and on Home, for his answer.
   function jnOpen() {
-    const j = signedIn && acct ? joinNow() : null;
+    const j = mode === 'mine' ? joinNow() : null;
     if (!j || j.seen) return false;
     saveJSON(JOIN, Object.assign(j, { seen: 1 }));
     ui.tab = 'game';
@@ -247,7 +234,7 @@
   // Come from the link that stops the weekly email (or just signed in, with one waiting): the Account page, with the
   // box unticked and a line under it that says so. Signed out by Google, he's asked to sign in again there first.
   function stOpen() {
-    const s = signedIn && acct ? stopNow() : null, m = s && acct.me();
+    const s = mode === 'mine' ? stopNow() : null, m = s && acct.me();
     if (!s) return false;
     ui.tab = 'account';
     if (m.out) return true;
@@ -262,7 +249,7 @@
   function freshUI() {
     const going = tripGoing();
     return Object.assign({
-      tab: going && !hashTab() ? 'tips' : savedTab(), scope: null, dispClub: 'All', progClub: null, progCmp: 'auto', gapView: 'map', lzCmp: '', lzClub: 'All', statClub: null, shapeClub: 'All',
+      tab: tabFor(going && !hashTab() ? 'tips' : savedTab()), scope: null, dispClub: 'All', progClub: null, progCmp: 'auto', gapView: 'map', lzCmp: '', lzClub: 'All', statClub: null, shapeClub: 'All',
       rp: { club: 'All', idx: 0, speed: 1, view: 'follow', best: false },
       game: { setup: false, card: false, dir: null, tg: null },
       plan: { hole: 1, club: null, off: 0 }, bag: null, crs: crsShut(),
@@ -274,17 +261,17 @@
       imp: { text: '', parsed: null, columns: null, sig: '', include: {}, flips: {}, defaultClub: '', lateralUnit: 'ft', apexUnit: 'ft' }
     }, savedPractice());
   }
-  function playerInfo() { return players.find((p) => p.id === playerId) || players[0]; }
+  function playerInfo() { return pageOf(playerId) || players[0]; }
   function key(kind) { return LS + '.' + playerId + '.' + kind; }
+  function mineKey(kind) { return LS + '.' + MINE + '.' + kind; }   // (his own, whichever page is open)
   // Goals changed on this device: new ones, edits (done/text) and removals of file goals.
   function emptyGoals() { return { added: [], edits: {}, removed: [] }; }
   // sessions: the ones added on this device, kept whole; edits: { session id: what this device
   // changed in a session from the data file } (C.applyEdits shows it on top of the file's copy);
-  // outbox: { session id: true }, the sessions waiting to go into the data file (syncSessions);
-  // plans: the range plans finished here that aren't in it yet (js/plan.js), which go up with them.
+  // plans: the range plans finished here that aren't in it yet (js/plan.js).
   // sets: whole parts of the file set here ({ my_courses: [...] }), until they're in it.
   const SETS = ['equipment', 'yardage_chart', 'my_courses'];
-  function emptyLocal() { return { sessions: [], edits: {}, hidden: [], player: null, baselineSessionId: null, goals: emptyGoals(), outbox: {}, plans: [], tests: [], testsGone: [], sets: {} }; }
+  function emptyLocal() { return { sessions: [], edits: {}, hidden: [], player: null, baselineSessionId: null, goals: emptyGoals(), plans: [], tests: [], testsGone: [], sets: {} }; }
   // This device's edits, checked over, so a corrupt or hand-edited copy can't break the page.
   function loadLocal(k) {
     const d = loadJSON(k || key('local'));
@@ -305,9 +292,7 @@
       if (!C.emptyEdit(o)) l.edits[id] = o;
     });
     if (!Array.isArray(l.hidden)) l.hidden = [];
-    const box = obj(l.outbox) ? l.outbox : {};
-    l.outbox = {};
-    Object.keys(box).forEach((id) => { if (box[id] === true) l.outbox[id] = true; });
+    delete l.outbox;   // (from before accounts)
     l.plans = PLAN ? PLAN.merge(l.plans, []) : [];
     l.tests = SG ? SG.merge(l.tests, []) : Array.isArray(l.tests) ? l.tests : [];
     l.testsGone = strs(l.testsGone) || [];
@@ -319,8 +304,8 @@
     l.goals = { added: Array.isArray(g.added) ? g.added.filter(obj) : [], edits: obj(g.edits) ? g.edits : {}, removed: Array.isArray(g.removed) ? g.removed : [] };
     return l;
   }
-  // A swing review from the data file: its frames are images, so any markup in them is dropped
-  // (only the built-in example draws its frames) and the sizes are kept as numbers.
+  // A swing review from the page's file: its frames are images, so any markup in them is dropped
+  // and the sizes are kept as numbers.
   function safeReview(r) {
     const frames = r.frames.filter((f) => f && typeof f === 'object').map((f) => {
       const o = Object.assign({}, f, { w: Number(f.w) > 0 ? Number(f.w) : 360, h: Number(f.h) > 0 ? Number(f.h) : 640 });
@@ -329,12 +314,12 @@
     });
     return Object.assign({}, r, { frames });
   }
-  // In an account, what changes here goes up by itself, a few seconds after the last change (syncSessions,
-  // which sends the rest in turn).
+  // What changes here goes up by itself, a few seconds after the last change (syncSessions, which sends the
+  // rest in turn).
   let soon = 0;
   function saveLocal() {
-    if (!saveJSON(key('local'), local)) toast('Couldn’t save on this device. Export a backup from Data & backup.');
-    if (isAcct()) soonUp();
+    if (!saveJSON(key('local'), local)) toast('Couldn’t save on this device. Save a copy from Data & backup.');
+    soonUp();
   }
   // What he's changed goes up a few seconds after the last tap, or as soon as he leaves the page.
   function soonUp() { clearTimeout(soon); soon = setTimeout(soonNow, 3000); }
@@ -348,20 +333,18 @@
     plTidy();
     gmApplyReset();
   }
-  // The address says which tab (#rounds), and with accounts off whose page (?player=dad). It's rewritten in place (the
-  // history entry keeps its state, which says when a session's details are open, unless the
-  // player changed), except on the way out of Home: that's an entry of its own, so Back (or a swipe
+  // The address says which tab (#rounds). It's rewritten in place (the history entry keeps its state, which says when
+  // a session's details are open), except on the way out of Home: that's an entry of its own, so Back (or a swipe
   // from the edge) comes back to Home rather than leaving the site. Tapping Home from there goes back
   // to it too (backHome, until popstate), so they don't pile up.
   let backHome = false;
-  function pageQ() { return acct ? '' : '?player=' + encodeURIComponent(playerId); }   // (one person's own page has no need to say whose)
   function setURL() {
     if (mode === 'door') return;   // (where he was going is still there once he's in)
     try {
-      const q = pageQ(), want = q + '#' + tabHash(ui.tab), at = window.location.search + window.location.hash, to = window.location.pathname + want;
+      const want = '#' + tabHash(ui.tab), at = window.location.search + window.location.hash, to = window.location.pathname + want;
       if (at === want || backHome) return;
-      const same = window.location.search === q, st = history.state;
-      if (at === q + '#home') {
+      const same = !window.location.search, st = history.state;
+      if (at === '#home') {
         history.scrollRestoration = 'manual';   // (Home opens at its top)
         history.pushState({ home: 1 }, '', to);
         history.scrollRestoration = 'auto';
@@ -369,25 +352,25 @@
     } catch (e) { /* file:// or sandboxed */ }
   }
   // A session's details open as a page of their own in the history, so Back closes them.
-  function pushSession(id) { try { history.pushState({ session: id }, '', window.location.pathname + pageQ() + '#sessions'); } catch (e) { /* sandboxed */ } }
+  function pushSession(id) { try { history.pushState({ session: id }, '', window.location.pathname + '#sessions'); } catch (e) { /* sandboxed */ } }
   function pushedSession() { try { return history.state && history.state.session ? String(history.state.session) : null; } catch (e) { return null; } }
-  function switchPlayer(id) {
-    if (!players.some((p) => p.id === id)) return;
+  // Onto another page: his own, or one that's shared with him. tab: the one to open there (or the one he's on).
+  function switchPlayer(id, tab) {
+    if (!pageOf(id)) return;
     soonNow();   // (what he just tapped goes up before the page is someone else's)
-    askedFor = null;
+    toastOff();
     if (gmMo) gmMotionStop();
     bkGpsStop();
     bkG.mark = null;
-    const tab = ui.tab, yards = ui.book.yards, view = fil && (ui.sessionsView === 'file' || !pic) ? 'file' : pic ? 'photos' : 'list';
+    const on = ui.tab, yards = ui.book.yards, view = !canChange(id) ? 'list' : fil && (ui.sessionsView === 'file' || !pic) ? 'file' : pic ? 'photos' : 'list';
     playerId = id;
-    try { localStorage.setItem(LS + '.lastPlayer', id); } catch (e) { /* ignore */ }
-    setURL();
+    try { sessionStorage.setItem(PAGE, id); } catch (e) { /* private mode: a reload opens on his own */ }
     loadPlayerState();
-    Object.assign(ui, freshUI(), { tab, sessionsView: view });
+    Object.assign(ui, freshUI(), { tab: tabFor(tab || on), sessionsView: view });
     ui.book.yards = yards;
     [pic, fil].forEach((x) => { if (x) Object.assign(x, { club: null, plan: null }); });
     render();
-    if (view === 'list' || tab !== 'sessions') window.scrollTo(0, 0);
+    if (view === 'list' || ui.tab !== 'sessions') window.scrollTo(0, 0);
     fetchBundle();
     setTimeout(gmPrefetch, 1500);
   }
@@ -466,6 +449,8 @@
   function getSession(id) { return data.sessions.find((s) => s.id === id) || null; }
   function baselineSession() { return getSession(data.baseline_session_id); }
   function playerName() { return (data.player && data.player.name) || playerInfo().name; }
+  // Whose what's on this page is, in words: “your” on his own, “Leo’s” on one that's shared with him. (Plain text.)
+  function theirs(up) { return ownPage() ? (up ? 'Your' : 'your') : `${playerName()}’s`; }
 
   // This device's changes to a session. One added here is changed in place; for one from the data
   // file only the change is kept (local.edits), so the file's later fixes still show under it.
@@ -510,17 +495,9 @@
     saveLocal();
     refresh();
   }
-  function revertSession(id) {
-    delete local.edits[id];
-    delete local.outbox[id];
-    if (fileSession(id)) local.sessions = local.sessions.filter((x) => x.id !== id);
-    saveLocal();
-    refresh();
-  }
   function deleteSession(id) {
     local.sessions = local.sessions.filter((x) => x.id !== id);
     delete local.edits[id];
-    delete local.outbox[id];
     if (fileSession(id) && local.hidden.indexOf(id) < 0) local.hidden.push(id);
     saveLocal();
     refresh();
@@ -579,6 +556,7 @@
     stepback: '<path d="M17 5.5 10 12l7 6.5"/><path d="M6.5 5.5v13"/>',
     stepon: '<path d="M7 5.5l7 6.5-7 6.5"/><path d="M17.5 5.5v13"/>',
     undo: '<path d="M4.5 8.5h10a5 5 0 0 1 0 10H8"/><path d="M8.5 4.5l-4 4 4 4"/>',
+    share: '<path d="M12 14.5V3.8"/><path d="M8.2 7.4 12 3.6l3.8 3.8"/><path d="M8 11H5.5v9.5h13V11H16"/>',
     mail: '<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M4.5 7.7 12 13l7.5-5.3"/>',
     bin: '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5"/><path d="M10.3 10.8v5.2M13.7 10.8v5.2"/>',
     stroke: '<path d="M5.5 18.5l13-13"/><circle cx="4.6" cy="19.4" r="1.6" fill="currentColor"/><circle cx="19.4" cy="4.6" r="1.6" fill="currentColor"/>',
@@ -603,7 +581,7 @@
   }
   function longDate(iso) { const d = dateParts(iso); return (d ? d.weekday + ', ' : '') + C.fmtDate(iso); }
   // A session whose date is only roughly known: its own flag (date_approx), or a date note that says
-  // so ("on or before Aug 16", "approximate"), like M2's August sessions and Dad's Aug 9 baseline.
+  // so ("on or before Aug 16", "approximate"), for one put in from somebody's notes.
   function dateApprox(s) { return C.dateApprox(s); }
   function ordinal(n) { const t = n % 100, u = n % 10; return n + (t >= 11 && t <= 13 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th'); }
   // "Sunday, Nov 22, 2026", or for a rough date "Aug 2026 (on or before the 16th)", with no weekday.
@@ -620,13 +598,13 @@
   function clubBadge(c, small, hidden) {
     return `<span class="club-badge${small ? ' sm' : ''}${String(c).length > 3 ? ' long' : ''}"${hidden ? ' aria-hidden="true"' : ''}>${esc(c)}</span>`;
   }
-  // "Lynx Black Cat · 33° loft" when the data file lists the player's clubs.
+  // "Mizuno JPX · 33° loft" when his bag says so.
   function clubSpecLine(c) {
     const spec = C.clubSpec(c, data.equipment), loft = C.clubLoft(c, data.equipment);
     return [spec && spec.model, loft != null ? `${C.fmtRaw(loft)}° loft` : ''].filter(Boolean).join(' · ');
   }
-  // A session hit with other clubs than today's bag (its `equipment` names them, like Dad's Aug 9
-  // baseline with Callaway Edge irons): those clubs, shown instead of the bag's, with the general
+  // A session hit with other clubs than today's bag (its `equipment` names them, like a friend's
+  // irons he was trying): those clubs, shown instead of the bag's, with the general
   // launch targets. '' when the session used the bag (or names no clubs).
   function otherClubs(sess, club) {
     const spec = C.clubSpec(club, data.equipment), was = sess && typeof sess.equipment === 'string' ? sess.equipment.trim() : '';
@@ -661,7 +639,8 @@
   function dayISO(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
   function todayISO() { return dayISO(new Date()); }
   function nowHHMM() { const d = new Date(); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
-  function slug(s) { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'session'; }
+  function slug(s, or) { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || or || 'session'; }
+  function fileWho() { return slug(playerName(), 'golf'); }   // (whose it is, in a picture's file name)
   function cap(s) { s = String(s || ''); return s.charAt(0).toUpperCase() + s.slice(1); }
   function deviceLine(s) { return [s.device || 'Session', s.bay != null ? 'Bay ' + s.bay : s.location, C.isNum(s.temp_f) ? Math.round(s.temp_f) + '°F' : ''].filter(Boolean).join(' · '); }
   // Sessions that share a date and device are told apart by their clubs, then by number:
@@ -703,18 +682,8 @@
     const s = C.fmtAvg(m, v);
     return m.unit === '°' ? s + '°' : m.unit ? s + ' ' + m.unit : s;
   }
-  // His own set of drills (js/tips.js), or the one for anyone.
-  function tipsFor() { return TIPS[playerId] || TIPS.anyone; }
-  function fillText(s) {
-    const pl = data.player || {};
-    const h = C.fmtHeight(pl.height_in);
-    return String(s || '')
-      .replace(/a \{height\} golfer/g, h ? 'a ' + h + ' golfer' : 'your height')
-      .replace(/\{height\}/g, h || 'your height')
-      .replace(/\{name\}/g, playerName())
-      .replace(/\{age\}/g, C.isNum(pl.age) ? String(pl.age) : '');
-  }
   let toastTimer;
+  function toastOff() { clearTimeout(toastTimer); $('#toast').classList.remove('show'); }
   function toast(msg, ms) {
     const t = $('#toast');
     t.textContent = msg;
@@ -1384,7 +1353,6 @@
     // the phone's motion is only read on the Game tab
     if (gmMo && ui.tab !== 'game') gmMotionStop();
     if (ui.tab !== 'rounds') bkGpsStop();
-    if (ui.tab !== 'sessions') leaveData();
     if (ui.tab !== 'account') ui.acStop = '';
     renderHeader();
     goalsPlace();
@@ -1409,19 +1377,19 @@
     stats: ['Stats', 'Every number from the range screens, club by club.'],
     progress: ['Progress', 'How each club has changed, your personal bests, and your year in one picture.'],
     tips: ['Practice', 'What to aim for at the range, your swing live and on video, your short game, and drills.'],
-    rounds: ['Rounds', 'Your stat book on the course, and how far everyone hits each club, wind and all.', 'Your stat book on the course, and how far you hit each club, wind and all.'],
+    rounds: ['Rounds', 'Your stat book on the course, and how far you hit each club, wind and all.'],
     game: ['Game', 'Play a real course with your own range shots.'],
     sessions: ['Sessions', 'Every range session, and the numbers behind it.'],
     account: ['Account', 'Your sign-in, your emails, and what’s kept for you.']
   };
-  // Whose goals: "Your" on a page of one's own; "Dad's" where all the family's pages are open.
-  function goalsOf() { return acct ? 'Your goals' : `${playerName()}’s goals`; }
+  // Whose goals: "Your" on a page of one's own, their name on somebody else's.
+  function goalsOf() { return `${theirs(true)} goals`; }
   function pageHead() {
     const h = PAGE_HEADS[ui.tab], k = $('#phKicker'), t = $('#phTitle'), sub = $('#phSub');
     if (!h || !k || !t || !sub) return;
     k.textContent = playerName();
     t.textContent = h[0];
-    sub.textContent = (players.length < 2 && h[2]) || h[1];
+    sub.textContent = h[1];
   }
   // Five tabs, each with its name. When one won't fit (a very narrow phone, or a wide font), only the
   // tab you're on shows its name; the others keep their icons, and their names for screen readers.
@@ -1436,10 +1404,33 @@
     nav.classList.add('compact');
     if ($$('button:not([aria-current="page"])', nav).some((b) => b.getBoundingClientRect().width < 30)) nav.classList.replace('compact', 'bare');
   }
+  // The name on a page's button: the first of it, when that's enough to tell them apart.
+  function shortName(p) {
+    const name = (x) => (x.id === playerId ? playerName() : x.name), first = (x) => name(x).split(/\s+/)[0];
+    return players.some((x) => x !== p && first(x) === first(p)) ? name(p) : first(p);
+  }
+  // ----- A page that's only to look at -----
+  // What would change something on it isn't shown (the rule below, with body.looking), and does nothing if it's
+  // tapped anyway. These are what's fine: looking round, opening things, and pictures to keep.
+  const LOOK_TAPS = ('tab player fold ac-open reload-data hm-last goals-go goals-all goal-open focus-club disp-club shape-club shape-recent stat-club '
+    + 'rp-play rp-step rp-club rp-best rp-all rp-speed rp-view art-step art-play play-video practice-club practice-view check-dir check-unit check-shot check-clear '
+    + 'rv-frame rv-marks goto-tip prog-club prog-num prog-cmp prog-day prog-round lz-club gap-view yr-year yr-make yr-share yr-save dy-make dy-share dy-save dy-shut '
+    + 'sg-open sg-fold all-sessions open-session close-session bk-home bk-open bk-back bk-fam bk-fam-back bk-card-of wy-open wy-close wy-dir wy-mph wy-who '
+    + 'cp-open cp-back cp-pick cp-set cp-hole cp-club cp-retry crs-more').split(' ');
+  const LOOK_SETS = ['scope', 'lz-cmp', 'check', 'crs-q'];
+  function mayUse(name) { return canChange() || LOOK_TAPS.indexOf(name) >= 0 || LOOK_SETS.indexOf(name) >= 0; }
+  (function () {
+    const sheet = document.querySelector('style').sheet, but = (at, list) => `body.looking [data-${at}]:not(${list.map((x) => `[data-${at}="${x}"]`).join(',')})`;
+    [['action', LOOK_TAPS], ['change', LOOK_SETS], ['input', LOOK_SETS]].forEach(([at, list]) => sheet.insertRule(but(at, list) + '{display:none!important}', sheet.cssRules.length));
+  })();
   function renderHeader() {
-    const box = $('#players');
-    box.hidden = !!acct || players.length < 2;
-    if (!box.hidden) box.innerHTML = players.map((p) => `<button type="button" data-action="player" data-id="${esc(p.id)}" aria-pressed="${p.id === playerId}">${esc(p.id === playerId ? playerName() : p.name)}</button>`).join('');
+    const box = $('#players'), own = ownPage(), whose = $('#whose');
+    box.hidden = players.length < 2;
+    if (!box.hidden) box.innerHTML = players.map((p, i) => `<button type="button" data-action="player" data-id="${esc(p.id)}" aria-pressed="${p.id === playerId}">${esc(shortName(p))}${i ? '' : '<span class="sr">, your own page</span>'}</button>`).join('');
+    whose.hidden = own;
+    if (!own) whose.innerHTML = `<span>You’re on <strong>${esc(playerName())}’s page</strong>. ${canChange() ? 'What you add or change here goes on it.' : 'You can look, but not change anything.'}</span><button type="button" class="link-btn" data-action="player" data-id="${esc(MINE)}">Back to yours</button>`;
+    document.body.classList.toggle('looking', !canChange());
+    document.body.classList.toggle('theirs', !own);
     acBtnDraw();
     const pl = data.player || {};
     $('#who').innerHTML = [pl.level ? cap(pl.level) : '', C.isNum(pl.age) ? 'Age ' + pl.age : '', C.fmtHeight(pl.height_in)]
@@ -1464,7 +1455,7 @@
   function goalsLine(active, done) {
     if (!active.length && !done.length) return '';
     const met = active.find((g) => (goalResult(g) || {}).state === 'done'), g = met || active[0], more = active.length - 1;
-    return `<button type="button" class="gs${met ? ' reached' : ''}" data-action="goals-go"><span class="gs-ico">${icon(g ? 'target' : 'check')}</span><span class="gs-t"><span class="sr">${esc(goalsOf())}: </span>${g ? `${met ? '<strong>Reached:</strong> ' : ''}${esc(g.text)}` : 'Every goal is done. Add the next one'}</span>${more > 0 ? `<span class="gs-n">+${more}<span class="sr"> more</span></span>` : ''}${icon('chevron', 'chev')}</button>`;
+    return `<button type="button" class="gs${met ? ' reached' : ''}" data-action="goals-go"><span class="gs-ico">${icon(g ? 'target' : 'check')}</span><span class="gs-t"><span class="sr">${esc(goalsOf())}: </span>${g ? `${met ? '<strong>Reached:</strong> ' : ''}${esc(g.text)}` : `Every goal is done${canChange() ? '. Add the next one' : ''}`}</span>${more > 0 ? `<span class="gs-n">+${more}<span class="sr"> more</span></span>` : ''}${icon('chevron', 'chev')}</button>`;
   }
   // Goals that check themselves (js/goals.js): what each one measures, and how it's going. Worked
   // out once for the same data, rounds and day, because the bar is drawn again on every render.
@@ -1541,8 +1532,7 @@
         ${active.length ? `<h4 class="gb-sub">On the list</h4><ul class="gb-edit-list">${active.map(row).join('')}</ul>` : ''}
         ${done.length ? `<h4 class="gb-sub">Done</h4><ul class="gb-edit-list">${done.map(row).join('')}</ul>` : ''}
         ${goalSyncNote()}
-        <p class="hint">${isAcct() ? 'Goals save to your account, so they show wherever you sign in.' : ghReady() ? 'Goals save straight to GitHub, so they show on every phone.'
-          : 'Goals added here are saved on this phone. To keep them on every phone, add a GitHub key once in Stats → Sessions → Data &amp; backup.'}</p>
+        <p class="hint">${ownPage() ? 'Goals save to your account, so they show wherever you sign in.' : `Goals save to ${esc(playerName())}’s page.`}</p>
       </div>`;
       const input = $('#goalText');
       if (input && typed) { input.value = typed; $('#goalHint').innerHTML = goalHint(typed); }
@@ -1558,7 +1548,7 @@
         return;
       }
       el.innerHTML = `<div class="gb gb-empty"><div class="gb-head">${title}<button class="btn small ghost" data-action="goals-edit">+ Add a goal</button></div>
-        <p class="gb-note">${!bundle ? `${esc(goalsOf())} aren’t on this phone yet: they come with the shots.` : 'Add a goal from a coach, or one of your own, to keep it here as a reminder.'}</p></div>`;
+        <p class="gb-note">${!bundle ? `${esc(goalsOf())} aren’t on this phone yet: they come with the shots.` : canChange() ? 'Add a goal from a coach, or one of your own, to keep it here as a reminder.' : 'There are none yet.'}</p></div>`;
       return;
     }
     const shown = ui.goalsAll ? active : active.slice(0, GOALS_SHOWN);
@@ -1567,7 +1557,7 @@
       ${active.length ? `<ul class="gb-list">${shown.map((g) => `<li class="gb-item${(goalResult(g) || {}).state === 'done' ? ' reached' : ''}">
           <button class="gb-check" data-action="goal-done" data-id="${esc(g.id)}" aria-label="Mark done: ${esc(g.text)}"><span aria-hidden="true">✓</span></button>
           <div class="gb-body"><span class="gb-text">${esc(g.text)}</span>${goalBadge(g)}${goalTrack(g)}</div></li>`).join('')}</ul>`
-        : `<p class="gb-alldone">Every goal is done. Nice work! Tap Edit to add the next one.</p>`}
+        : `<p class="gb-alldone">Every goal is done. Nice work!${canChange() ? ' Tap Edit to add the next one.' : ''}</p>`}
       ${active.length > GOALS_SHOWN ? `<button class="gb-more" data-action="goals-all">${ui.goalsAll ? 'Show fewer' : `Show all ${active.length} goals`}</button>` : ''}
       ${goalSyncNote()}
     </div>`;
@@ -1629,142 +1619,152 @@
     syncGoals();
   }
 
-  // ----- Saving goals straight to the GitHub repo -----
-  // A phone with a fine-grained GitHub key (Contents: read and write on this repo
-  // only) writes each goal change into the player's data file, so every phone sees
-  // it. The key stays in this browser; it is never part of the site or the repo.
-  // Without a key, goals stay on the phone as local changes, as before.
-  let ghBusy = false;
-  let ghError = '';
-  function ghToken() { try { return localStorage.getItem(GH_TOKEN) || ''; } catch (e) { return ''; } }
-  function ghReady() { return !!(github && ghToken()); }
+  // ----- Where a page's data is kept -----
+  // In its owner's account (js/account.js), as one file: it's read with the name of its version, and a save is made
+  // to the version it came from. One thing's saved at a time (upBusy).
+  let upBusy = false, goalsError = '';
   function pendingGoals() { const g = local.goals; return g.added.length + Object.keys(g.edits).length + g.removed.length; }
-  function b64encode(str) {
-    const bytes = new TextEncoder().encode(str);
-    let bin = '';
-    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-    return btoa(bin);
-  }
-  function b64decode(b64) {
-    const bin = atob(String(b64).replace(/\s/g, ''));
-    return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
-  }
-  // raw: ask for the file itself (Accept: application/vnd.github.raw) and return its text.
-  async function ghRequest(method, path, body, token, raw) {
-    const r = await fetch(`https://api.github.com/repos/${github.repo}/${path}`, {
-      method, cache: 'no-store',
-      headers: Object.assign({ Authorization: 'Bearer ' + (token || ghToken()), Accept: raw ? 'application/vnd.github.raw' : 'application/vnd.github+json' },
-        body ? { 'Content-Type': 'application/json' } : {}),
-      body: body ? JSON.stringify(body) : undefined
-    });
-    if (!r.ok) { const e = new Error('GitHub ' + r.status); e.status = r.status; throw e; }
-    return raw ? r.text() : r.json();
-  }
-  // The file's text and its sha (which a save must name). Past 1 MB the contents API leaves the
-  // file out (no content, encoding "none"), so then it's fetched raw, keeping the sha from here.
-  async function ghGetFile(file, token) {
-    const path = `contents/${file}?ref=${encodeURIComponent(github.branch)}&t=${Date.now()}`;
-    const j = await ghRequest('GET', path, null, token);
-    if (typeof j.content !== 'string' || !j.content || j.encoding === 'none') return { text: await ghRequest('GET', path, null, token, true), sha: j.sha };
-    return { text: b64decode(j.content), sha: j.sha };
-  }
-  // ----- Where a player's data is kept -----
-  // The family's are files in the repo, saved with the GitHub key; someone signed in keeps theirs in their
-  // account (js/account.js). Either way it's one file, read with the name of its version and saved over it.
-  function isAcct(id) { const p = id ? players.find((x) => x.id === id) : playerInfo(); return !!p && !!p.account; }
-  function meNow() { return (acct && acct.me()) || { name: '', email: '', out: true }; }
-  // Whether what's changed for that player on this phone can go up for every phone.
-  function canSave(id) { return isAcct(id) ? !meNow().out : ghReady(); }
+  function meNow() { return acct.me() || { name: '', email: '', out: true }; }
+  // Whether what's changed on that page (the one that's open, if it doesn't say) can go up from here.
+  function canSave(id) { return !meNow().out && canChange(id); }
+  function pageName(p) { return p.id === playerId ? playerName() : p.name; }
   function blankFile() { return { player: { name: meNow().name }, clubs: {}, baseline_session_id: null, personal_goals: [], sessions: [] }; }
   async function fileGet(p) {
-    if (!p.account) return ghGetFile(p.file);
-    const f = await acct.getFile();
-    return f.text == null ? { text: JSON.stringify(blankFile()), sha: null } : f;
+    const own = p.id === MINE, f = await acct.getFile(own ? null : p.uid).catch((e) => { if (e.code === 'NOT_SHARED') pagesLook(true); throw e; });
+    if (own) return f.text != null ? f : meNow().was ? bringIn(meNow().was) : { text: JSON.stringify(blankFile()), sha: null };
+    if (f.text == null) throw Object.assign(new Error('nothing there'), { code: 'NOT_SHARED' });   // (somebody's page has its file before it's shared: shMake)
+    return f;
   }
   // The newest copy with a change made to it, saved over the copy it was made to. If somebody else saved in
   // between, once more on theirs. change(file) gives the file to save, or null when there's nothing to
-  // change in it, and message(file) is the commit's. -> { saved, sha }: the file as it is now.
-  async function saveFile(p, change, message) {
+  // change in it. -> { saved, sha }: the file as it is now.
+  async function saveFile(p, change) {
     for (let attempt = 0; attempt < 3; attempt++) {
       const f = await fileGet(p), obj = JSON.parse(f.text), next = change(obj);
       if (!next) return { saved: obj, sha: f.sha };
-      const up = (v) => { if (p.id === playerId) setTimeout(frShare, 1000); return v; };   // (the people he plays with have a copy)
       try {
-        if (p.account) return up({ saved: next, sha: await acct.putFile(JSON.stringify(next), f.sha) });
-        const put = await ghRequest('PUT', `contents/${p.file}`, {
-          message: message(obj),
-          content: b64encode(JSON.stringify(next, null, 2) + (f.text.endsWith('\n') ? '\n' : '')),
-          sha: f.sha, branch: github.branch
-        });
-        return up({ saved: next, sha: put && put.content ? put.content.sha : null });
-      } catch (e) { if (e.status !== 409 && e.status !== 422) throw e; }
+        const sha = await acct.putFile(JSON.stringify(next), f.sha, p.id === MINE ? null : p.uid);
+        if (p.id === MINE) setTimeout(frShare, 1000);   // (the people he plays with have a copy)
+        return { saved: next, sha };
+      } catch (e) { if (e.code === 'NOT_SHARED') pagesLook(true); if (e.status !== 409) throw e; }
     }
     throw Object.assign(new Error('conflict'), { status: 409 });
   }
-  // The same in words: what it says once it's saved, while it is, and when it couldn't be.
-  function savedSay(p) { return p.account ? 'Saved to your account' : 'Saved to GitHub. It will show on every phone.'; }
-  function addedSay(n) { return `${plural(n, 'shot')} added${!canSave() ? ' on this phone' : isAcct() ? '. Saving to your account…' : '. Saving for every phone…'}`; }
-  function savingSay() { return isAcct() ? 'Saving to your account…' : 'Saving to GitHub…'; }
-  function notUpSay() { return isAcct() ? 'Not in your account yet.' : 'Not on other phones yet.'; }
-  function saveErrorText(e, p) { return !p.account ? ghErrorText(e) : e && e.status === 409 ? 'Another phone of yours saved at the same moment. Tap Try again.' : ACC.says(e); }
-  function savedOk(what) { return `<span class="ok">✓ ${what || 'Saved'} ${isAcct() ? 'in your account' : 'for every phone'}.</span>`; }
-  // On this phone only: the way to change that, for the family with the key; someone signed out signs in again.
+  // The same in words: what it says once it's saved, while it is, and when it couldn't be. (Plain text: a name in it
+  // goes through esc() on its way onto the page.)
+  function inPlace(p) { return !p || p.id === MINE ? 'in your account' : `on ${pageName(p)}’s page`; }
+  function toPlace(p) { return !p || p.id === MINE ? 'to your account' : `to ${pageName(p)}’s page`; }
+  function savedSay(p) { return `Saved ${toPlace(p)}`; }
+  function addedSay(n) { return `${plural(n, 'shot')} added${canSave() ? `. Saving ${toPlace(playerInfo())}…` : ' on this phone'}`; }
+  function savingSay() { return `Saving ${toPlace(playerInfo())}…`; }
+  function goSay() { return canSave() ? `They go ${inPlace(playerInfo())}.` : 'You’ve been signed out, so they’re kept on this phone until you sign in again.'; }
+  function notUpSay() { return `Not ${inPlace(playerInfo())} yet.`; }
+  function saveErrorText(e) { return e && e.status === 409 ? 'Another phone saved at the same moment. Tap Try again.' : ACC.says(e); }
+  function savedOk(what) { return `<span class="ok">✓ ${what || 'Saved'} ${esc(inPlace(playerInfo()))}.</span>`; }
+  // On this phone only: he's been signed out, so he signs in again. (On a page he can only look at there's nothing to save.)
   function onlyHere(rounds) {
-    return isAcct() ? `You’ve been signed out, so ${rounds ? 'rounds are' : 'it’s'} saved on this phone only. <button type="button" class="link-btn" data-action="ac-open">Sign in again</button>`
-      : `${rounds ? 'Rounds are saved' : 'Saved'} on this phone only. <button type="button" class="link-btn" data-action="open-gh">${rounds ? 'Save them for every phone' : 'Save for every phone'}</button>`;
+    return !meNow().out ? '' : `You’ve been signed out, so ${rounds ? 'rounds are' : 'it’s'} saved on this phone only. <button type="button" class="link-btn" data-action="ac-open">Sign in again</button>`;
   }
+
+  // ----- A page from before accounts -----
+  // The first few pages here were files in the site's own folder. The first time somebody whose page was one opens
+  // it signed in, it goes into their account as it stands, and from then on that's the only one there is. It's asked for
+  // where it's kept, because the site's own copy can be a minute behind. was: what the page was called.
+  async function bringIn(was) {
+    const at = `data/${was}_golf_data.json`, ask = (url, head) => fetch(url, { cache: 'no-store', headers: head }).catch(() => null);
+    let r = await ask('https://api.github.com/repos/matthewhong29/KH-golf-shot-tracker/contents/' + at, { Accept: 'application/vnd.github.raw+json' });
+    if (!r || !r.ok) r = await ask(at, {});
+    // (never a blank page over one that couldn't be read just now; one that isn't there any more may still be on this phone)
+    if (!r || (!r.ok && r.status !== 404) || r.headers.get('X-Offline-Copy')) throw Object.assign(new Error('no file'), { code: 'OFFLINE' });
+    const file = r.ok ? await r.json() : loadJSON(LS + '.' + MINE + '.bundle') || blankFile(), who = Object.assign({}, file.player, { name: meNow().name });
+    if (!Array.isArray(file.sessions)) throw Object.assign(new Error('no file'), { code: 'OFFLINE' });
+    delete who.relationship;
+    const text = JSON.stringify(Object.assign({}, file, { player: who, was }));
+    try { return { text, sha: await acct.putFile(text, null) }; } catch (e) {
+      if (e.status !== 409) throw e;
+      return acct.getFile();   // (another phone of his got there first)
+    }
+  }
+  // What the site kept on a phone before accounts, gone once the page is in one: the key it saved with, for one, and its
+  // copies of the files.
+  function tidyOld() { dropKeys((k) => /^golfTracker\.v3\.(githubToken|github|players|family|lastPlayer|[a-z]+\.bundle)$/.test(k) || k === 'golfTracker.v2' || k === 'golfTracker.bundleCache'); }
+  // Somebody else's page from then: what's here under the name it had (a card that hasn't gone up, say) goes under the
+  // one it has now.
+  function wasHere(p, file) {
+    if (p.id === MINE || p.can !== 'change' || typeof file.was !== 'string' || !/^[a-z]+$/.test(file.was)) return;
+    renameKeys(file.was, p.id);
+    if (p.id === playerId) { local = loadLocal(); data = merge(); }
+  }
+
+  // ----- The pages shared with him -----
+  // His account has the list: it's asked for as the site opens, on the page's regular looks, and when he opens Account. One that
+  // isn't shared with him any more goes off this phone, and he's back on his own if it was open.
+  const PAGES_EVERY = 120000;
+  let pagesAt = 0, pagesBusy = null;
+  function pagesLook(now) {   // now: true, or how long since the last look will do
+    if (mode !== 'mine' || meNow().out || navigator.onLine === false) return Promise.resolve(false);
+    if (pagesBusy) return pagesBusy;
+    if (now !== true && Date.now() - pagesAt < (now || PAGES_EVERY)) return Promise.resolve(false);
+    pagesAt = Date.now();
+    pagesBusy = acct.pages().then(pagesCame).catch(() => false /* no signal: the next look tries again */).then((news) => { pagesBusy = null; return news; });
+    return pagesBusy;
+  }
+  function pagesCame(list) {
+    const kept = { uid: signedIn.uid, list: list.map((x) => ({ uid: x.uid, name: x.name, can: x.can })) }, next = pagesOf(kept), was = players, open = playerInfo();
+    if (JSON.stringify(next) === JSON.stringify(was)) return false;
+    saveJSON(PAGES, kept);
+    players = next;
+    tgMemo.clear();
+    players.forEach(adopt);
+    const still = pageOf(open.id);
+    if (!still) { switchPlayer(MINE); toast(`${open.name}’s page isn’t shared with you any more.`, 6000); }
+    was.filter((p) => !pageOf(p.id)).forEach((p) => { dropPlayer(p.id); tgAsked.delete(p.id); });
+    if (still) { renderHeader(); refreshWhenFree(); }   // (who he can play with, keep a card for and compare with is on most pages)
+    return true;
+  }
+  // Somebody whose page he can change now, with things kept here to send them: they go on it instead.
+  function adopt(p) {
+    if (p.id === MINE || p.can !== 'change') return;
+    const at = (kind) => `${LS}.${MINE}.${kind}.${p.uid}`, mate = loadJSON(at('mate')), guest = loadJSON(at('guest'));
+    if (BK && mate && Array.isArray(mate.rounds)) {
+      const s = bkState(p.id), more = mate.rounds.filter((r) => r && r.id && !(mate.sent || {})[r.id] && !bkRound(s, r.id));
+      more.forEach((r) => { s.rounds.push(r); if (r.done) s.pending[r.id] = 1; else if (r.id === mate.cur && !s.cur) s.cur = r.id; });
+      if (!more.length || saveJSON(`${LS}.${p.id}.book`, s)) dropKeys((k) => k === at('mate'));
+    }
+    if (guest && Array.isArray(guest.shots)) {
+      const k = `${LS}.${p.id}.live`, had = (loadJSON(k) || {}).shots || [];
+      if (saveJSON(k, { v: 1, shots: had.concat(guest.shots).slice(-LV_MOST) })) dropKeys((x) => x === at('guest'));
+    }
+  }
+
   // Ask the browser to keep this site's storage: in a Safari tab, WebKit may clear a site's data
-  // after 7 days without a visit, which would take goals and rounds not yet on GitHub, sessions
-  // added here, and the key. Asked when a key is saved, and at start when this phone holds
-  // changes that aren't saved anywhere else.
+  // after 7 days without a visit, which would take whatever hadn't gone up yet and the swings kept here,
+  // and sign him out.
   function keepStorage() {
     try {
       const st = navigator.storage;
       if (st && st.persist && st.persisted) st.persisted().then((yes) => yes || st.persist()).catch(() => {});
     } catch (e) { /* not offered here */ }
   }
+  // Whether anything here isn't in an account yet.
   function unsavedHere() {
     return players.some((p) => {
-      const l = loadJSON(LS + '.' + p.id + '.local'), bk = loadJSON(LS + '.' + p.id + '.book');
-      const g = l && typeof l === 'object' && l.goals && typeof l.goals === 'object' ? l.goals : {};
-      const goals = (Array.isArray(g.added) ? g.added.length : 0) + Object.keys(g.edits || {}).length + (Array.isArray(g.removed) ? g.removed.length : 0);
-      const count = (x) => (Array.isArray(x) ? x.length : x && typeof x === 'object' ? Object.keys(x).length : 0);
-      const sessions = l ? ['sessions', 'edits', 'plans', 'tests', 'testsGone', 'sets'].concat(p.account ? ['hidden', 'player', 'clubs'] : []).reduce((n, k) => n + count(l[k]), 0) + (p.account && l.baselineSessionId != null ? 1 : 0) : 0;
+      if (!canChange(p.id)) return false;
+      const raw = loadJSON(LS + '.' + p.id + '.local'), bk = loadJSON(LS + '.' + p.id + '.book');
       // (a card of theirs that's gone to their own page isn't only here)
       const rounds = bk && Array.isArray(bk.rounds) ? (bk.v !== 2 ? bk.rounds.length : bk.rounds.filter((r) => r && (bk.pending || {})[r.id] && (bk.sent || {})[r.id] !== (r.updated || '')).length + (Array.isArray(bk.gone) ? bk.gone.length : 0)) : 0;
-      return goals + sessions + rounds > 0;
+      return rounds > 0 || (!!raw && anyWaiting(p.id === playerId ? local : loadLocal(LS + '.' + p.id + '.local'), null));
     }) || bkMateIds().some(bkWaiting);
   }
-  // Can this key save to the repo? Any key can read a public repo, so reading proves nothing.
-  // Making a blob needs Contents: write, and makes no commit: no branch or file changes (the
-  // same small text every time, so it's one unreferenced object that GitHub tidies away).
-  function ghCanWrite(token) {
-    return ghRequest('POST', 'git/blobs', { content: 'The H Golf Shot Tracker: checking the key can save', encoding: 'utf-8' }, token)
-      .catch((e) => { if (e.status === 403 || e.status === 404) e.readOnly = true; throw e; });
-  }
-  // Why a key couldn't be added, in words that say what to change on GitHub.
-  function ghKeyText(e) {
-    const name = esc(github.repo.split('/')[1]);
-    if (e && e.readOnly) return `This key can read the repo but can’t save to it. On GitHub, edit the key: under Repository access pick ${name}, and under Permissions change Contents to “Read and write”. Then paste it here again.`;
-    if (e && e.status === 401) return 'GitHub didn’t accept the key. Check it was copied in full, or make a new one (it may have expired).';
-    if (e && (e.status === 403 || e.status === 404)) return `This key can’t open ${name}. On GitHub, edit the key and pick ${name} under Repository access.`;
-    return ghErrorText(e);
-  }
-  function ghErrorText(e) {
-    if (e && e.status === 401) return 'GitHub didn’t accept the key. It may have expired; make a new one in Data & backup.';
-    if (e && (e.status === 403 || e.status === 404)) return 'The key can’t write to the repo. It needs Contents: Read and write for KH-golf-shot-tracker.';
-    if (e && (e.status === 409 || e.status === 422)) return 'Someone else saved at the same moment. Tap Try again.';
-    return navigator.onLine === false ? 'This phone is offline; it will upload next time.' : 'Couldn’t reach GitHub; it will try again next time.';
-  }
-  // Write this phone's goal changes into the player's data file on GitHub. Only the
-  // changes that were sent are cleared, so a goal added mid-save isn't lost.
+  // Write this phone's goal changes into the page's file. Only the changes that were sent are
+  // cleared, so a goal added mid-save isn't lost.
   async function syncGoals() {
-    if (!canSave() || ghBusy || !pendingGoals()) return;
-    const myLocal = local, myKey = key('local'), myBundleKey = key('bundle'), pid = playerId, info = playerInfo(), who = playerName();
+    if (!canSave() || upBusy || !pendingGoals()) return;
+    const myLocal = local, myKey = key('local'), myBundleKey = key('bundle'), pid = playerId, info = playerInfo();
     const snap = clone(myLocal.goals);
-    ghBusy = true; ghError = ''; renderGoals();
+    upBusy = true; goalsError = ''; renderGoals();
     try {
-      const { saved, sha } = await saveFile(info, (obj) => C.applyGoals(obj, snap), () => `Update ${who}’s goals from the tracker`);
+      const { saved, sha } = await saveFile(info, (obj) => C.applyGoals(obj, snap));
       const g = myLocal.goals;
       const sentIds = snap.added.map((x) => x.id);
       g.added = g.added.filter((x) => sentIds.indexOf(x.id) < 0);
@@ -1775,30 +1775,30 @@
       if (pid === playerId) { bundle = saved; bundleSha = sha; refreshWhenFree(); }
       toast(savedSay(info));
     } catch (e) {
-      ghError = saveErrorText(e, info);
-      toast('Saved on this phone. ' + ghError);
+      goalsError = saveErrorText(e);
+      toast('Saved on this phone. ' + goalsError);
     } finally {
-      ghBusy = false;
+      upBusy = false;
       if (pid === playerId) renderGoals();
     }
-    if (pid === playerId && !ghError && pendingGoals()) syncGoals();
+    if (pid === playerId && !goalsError && pendingGoals()) syncGoals();
     else if (pid === playerId) syncRounds(false);
   }
-  // Write this phone's finished rounds, and the ones deleted here, into the player's data file
+  // Write this phone's finished rounds, and the ones deleted here, into the page's file
   // ("stat_book_rounds"), so every phone has them. A round goes up when it's finished (or a
   // hole of a finished one is changed); the one being played stays on the phone till then.
   // Only what was sent, and hasn't changed since, is cleared. loud: he just did something,
   // so say how it went; otherwise it's quiet and waits a minute after a failure. This phone can
-  // keep everyone's cards for a round (the Rounds tab), so the other players' go up too, each into
-  // his own file, once the page's player's own changes are up (syncOthers), or to somebody's own page
-  // when this phone can't save for them (bkGive). rk: how each player's last save went,
+  // keep everyone's cards for a round (the Rounds tab), so the other players' go up too, each onto
+  // his own page when it's one shared with him to change, once this page's own changes are up (syncOthers), or to
+  // that person to add himself (bkGive). rk: how each player's last save went,
   // { [player's id]: { busy, error, failedAt } }.
   const rk = {};
   function rkOf(id) { return rk[id] || (rk[id] = { busy: false, error: '', failedAt: 0 }); }
   function rkRetry() { Object.keys(rk).forEach((id) => { rk[id].error = ''; }); }
   function rkHeld(id) { return !!rkOf(id).error && Date.now() - rkOf(id).failedAt < 60000; }
-  // How somebody's card gets to them: 'file' (this phone can save it: his own, and the family's with the key), 'send'
-  // (they've joined him: to their own page, to look over and add), or '' when it can't.
+  // How somebody's card gets to them: 'file' (he can save it: on his own page, and on one shared with him to change),
+  // 'send' (they've joined him: to their own page, to look over and add), or '' when it can't.
   function bkWay(id) { return id === playerId ? (canSave() ? 'file' : '') : lvWay(id); }
   // Whether that player has a finished or deleted round here that isn't in his file, or hasn't been sent to him, yet.
   function bkWaiting(id) {
@@ -1808,42 +1808,28 @@
     return way === 'send' ? bkToSend(id, s).length > 0 : !bkMate(id) && box.puts.length + box.dels.length > 0;
   }
   function syncOthers() {
-    if (!canSave() || ghBusy) return;
-    const p = BK && players.find((x) => x.id !== playerId && !rkHeld(x.id) && bkWaiting(x.id));
+    if (meNow().out || upBusy) return;
+    const p = BK && players.find((x) => x.id !== playerId && canSave(x.id) && !rkHeld(x.id) && bkWaiting(x.id));
     if (p) syncRounds(false, p.id); else syncLeft();
   }
-  // Goals, sessions, plans, tests, clubs and courses of the others' that this phone never got up, from when it
-  // showed all the family's pages: nobody opens those here now, so up they go into their files.
+  // Anything else that's waiting for a page that isn't the open one: changed there just before he went to another,
+  // say, with no signal to send it.
   let leftAt = 0;
   async function syncLeft() {
-    if (!acct || isAcct() || !ghReady() || ghBusy || Date.now() - leftAt < 60000) return;
-    leftAt = Date.now();
-    const p = players.find((x) => {
-      if (x.id === playerId || !loadJSON(LS + '.' + x.id + '.local')) return false;
-      const l = loadLocal(LS + '.' + x.id + '.local'), g = l.goals;
-      return g.added.length + Object.keys(g.edits).length + g.removed.length + l.plans.length + l.tests.length + l.testsGone.length + Object.keys(l.sets).length + Object.keys(l.outbox).length > 0;
-    });
+    if (upBusy || Date.now() - leftAt < 60000) return;
+    const at = (p, what) => LS + '.' + p.id + '.' + what, last = (p) => loadJSON(at(p, 'bundle')) || {};
+    const p = players.find((x) => x.id !== playerId && canSave(x.id) && loadJSON(at(x, 'local')) && anyWaiting(loadLocal(at(x, 'local')), last(x)));
     if (!p) return;
-    // (a session the file can't take stays here)
-    const k = LS + '.' + p.id + '.local', l = loadLocal(k), sent = Object.keys(l.outbox).map((id) => {
-      const s = l.sessions.find((x) => x.id === id);
-      return s ? !C.fileTrouble(s) && { id, date: s.date, session: stripUI(s) } : l.edits[id] && { id, edit: l.edits[id] };
-    }).filter(Boolean);
-    ghBusy = true;
+    const w = waitingIn(loadLocal(at(p, 'local')), last(p));
+    upBusy = true; leftAt = Date.now();
     try {
-      const { saved } = await saveFile(p, (file) => {
-        let next = C.applyGoals(file, l.goals);
-        if (sent.length) next = C.putSessions(next || file, sent) || next;
-        if (PLAN && l.plans.length) next = PLAN.put(next || file, l.plans) || next;
-        if (SG && (l.tests.length || l.testsGone.length)) next = SG.put(next || file, l.tests, l.testsGone) || next;
-        if (Object.keys(l.sets).length) next = C.putParts(next || file, l.sets, []) || next;
-        return next;
-      }, () => `Update ${p.name}’s page from the tracker`);
-      sent.forEach((q) => { l.sessions = l.sessions.filter((x) => x.id !== q.id); delete l.edits[q.id]; });
-      saveJSON(k, Object.assign(l, { goals: emptyGoals(), outbox: {}, plans: [], tests: [], testsGone: [], sets: {} }));
-      saveJSON(LS + '.' + p.id + '.bundle', saved);
-      leftAt = 0;
-    } catch (e) { /* it goes next time */ } finally { ghBusy = false; }
+      const { saved, sha } = await saveFile(p, (file) => putIn(file, w)), L = p.id === playerId ? local : loadLocal(at(p, 'local'));
+      wentIn(L, w);
+      saveJSON(at(p, 'local'), L);
+      saveJSON(at(p, 'bundle'), saved);
+      if (p.id === playerId) { bundle = saved; bundleSha = sha; refreshWhenFree(); }   // (he's come back to it meanwhile)
+      if (!anyWaiting(L, saved)) leftAt = 0;
+    } catch (e) { /* it goes next time */ } finally { upBusy = false; }
     if (!leftAt) syncOthers();
   }
   // Cards saved together say so once: when they're all up, or as soon as one can't go.
@@ -1862,7 +1848,7 @@
   let bkGiving = false;
   function bkToSend(id, s) { return bkOutbox(s).puts.filter((r) => [(s.sent || {})[r.id], bkWent[id + r.id]].indexOf(r.updated || '') < 0); }
   function bkGive() {
-    if (bkGiving || !BK || !frGid()) return;
+    if (bkGiving || !BK || !frGid() || !ownPage()) return;
     const p = bkPeople().find((x) => x.id !== playerId && !rkHeld(x.id) && bkWay(x.id) === 'send' && bkWaiting(x.id));
     if (!p) { bkTidy(); return; }
     const r = bkToSend(p.id, bkState(p.id))[0], card = BK.cardOf(BK.cleanRound(r), bkCourse), how = rkOf(p.id), at = r.updated || '';
@@ -1896,30 +1882,17 @@
   function bkOutbox(s) {
     return { puts: s.rounds.filter((r) => s.pending[r.id] && r.done && bkPlayed(r) > 0), dels: s.gone.map((id) => ({ id, at: (s.goneAt || {})[id] || '' })) };
   }
-  function bkCommitMsg(who, box, fileObj) {
-    const had = Array.isArray(fileObj.stat_book_rounds) ? fileObj.stat_book_rounds : [];
-    if (box.puts.length === 1 && !box.dels.length) {
-      const r = box.puts[0];
-      return `${had.some((x) => x && x.id === r.id) ? 'Update' : 'Add'} ${who}’s round at ${r.name} (${r.date}) from the tracker`;
-    }
-    if (!box.puts.length && box.dels.length === 1) {
-      const r = had.find((x) => x && x.id === box.dels[0].id);
-      return `Delete ${who}’s round${r ? ` at ${r.name} (${r.date})` : ''} from the tracker`;
-    }
-    return `Update ${who}’s rounds from the tracker`;
-  }
   async function syncRounds(loud, id) {
-    if (!BK || !canSave(id) || ghBusy) return;
-    const pid = id || playerId, mine = pid === playerId, info = players.find((p) => p.id === pid), how = rkOf(pid);
-    if (!info) return;
+    if (!BK || !canSave(id) || upBusy) return;
+    const pid = id || playerId, mine = pid === playerId, info = pageOf(pid), how = rkOf(pid);
     if (!loud && rkHeld(pid)) { if (mine) syncOthers(); return; }
-    const who = mine ? playerName() : info.name, myKey = bkKey(pid), myBundleKey = LS + '.' + pid + '.bundle';
+    const myKey = bkKey(pid), myBundleKey = LS + '.' + pid + '.bundle';
     const box = bkOutbox(bkState(pid));
     if (!box.puts.length && !box.dels.length) { if (mine) syncSessions(false); return; }
     const sent = box.puts.map((r) => ({ id: r.id, updated: r.updated || '' }));
-    ghBusy = true; how.busy = true; how.error = ''; bkSyncNote();
+    upBusy = true; how.busy = true; how.error = ''; bkSyncNote();
     try {
-      const { saved, sha } = await saveFile(info, (obj) => BK.applyRounds(obj, box.puts, box.dels), (obj) => bkCommitMsg(who, box, obj));
+      const { saved, sha } = await saveFile(info, (obj) => BK.applyRounds(obj, box.puts, box.dels));
       const st = loadJSON(myKey);
       if (st && Array.isArray(st.rounds)) {
         st.pending = st.pending || {};
@@ -1931,128 +1904,117 @@
       }
       saveJSON(myBundleKey, saved);
       if (pid === playerId) { bundle = saved; bundleSha = sha; }
-      if (loud) toast(!box.puts.length ? 'Deleted on every phone.' : info.account ? savedSay(info) : `Saved to GitHub. ${box.puts.length > 1 ? 'The rounds' : 'The round'} will show on every phone.`);
+      if (loud) toast(!box.puts.length ? 'Deleted on every phone.' : savedSay(info));
     } catch (e) {
-      how.error = saveErrorText(e, info);
+      how.error = saveErrorText(e);
       how.failedAt = Date.now();
       if (loud) toast('Saved on this phone. ' + how.error);
     } finally {
-      ghBusy = false;
+      upBusy = false;
       how.busy = false;
       bkSyncNote();
     }
     rkTold();
-    // then whatever else is waiting: the page's player's own things first, then the others' cards
+    // then whatever else is waiting: the rest of this page's things first, then the other pages'
     if (pid === playerId && !how.error) { syncGoals(); if (bkOutbox(bkState()).puts.length) syncRounds(false); else syncSessions(false); }
     syncOthers();
   }
-  // Write this phone's sessions that are waiting (local.outbox: from photos, or ones he tapped Save
-  // for every phone on) into the player's data file (C.putSessions: in time order, and a shot
-  // another phone added meanwhile isn't added twice), the range plans finished here (local.plans,
-  // PLAN.put), and the short-game tests done and deleted here (local.tests and testsGone, SG.put).
-  // What was sent comes off this phone's list; a shot added during the save stays, and goes up next.
-  // loud, and a minute's wait after a failure, as for the rounds. In an account every session goes up, and
-  // so does all the rest that's kept on the phone for the family: his name, clubs and baseline, and the
-  // sessions he's deleted (partsHere).
-  let seBusy = false, seError = '', seFailedAt = 0;
-  function sessionOutbox() {
-    return (isAcct() ? local.sessions.map((s) => s.id).concat(Object.keys(local.edits)) : Object.keys(local.outbox)).filter((id) => ownSession(id) || (fileSession(id) && !C.emptyEdit(local.edits[id])));
-  }
-  function partsHere() {
-    const parts = Object.assign({}, local.sets), mine = isAcct();
-    if (mine && local.player) parts.player = local.player;
-    if (mine && local.baselineSessionId != null) parts.baseline_session_id = local.baselineSessionId || null;
-    if (mine && local.clubs) parts.clubs = Object.assign({}, bundle && bundle.clubs, local.clubs);
-    return { parts, gone: mine ? local.hidden.slice() : [] };
-  }
-  function partsWaiting() { const w = partsHere(); return Object.keys(w.parts).length + w.gone.length > 0; }
-  function sessionCommitMsg(who, sent, plans, short, file, parts) {
-    if (!sent.length && !plans.length && !short.tests.length && !short.gone.length) return `Update ${who}’s ${[Object.keys(parts).some((k) => k === 'equipment' || k === 'yardage_chart') && 'clubs', 'my_courses' in parts && 'courses'].filter(Boolean).join(' and ') || 'details'} from the tracker`;
-    if (!sent.length && !plans.length) {
-      const list = short.tests.length ? short.tests : SG.merge(file.short_game_tests, []).filter((t) => short.gone.indexOf(t.id) >= 0), one = short.tests.length && short.gone.length ? null : list.length === 1 ? list[0] : null;
-      return one ? `${short.tests.length ? 'Add' : 'Delete'} ${who}’s ${SG.testOf(one.test).name.toLowerCase()} from ${one.date} from the tracker` : `Update ${who}’s short-game tests from the tracker`;
-    }
-    if (!sent.length) return `Add ${who}’s range plan${plans.length > 1 ? 's' : ''} from ${andList(plans.map((p) => p.date))} from the tracker`;
-    const one = sent.length === 1 ? sent[0] : null, shots = one ? (one.session ? one.session.shots : one.edit.added || []) : [];
-    if (!one) {
-      const lists = sent.map((q) => (q.session ? q.session.shots : q.edit.added || [])), days = sent.map((q) => q.date || '').sort(), n = lists.reduce((t, l) => t + l.length, 0);
-      return lists.every((l) => l.length) && days[0] ? `Add ${C.plural(n, 'shot')} for ${who} from ${sent.length} sessions (${days[0]}${days[days.length - 1] === days[0] ? '' : ` to ${days[days.length - 1]}`}) from the tracker` : `Update ${who}’s sessions from the tracker`;
-    }
-    const clubs = C.sortClubs(Array.from(new Set(shots.map((x) => x.club)))).join(', ');
-    return shots.length ? `Add ${C.plural(shots.length, 'shot')} for ${who} from ${one.date}${clubs ? ` (${clubs})` : ''} from the tracker` : `Update ${who}’s ${one.date} session from the tracker`;
-  }
-  async function syncSessions(loud) {
-    if (!canSave() || ghBusy) return;
-    if (!loud && seError && Date.now() - seFailedAt < 60000) return;
-    const pid = playerId, info = playerInfo(), who = playerName(), myKey = key('local'), myBundleKey = key('bundle');
-    const sent = [];
-    sessionOutbox().forEach((id) => {
-      const s = getSession(id), own = ownSession(id), why = info.account ? '' : C.fileTrouble(own || s);
-      if (why) { delete local.outbox[id]; saveLocal(); if (loud) toast(`Saved on this phone only: ${why}`); return; }
-      sent.push(own ? { id, date: own.date, session: clone(stripUI(own)) } : { id, date: s && s.date, edit: clone(local.edits[id]) });
+  // The rest of what's changed on a page: its sessions (new ones, and changes to ones that are in its file), the ones
+  // deleted, the range plans and short-game tests finished here, and his name, clubs, courses and baseline.
+  // waitingIn: everything of that kind that's waiting (l: the page's changes on this phone; file: its data as this
+  // phone last had it); putIn: the file with it in, or null when it has it all already; wentIn: taken off
+  // this phone's list once it's up. (A shot added during the save stays, and goes up next.)
+  function waitingIn(l, file) {
+    const has = (id) => !!file && Array.isArray(file.sessions) && file.sessions.some((s) => s && s.id === id), parts = Object.assign({}, l.sets);
+    if (l.player) parts.player = l.player;
+    if (l.baselineSessionId != null) parts.baseline_session_id = l.baselineSessionId || null;
+    if (l.clubs) parts.clubs = Object.assign({}, file && file.clubs, l.clubs);
+    return clone({
+      goals: l.goals, sent: l.sessions.map((s) => ({ id: s.id, session: stripUI(s) }))
+        .concat(Object.keys(l.edits).filter((id) => has(id) && !l.sessions.some((s) => s.id === id) && !C.emptyEdit(l.edits[id])).map((id) => ({ id, edit: l.edits[id] }))),
+      plans: l.plans, tests: l.tests, testsGone: l.testsGone, parts, gone: l.hidden
     });
-    const plans = clone(local.plans), short = { tests: clone(local.tests), gone: local.testsGone.slice() }, { parts, gone } = clone(partsHere());
-    if (!sent.length && !plans.length && !short.tests.length && !short.gone.length && !partsWaiting()) { syncOthers(); return; }
-    ghBusy = true; seBusy = true; seError = ''; sessionSyncNote();
+  }
+  // (goals too: false for the open page, whose goals go up by themselves)
+  function anyWaiting(l, file, goals) {
+    const w = waitingIn(l, file), g = goals === false ? 0 : w.goals.added.length + Object.keys(w.goals.edits).length + w.goals.removed.length;
+    return g + w.sent.length + (file ? 0 : Object.keys(l.edits).length) + w.plans.length + w.tests.length + w.testsGone.length + Object.keys(w.parts).length + w.gone.length > 0;
+  }
+  function putIn(file, w, goals) {
+    let next = goals === false ? null : C.applyGoals(file, w.goals);
+    if (w.sent.length) next = C.putSessions(next || file, w.sent) || next;
+    if (PLAN && w.plans.length) next = PLAN.put(next || file, w.plans) || next;
+    if (SG && (w.tests.length || w.testsGone.length)) next = SG.put(next || file, w.tests, w.testsGone) || next;
+    // (a club put in the clubs list by the sessions stays)
+    if (Object.keys(w.parts).length || w.gone.length) next = C.putParts(next || file, w.parts.clubs ? Object.assign({}, w.parts, { clubs: Object.assign({}, (next || file).clubs, w.parts.clubs) }) : w.parts, w.gone) || next;
+    return next;
+  }
+  function wentIn(L, w, goals) {
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    if (goals !== false && same(L.goals, w.goals)) L.goals = emptyGoals();
+    w.sent.forEach((q) => {
+      const own = L.sessions.find((x) => x.id === q.id), e = L.edits[q.id];
+      if (q.session && own) {
+        // the file has it now; shots added here during the save are kept as a change to it
+        const had = new Set(q.session.shots.map((x) => x.id)), late = own.shots.filter((x) => !had.has(x.id));
+        L.sessions = L.sessions.filter((x) => x !== own);
+        if (late.length) L.edits[q.id] = { added: late };
+      } else if (q.edit && e) {
+        const ids = new Set((q.edit.added || []).map((x) => x.id)), gone = q.edit.gone || [], left = {};
+        if (Array.isArray(e.notes) && !same(e.notes, q.edit.notes)) left.notes = e.notes;
+        const added = (e.added || []).filter((x) => !ids.has(x.id)), more = (e.gone || []).filter((id) => gone.indexOf(id) < 0);
+        if (added.length) left.added = added;
+        if (more.length) left.gone = more;
+        if (C.emptyEdit(left)) delete L.edits[q.id]; else L.edits[q.id] = left;
+      }
+    });
+    L.plans = L.plans.filter((p) => !w.plans.some((q) => q.id === p.id));
+    L.tests = L.tests.filter((t) => !w.tests.some((q) => q.id === t.id));
+    L.testsGone = L.testsGone.filter((id) => w.testsGone.indexOf(id) < 0);
+    SETS.forEach((k) => { if (k in w.parts && same(L.sets[k], w.parts[k])) delete L.sets[k]; });
+    if (w.parts.player && same(L.player, w.parts.player)) L.player = null;
+    if ('baseline_session_id' in w.parts && (L.baselineSessionId || null) === w.parts.baseline_session_id) L.baselineSessionId = null;
+    if (w.parts.clubs && L.clubs && Object.keys(L.clubs).every((k) => w.parts.clubs[k] === L.clubs[k])) delete L.clubs;
+    L.hidden = L.hidden.filter((id) => w.gone.indexOf(id) < 0);
+  }
+  // The open page's, all but its goals. loud, and a minute's wait after a failure, as for the rounds.
+  let seBusy = false, seError = '', seFailedAt = 0;
+  async function syncSessions(loud) {
+    if (!canSave() || upBusy) return;
+    if (!loud && seError && Date.now() - seFailedAt < 60000) return;
+    const pid = playerId, info = playerInfo(), myKey = key('local'), myBundleKey = key('bundle');
+    if (!anyWaiting(local, bundle || {}, false)) { syncOthers(); return; }
+    const w = waitingIn(local, bundle);
+    upBusy = true; seBusy = true; seError = ''; sessionSyncNote();
     try {
-      const { saved, sha } = await saveFile(info, (obj) => {
-        let next = sent.length ? C.putSessions(obj, sent) : null;
-        if (plans.length) next = PLAN.put(next || obj, plans) || next;
-        if (SG && (short.tests.length || short.gone.length)) next = SG.put(next || obj, short.tests, short.gone) || next;
-        // (a club put in the clubs list by the sessions stays)
-        if (Object.keys(parts).length || gone.length) next = C.putParts(next || obj, parts.clubs ? Object.assign({}, parts, { clubs: Object.assign({}, (next || obj).clubs, parts.clubs) }) : parts, gone) || next;
-        return next;
-      }, (obj) => sessionCommitMsg(who, sent, plans, short, obj, parts));
-      const L = pid === playerId ? local : loadLocal(myKey);
-      sent.forEach((q) => {
-        const own = L.sessions.find((x) => x.id === q.id), e = L.edits[q.id];
-        if (q.session && own) {
-          // the file has it now; shots added here during the save are kept as a change to it
-          const had = new Set(q.session.shots.map((x) => x.id)), late = own.shots.filter((x) => !had.has(x.id));
-          L.sessions = L.sessions.filter((x) => x !== own);
-          if (late.length) L.edits[q.id] = { added: late }; else delete L.outbox[q.id];
-        } else if (q.edit && e) {
-          const ids = new Set((q.edit.added || []).map((x) => x.id)), gone = q.edit.gone || [];
-          const left = {};
-          if (Array.isArray(e.notes) && JSON.stringify(e.notes) !== JSON.stringify(q.edit.notes)) left.notes = e.notes;
-          const added = (e.added || []).filter((x) => !ids.has(x.id)), more = (e.gone || []).filter((id) => gone.indexOf(id) < 0);
-          if (added.length) left.added = added;
-          if (more.length) left.gone = more;
-          if (C.emptyEdit(left)) { delete L.edits[q.id]; delete L.outbox[q.id]; } else L.edits[q.id] = left;
-        } else delete L.outbox[q.id];
-      });
-      L.plans = L.plans.filter((p) => !plans.some((q) => q.id === p.id));
-      L.tests = L.tests.filter((t) => !short.tests.some((q) => q.id === t.id));
-      L.testsGone = L.testsGone.filter((id) => short.gone.indexOf(id) < 0);
-      const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-      SETS.forEach((k) => { if (k in parts && same(L.sets[k], parts[k])) delete L.sets[k]; });
-      if (parts.player && same(L.player, parts.player)) L.player = null;
-      if ('baseline_session_id' in parts && (L.baselineSessionId || null) === parts.baseline_session_id) L.baselineSessionId = null;
-      if (parts.clubs && L.clubs && Object.keys(L.clubs).every((k) => parts.clubs[k] === L.clubs[k])) delete L.clubs;
-      L.hidden = L.hidden.filter((id) => gone.indexOf(id) < 0);
+      const { saved, sha } = await saveFile(info, (obj) => putIn(obj, w, false)), L = pid === playerId ? local : loadLocal(myKey);
+      wentIn(L, w, false);
       saveJSON(myKey, L);
       saveJSON(myBundleKey, saved);
       if (pid === playerId) { bundle = saved; bundleSha = sha; refreshWhenFree(); }
-      if (loud) toast(info.account ? savedSay(info) : sent.length ? 'Saved to GitHub. It will show on every phone.' : plans.length ? 'The plan is saved for every phone.' : short.tests.length ? 'The test is saved for every phone.' : 'Deleted on every phone.');
+      if (loud) toast(savedSay(info));
     } catch (e) {
-      seError = saveErrorText(e, info);
+      seError = saveErrorText(e);
       seFailedAt = Date.now();
       if (loud) toast('Saved on this phone. ' + seError);
     } finally {
-      ghBusy = false;
+      upBusy = false;
       seBusy = false;
       if (pid === playerId) sessionSyncNote();
     }
-    if (pid === playerId && !seError) { syncGoals(); syncRounds(false); if (sessionOutbox().length || local.plans.length || local.tests.length || local.testsGone.length || partsWaiting()) syncSessions(false); }
+    if (pid === playerId && !seError) { syncGoals(); syncRounds(false); if (anyWaiting(local, bundle || {}, false)) syncSessions(false); }
     syncOthers();
   }
+  // Why what's waiting here isn't up yet ('' while it's on its way): what went wrong the last time it was sent, or that
+  // his account couldn't be reached when the page opened, so it hasn't been sent at all.
+  function seWhy() { return seBusy ? '' : seError || (bundleStatus === 'offline' || bundleStatus === 'missing' ? whyNot() + '.' : ''); }
   // Where an open session is saved, under its heading: nothing to say for one in the file.
   function sessionSyncHtml(s) {
     if (!s || s._source === 'file') return '';
     if (!canSave()) return onlyHere();
-    if (!isAcct() && !local.outbox[s.id]) return `<button type="button" class="btn small" data-action="session-share">Save for every phone</button>`;
-    if (seBusy || (isAcct() && !seError)) return savingSay();
-    return `<span class="warn">${notUpSay()}${seError ? ' ' + esc(seError) : ''}</span> <button type="button" class="link-btn" data-action="session-sync">Try again</button>`;
+    const why = seWhy();
+    if (!why) return esc(savingSay());
+    return `<span class="warn">${esc(notUpSay() + ' ' + why)}</span> <button type="button" class="link-btn" data-action="session-sync">Try again</button>`;
   }
   function sessionSyncNote() {
     const el = $('#seSync');
@@ -2070,22 +2032,22 @@
   }
   function bkMineSyncHtml(s, r, others) {
     if (!canSave()) return onlyHere(true);
-    if (r && !r.done) return isAcct() ? 'This round goes to your account when you finish it.' : 'This round goes up for every phone when you finish it.';
+    if (r && !r.done) return `This round goes ${esc(toPlace(playerInfo()))} when you finish it.`;
     const box = bkOutbox(s), waiting = r ? !!s.pending[r.id] : box.puts.length + box.dels.length > 0, mine = rkOf(playerId);
-    if (mine.busy && waiting) return savingSay();
-    if (waiting) return `<span class="warn">${notUpSay()}${mine.error ? ' ' + esc(mine.error) : ''}</span> <button type="button" class="link-btn" data-action="bk-sync">Try again</button>`;
+    if (mine.busy && waiting) return esc(savingSay());
+    if (waiting) return `<span class="warn">${esc(notUpSay() + (mine.error ? ' ' + mine.error : ''))}</span> <button type="button" class="link-btn" data-action="bk-sync">Try again</button>`;
     return bkCardsSyncHtml(others) || savedOk() + (r ? '' : ' Each round goes up when you finish it.');
   }
-  // The same for these players' cards kept here, all of them on their way to their files, or all to their own pages:
+  // The same for these players' cards kept here, all of them saved from here, or all sent to them:
   // '' when none of them is waiting.
   function bkCardsSyncHtml(ids) {
     const left = ids.filter(bkWaiting), bad = left.find((id) => rkOf(id).error), whose = esc(bkWhose(left)), sends = left.length > 0 && bkWay(left[0]) === 'send', cards = left.length > 1 ? 'cards' : 'card';
     if (!left.length) return '';
-    if (left.some((id) => rkOf(id).busy)) return sends ? `Sending ${whose} ${cards}…` : savingSay();
+    if (left.some((id) => rkOf(id).busy)) return `${sends ? 'Sending' : 'Saving'} ${whose} ${cards}…`;
     if (sends && !frGid()) return `<span class="warn">${whose} ${cards} ${left.length > 1 ? 'haven’t' : 'hasn’t'} been sent yet, because you’ve been signed out.</span> <button type="button" class="link-btn" data-action="ac-open">Sign in again</button>`;
-    return `<span class="warn">${sends ? `${whose} ${cards} ${left.length > 1 ? 'haven’t' : 'hasn’t'} been sent yet.` : isAcct() ? notUpSay() : `${whose} ${cards} ${left.length > 1 ? 'aren’t' : 'isn’t'} on other phones yet.`}${bad ? ' ' + esc(rkOf(bad).error) : ''}</span> <button type="button" class="link-btn" data-action="bk-sync">Try again</button>`;
+    return `<span class="warn">${whose} ${cards} ${left.length > 1 ? 'haven’t' : 'hasn’t'} been ${sends ? 'sent' : 'saved'} yet.${bad ? ' ' + esc(rkOf(bad).error) : ''}</span> <button type="button" class="link-btn" data-action="bk-sync">Try again</button>`;
   }
-  // “Dad’s and M3’s”
+  // “Sam’s and Alex’s”
   function bkWhose(ids) { return andList(ids.map((id) => tgName(id) + '’s')); }
   function bkSyncNote() {
     const el = $('#bkSync');
@@ -2097,45 +2059,29 @@
 
   // Status line under the goals: where the latest change is saved.
   function goalSyncNote() {
-    if (ghBusy && pendingGoals()) return `<p class="gb-sync">${savingSay()}</p>`;
-    if (!pendingGoals()) return canSave() && (data.goals || []).length ? `<p class="gb-sync ok">✓ Saved ${isAcct() ? 'in your account' : 'for every phone'}</p>` : '';
+    if (upBusy && pendingGoals()) return `<p class="gb-sync">${esc(savingSay())}</p>`;
+    if (!pendingGoals()) return canSave() && (data.goals || []).length ? `<p class="gb-sync ok">✓ Saved ${esc(inPlace(playerInfo()))}</p>` : '';
     if (!canSave()) return `<p class="gb-sync">${onlyHere()}</p>`;
-    return `<p class="gb-sync warn">${notUpSay()} ${esc(ghError)} <button class="link-btn" data-action="gh-retry">Try again</button></p>`;
+    return `<p class="gb-sync warn">${esc(notUpSay() + ' ' + goalsError)} <button class="link-btn" data-action="goals-retry">Try again</button></p>`;
   }
 
-  function loadKind() { return (bundleError && bundleError.kind) || 'offline'; }
-  function whyNot() {
-    const k = loadKind();
-    if (k === 'account') return ACC.says(bundleError.why).replace(/\.$/, '');
-    return k === 'offline' ? 'No signal' : k === 'http' ? `The site answered ${bundleError.status || 'with an error'}` : 'The newest copy didn’t download properly';
-  }
+  function whyNot() { return bundleError && bundleError.code && bundleError.code !== 'OFFLINE' ? ACC.says(bundleError).replace(/\.$/, '') : 'No signal'; }
   function bannerHtml() {
-    if (isAcct() && meNow().out) return 'You’ve been signed out, so what you change stays on this phone for now. <button type="button" class="link-btn" data-action="ac-open">Sign in again</button>';
+    if (meNow().out) return 'You’ve been signed out, so what you change stays on this phone for now. <button type="button" class="link-btn" data-action="ac-open">Sign in again</button>';
     if (bundleStatus !== 'offline' && bundleStatus !== 'missing') return '';
-    const who = esc(playerName()), file = esc(playerInfo().file), k = loadKind();
-    const again = ' <button type="button" class="link-btn" data-action="reload-data">Try again</button>';
+    const shots = `${esc(theirs())} shots`, k = whyNot(), again = ' <button type="button" class="link-btn" data-action="reload-data">Try again</button>';
     if (bundleStatus === 'offline') {
-      return k === 'offline' ? `No signal: showing ${who}’s shots as this phone saved them last time.`
-        : `${whyNot()}, so this is the copy of ${who}’s shots this phone saved last time.${again}`;
+      return k === 'No signal' ? `No signal: showing ${shots} as this phone saved them last time.`
+        : `${esc(k)}, so this is the copy of ${shots} this phone saved last time.${again}`;
     }
-    if (data.sessions.length) return `${whyNot()}: only the sessions added on this phone are shown.${again}`;
-    if (window.location.protocol === 'file:' && !isAcct()) return `Couldn’t load ${file}. If you opened index.html straight from your computer, serve the folder instead (for example python3 -m http.server), or use Stats → Sessions → Data &amp; backup → Import JSON.`;
-    return k === 'offline' ? `No signal: ${who}’s shots aren’t on this phone yet.${again}`
-      : k === 'account' ? `${esc(whyNot())}.${again}` : k === 'http' ? `Couldn’t load ${who}’s shots: the site answered ${bundleError.status || 'with an error'}.${again}`
-        : `${who}’s shots didn’t download properly.${again}`;
+    if (data.sessions.length) return `${esc(k)}: only the sessions added on this phone are shown.${again}`;
+    return k === 'No signal' ? `No signal: ${shots} aren’t on this phone yet.${again}` : `${esc(k)}.${again}`;
   }
   function renderBanner() {
     const el = $('#banner');
     const msg = bannerHtml();
     el.innerHTML = msg ? `<span>${msg}</span>` : ''; // one line of text, its button inline
     el.hidden = !msg;
-  }
-  // The file's state for Data & backup: "Loaded data/dad_golf_data.json", or why not.
-  function fileStatusWords() {
-    if (bundleStatus === 'fresh') return 'Loaded';
-    if (bundleStatus === 'loading') return 'Loading';
-    if (bundleStatus === 'offline') return whyNot() + '. Showing this phone’s last copy of';
-    return loadKind() === 'offline' ? 'No signal, so this phone doesn’t have' : 'Couldn’t load';
   }
   // Its colours are the design's tokens (the .ea-* rules in index.html).
   const EMPTY_ART = `<svg class="empty-art" viewBox="0 0 200 130" aria-hidden="true">
@@ -2151,23 +2097,21 @@
   // The grey shapes the page opens with, from index.html (taken before the first drawing replaces them).
   const SKELETON = $('.skel') ? $('.skel').outerHTML : '';
   function skeleton() { return SKELETON; }
-  // Photos and videos go to Matthew, who adds them with Claude; on his own page, straight to
-  // Claude. (His page is the player id matthew: the others' relationship reads "Matthew's
-  // father" and "Matthew's brother", which a word match on Matthew would catch.) Someone with a page
-  // in his account adds everything himself, so nothing there says to send it to anybody.
-  function isMatthew() { return playerId === 'matthew'; }
-  function sendTo(what) { return isMatthew() ? `send the ${what} to Claude` : `text the ${what} to Matthew`; }
+  // Nothing here yet, on a page that's only to look at: name and line are plain words, put in safely.
+  function emptyHtml(name, line) { return `<div class="card empty-card">${EMPTY_ART}<h3>${esc(name)}</h3><p>${esc(line)}</p></div>`; }
   // on: 'sessions' or 'home', for a page that has the way to add photos on it.
   function emptyState(on) {
     if (bundleStatus === 'loading' && !data.sessions.length) return skeleton();
-    if (bundleStatus === 'missing' && window.location.protocol !== 'file:') {
+    const name = esc(playerName());
+    if (bundleStatus === 'missing') {
       return `<div class="card empty-card">${EMPTY_ART}<h3>Not on this phone yet</h3>
-        <p>${loadKind() === 'offline' ? `${esc(playerName())}’s shots load the first time the page opens with signal.` : `${esc(playerName())}’s shots didn’t load. Try again in a minute.`}</p>
+        <p>${whyNot() === 'No signal' ? `${name}’s shots load the first time the page opens with signal.` : `${name}’s shots didn’t load. Try again in a minute.`}</p>
         <p><button type="button" class="btn small ghost" data-action="reload-data">Try again</button></p></div>`;
     }
+    if (!canChange()) return emptyHtml('No sessions yet', `${playerName()}’s range sessions will show here once there are some.`);
     const photos = on === 'sessions' ? 'tap “Add shots from photos” above' : `tap “After the range” ${on === 'home' ? 'above' : 'on Home'}`;
     return `<div class="card empty-card">${EMPTY_ART}<h3>No sessions yet</h3>
-      <p>After a range session, ${photos} to add your photos of the screen${isAcct() ? '. The numbers are read off them for you' : `, or ${sendTo('photos')}`}.</p>
+      <p>After a range session, ${photos} to add your photos of the screen. The numbers are read off them for you.</p>
       <p class="hint">${on === 'sessions' ? 'If your launch monitor’s app can save a file, add that instead. Or tap “+ New session” and type the shots in.' : 'A file from a launch monitor’s app works too, or you can type the shots in.'}</p></div>`;
   }
 
@@ -2219,7 +2163,7 @@
   }
   // Rounds → Your courses.
   function crsPart() {
-    return SETUP && COURSES && { id: 'courses', ico: 'flag', title: 'Your courses', say: crsSay(crsMine()), shut: () => { ui.crs = crsShut(); },
+    return SETUP && COURSES && canChange() && { id: 'courses', ico: 'flag', title: 'Your courses', say: crsSay(crsMine()), shut: () => { ui.crs = crsShut(); },
       html: () => `<p class="note">Star the ones you play. They come first when you pick a course, here and in the Game.</p>${crsFinder('mine')}
         <p class="hint">Yours isn’t here? When you start a round, “Another course” keeps a card for any course you type in.</p>` };
   }
@@ -2230,7 +2174,6 @@
     local.sets.my_courses = at < 0 ? ids.concat(id) : ids.filter((x) => x !== id);
     saveLocal();
     data = merge();
-    if (canSave()) soonUp();
   }
   // What a star changes on the page, in place: the list stays where it is under his thumb.
   function crsMark(b) {
@@ -2319,12 +2262,12 @@
     }
     if (w.kind === 'fresh') return card('target', plan);
     if (w.kind === 'ok') return card('check', plan);
-    const dk = focusDrillKey(w.focus, w.club), d = dk ? drillFor(dk) : null;
-    return card('target', d ? `<button type="button" class="btn small ghost" data-action="goto-tip" data-goto="${esc(dk.split(':')[0])}" data-drill="${esc(dk)}">Drill: ${esc(fillText(d.name))}</button>` : plan);
+    const dk = C.focusDrill(w.focus, w.club), d = dk ? drillFor(dk) : null;
+    return card('target', d ? `<button type="button" class="btn small ghost" data-action="goto-tip" data-goto="${esc(dk.split(':')[0])}" data-drill="${esc(dk)}">Drill: ${esc(d.name)}</button>` : plan);
   }
   // Someone new: three things that make the site theirs, ticked off as they're done, until their first
-  // session's in or they put it away. (The family's pages have sessions already.)
-  function hmSetup() { return !!SETUP && isAcct() && !!bundle && !data.sessions.length && !hmSeen().setup; }
+  // session's in or they put it away.
+  function hmSetup() { return !!SETUP && ownPage() && !!bundle && !data.sessions.length && !hmSeen().setup; }
   function hmSetupHtml() {
     const steps = SETUP.steps({ clubs: bagListed(), courses: data.myCourses.length > 0, session: false });
     return `<div class="card hm-setup"><div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title">Get set up</h3><button type="button" class="link-btn" data-action="hm-setup-hide">Not now</button></div>
@@ -2335,9 +2278,9 @@
     const el = $('#view-home'), more = $('#homeMore');
     plTidy();
     hmDay = todayISO();
-    const pc = practiceClubs(), cards = [hmLastHtml(), hmWorkHtml(pc)].filter(Boolean), t = bundle ? HOME.tryFor(hmUsed(), hmDay) : null, fresh = hmSetup();
-    el.innerHTML = `<div class="jn-box">${jnHtml()}</div><div class="og-box" data-most="2">${ogCardsHtml(2)}</div><div class="dc-box" data-most="2">${dcHtml(2)}</div>${fresh ? hmSetupHtml() : ''}<h3 class="hm-h" id="hmWhere">Where are you?</h3>
-      ${hmTiles(pc)}
+    const pc = practiceClubs(), cards = [hmLastHtml(), hmWorkHtml(pc)].filter(Boolean), t = bundle && ownPage() ? HOME.tryFor(hmUsed(), hmDay) : null, fresh = hmSetup();
+    el.innerHTML = `<div class="jn-box">${jnHtml()}</div><div class="og-box" data-most="2">${ogCardsHtml(2)}</div><div class="dc-box" data-most="2">${dcHtml(2)}</div>${fresh ? hmSetupHtml() : ''}
+      ${canChange() ? `<h3 class="hm-h" id="hmWhere">Where are you?</h3>${hmTiles(pc)}` : ''}
       ${data.sessions.length ? `<div class="hm-grid">${cards.join('')}</div>` : fresh ? '' : emptyState('home')}
       <div id="hmWeek">${wkHtml()}</div>`;
     wkLater();
@@ -2347,8 +2290,8 @@
   }
 
   // ----- Home: this week's challenge (js/week.js) -----
-  // The same one for the family and everybody they play with, worked out from their data files as this phone has
-  // them (tgData), so nothing about it is saved. The others' files are looked at again while Home's up, so
+  // The same one for everybody he plays with, and whoever's shared a page with him, worked out from their data as this
+  // phone has them (tgData), so nothing about it is saved. The others' pages are looked at again while Home's up, so
   // somebody else's range day turns up here by itself (frLook has the ones who've joined him).
   const WK_EVERY = 600000, WK_ROWS = 5;  // how often they're looked at; how many of a crowd are listed, and him
   let wkGot = null, wkHis = null, wkTimer = 0;  // the week as worked out from the same data: { m, mark, people, rows, read, tables and past (the weeks before: wkLater) }
@@ -2360,11 +2303,11 @@
     const read = WEEK.reader();
     return (wkGot = { m, mark, people, rows: WEEK.table(people, m, read), read, tables: [], past: null });
   }
-  // Who's in it: him, the family on their own pages, and whoever's joined him, each from the week they joined, so
-  // nobody's past weeks change when somebody does. (On a page of his own he was by himself till he joined.) How their
+  // Who's in it: him, whoever's shared a page with him, and whoever's joined him, each of those from the week they
+  // joined, so nobody's past weeks change when somebody does. (He was by himself till he joined.) How their
   // weeks went comes from their own pages, with the copy of their shots. d: their data here, or null.
   function wkPeople(m) {
-    const mine = isAcct() ? wkJoined(signedIn && signedIn.uid, m) : '';
+    const mine = wkJoined(signedIn.uid, m);
     return tgPeople().map((p) => {
       const d = tgData(p.id), who = { id: p.id, name: p.name, d, sessions: d ? d.sessions : [], tests: d ? d.tests : [] };
       if (p.id === playerId || !frUid(p.id)) return who;
@@ -2382,17 +2325,17 @@
   function wkMine() {
     const m = WEEK ? WEEK.mondayOf(todayISO()) : null;
     if (!m || !WEEK.on(m)) return [];
-    const from = wkJoined(signedIn && signedIn.uid, m);
+    const from = wkJoined(signedIn.uid, m);
     if (!wkHis || wkHis.data !== data || wkHis.m !== m || wkHis.from !== from) wkHis = { data, m, from, list: WEEK.weeksOf({ sessions: data.sessions, tests: data.tests, from }, m) };
     return wkHis.list;
   }
   // How long is left, from today: "until Sunday".
   function wkUntil(m) { const left = C.dayOf(WEEK.sundayOf(m)) - C.dayOf(todayISO()); return left > 1 ? 'until Sunday' : left === 1 ? 'until tomorrow' : 'last day today'; }
   function wkHtml() {
-    const w = wkNow(), solo = !w || w.people.length < 2;
+    const w = ownPage() ? wkNow() : null, solo = !w || w.people.length < 2;
     // (someone on his own sees it once he has something to go by)
     if (!w || (solo && !data.sessions.length && !data.tests.length)) return '';
-    const k = WEEK.kindOf(w.m), top = WEEK.leaders(w.rows), aim = WEEK.aimSays(w.people, w.rows, w.m, playerId), away = w.people.filter((p) => !p.d).map((p) => p.name), wide = isAcct() || w.people.length > players.length;
+    const k = WEEK.kindOf(w.m), top = WEEK.leaders(w.rows), aim = WEEK.aimSays(w.people, w.rows, w.m, playerId), away = w.people.filter((p) => !p.d).map((p) => p.name);
     const row = (r) => {
       const go = r.go, s = go && !go.few ? go.score : null, lead = r.place === 1 && !solo ? `<span class="wk-lead">${top.length > 1 ? 'Level' : 'Leads'}</span>` : '';
       return `<li${r.who.id === playerId ? ' class="me"' : ''}><span class="wk-n">${solo ? 'Your score' : esc(r.who.name)}${lead}</span>${s == null ? `<span class="wk-none">${go ? 'No score yet' : away.indexOf(r.who.name) < 0 ? 'Not yet' : 'Not loaded yet'}</span>` : `<span class="wk-s"><span class="sr">Score: </span>${s}</span><span class="wk-bar" aria-hidden="true"><i style="width:${s}%"></i></span>`}${go ? `<span class="wk-d">${esc(WEEK.says(go))}</span>` : ''}</li>`;
@@ -2405,9 +2348,9 @@
       <p class="note">${esc(cap(k.what))}, compared with your usual. At home, a putting or chipping test counts too.</p>
       ${any ? `<div class="wk-all">${list(near)}${more.length ? moreHtml('wk-more', `${more.length} more`, list(more)) : ''}<p class="hint">The line at 50 is a usual day.</p>${yet.length ? `<p class="hint">Not yet: ${esc(andList(yet))}.</p>` : ''}</div>` : ''}
       <div>${away.length ? `<p class="wk-aim">${esc(andList(away))} ${away.length > 1 ? 'haven’t' : 'hasn’t'} loaded on this phone yet.</p>` : any || solo ? '' : '<p class="wk-aim">Nobody’s been yet.</p>'}${aim ? `<p class="wk-aim">${esc(aim)}</p>` : ''}
-      ${away.length || solo ? '' : '<div class="row-actions"><button type="button" class="btn small ghost" data-action="wk-text">' + (wide ? 'Text it to everyone' : 'Text it to the family') + '</button></div>'}</div></div>
+      ${away.length || solo ? '' : '<div class="row-actions"><button type="button" class="btn small ghost" data-action="wk-text">Text it to everyone</button></div>'}</div></div>
       <div id="wkPast">${w.past ? wkPastHtml(w) : ''}</div>
-      ${howHtml('wk-how', `${solo ? 'You’re scored from 1 to 99 against your own usual days, with the same clubs and as many balls: 50 is a usual one, and 75 beats 3 of them in 4.' : 'Everyone’s scored from 1 to 99 against their own usual days, with the same clubs and as many balls: 50 is a usual one, and 75 beats 3 of them in 4. So the best week wins, not the best golfer.' + (wide ? ' Whoever you play with is in it from the week they join, and they see your score as you see theirs.' : '')} Your best day from Monday to Sunday counts: at the range with at least ${WEEK.BALLS} shots to go by, or at home with a putting or chipping test of at least ${WEEK.BALLS} balls. There’s nothing to type in: it’s worked out from the shots and tests you add, and ones added late still count for the day they were hit. The challenge changes every Monday: on line, then your number (a club’s number is its usual carry), then solid contact.`, 'How it’s scored')}
+      ${howHtml('wk-how', `${solo ? 'You’re scored from 1 to 99 against your own usual days, with the same clubs and as many balls: 50 is a usual one, and 75 beats 3 of them in 4.' : 'Everyone’s scored from 1 to 99 against their own usual days, with the same clubs and as many balls: 50 is a usual one, and 75 beats 3 of them in 4. So the best week wins, not the best golfer. Whoever you play with is in it from the week they join, and they see your score as you see theirs.'} Your best day from Monday to Sunday counts: at the range with at least ${WEEK.BALLS} shots to go by, or at home with a putting or chipping test of at least ${WEEK.BALLS} balls. There’s nothing to type in: it’s worked out from the shots and tests you add, and ones added late still count for the day they were hit. The challenge changes every Monday: on line, then your number (a club’s number is its usual carry), then solid contact.`, 'How it’s scored')}
     </div>`;
   }
   // Who won last week, the weeks won this year, and each week before this one.
@@ -2418,7 +2361,7 @@
   // What a day of his this week counts for, on the session's own page or the test's (test: which): '' for
   // any other week, or with too few balls to go by.
   function wkGoHtml(date, test) {
-    const m = WEEK ? WEEK.mondayOf(todayISO()) : null;
+    const m = WEEK && ownPage() ? WEEK.mondayOf(todayISO()) : null;
     if (!m || !WEEK.on(m) || !(date >= m && date <= WEEK.sundayOf(m))) return '';
     const go = WEEK.goes({ sessions: data.sessions, tests: data.tests }, m).find((g) => g.date === date && g.kind === (test || WEEK.kindOf(m).id));
     return go && !go.few ? `<p class="wk-go">${icon('cup')}<span>This week’s challenge: <strong>${go.score}</strong>, where 50 is a usual day. ${esc(WEEK.says(go))}. <button type="button" class="link-btn" data-action="wk-go">${tgPeople().length > 1 ? 'See everyone’s' : 'See the challenge'}</button></span></p>` : '';
@@ -2438,7 +2381,7 @@
   function wkLater() {
     clearTimeout(wkTimer);
     wkTimer = setTimeout(function more() {
-      const w = ui.tab === 'home' ? wkNow() : null, box = $('#wkPast');
+      const w = ui.tab === 'home' && ownPage() ? wkNow() : null, box = $('#wkPast');
       if (!w || !box) return;
       if (!w.past) {
         const list = WEEK.back(w.m), t0 = performance.now();
@@ -2451,13 +2394,13 @@
     }, 1200);
   }
   function wkFetch() {
-    if (!document.hidden && ui.tab === 'home' && WEEK && WEEK.on(WEEK.mondayOf(todayISO()))) players.forEach((p) => tgFetch(p.id, wkDraw, WK_EVERY));
+    if (!document.hidden && ui.tab === 'home' && ownPage() && WEEK && WEEK.on(WEEK.mondayOf(todayISO()))) players.forEach((p) => tgFetch(p.id, wkDraw, WK_EVERY));
   }
 
   // ----- Parts that fold -----
   // After its first card, each part of a page is a row that says its main number. A tap opens it, and
-  // only then is it drawn. What's open stays open until he leaves the site, whoever's page he's on (Dad's
-  // shot shape, then M3's), and a new visit starts with the short page again. On a computer some start
+  // only then is it drawn. What's open stays open until he leaves the site, whoever's page he's on (his own
+  // shot shape, then a friend's), and a new visit starts with the short page again. On a computer some start
   // open (wide). A part is { id, ico (or num, its place in a list), title, say: its line, html, charts:
   // what to measure, draw: once it's in the page, shut: before it goes, open: from the start }.
   const FOLD_KEY = LS + '.folds';
@@ -2573,8 +2516,6 @@
     smash_factor: ['Smash factor', 'Ball speed ÷ club speed; higher means better contact'],
     spin_rpm: ['Spin', 'Backspin, in revolutions per minute']
   };
-  // The first of the drills for a focus (C.focusDrills) that this player has.
-  function focusDrillKey(focus, club) { return C.focusDrills(focus, club).find((k) => drillFor(k)) || null; }
   const NW_PILL = '<span class="nw-pill">Needs work</span>';
   // Every club in the bag plus any he has hit: model, loft and launch target.
   function bagListed() { return Object.keys((data.equipment && data.equipment.bag) || {}).length > 0; }
@@ -2670,11 +2611,11 @@
       }
       tiles = `<div class="kpis four">${t.join('')}</div>`;
     }
-    const dk = G ? focusDrillKey(G.focus, club) : null, dd = dk ? drillFor(dk) : null;
+    const dk = G ? C.focusDrill(G.focus, club) : null, dd = dk ? drillFor(dk) : null;
     const goals = G ? `<div class="goals">
         <h4 class="goals-title"><span class="head-ico">${icon('target')}</span>Goals for your ${esc(club)}</h4>
         <div class="focus-line"><span class="fl-label">Focus</span><span class="fl-text">${esc(G.focus.text)}</span>
-          ${dd ? `<button class="btn ghost small" data-action="goto-tip" data-goto="${esc(dk.split(':')[0])}" data-drill="${esc(dk)}">Drill: ${esc(fillText(dd.name))}&nbsp;→</button>` : ''}</div>
+          ${dd ? `<button class="btn ghost small" data-action="goto-tip" data-goto="${esc(dk.split(':')[0])}" data-drill="${esc(dk)}">Drill: ${esc(dd.name)}&nbsp;→</button>` : ''}</div>
         <ul class="goal-list">${G.goals.map(goalRow).join('')}</ul>
         ${howHtml('goals', `${U ? `The distance zone is around your usual typical carry and pure strike (${esc(poolWords(U))}, as on Practice); the rest of the goals come from ${scopeAll ? 'all of your sessions' : 'your shots in this session'}.` : `Goals come from ${scopeAll ? 'all of your sessions' : 'your shots in this session'}.`} They move as you improve. Launch windows are ballpark targets for a modest swing speed.`, 'Where these goals come from')}
       </div>` : '';
@@ -2724,7 +2665,7 @@
   function rateDelta(prev, cur, kind) {
     const rc = C.rateChange(C.rateShots(prev.session, kind), C.rateShots(cur, kind)), ps = prev.session;
     // Another session the same day is "your earlier session that day"; a day with several gets its device and clubs.
-    // A date that's only roughly known (M2's August sessions) is named by its month, never "that day".
+    // A date that's only roughly known is named by its month, never "that day".
     const sameDay = data.sessions.filter((x) => x.date === ps.date).length > 1, rough = dateApprox(ps) || dateApprox(cur);
     const month = (x) => { const m = /^(\d{4})-(\d{2})/.exec(x.date || ''); return m ? `${MONTHS[+m[2] - 1]} ${m[1]}` : ''; };
     const when = rough && ps.date === cur.date ? `your ${C.shortDevice(ps.device)} session before this one (${month(ps)})`
@@ -3473,7 +3414,7 @@
   function shapeOneHtml(p) {
     const y = SHAPE.yards(p), h = shapeHand(), name = plClub(p.club), golf = SHAPE.golfName(p, h), t = SHAPE.title(p);
     const cell = (v, l, cls) => `<span class="sh-n${cls || ''}"><b>${esc(C.fmtRawDir(v))}</b><span>${l}</span></span>`;
-    const adv = SHAPE.advice(p), dk = adv && adv.kind ? focusDrillKey({ kind: adv.kind }, p.club) : null, dd = dk ? drillFor(dk) : null, sw = SHAPE.swing(p, h);
+    const adv = SHAPE.advice(p), dk = adv && adv.kind ? C.focusDrill({ kind: adv.kind }, p.club) : null, dd = dk ? drillFor(dk) : null, sw = SHAPE.swing(p, h);
     const pct = p.share == null ? null : Math.round(p.share * 20) * 5;
     // too few shots to say why: his other sessions may have more of the club
     const more = adv || statsCtx.sc.id === 'all' ? null : shapeRecent().find((q) => q.club === p.club && q.n > p.n);
@@ -3492,8 +3433,8 @@
         <p class="hint">L: left. R: right. Grey: near the line, or nearly straight.</p>
         <h4 class="cc-sub">${adv && !adv.kind ? 'On line' : 'What sends it off line'}</h4>
         ${adv && adv.kind && pct != null ? `<div class="sh-split" role="img" aria-label="About ${pct}% the start line and ${100 - pct}% the curve"><span class="sh-parts" aria-hidden="true"><span style="flex-grow:${pct}"></span><span class="k" style="flex-grow:${100 - pct}"></span></span><span class="sh-ends" aria-hidden="true"><span>Start line ${pct}%</span><span>Curve ${100 - pct}%</span></span></div>` : ''}
-        <p>${adv ? esc(adv.text) : `${SHAPE.CAUSE} or more solid shots will show whether the start line or the curve costs more. There are ${p.n} here.`}${dk === 'strike:1' && adv.kind === 'curve' ? ' The gate drill helps with that too: it has steps for a usual curve and for a hook.' : ''}</p>
-        ${dd ? `<button type="button" class="btn ghost small" data-action="goto-tip" data-goto="${esc(dk.split(':')[0])}" data-drill="${esc(dk)}">Drill: ${esc(fillText(dd.name))}&nbsp;→</button>` : ''}
+        <p>${adv ? esc(adv.text) : `${SHAPE.CAUSE} or more solid shots will show whether the start line or the curve costs more. There are ${p.n} here.`}</p>
+        ${dd ? `<button type="button" class="btn ghost small" data-action="goto-tip" data-goto="${esc(dk.split(':')[0])}" data-drill="${esc(dk)}">Drill: ${esc(dd.name)}&nbsp;→</button>` : ''}
         ${more ? `<button type="button" class="btn ghost small" data-action="shape-recent">Show ${recentWord()} sessions (${plural(more.n, 'shot')})</button>` : ''}
         ${sw ? moreHtml('face', 'Clubface and swing path', `<p>Worked out from where it starts and how it curves, not measured: ${esc(sw.text)}</p>`) : ''}
       </div>
@@ -3607,8 +3548,8 @@
     return `<span class="trend ${t.dir} l${t.dir === 'same' ? 0 : t.level}">${trendIcon(t)}<span aria-hidden="true">${word}</span><span class="sr">${esc(full)}</span></span>${counts ? `<span class="tr-n">${esc(counts)}</span>` : ''}`;
   }
   // What Progress sets the latest beside: the baseline, the previous session, or the first one with
-  // shots (5 or more when there is one). By default the baseline, unless it kept only ranges (Dad's
-  // Aug 9): then the first with shots, since ranges can't say better or worse. Choices that are the
+  // shots (5 or more when there is one). By default the baseline, unless it kept only ranges
+  // (no shots): then the first with shots, since ranges can't say better or worse. Choices that are the
   // same session as one before them are left out.
   function progCompare(P) {
     const all = [['base', P.baseline, 'Baseline'], ['prev', P.prev, 'Previous'], ['first', P.first, 'First']], opts = [];
@@ -3990,7 +3931,7 @@
     const y = yrNow(), who = playerName(), names = data.clubs;
     if (yrPic && yrPic.url) URL.revokeObjectURL(yrPic.url);
     yrPic = null;
-    yrPic = Object.assign({ key: y.key }, await picOf(`${playerId}-${y.R.year}.png`, (c) => YR.draw(c, y.R, { who, names, asOf: y.asOf })));
+    yrPic = Object.assign({ key: y.key }, await picOf(`${fileWho()}-${y.R.year}.png`, (c) => YR.draw(c, y.R, { who, names, asOf: y.asOf })));
     yrPaint();
     picSeen('#yrCard');
   }
@@ -4053,7 +3994,7 @@
     const s = getSession(id);
     if (!s) return;
     const now = dyNow(s), who = playerName(), names = data.clubs;
-    const pic = await picOf(`${playerId}-range-${now.D.rough ? s.date.slice(0, 7) : s.date}.png`, (c) => DAY.draw(c, now.D, { who, names }));
+    const pic = await picOf(`${fileWho()}-range-${now.D.rough ? s.date.slice(0, 7) : s.date}.png`, (c) => DAY.draw(c, now.D, { who, names }));
     dyDrop();
     dyPic = Object.assign({ id, key: now.key, alt: now.alt }, pic);
     dyPaint();
@@ -4211,7 +4152,7 @@
     Object.keys(out).forEach((c) => { const chart = stand[c] || null; Object.assign(out[c], { chart, play: chart ? C.chartMid(chart.carry_yds) : out[c].typical }); });
     return out;
   }
-  // The clubs a yardage chart (M2's) stands in for, as the Game plays it (GolfGame.playPools): each
+  // The clubs a yardage chart stands in for, as the Game plays it (GolfGame.playPools): each
   // club on it until a range session from the chart's date on has the club (any session, for one he typed
   // in himself). { club: its chart numbers }
   function chartStandIns(sessions, who) {
@@ -4281,7 +4222,7 @@
     return `<div class="check-result ${esc(r.verdict)}" role="status" id="checkResult"><span class="cr-ico">${icon(good ? 'check' : 'alert')}</span><div class="cr-body"><p class="check-title">${esc(r.title)}</p>
       <ul class="check-lines">${r.lines.map((l) => `<li><span class="ck ${l.ok === true ? 'ok' : l.ok === false ? 'bad' : ''}" aria-hidden="true">${l.ok === true ? '✓' : l.ok === false ? '✗' : '~'}</span><span>${esc(l.text)}</span></li>`).join('')}</ul></div></div>`;
   }
-  function practiceCard(c, sel, t) {
+  function practiceCard(c, sel) {
     const e = sel.entry, G = C.clubGoals(e, c, data.equipment, { typical: sel.typical }), r = C.strikeReference(sel.pooled, c, data.equipment), m = r ? r.metrics : {};
     const zone = G.goals.find((g) => g.id === 'carry');
     const win = C.launchWindow(c, data.equipment);
@@ -4296,7 +4237,7 @@
     if (m.apex_ft) look.push(`peak height about ${C.fmtNum(m.apex_ft.avg, 0)} ft`);
     if (m.landing_deg) look.push(`landing about ${C.fmtNum(m.landing_deg.avg, 0)}°`);
     if (m.total_yds) look.push(`total about ${C.fmtNum(m.total_yds.avg, 0)} yds`);
-    const drillKey = focusDrillKey(G.focus, c), drill = drillKey ? drillFor(drillKey) : null;
+    const drillKey = C.focusDrill(G.focus, c), drill = drillKey ? drillFor(drillKey) : null;
     const ck = ui.check || {};
     if (ck.checked && !ck.result) ck.result = checkNow(ck, c, sel);  // a reload shows the check again
     const val = (v) => (v == null ? '' : esc(String(v)));
@@ -4310,10 +4251,10 @@
         <span class="aim-s">${esc(a[2])}${a[4] ? `<span class="aim-n">${esc(cap(a[4]))}</span>` : ''}</span></li>`).join('')}</ul>
       ${look.length ? `<p class="pure-look">Your pure strikes also show ${esc(look.join(', '))}.</p>` : ''}
       <div class="focus-line" style="margin-top:14px"><span class="fl-label">Focus</span><span class="fl-text">${esc(G.focus.text)}</span>${G.focus.why ? `<span class="fl-why">${esc(G.focus.why)}</span>` : ''}</div>
-      ${drill ? `<details class="focus-drill"><summary>Drill: ${esc(fillText(drill.name))}</summary>
-        ${artHtml(drill.art, drillKey, fillText(drill.name))}
-        <ol>${drill.steps.map((s) => `<li>${esc(fillText(s))}</li>`).join('')}</ol>
-        <p class="reps"><strong>Reps:</strong> ${esc(fillText(drill.reps))}</p>
+      ${drill ? `<details class="focus-drill"><summary>Drill: ${esc(drill.name)}</summary>
+        ${artHtml(drill.art, drillKey, drill.name)}
+        <ol>${drill.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
+        <p class="reps"><strong>Reps:</strong> ${esc(drill.reps)}</p>
         ${drillVideo(drill)}</details>` : ''}
       ${moreHtml('check', 'Check a shot', `<p class="note">Type the numbers from the range screen to see how this ${esc(c)} shot compares.</p>
       <div class="check-grid" style="margin-top:10px">
@@ -4349,8 +4290,7 @@
   ] };
   function drillFor(key) {
     if (key === 'film') return { name: 'How to film your swing', art: FILM_ART };
-    const m = /^([\w-]+):(\d+)$/.exec(key || ''), t = tipsFor();
-    const f = m && t ? t.focus.find((x) => x.id === m[1]) : null;
+    const m = /^([\w-]+):(\d+)$/.exec(key || ''), f = m && TIPS.focus.find((x) => x.id === m[1]);
     return f ? f.drills[+m[2]] || null : null;
   }
   function artLabel(name, art, i) { return `${name}, step ${i + 1} of ${art.frames.length}: ${art.frames[i].cap}`; }
@@ -4461,7 +4401,7 @@
       <a class="vid-open" href="https://www.youtube.com/watch?v=${esc(v.id)}" target="_blank" rel="noopener">Open in YouTube <span aria-hidden="true">↗</span></a>
     </div>`;
   }
-  // A yardage chart (M2's): each club's numbers, and which ones the game plays now.
+  // A yardage chart: each club's numbers, and which ones the game plays now.
   function chartCard() {
     const ch = data.yardageChart;
     if (!ch) return '';
@@ -4530,7 +4470,7 @@
       <div class="table-wrap"><table class="matrix wm-t"><thead><tr><th scope="col">Club</th>${C.SWING_LENGTHS.map((l) => `<th scope="col">${l}</th>`).join('')}<th scope="col">Full</th></tr></thead>
         <tbody>${clubs.map((c) => `<tr><th scope="row">${esc(c)}</th>${C.SWING_LENGTHS.map((l) => cell(c, l)).join('')}${full(c)}</tr>`).join('')}</tbody></table></div>
       ${few ? '<p class="hint">* From fewer than 3 shots so far.</p>' : ''}
-      ${howHtml('wm', `Carries in yds: the middle of each swing’s shots${have ? `, from its last ${PRACTICE_POOL} sessions (tap one for how many)` : ''}. Full is your typical carry from Your yardages${clubs.some((c) => !pc[c] && stand[c]) || clubs.some((c) => pc[c] && pc[c].chart) ? ' (your yardage chart’s, until a range session has the club)' : ''}. To fill it in, ${PLAN ? 'start your range plan at the top of this page: it has the wedge swings in it, and it knows which balls were which when you add the photos. Or ' : ''}hit 5 or so balls with each wedge at each length, then pick the swing when you add a shot on the Sessions tab${isAcct() ? '' : `, or ${esc(sendTo('photos'))} and say which balls were which (“the SW shots from 1:05 to 1:09 were 9:00”)`}.`, 'How to read it and fill it in')}`;
+      ${howHtml('wm', `Carries in yds: the middle of each swing’s shots${have ? `, from its last ${PRACTICE_POOL} sessions (tap one for how many)` : ''}. Full is your typical carry from Your yardages${clubs.some((c) => !pc[c] && stand[c]) || clubs.some((c) => pc[c] && pc[c].chart) ? ' (your yardage chart’s, until a range session has the club)' : ''}. To fill it in, ${PLAN ? 'start your range plan at the top of this page: it has the wedge swings in it, and it knows which balls were which when you add the photos. Or ' : ''}hit 5 or so balls with each wedge at each length, then pick the swing when you add a shot on the Sessions tab.`, 'How to read it and fill it in')}`;
   }
   // ----- Practice: the combine (the same targets every time, 3 balls at each, scored 0 to 100) -----
   // The clubs he carries: his bag, or without one listed, every club he's hit.
@@ -4566,7 +4506,7 @@
     const short = (iso) => C.fmtDate(iso, { short: true });
     const z = C.COMBINE.zeroAt, nBalls = (plan.targets.length + (plan.driver ? 1 : 0)) * C.COMBINE.balls;
     const planList = `<ol class="cb-plan">${plan.targets.map((t) => `<li><span class="cb-t">${t.yds} yds</span>${t.club ? `<span class="cb-c">${esc(C.clubName(t.club, data.clubs))}</span>` : ''}</li>`).join('')}${plan.driver ? `<li><span class="cb-t">Driver</span><span class="cb-c">${plan.driver.yds} yds or more, on line</span></li>` : ''}</ol>`;
-    const how = `${C.COMBINE.balls} balls at each target, shortest first${plan.driver ? ', then 3 drives' : ''}: ${nBalls} balls. Each ball scores up to 100: 100 on the target, down to 0 at a miss of a quarter of its distance (${Math.round(z * (plan.targets[0] ? plan.targets[0].yds : 100))} yds at ${plan.targets[0] ? plan.targets[0].yds : 100}), long, short, left or right.${plan.driver ? ' A drive only loses points for falling short of its number or missing the line.' : ''} Your score is the average of every ball, mis-hits and all, and it’s only ever compared with your own.${!plan.driver && ((data.equipment && data.equipment.bag && data.equipment.bag.Driver) || (data.clubs || {}).Driver) ? ' Your driver has no range numbers yet, so there’s no drive in it; once it has, 3 drives join the end.' : ''} ${plan.from === 'yardages' ? 'These targets come from your typical carries now; your first combine keeps them, so every combine after it compares.' : plan.from === 'first' ? `These are your first combine’s targets (${esc(short(plan.session.date))}), kept so every combine compares.` : 'These are the targets set in your data file.'} ${PLAN ? 'It’s at the end of your range plan, at the top of this page, which marks each ball’s target when you add the photos. Or hit' : 'Hit'} them in order, then ${isAcct() ? '' : `${esc(sendTo('photos'))} and say it was the combine, or `}pick each ball’s target when you add it on the Sessions tab.`;
+    const how = `${C.COMBINE.balls} balls at each target, shortest first${plan.driver ? ', then 3 drives' : ''}: ${nBalls} balls. Each ball scores up to 100: 100 on the target, down to 0 at a miss of a quarter of its distance (${Math.round(z * (plan.targets[0] ? plan.targets[0].yds : 100))} yds at ${plan.targets[0] ? plan.targets[0].yds : 100}), long, short, left or right.${plan.driver ? ' A drive only loses points for falling short of its number or missing the line.' : ''} Your score is the average of every ball, mis-hits and all, and it’s only ever compared with your own.${!plan.driver && ((data.equipment && data.equipment.bag && data.equipment.bag.Driver) || (data.clubs || {}).Driver) ? ' Your driver has no range numbers yet, so there’s no drive in it; once it has, 3 drives join the end.' : ''} ${plan.from === 'yardages' ? 'These targets come from your typical carries now; your first combine keeps them, so every combine after it compares.' : plan.from === 'first' ? `These are your first combine’s targets (${esc(short(plan.session.date))}), kept so every combine compares.` : 'These are the targets that were set for you.'} ${PLAN ? 'It’s at the end of your range plan, at the top of this page, which marks each ball’s target when you add the photos. Or hit' : 'Hit'} them in order, then pick each ball’s target when you add it on the Sessions tab.`;
     if (!list.length) {
       return `<p class="note">A test you can repeat: the same targets every time, scored out of 100, so you can see your distance control and aim improve.</p>
         <h4 class="cc-sub">Your targets</h4>${planList}${howHtml('cb', how, 'How it’s hit and scored')}`;
@@ -4599,8 +4539,8 @@
   // key('trip') keeps what he picks for a plan ({ size, club, wedge, off }) and, while he's hitting
   // one, now: { id, date, steps, at (the step he's on), tapped (his last tap, in ms) }. A step's from
   // and to are the phone's clock. When it's over, the plan goes into local.plans, and from there into
-  // the data file (syncSessions), so the day's shots can be matched to its steps on any phone
-  // (picPlan) and by scripts/photo-read.js.
+  // his data file (syncSessions), so the day's shots can be matched to its steps on any phone
+  // (picPlan).
   // ui.trip: open (the plan shows in place of Practice), done (the plan he's just finished), ending
   // (he's tapped End the plan and is being asked).
   const PL_QUICK = 20;  // seconds: too short to have hit a ball, when he skips a step
@@ -4621,7 +4561,7 @@
     const clubs = {}, last = (has) => data.sessions.reduce((m, s) => (String(s.date || '') > m && C.sessionShots(s).some(has) ? String(s.date) : m), '');
     Object.keys(pc).forEach((c) => { clubs[c] = { entry: pc[c].entry, typical: pc[c].typical, last: pc[c].last, date: pc[c].session.date || '' }; });
     return { clubs, have: carried(pc), matrix: C.wedgeMatrix(data.sessions, PRACTICE_POOL), combine: combinePlanFor(pc),
-      lastCombine: last((x) => C.isNum(x.target_yds)), lastWedges: last((x) => !!x.swing), equipment: data.equipment, today: todayISO(), drill: focusDrillKey };
+      lastCombine: last((x) => C.isNum(x.target_yds)), lastWedges: last((x) => !!x.swing), equipment: data.equipment, today: todayISO(), drill: C.focusDrill };
   }
   function plBuild(st, pc) { return PLAN.build(plInfo(pc), st.size || PLAN.usualSize(data.sessions), st); }
   // The newest finished plan whose shots aren't in yet.
@@ -4632,7 +4572,7 @@
 
   // ----- In words -----
   function plClub(c) { const n = C.clubName(c, data.clubs); return n.charAt(0).toLowerCase() + n.slice(1); }
-  function plDrill(k) { const d = drillFor(k); return d ? fillText(d.name) : 'Drill'; }
+  function plDrill(k) { const d = drillFor(k); return d ? d.name : 'Drill'; }
   function plName(s) { return PLAN.name(s, plClub, plDrill); }
   function plBalls(steps) { return steps.reduce((n, s) => n + (s.skipped ? 0 : s.balls), 0); }
   function plMins(balls) { return Math.max(5, 5 * Math.round(balls * PLAN.pace(data.sessions) / 300)); }
@@ -4735,8 +4675,8 @@
   function plHow(s) {
     const d = s.kind === 'drill' ? drillFor(s.drill) : null;
     if (d) {
-      return `<div class="card pl-how"><h3>${esc(fillText(d.name))}</h3>${artHtml(d.art, s.drill, fillText(d.name))}
-        <ol>${d.steps.map((x) => `<li>${esc(fillText(x))}</li>`).join('')}</ol>${drillVideo(d)}</div>`;
+      return `<div class="card pl-how"><h3>${esc(d.name)}</h3>${artHtml(d.art, s.drill, d.name)}
+        <ol>${d.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>${drillVideo(d)}</div>`;
     }
     return s.kind === 'wedge' ? `<div class="card pl-how"><h3>Back to ${s.swing}</h3>${swingClockSvg(s.swing)}</div>` : '';
   }
@@ -4772,15 +4712,10 @@
   function plSyncHtml(id) {
     if (!data.plans.some((x) => x.id === id)) return '';
     if (!local.plans.some((x) => x.id === id)) return savedOk('Its times are saved');
-    if (isAcct() && (seBusy || !seError || !canSave())) return canSave() ? 'Saving its times to your account…' : onlyHere();
-    if (!canSave()) return `Its times are only on this phone, so add the photos on this one. Or ${isMatthew() ? 'send the photos to Claude' : 'text the photos to Matthew'} with the plan’s times: <button type="button" class="link-btn" data-action="pl-copy">Copy the times</button>`;
-    if (seBusy) return 'Saving its times to GitHub…';
-    return `<span class="warn">Its times aren’t ${isAcct() ? 'in your account' : 'on other phones'} yet.${seError ? ' ' + esc(seError) : ''}</span> <button type="button" class="link-btn" data-action="pl-sync">Try again</button>`;
-  }
-  // The plan's times to paste into a message.
-  function plText(p) {
-    return [`${playerName()}’s range plan, ${C.fmtDate(p.date)} (times by this phone’s clock)`]
-      .concat(p.steps.map((s) => `${s.from}–${s.to} ${plName(s)}, ${plural(s.balls, 'ball')}${s.partial && s.kind === 'drill' ? ' (half swings)' : s.kind === 'target' && s.club === 'Driver' ? ` (${s.target_yds} yds or more)` : ''}`)).join('\n');
+    if (!canSave()) return onlyHere();
+    const why = seWhy();
+    if (!why) return `Saving its times ${esc(toPlace(playerInfo()))}…`;
+    return `<span class="warn">Its times aren’t ${esc(inPlace(playerInfo()) + ' yet. ' + why)}</span> <button type="button" class="link-btn" data-action="pl-sync">Try again</button>`;
   }
   function plDoneHtml(p) {
     const mins = Math.round(PLAN.minutes(p.steps[p.steps.length - 1].to) - PLAN.minutes(p.steps[0].from));
@@ -4899,8 +4834,8 @@
   function sgCardHtml(kind, st) {
     const T = SG.testOf(kind), run = (st || sgState())[kind], list = data.tests.filter((t) => t.test === kind);
     return `<div class="card-head"><span class="head-ico">${icon(kind === 'putt' ? 'flag' : 'target')}</span><h3 class="card-title" id="sg-${kind}-h" tabindex="-1">${T.name}</h3></div>
-      ${run ? sgRunHtml(T, run) : list.length ? sgDoneHtml(T, list) : `<p class="note">${sgIntro(T)}</p><div class="row-actions"><button type="button" class="btn primary" data-action="sg-start" data-test="${kind}">Start the ${T.name.toLowerCase()}</button></div>`}
-      ${sgHowHtml(T, !!run && !list.length)}`; // (open while he does his first)
+      ${run ? sgRunHtml(T, run) : list.length ? sgDoneHtml(T, list) : !canChange() ? `<p class="note">${esc(playerName())} hasn’t done this one yet.</p>` : `<p class="note">${sgIntro(T)}</p><div class="row-actions"><button type="button" class="btn primary" data-action="sg-start" data-test="${kind}">Start the ${T.name.toLowerCase()}</button></div>`}
+      ${canChange() || list.length ? sgHowHtml(T, !!run && !list.length) : ''}`; // (open while he does his first)
   }
   function sgIntro(T) {
     const n = T.spots.length * SG.BALLS, from = `${SG.BALLS} from each spot, ${T.spots[0]} to ${T.spots[T.spots.length - 1]} ${T.unit}`;
@@ -4942,15 +4877,14 @@
       ${full.map((b) => `<p class="sg-say">${esc(SG.says(t, b))}</p>`).join('')}
       ${wkGoHtml(t.date, T.id)}
       ${steady.length ? `<p class="sg-say">Your last ${SG.RECENT} there together: ${esc(andList(steady.map((x) => `${Math.round(x.l.pct)}% ${chip ? 'within 5 ft' : 'from ' + x.b.band.name}`)))}. That’s steadier than any one test.</p>` : ''}
-      <div class="row-actions"><button type="button" class="btn primary" data-action="sg-start" data-test="${T.id}">Do the test again</button>${d ? `<button type="button" class="btn ghost" data-action="goto-tip" data-goto="short" data-drill="${esc(drill)}">Drill: ${esc(fillText(d.name))} ${icon('chevron')}</button>` : ''}</div>
+      <div class="row-actions"><button type="button" class="btn primary" data-action="sg-start" data-test="${T.id}">Do the test again</button>${d ? `<button type="button" class="btn ghost" data-action="goto-tip" data-goto="short" data-drill="${esc(drill)}">Drill: ${esc(d.name)} ${icon('chevron')}</button>` : ''}</div>
       ${table}
       ${full.length ? `<p class="hint">${chip ? '' : t.where === 'mat' ? 'A flat mat is easier than a real green, so aim to beat these, not just match them. ' : ''}${full[0].of} ${chip ? 'chips' : 'putts'} is a small sample: a couple either way is luck.</p>` : `<p class="hint">To see how it compares with other golfers, do ${chip ? `all ${T.spots.length} spots` : `every spot from ${T.bands[0].name}`}.</p>`}
       <details class="more"${sgFold(T.id, 'all', false)}><summary data-action="sg-fold" data-test="${T.id}" data-v="all">Every test (${list.length})</summary><ul class="sg-all">${list.slice().reverse().map((x) => `<li><span><strong>${esc(C.fmtDate(x.date))}</strong> <span class="muted">${esc(sgPlace(x))}</span><br>${esc(SG.line(x))}</span><button type="button" class="icon-btn" data-action="sg-del" data-id="${esc(x.id)}" aria-label="Delete the test from ${esc(C.fmtDate(x.date))}">×</button></li>`).join('')}</ul></details>`;
   }
-  // The player's own drill for it, from the Drills section ('short:0'), or ''.
+  // The drill for it, from the Drills section ('short:0'), or ''.
   function sgDrill(kind) {
-    const t = tipsFor(), f = t && Array.isArray(t.focus) ? t.focus.find((x) => x.id === 'short') : null;
-    const i = f ? f.drills.findIndex((d) => (kind === 'putt' ? /putt/i : /chip|up.and.down/i).test(d.search || d.name)) : -1;
+    const i = TIPS.focus.find((x) => x.id === 'short').drills.findIndex((d) => (kind === 'putt' ? /putt/i : /chip|up.and.down/i).test(d.search || d.name));
     return i < 0 ? '' : 'short:' + i;
   }
   function sgHowHtml(T, open) {
@@ -4969,8 +4903,9 @@
     if (!SG || !(data.tests.length + local.testsGone.length)) return '';
     if (!(local.tests.length + local.testsGone.length)) return savedOk();
     if (!canSave()) return onlyHere();
-    if (seBusy || (isAcct() && !seError)) return savingSay();
-    return `<span class="warn">${notUpSay()}${seError ? ' ' + esc(seError) : ''}</span> <button type="button" class="link-btn" data-action="sg-sync">Try again</button>`;
+    const why = seWhy();
+    if (!why) return esc(savingSay());
+    return `<span class="warn">${esc(notUpSay() + ' ' + why)}</span> <button type="button" class="link-btn" data-action="sg-sync">Try again</button>`;
   }
   // Whether one of a card's parts is open: as he last left it (ui.sgFold), so a save that redraws the
   // page doesn't close the list he's in, or as it starts.
@@ -5096,14 +5031,13 @@
     if (B.clubs.some((c) => B.rows[c].rawLoft)) foldSet('bag-spec', true);
     if (bad('rawLoft', 'bagL', 'a loft is 5 to 70°')) return;
     const f = bagFile(), out = SETUP.toFile(B, f.equipment, f.chart, todayISO()), any = Object.keys(out).length > 0;
-    if (any) { Object.assign(local.sets, out); saveLocal(); data = merge(); if (!isAcct()) syncSessions(false); }
+    if (any) { Object.assign(local.sets, out); saveLocal(); data = merge(); }
     bagClose();
-    toast(!any ? 'No changes to save' : canSave() ? 'Your clubs are saved' : 'Your clubs are saved on this phone');
+    toast(!any ? 'No changes to save' : `${ownPage() ? 'Your' : playerName() + '’s'} clubs are saved${canSave() ? '' : ' on this phone'}`);
   }
 
   function renderTips() {
     const el = $('#view-tips');
-    const t = tipsFor();
     plTidy();
     const pc = practiceClubs();
     if (PLAN && ui.trip.open) { el.innerHTML = plHtml(pc); artStart(); return; }
@@ -5149,14 +5083,15 @@
           ${ch && charted.length < clubs.length ? '<span class="yr-sub yr-phone">by your chart</span>' : ''}</span>
         ${icon('chevron', 'chev')}</button></li>`;
     }).join('');
-    const view = PRACTICE_VIEWS.indexOf(ui.practiceView) < 0 || (ui.practiceView === 'short' && !SG) ? 'range' : ui.practiceView;
+    const swing = ownPage() || (data.reviews || []).length + swingNotes().length > 0;
+    const view = PRACTICE_VIEWS.indexOf(ui.practiceView) < 0 || (ui.practiceView === 'short' && !SG) || (ui.practiceView === 'swing' && !swing) ? 'range' : ui.practiceView;
     const heads = {
       range: ['At the range', 'Pick the club you’re hitting, aim for its numbers, and check a shot against them.'],
       swing: ['Your swing', 'Step through a swing video and time your tempo. Reviews with the fixes marked are here too.'],
       short: ['Your short game', 'Two tests of what the range can’t see, putting and chipping: the same every time, at home or on a practice green.'],
-      drills: ['Tips & drills', t ? fillText(t.intro) : 'Drills for each part of the game.']
+      drills: ['Tips & drills', TIPS.intro]
     };
-    const sections = [['range', 'Range'], ['swing', 'Swing']].concat(SG ? [['short', 'Short game']] : [], [['drills', 'Drills']]);
+    const sections = [['range', 'Range']].concat(swing ? [['swing', 'Swing']] : [], SG ? [['short', 'Short game']] : [], [['drills', 'Drills']]);
     const latest = (data.reviews || [])[0];
     const rangeView = `${plTeaser(pc)}${latest ? `<button class="setting-row rv-teaser" data-action="practice-view" data-view="swing"><span class="head-ico">${icon('play')}</span><span class="set-text"><span class="set-title">Swing review: ${esc(C.fmtDate(latest.date, { short: true }))}${latest.club ? ' · ' + esc(C.clubName(latest.club, data.clubs)) : ''}</span><span class="set-desc">${esc(reviewTeaser(latest))}</span></span>${icon('chevron', 'chev')}</button>` : ''}
       ${clubs.length || typed.length ? `
@@ -5170,17 +5105,16 @@
       : `<div class="card"><h3 class="card-title">Numbers to aim for</h3><p>After your first range session, each club’s usual carry and the numbers to aim for show up here, with a quick way to check a shot.</p></div>`}`;
     const club = ui.practiceClub, now = clubs.length ? pc[club] : null, zone = now && C.clubGoals(now.entry, club, data.equipment, { typical: now.typical }).goals.find((g) => g.id === 'carry');
     const parts = view === 'range' ? [
-      now && { id: 'club', ico: 'club', title: `Your ${plClub(club)}`, html: () => `<div id="practiceCard">${practiceCard(club, now, t)}</div>`,
+      now && { id: 'club', ico: 'club', title: `Your ${plClub(club)}`, html: () => `<div id="practiceCard">${practiceCard(club, now)}</div>`,
         say: now.chart ? `Play ${chartNum(now.chart.carry_yds)} yds, by your chart` : zone ? `Aim for ${zone.lo}–${zone.hi} yds` : 'What to aim for' },
       chart && !chart.typed && { id: 'chart', ico: 'flag', title: 'Your yardage chart', say: `${plural(Object.keys(chart.clubs).length, 'club')}, from ${C.fmtDate(chart.date, { short: true })}`, html: chartCard },
       now && wedgePart(pc),
       now && combinePart(pc),
       (now || SETUP) && { id: 'bag', ico: 'launch', title: 'Your clubs', say: now || bagListed() ? 'Lofts and launch targets' : 'Pick the ones you carry', html: () => clubsCard(clubs) }
-    ].filter(Boolean) : view === 'drills' && t ? t.focus.map(tipPart) : [];
+    ].filter(Boolean) : view === 'drills' ? TIPS.focus.map(tipPart) : [];
     // (the words at the top of the page, which a phone leaves out, are behind a tap there)
-    const drillsView = () => (t ? `<div class="dr-how">${howHtml('drills', esc(fillText(t.intro)), 'How to use these')}</div>${foldsHtml(parts, 3)}
-        <div class="card lesson"><div class="card-head"><span class="head-ico">${icon('coach')}</span><h3 class="card-title">Check it with a coach</h3></div><p style="margin-top:6px">${esc(fillText(t.lesson))}</p></div>`
-      : '<div class="card"><p class="empty">The drills didn’t load. Reload the page to try again.</p></div>');
+    const drillsView = () => `<div class="dr-how">${howHtml('drills', esc(TIPS.intro), 'How to use these')}</div>${foldsHtml(parts, 3)}
+        <div class="card lesson"><div class="card-head"><span class="head-ico">${icon('coach')}</span><h3 class="card-title">Check it with a coach</h3></div><p style="margin-top:6px">${esc(TIPS.lesson)}</p></div>`;
     el.innerHTML = `
       <div class="hero">${HERO_ART}<span class="hero-k">Practice</span><h2>${esc(heads[view][0])}</h2>
         <p>${esc(heads[view][1])}</p>
@@ -5195,7 +5129,7 @@
     const n = (r.fixes || []).length;
     return n ? `${n === 1 ? 'One thing' : n + ' things'} to work on` : 'See the marked-up frames';
   }
-  function reviewById(id) { return id === 'example' ? exampleReview() : (data.reviews || []).find((r) => r.id === id) || null; }
+  function reviewById(id) { return (data.reviews || []).find((r) => r.id === id) || null; }
   function rvFrameHtml(r, i) {
     const f = r.frames[i], mk = SR ? SR.markup(f) : { svg: '', pins: [] };
     const fw = Number(f.w) || 1, fh = Number(f.h) || 1, ratio = Math.round(fw / fh * 1000) / 1000;
@@ -5222,49 +5156,18 @@
   function reviewCard(r) {
     const i = Math.max(0, Math.min((ui.rvFrame[r.id] || 0), r.frames.length - 1));
     const sess = r.session_id ? getSession(r.session_id) : null;
-    const meta = [r.id === 'example' ? '' : longDate(r.date), SR && SR.VIEWS[r.view], sess ? `from the ${C.shortDevice(sess.device)} session` : ''].filter(Boolean).join(' · ');
+    const meta = [longDate(r.date), SR && SR.VIEWS[r.view], sess ? `from the ${C.shortDevice(sess.device)} session` : ''].filter(Boolean).join(' · ');
     const good = (r.good || []).filter(Boolean), fixes = (r.fixes || []).filter((x) => x && x.text);
     return `<article class="rv" data-review="${esc(r.id)}">
-      ${r.id === 'example' ? '<span class="rv-example">Example: a drawing, not a real swing</span>' : ''}
       <div class="cc-head">${r.club ? clubBadge(r.club, false, true) : `<span class="head-ico">${icon('play')}</span>`}<span class="cc-titles"><span class="cc-name">${esc(r.title || (r.club ? C.clubName(r.club, data.clubs) : 'Swing review'))}</span>${meta ? `<span class="cc-full">${esc(meta)}</span>` : ''}</span></div>
       ${r.summary ? `<p class="rv-sum">${esc(r.summary)}</p>` : ''}
       <div class="rv-viewer" data-review="${esc(r.id)}">${rvFrameHtml(r, i)}</div>
       ${good.length ? `<h4 class="cc-sub">What’s working</h4><ul class="rv-good">${good.map((g) => `<li>${icon('check')}<span>${esc(g)}</span></li>`).join('')}</ul>` : ''}
       ${fixes.length ? `<h4 class="cc-sub">What to work on</h4><ol class="rv-fix">${fixes.map((x, k) => {
         const d = x.drill ? drillFor(x.drill) : null;
-        return `<li><span class="rv-fixn" aria-hidden="true">${k + 1}</span><span class="rv-fixt">${esc(x.text)}${d ? `<button class="btn small ghost" data-action="goto-tip" data-goto="${esc(x.drill.split(':')[0])}" data-drill="${esc(x.drill)}">Drill: ${esc(fillText(d.name))} ${icon('chevron')}</button>` : ''}</span></li>`;
+        return `<li><span class="rv-fixn" aria-hidden="true">${k + 1}</span><span class="rv-fixt">${esc(x.text)}${d ? `<button class="btn small ghost" data-action="goto-tip" data-goto="${esc(x.drill.split(':')[0])}" data-drill="${esc(x.drill)}">Drill: ${esc(d.name)} ${icon('chevron')}</button>` : ''}</span></li>`;
       }).join('')}</ol>` : ''}
     </article>`;
-  }
-  // What a review looks like, drawn with the drill figure, until the first real one arrives.
-  const EXAMPLES = {};
-  function exampleReview() {
-    if (EXAMPLES[playerId] || !DA) return EXAMPLES[playerId] || null;
-    const art = { scene: 'swing', club: 'iron', frames: ['address', 'top', 'impact', 'finish'].map((pose) => ({ pose, cap: pose })) };
-    const fr = (i, label, marks, notes) => ({ svg: DA.render(art, i, {}), thumb: DA.render(art, i, { thumb: true }), w: 240, h: 200, label, marks, notes });
-    const pt = (i) => DA.points(art, i), r1 = (v) => Math.round(v * 10) / 10;
-    const a = pt(0), top = pt(1), imp = pt(2), fin = pt(3);
-    const headLine = { type: 'line', from: [r1(a.head[0]), 12], to: [r1(a.head[0]), 176], kind: 'ref', dash: true };
-    const ex = {
-      id: 'example', club: '7i', view: 'face-on', title: '7 iron, face-on',
-      summary: 'Send a swing video and it comes back like this: the key frames, with lines drawn on them, numbered notes, and the drills that fix what they show.',
-      frames: [
-        fr(0, 'Address', [headLine, { type: 'circle', at: a.head.map(r1), r: 16, kind: 'good', n: 1 }],
-          [{ n: 1, kind: 'good', text: 'Head over the ball and weight even. The dashed line marks where your head starts.' }]),
-        fr(1, 'Top', [headLine, { type: 'circle', at: top.head.map(r1), r: 16, kind: 'issue', n: 1 }, { type: 'arrow', from: [r1(top.head[0] - 30), r1(top.head[1] + 28)], to: [r1(a.head[0] - 2), r1(top.head[1] + 28)], kind: 'fix', n: 2 }],
-          [{ n: 1, kind: 'issue', text: 'Your head has slid back, away from the target, off the dashed line.' }, { n: 2, kind: 'fix', text: 'Turn your chest instead, and keep your head over the ball.' }]),
-        fr(2, 'Impact', [{ type: 'line', from: imp.hands.map(r1), to: [r1(imp.hands[0]), 190], kind: 'ref', dash: true }, { type: 'arrow', from: [r1(imp.hands[0] + 28), r1(imp.hands[1] + 22)], to: [r1(imp.hands[0] + 5), r1(imp.hands[1] + 4)], kind: 'good', n: 1 }],
-          [{ n: 1, kind: 'good', text: 'Hands ahead of the ball at impact: the dashed line from your hands is past the ball.' }]),
-        fr(3, 'Finish', [{ type: 'line', from: [r1(fin.leadFoot[0]), 176], to: [r1(fin.leadFoot[0]), 58], kind: 'ref', dash: true }, { type: 'dot', at: [r1(fin.leadFoot[0]), 172], r: 5, kind: 'fix', n: 1 }],
-          [{ n: 1, kind: 'fix', text: 'Finish balanced over your front foot, belt buckle to the target, and hold it.' }])
-      ],
-      good: ['Steady posture at address', 'Hands ahead at impact'],
-      fixes: (playerId === 'brother' ? [{ text: 'Keep your head still through the backswing' }, { text: 'Hold a balanced finish' }]
-        : [{ text: 'Keep your head still through the backswing', drill: 'turn:1' }, { text: 'Hold a balanced finish', drill: 'turn:2' }])
-        .map((x) => (x.drill && !drillFor(x.drill) ? { text: x.text } : x))
-    };
-    EXAMPLES[playerId] = ex;
-    return ex;
   }
   function filmGuide() {
     return `<p class="note">Two camera spots show the most. Tap the pictures to see where the phone goes and what to get in the picture.</p>
@@ -5274,7 +5177,7 @@
           <li><strong>Down the line:</strong> behind you, on a line through your hands that runs parallel to the target line, pointing at the target.</li>
           <li>About 10 feet away, at hip height, and level, not tilted. Use a stand or lean the phone on your bag.</li>
           <li>Get your whole body, the ball, and the club at the top of your swing in the picture, with a little room above it. Don’t zoom; move the phone instead.</li>
-          <li>Use slow motion if your phone has it, in good light. Film 3 to 5 swings with one club, then open the video here to step through it.${isAcct() ? '' : ` For a review, ${sendTo('video')} with the date and the club.`}</li>
+          <li>Use slow motion if your phone has it, in good light. Film 3 to 5 swings with one club, then open the video here to step through it.</li>
         </ul>`;
   }
   // Notes on his swing kept in the data file (swing_notes: { date, source, note }), newest first.
@@ -5284,19 +5187,17 @@
     return `<ul class="sw-notes">${swingNotes().map((x) => `<li><span>${esc(x.note)}${x.source || x.date ? `<span class="muted"> (${esc([swingNoteDay(x.date), x.source].filter(Boolean).join(', '))})</span>` : ''}</span></li>`).join('')}</ul>`;
   }
   function swingView() {
-    const list = data.reviews || [], notes = swingNotes(), ex = list.length ? null : exampleReview(), day = notes.length ? notes[0].date || '' : '', newest = day.length > 7 ? C.fmtDate(day, { short: true }) : swingNoteDay(day);
-    fvLoad(); // (his kept swings come in when they've been read, and their tempos with the swing tools)
-    if (!SWING) part('swing').then(() => { fvCardPaint(); sbWork(); swPaint(); }, () => { /* asked for again when he opens one */ });
-    const kept = sbSaved(), days = new Set(ltSaved().sessions.map((x) => x.date)).size;
+    const list = data.reviews || [], notes = swingNotes(), mine = ownPage(), day = notes.length ? notes[0].date || '' : '', newest = day.length > 7 ? C.fmtDate(day, { short: true }) : swingNoteDay(day);
+    if (mine) fvLoad(); // (his kept swings come in when they've been read, and their tempos with the swing tools)
+    if (mine && !SWING) part('swing').then(() => { fvCardPaint(); sbWork(); swPaint(); }, () => { /* asked for again when he opens one */ });
+    const kept = mine ? sbSaved() : [], days = mine ? new Set(ltSaved().sessions.map((x) => x.date)).size : 0;
     if (kept.length) { clearTimeout(sbTimer); sbTimer = setTimeout(sbWork, 300); }
-    return ltCard() + fvCard() + foldsHtml([
+    return (mine ? ltCard() + fvCard() : '') + foldsHtml([
       kept.length && { id: 'sw-balls', ico: 'target', title: 'What your good ones share', say: sbSay(), html: sbHtml },
       days > 1 && { id: 'sw-days', ico: 'trend', title: 'Your swing, day by day', say: swSay(), html: swHtml, draw: swDraw },
       ...list.map(reviewPart),
       notes.length && { id: 'sw-notes', ico: 'coach', title: 'Swing notes', say: plural(notes.length, 'note') + (newest ? `, the last ${newest}` : ''), html: swingNotesHtml },
-      { id: 'film', ico: 'camera', title: 'How to film your swing', say: 'Where the phone goes', html: filmGuide },
-      !list.length && !isAcct() && { id: 'rv-none', ico: 'play', title: 'Swing reviews', say: ex ? 'None yet. See an example' : 'None yet', html: () => `<p class="note">Film a few swings and ${sendTo('video')}. Claude pulls out the key frames (setup, top, impact and finish), draws on them to show what’s happening, and adds the fixes and drills here.</p>
-        ${ex ? reviewCard(ex) : ''}` }
+      mine && { id: 'film', ico: 'camera', title: 'How to film your swing', say: 'Where the phone goes', html: filmGuide }
     ].filter(Boolean), 3);
   }
   // ----- Practice: swing videos -----
@@ -5337,7 +5238,13 @@
   function fvLoad() {
     if (fvKept || fvLoad.p) return fvLoad.p || Promise.resolve();
     fvLoad.p = fvTx(['swings'], 'readonly', (t) => t.objectStore('swings').getAll())
-      .then((list) => { fvKept = (list || []).filter((s) => s && s.id && s.marks && typeof s.marks === 'object'); if (fvKept.length) keepStorage(); }, () => { fvNoStore = true; fvKept = []; })
+      .then((list) => {
+        fvKept = (list || []).filter((s) => s && s.id && s.marks && typeof s.marks === 'object');
+        if (fvKept.length) keepStorage();
+        const old = signedIn.was ? fvKept.filter((s) => s.player === signedIn.was) : [];   // (kept before his page was in an account)
+        old.forEach((s) => { s.player = MINE; });
+        if (old.length) fvTx(['swings'], 'readwrite', (t) => { old.forEach((s) => t.objectStore('swings').put(s)); }).catch(() => { /* the next time it's opened */ });
+      }, () => { fvNoStore = true; fvKept = []; })
       .then(() => { fvLoad.p = null; fvCardPaint(); fvShotsPaint(); });
     return fvLoad.p;
   }
@@ -5363,7 +5270,7 @@
     const off = C.isNum(x.offline_ft) ? Math.round(x.offline_ft / 3) : null;
     return [C.isNum(x.carry_yds) ? C.fmtRaw(x.carry_yds) + ' carry' : C.isNum(x.total_yds) ? C.fmtRaw(x.total_yds) + ' total' : '', off == null ? '' : off ? dirU(off, 'yds') : 'dead straight'].filter(Boolean).join(', ');
   }
-  // (who: whose it is, when it isn't his: "Dad’s 7 iron")
+  // (who: whose it is, when it isn't his: "Gus’s 7 iron")
   function fvName(s) { const what = s.club ? C.clubName(s.club, data.clubs) : `swing${s.n ? ' ' + s.n : ''}`; return s.who ? `${s.who}’s ${what}` : cap(what); }
   function fvTitle(s) { return `${s && s.who || playerName()}: ${s && s.club ? C.clubName(s.club, data.clubs) : 'swing'}`; }
 
@@ -7286,13 +7193,13 @@
   }
 
   // ----- Its sheets: one swing in full, and what the session came to -----
-  // The drills for a fault, by name, that this player has.
+  // The drills for a fault, by name.
   function ltDrills(names) {
-    const t = tipsFor(), out = [];
-    if (t) names.forEach((n) => t.focus.forEach((f) => f.drills.forEach((d, i) => { if (out.length < 2 && d.name === n && !out.some((x) => x.name === n)) out.push({ name: n, go: f.id, drill: f.id + ':' + i }); })));
+    const out = [];
+    names.forEach((n) => TIPS.focus.forEach((f) => f.drills.forEach((d, i) => { if (out.length < 2 && d.name === n && !out.some((x) => x.name === n)) out.push({ name: n, go: f.id, drill: f.id + ':' + i }); })));
     return out;
   }
-  function ltDrillBtns(names) { return ltDrills(names).map((d) => `<button type="button" class="btn small ghost" data-action="lt-drill" data-goto="${esc(d.go)}" data-drill="${esc(d.drill)}">Drill: ${esc(fillText(d.name))}&nbsp;→</button>`).join(''); }
+  function ltDrillBtns(names) { return ltDrills(names).map((d) => `<button type="button" class="btn small ghost" data-action="lt-drill" data-goto="${esc(d.go)}" data-drill="${esc(d.drill)}">Drill: ${esc(d.name)}&nbsp;→</button>`).join(''); }
   function ltSwingSheet() {
     const s = lt.show, m = s.m, moments = [['start', 'Address'], ['top', 'Top'], ['hit', 'Impact'], ['end', 'Finish']], b = ltBox(s, 0.6);
     return `${fvSheetTop('Swing ' + s.n)}
@@ -7421,7 +7328,7 @@
       ${sbList(w)}
       ${howHtml('sb-how', `The camera times each swing to a tenth of a second, and the range’s screen each ball to the minute. This lines up the whole day at once, allowing for practice swings, ones the camera missed and clocks that don’t agree, and counts a ball only when it’s at least 95% sure which swing hit it. Good means solid and within 10 yds of the line; warm-ups and half swings aren’t counted. Each club is set against itself on the same day, and it only speaks up when luck alone would do it less than 1 time in 200. It’s worked out on this phone, and your swings’ numbers stay here.`, 'How it knows')}`;
   }
-  function sbDrills(names) { const l = ltDrills(names); return l.length ? `<div class="row-actions">${l.map((d) => `<button type="button" class="btn small ghost" data-action="goto-tip" data-goto="${esc(d.go)}" data-drill="${esc(d.drill)}">Drill: ${esc(fillText(d.name))}&nbsp;→</button>`).join('')}</div>` : ''; }
+  function sbDrills(names) { const l = ltDrills(names); return l.length ? `<div class="row-actions">${l.map((d) => `<button type="button" class="btn small ghost" data-action="goto-tip" data-goto="${esc(d.go)}" data-drill="${esc(d.drill)}">Drill: ${esc(d.name)}&nbsp;→</button>`).join('')}</div>` : ''; }
   function sbTable(t, named) {
     const NAME = { good: 'Good', left: 'Left', right: 'Right', miss: 'Mis-hit' }, num = (r, v) => (v === null ? '–' : (v < 0 && r.id !== 'tempo' && +v.toFixed(r.deg ? 0 : 1) ? '−' : '') + Math.abs(v).toFixed(r.deg ? 0 : 1) + (r.id === 'tempo' ? '' : r.deg ? '°' : '″'));
     return `${named ? `<h4 class="sb-h">${SB_SIDE[t.view]}</h4>` : ''}<div class="table-wrap"><table class="matrix sb-t"><caption class="sr">The middle swing behind each kind of ball, ${SB_SIDE[t.view].toLowerCase()}</caption><thead><tr><th scope="col">Middle swing</th>${t.kinds.map((x) => `<th scope="col">${NAME[x[0]]}<span class="u">${x[1]}</span></th>`).join('')}</tr></thead>
@@ -7691,7 +7598,7 @@
   function mvCan() { return typeof VideoEncoder === 'function' && typeof VideoFrame === 'function'; } // (an iPhone, from iOS 16.4)
 
   // ----- Whose swing it is -----
-  // '' for his own, or the name of whoever he's filming: one of the family, somebody who's joined him, or somebody else.
+  // '' for his own, or the name of whoever he's filming: somebody he plays with, or somebody else.
   const MV_OTHER = 'Someone else';
   function mvOthers() { return tgPeople().filter((p) => p.id !== playerId); }
   function mvWhose(now) {
@@ -7699,7 +7606,7 @@
     return [['', 'Me']].concat(all.map((n) => [n, n])).map(([v, name]) => `<option value="${esc(v)}"${v === (now || '') ? ' selected' : ''}>${esc(name)}</option>`).join('');
   }
   function mvWhoSay(who) { return who ? `It measures how far they move by their height. These won’t count in your numbers.` : 'It measures how far you move by your height.'; }
-  // How tall they are: what's been picked for them on this phone, until the one in their data file changes.
+  // How tall they are: what's been picked for them on this phone, until the one on their page changes.
   function mvFileTall(who) {
     if (!who) return ltFileTall();
     const p = mvOthers().find((x) => x.name === who), d = p && tgData(p.id), h = d && d.file && d.file.player && d.file.player.height_in;
@@ -7712,7 +7619,7 @@
   }
   function mvTallPut(who, tall) { ltSave(who ? { talls: Object.assign({}, ltSaved().talls, { [who]: { tall, of: mvFileTall(who) } }) } : { tall, of: ltFileTall() }); }
   function mvTallAsk(who) { return who === MV_OTHER ? 'How tall are they?' : who ? `How tall is ${who}?` : 'How tall are you?'; }
-  // (theirs are in their data files, which may not be on this phone yet)
+  // (it's on their page, which may not have been on this phone yet)
   function mvFetch() {
     players.forEach((p) => tgFetch(p.id, () => {
       if (!lt || !$('#ltTall') || lt.who !== p.name || lt.tall) return;
@@ -7869,15 +7776,15 @@
   }
 
   function tipPart(f, i) {
-    return { id: 'tip-' + f.id, num: i + 1, title: fillText(f.title), say: plural(f.drills.length, 'drill'), html: () => {
+    return { id: 'tip-' + f.id, num: i + 1, title: f.title, say: plural(f.drills.length, 'drill'), html: () => {
       const call = f.callout ? C.sessionCallout(f.callout, data.sessions) : null;
-      return `<p class="why"><strong>Why it matters:</strong> ${esc(fillText(f.why))}</p>
+      return `<p class="why"><strong>Why it matters:</strong> ${esc(f.why)}</p>
         ${call ? `<div class="callout"><p class="ctitle">${esc(call.title)}</p><p>${esc(call.text)}</p></div>` : ''}
         ${f.drills.map((d, di) => `<div class="drill" id="drill-${esc(f.id)}-${di}">
-        <h4>${esc(fillText(d.name))}</h4>
-        ${artHtml(d.art, f.id + ':' + di, fillText(d.name))}
-        <ol>${d.steps.map((s) => `<li>${esc(fillText(s))}</li>`).join('')}</ol>
-        <p class="reps"><strong>Reps:</strong> ${esc(fillText(d.reps))}</p>
+        <h4>${esc(d.name)}</h4>
+        ${artHtml(d.art, f.id + ':' + di, d.name)}
+        <ol>${d.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
+        <p class="reps"><strong>Reps:</strong> ${esc(d.reps)}</p>
         ${drillVideo(d)}
       </div>`).join('')}`;
     } };
@@ -8135,7 +8042,7 @@
   }
   function gmSetupHtml(st, pools, round) {
     const set = gmSettings(st, pools), course = gmCourse(set.course), clubs = GM.clubList(pools).map((p) => p.club);
-    // Clubs that play the yardage chart (all of them, for M2 until his next range session).
+    // Clubs that play the yardage chart (all of them, until he's been to the range).
     const charted = clubs.filter((c) => pools[c].chart), allChart = clubs.length > 0 && charted.length === clubs.length;
     const live = set.mode === 'live' || !clubs.length, mode = live ? 'live' : set.mode, lefty = set.hand === 'L';
     const t = round ? GM.totals(round) : null, next = round ? round.cards.find((c) => !c.done) : null, past = (st.history || []).find((r) => r && C.isNum(r.strokes));
@@ -8677,7 +8584,7 @@
   }
   // The shot in play: the one he picked, or else his plain shot (normal; a pitch round the
   // green, a punch from under the trees). The game never suggests a shape: reading the shot
-  // is his to do (Matthew's call).
+  // is his to do.
   function gmShotType() {
     const types = gmShotOptions().filter((t) => GM.shotFits(t, gm.club));
     if (gm.shot && types.indexOf(gm.shot) >= 0) return gm.shot;
@@ -8685,7 +8592,7 @@
   }
   // His aim, or the default for this club from this spot (worked out once for each):
   // straight at the spot it wants, whatever his usual shape. Allowing for a draw or a fade
-  // is his to think about (Matthew's call), so the game neither aims off for one nor names
+  // is his to think about, so the game neither aims off for one nor names
   // it; the oval still shows where his shots with the club tend to finish.
   function gmAimPoint() {
     if (gm.aim) return gm.aim;
@@ -10882,8 +10789,8 @@
   // couldn't be played is kept as well: he hit it, so it counts.
   const LV_MOST = 600;
   const LV_DEVICES = ['Rapsodo MLM2PRO'].concat(C.DEVICES.filter((d) => d !== 'Rapsodo MLM2PRO'));
-  // (somebody's who's joined him, from a game on this phone, are kept apart from any of their own on it)
-  function lvLogKey(id) { return id !== playerId && frUid(id) ? key('guest.' + frUid(id)) : LS + '.' + id + '.live'; }
+  // (somebody's he can't save for are kept with his, until they're sent)
+  function lvLogKey(id) { return sendUid(id) ? mineKey('guest.' + sendUid(id)) : LS + '.' + id + '.live'; }
   function lvGuests() { return frKept('guest'); }
   function lvShots(id) { const s = loadJSON(lvLogKey(id || playerId)); return s && Array.isArray(s.shots) ? s.shots.filter((x) => x && x.id && /^\d{4}-\d{2}-\d{2}$/.test(x.date) && x.r && C.isNum(x.r.carry_yds)) : []; }
   function lvShotsKeep(id, list) { if (list.length) saveJSON(lvLogKey(id), { v: 1, shots: list.slice(-LV_MOST) }); else { try { localStorage.removeItem(lvLogKey(id)); } catch (e) { /* no storage */ } } }
@@ -11660,30 +11567,27 @@
   // together, each on his own phone", below), which goes by the same pages. Each has a round of his own
   // (the cards a round alone has) on the same pins, and GolfGame.matchOf sums them up: stroke play or
   // skins, the strokes each player gets (by the card's handicap row), closest to the pin on the par 3s
-  // and the longest drive on the others. One player who isn't him (Dad's page, and M3 playing) is a game
-  // of one: M3's clubs, and his round.
+  // and the longest drive on the others. One player who isn't him is a game of one, with that player's clubs.
   // The game is this phone's, not one player's: LS.together = { tg: 1, last (the setup), match,
   // history }. match: { v: 1, course, tee, label, game, turns ('hole': a hole each; a shot each if not),
   // players: [{ id, name, hand, strokes, round }], order (the order they go in; a hole each, the honour
   // first), hole (its card's index), up (somebody told to go now), ready (the player whose turn came up
-  // last, or who took the phone), over, saved }. Another player's clubs come from
-  // his data file as this phone last had it, with his changes made here (read, never written), or,
-  // for somebody who's joined him with a link, from the copy he shares (frData).
+  // last, or who took the phone), over, saved }. Another player's clubs come from their page as this
+  // phone last had it (read, never written), when it's one he can open, or else from the copy they share (frData).
   const TG_KEY = LS + '.together', TG_MAX = 4;
   const TG_GAMES = [['stroke', 'Stroke play'], ['skins', 'Skins']], TG_TURNS = [['shot', 'A shot each'], ['hole', 'A hole each']];
   const tgAsked = new Map(), tgMemo = new Map();
   let tgShowing = 0;   // the game together on the page: 1 on this phone, 2 on several, 0 none
   function tgState() { const t = loadJSON(TG_KEY); return Object.assign(t && typeof t === 'object' && !Array.isArray(t) ? t : {}, { tg: 1 }); }
   function tgStore(t) { gmStore(t); }
-  function tgName(id) { const p = tgPeople().find((x) => x.id === id); return p ? p.name : familyId(id) && mode === 'family' ? cap(id) : (bkMate(id) && (loadJSON(bkKey(id)) || {}).name) || 'Somebody'; }
-  // Everybody he can pick: the family on their own pages, and whoever's joined him. uid: their account, so
-  // they can play on their own phone; '' for one of the family who hasn't joined. By first names, where no two
+  function tgName(id) { const p = tgPeople().find((x) => x.id === id); return p ? p.name : (bkMate(id) && (loadJSON(bkKey(id)) || {}).name) || 'Somebody'; }
+  // Everybody he can pick: whoever's shared their page with him, and whoever's joined him. uid: their account, so they
+  // can play on their own phone; '' for somebody who's shared a page and hasn't joined. By first names, where no two
   // are the same.
   const TG_NOT_FIRST = /^(the|uncle|aunt|auntie|cousin|grandpa|grandma|big|little|old|young|mr|mrs|ms|miss|dr)\.?$/i;
   function tgPeople() {
-    const fam = frFamily(), had = Object.keys(fam).map((k) => fam[k].uid);
-    const all = players.map((p) => ({ id: p.id, name: p.id === playerId ? playerName() : p.name, uid: p.id === playerId ? (signedIn || { uid: '' }).uid : fam[p.id] ? fam[p.id].uid : '' }))
-      .concat(frList().filter((x) => had.indexOf(x.uid) < 0).map((x) => ({ id: 'u-' + x.uid, name: x.name, uid: x.uid })));
+    const list = frList(), all = players.map((p) => ({ id: p.id, name: pageName(p), uid: p.id === MINE || list.some((x) => x.uid === p.uid) ? p.uid : '' }))
+      .concat(list.filter((x) => !pageOf('u-' + x.uid)).map((x) => ({ id: 'u-' + x.uid, name: x.name, uid: x.uid })));
     const first = all.map((p) => { const w = String(p.name).split(' ')[0]; return w.length > 1 && !TG_NOT_FIRST.test(w) ? w : ''; });
     all.forEach((p, i) => { if (first[i] && first.filter((w) => w.toLowerCase() === first[i].toLowerCase()).length < 2) p.name = first[i]; });
     return all;
@@ -11728,8 +11632,8 @@
     const gross = m.players.map((p) => p.round.cards[m.hole].score), here = m.order.filter((i) => tgHere(m, m.players[i]));
     return GM.honourOf(here, gross).concat(m.order.filter((i) => here.indexOf(i) < 0));
   }
-  // A player's data from this phone: his data file as last loaded here (on his page, or for a
-  // game together) with his changes made here on top, merged the way his own page merges them.
+  // A player's data from this phone: their page as last loaded here with what's been changed on it here on top,
+  // merged the way the page itself merges them, or the copy they share.
   function tgData(id) {
     if (id === playerId) return data;
     if (frUid(id)) return frData(frUid(id));
@@ -11759,35 +11663,26 @@
     const pools = p.id === playerId ? gmPools() : GM.playPools(d.sessions, d.equipment, d.yardageChart, (list) => C.recentSessions(list));
     return { id: p.id, name: p.name, hand: p.hand === 'L' ? 'L' : 'R', data: d, pools };
   }
-  // The other players' data files, fetched once each time the page opens, so the game plays their
-  // newest shots and a player whose file isn't on this phone yet can join. With a GitHub key it
-  // reads the repo, as each player's own page does (the site can be a minute behind a round or
-  // goal this phone just saved there), and the site's copy then only fills in for a file this
-  // phone doesn't have. So does a copy from the service worker (no signal).
-  // done: what to do when there's something new in it, whoever asked for it first. every: look
-  // again this long after the last time (Home's challenge); with a key, only when the last look
-  // at the folder (recheck) says it's changed since. tgAsked: { at, sha, wait (null once it's in) }.
+  // The newest of another page he can open, so the game plays their newest shots and somebody whose shots aren't on this
+  // phone yet can join: once each time the site opens, or (every) again this long after the last time, if it's changed
+  // since. done: what to do when there's something new in it, whoever asked for it first.
+  // tgAsked: { at, sha (the version it has), wait (null once it's in) }.
   function tgFetch(id, done, every) {
-    const p = players.find((x) => x.id === id), was = tgAsked.get(id);
-    if (!p || id === playerId) return;
+    const p = pageOf(id), was = tgAsked.get(id);
+    if (!p || id === playerId || meNow().out) return;
     if (was && was.wait) { if (done && was.wait.indexOf(done) < 0) was.wait.push(done); return; }
-    if (was && !(every && (was.sha && ghReady() ? ghLooked.at > was.at && ghLooked.sha[p.file] && ghLooked.sha[p.file] !== was.sha : Date.now() - was.at >= every))) return;
-    const ask = { at: Date.now(), sha: null, wait: done ? [done] : [] };
+    if (was && !(every && Date.now() - was.at >= every)) return;
+    const ask = { at: Date.now(), sha: was ? was.sha : null, wait: done ? [done] : [] };
     tgAsked.set(id, ask);
-    const site = (fill) => fetch(p.file, { cache: 'no-cache' }).then((r) => {
-      if (!r.ok) return null;
-      const copy = fill || !!r.headers.get('X-Offline-Copy');
-      return r.json().then((d) => ({ d, copy }));
-    });
-    const load = ghReady() ? ghGetFile(p.file).then((f) => { const d = JSON.parse(f.text); ask.sha = f.sha; return { d, copy: false }; }).catch(() => site(true)) : site(false);
-    load.then((got) => {
-      if (!got || !got.d || !Array.isArray(got.d.sessions)) throw new Error('no file');
-      if (got.copy) ask.at = 0;
-      const k = LS + '.' + id + '.bundle', old = loadJSON(k);
-      if ((got.copy && old) || JSON.stringify(old) === JSON.stringify(got.d)) return false;
-      saveJSON(k, got.d);
+    (ask.sha ? acct.look(id === MINE ? null : p.uid) : Promise.resolve(null)).then((now) => (now && now === ask.sha ? false : fileGet(p).then((f) => {
+      const d = JSON.parse(f.text), k = LS + '.' + id + '.bundle';
+      if (!d || !Array.isArray(d.sessions)) throw new Error('no file');
+      ask.sha = f.sha;
+      wasHere(p, d);
+      if (JSON.stringify(loadJSON(k)) === JSON.stringify(d)) return false;
+      saveJSON(k, d);
       return true;
-    }).catch(() => { ask.at = 0; return false; }).then((news) => { // no signal: this phone's copy, if it has one, and Home's next look tries again
+    }))).catch(() => { ask.at = 0; return false; }).then((news) => { // no signal: this phone's copy, if it has one, and Home's next look tries again
       const wait = ask.wait;
       ask.wait = null;
       if (news) wait.forEach((f) => f());
@@ -11959,8 +11854,8 @@
     renderGame();
     gmScrollTop();
   }
-  // The game's holes that everyone has finished go in each player's rounds (on this phone), with
-  // who he played with, and the game in the games together. Once only.
+  // The game's holes that everyone has finished go in his rounds, with who he played with, and the
+  // game in the games together. Once only.
   function tgSave(t, m) {
     if (m.saved) return;
     const L = tgLive(m), sum = tgSum(L), k = sum.holes.length;
@@ -11969,17 +11864,16 @@
     m.saved = true;
     const day = todayISO();
     if (!m.on) m.players.forEach((p) => tgKeep(m, p, p.round.cards.slice(0, k)));
-    if (m.players.length < 2) return;   // (a round, not a game together)
-    const won = GM.matchLeaders(sum, m.game).map((i) => L.players[i].name);
+    const won = m.players.length < 2 ? [] : GM.matchLeaders(sum, m.game).map((i) => L.players[i].name);
     t.history = [{ date: day, course: m.course, tee: m.tee, label: tgHoles(m, k), holes: k, game: m.game, won,
       players: L.players.map((p, i) => ({ id: p.id, name: p.name, strokes: sum.totals[i].gross, toPar: sum.totals[i].toPar, net: sum.totals[i].net, given: p.strokes, skins: sum.totals[i].skins })) }]
       .concat(Array.isArray(t.history) ? t.history : []).slice(0, 10);
   }
   // "18 holes", or "7 of 18 holes" when that's as far as it got.
   function tgHoles(m, k) { const all = m.players[0].round.cards.length, name = m.label || plural(all, 'hole'); return k === all ? name : `${k} of ${name}`; }
-  // The holes a player finished, in their rounds on this phone. (Somebody who's only playing on it keeps their own.)
+  // The holes he finished, in his rounds on this phone. (The others' are in the games together.)
   function tgKeep(m, p, cards) {
-    if (!cards.length || !players.some((x) => x.id === p.id)) return;
+    if (!cards.length || p.id !== playerId) return;
     const strokes = cards.reduce((a, c) => a + c.score, 0), par = cards.reduce((a, c) => a + c.par, 0);
     const entry = { date: todayISO(), course: m.course, tee: m.tee, holes: cards.length, label: tgHoles(m, cards.length), strokes, par, toPar: strokes - par, mode: p.round.mode, modes: gmModesOf(p.round),
       scores: cards.map((c) => c.score), with: m.players.filter((q) => q !== p).map((q) => q.name) };
@@ -11993,7 +11887,7 @@
     if (m.on) { ogEnd(m); return; }
     const k = tgSum(m).holes.length;
     const one = m.players.length < 2 ? m.players[0].name : '';
-    if (!window.confirm(one ? `End ${one}’s round?${k ? ` The ${plural(k, 'hole')} finished ${k > 1 ? 'go' : 'goes'} in ${one}’s rounds.` : ''}` : k ? `End the game? The ${plural(k, 'hole')} everyone has finished ${k > 1 ? 'go' : 'goes'} in each player’s rounds.` : 'End the game?')) return;
+    if (!window.confirm(one ? `End ${one}’s round?${k ? ` The ${plural(k, 'hole')} finished ${k > 1 ? 'go' : 'goes'} under Games together.` : ''}` : k ? `End the game? The ${plural(k, 'hole')} everyone has finished ${k > 1 ? 'go' : 'goes'} in your rounds.` : 'End the game?')) return;
     gmStop();
     if (k) { tgSave(t, m); Object.assign(m, { over: true, ended: true }); } else t.match = null;
     tgStore(t);
@@ -12175,7 +12069,7 @@
   function ogState() {
     const uid = signedIn ? signedIn.uid : '', gid = frGid(true);
     if (!og) {
-      const was = signedIn ? loadJSON(key('online')) : null, o = was && typeof was === 'object' && !Array.isArray(was) ? was : {};
+      const was = signedIn ? loadJSON(mineKey('online')) : null, o = was && typeof was === 'object' && !Array.isArray(was) ? was : {};
       const obj = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {}), arr = (x) => (Array.isArray(x) ? x : []);
       og = { tg: 2, gid: o.gid || null, uid: o.uid || '', cur: typeof o.cur === 'string' ? o.cur : null, games: obj(o.games), tell: arr(o.tell).filter((x) => x && x.g && /^(over|x[0-3])$/.test(x.k)), seen: obj(o.seen), history: arr(o.history) };
       Object.keys(og.games).forEach((id) => { const m = og.games[id]; if (m && m.over && m.looked) ogPut(id); });
@@ -12185,7 +12079,7 @@
     return og;
   }
   // (the hole that's up is played on the same object, so nothing that comes in is lost to the next shot's save)
-  function ogKeep() { if (!saveJSON(key('online'), ogState())) toast('Couldn’t save the game on this phone'); }
+  function ogKeep() { if (!saveJSON(mineKey('online'), ogState())) toast('Couldn’t save the game on this phone'); }
   function ogMatch(id) { return tgMatch({ tg: 2, cur: id, games: ogState().games }); }
   // Puts one away: it isn't shown again.
   function ogPut(id) { delete og.games[id]; og.seen[id] = Date.now(); if (og.cur === id) og.cur = null; Object.keys(og.seen).forEach((k) => { if (Date.now() - og.seen[k] > OG_KEEP_MS) delete og.seen[k]; }); }
@@ -12204,9 +12098,9 @@
   function ogGoing() { return ogList().filter((m) => m.on.begun && !m.over); }
   function ogMine(m) { return m.players.filter((p) => tgHere(m, p)); }
   function ogOthers(m) { return m.players.filter((p) => !p.here && !p.out); }
-  // Who somebody in a game's record is on this page: him, one of the family, somebody who's joined, or the name in it.
+  // Who somebody in a game's record is on this page: him, somebody he can pick, or the name in it.
   function ogWho(s) {
-    const people = tgPeople(), uid = frUid(s.who), p = people.find((x) => x.id === s.who) || (uid && people.find((x) => x.uid === uid)) || (familyId(s.who) && mode !== 'family' && frList().filter((x) => x.family === s.who).map((x) => people.find((y) => y.uid === x.uid))[0]);
+    const p = tgPeople().find((x) => x.id === s.who);
     return p ? { id: p.id, name: p.name, hand: tgHand(p.id) } : { id: `x-${s.i}-${s.who}`, name: s.name || 'Somebody', hand: 'R' };
   }
 
@@ -12392,11 +12286,11 @@
     const left = ogMine(m).filter((p) => p.round.cards.some((c) => !c.done)), says = ogOthersSays(m);
     return card(`Your game with ${names}`, `${left.length ? `You’re on hole ${m.players[0].round.cards[m.hole].n}` : 'You’ve finished'}.${says ? ` ${esc(says)}.` : ''}`, go(left.length ? 'Carry on' : 'See the scores'));
   }
-  function ogCardsHtml(most) { return ogList().slice(0, most || 9).map(ogCardHtml).join(''); }
+  function ogCardsHtml(most) { return !ownPage() ? '' : ogList().slice(0, most || 9).map(ogCardHtml).join(''); }
   function ogCardsDraw() { $$('.og-box').forEach((b) => { const spot = focusSpot(document.activeElement); b.innerHTML = ogCardsHtml(+b.dataset.most || 9); keepFocus(spot); }); }
   // Whoever's stopped: "Sam stopped after 2 holes".
   function ogGoneSays(m) { return (m.gone || m.players.filter((p) => p.out)).map((p) => { const s = GROUP.whereSays(GROUP.where(p)); return `${p.name} ${s.charAt(0).toLowerCase()}${s.slice(1)}`; }); }
-  // The others, in a line: "M2 +3 after 5 holes · Dad and Sam haven’t started yet".
+  // The others, in a line: "Sam +3 after 5 holes · Alex and Jo haven’t started yet".
   function ogOthersSays(m) {
     const all = ogOthers(m).map((p) => ({ p, w: GROUP.where(p) })), not = all.filter((x) => x.w.kind === 'none').map((x) => x.p.name);
     return all.filter((x) => x.w.kind !== 'none').map(({ p, w }) => { return w.kind === 'done' ? `${p.name} finished, ${GM.toParText(w.toPar)}` : !w.played ? `${p.name} is on hole ${w.n}` : `${p.name} ${GM.toParText(w.toPar)} after ${plural(w.played, 'hole')}`; })
@@ -12472,7 +12366,6 @@
   function renderSessions() {
     const el = $('#view-sessions');
     if (ui.sessionsView === 'data') { renderData(el); return; }
-    leaveData();
     if (ui.sessionsView === 'photos') { renderPhotos(el); return; }
     if (ui.sessionsView === 'file') { renderFile(el); return; }
     if (ui.sessionId) {
@@ -12480,14 +12373,14 @@
       if (s) { renderSessionDetail(el, s); return; }
       ui.sessionId = null;
     }
-    const all = ui.allSessions || data.sessions.length <= SES_SHOWN + 2, fp = !!fil && fil.pics.length > 0, ff = !!fil && !fp;   // (a review that's still open: of photos, or of a file)
+    const all = ui.allSessions || data.sessions.length <= SES_SHOWN + 2, fp = !!fil && fil.pics.length > 0, ff = !!fil && !fp, can = canChange();   // (a review that's still open: of photos, or of a file)
     el.innerHTML = `
-      <div class="row-between"><h2>Sessions</h2>${ui.newSession ? '' : '<button class="btn small ghost" data-action="new-session">+ New session</button>'}</div>
-      <button class="setting-row pic-start" data-action="${pic ? 'pic-back' : fp ? 'fil-back' : 'pic-pick'}"><span class="head-ico">${icon('camera')}</span><span class="set-text"><span class="set-title">${pic || fp ? 'Back to your photos' : 'Add shots from photos'}</span><span class="set-desc">${pic ? (pic.busy ? 'Still reading them' : 'Their shots aren’t saved yet') : fp ? 'Their shots aren’t saved yet' : 'Of any launch monitor’s screen, read on this device'}</span></span>${icon('chevron', 'chev')}</button>
+      <div class="row-between"><h2>Sessions</h2>${ui.newSession || !can ? '' : '<button class="btn small ghost" data-action="new-session">+ New session</button>'}</div>
+      ${!can ? '' : `<button class="setting-row pic-start" data-action="${pic ? 'pic-back' : fp ? 'fil-back' : 'pic-pick'}"><span class="head-ico">${icon('camera')}</span><span class="set-text"><span class="set-title">${pic || fp ? 'Back to your photos' : 'Add shots from photos'}</span><span class="set-desc">${pic ? (pic.busy ? 'Still reading them' : 'Their shots aren’t saved yet') : fp ? 'Their shots aren’t saved yet' : 'Of any launch monitor’s screen, read on this device'}</span></span>${icon('chevron', 'chev')}</button>
       <button class="setting-row pic-start" data-action="${ff ? 'fil-back' : 'fil-pick'}"><span class="head-ico">${icon('data')}</span><span class="set-text"><span class="set-title">${ff ? 'Back to your file' : 'Add shots from a file'}</span><span class="set-desc">${ff ? (fil.busy ? 'Still reading it' : 'Its shots aren’t saved yet') : 'A CSV or Excel file from a launch monitor’s app'}</span></span>${icon('chevron', 'chev')}</button>
       ${lvSaveHtml()}
-      <button class="setting-row data-link" data-action="open-data"><span class="head-ico">${icon('data')}</span><span class="set-text"><span class="set-title">Data &amp; backup</span><span class="set-desc">${!isAcct() ? 'Player, baseline, GitHub key and backups' : data.sessions.length ? 'The baseline, and a copy to keep' : 'A copy to keep'}</span></span>${icon('chevron', 'chev')}</button>
-      ${ui.newSession ? newSessionForm() : ''}
+      <button class="setting-row data-link" data-action="open-data"><span class="head-ico">${icon('data')}</span><span class="set-text"><span class="set-title">Data &amp; backup</span><span class="set-desc">${data.sessions.length ? 'The baseline, and a copy to keep' : 'A copy to keep'}</span></span>${icon('chevron', 'chev')}</button>`}
+      ${ui.newSession && can ? newSessionForm() : ''}
       ${data.sessions.length ? `<div class="session-list">${(all ? data.sessions : data.sessions.slice(-SES_SHOWN)).slice().reverse().map(sessionCard).join('')}</div>
         ${all ? '' : `<div class="row-actions"><button type="button" class="btn ghost block" data-action="all-sessions">Show all ${data.sessions.length} sessions</button></div>`}` : emptyState('sessions')}
     `;
@@ -12497,9 +12390,7 @@
     const n = shotCount(s);
     const clubs = C.sortClubs(Object.keys(C.clubData([s])));
     const badges = [];
-    if (s._source !== 'file' && (isAcct() || local.outbox[s.id])) badges.push(notUpSay().replace('.', ''));
-    else if (s._source === 'edited') badges.push('Edited on this device');
-    else if (s._source === 'local') badges.push('Added on this device');
+    if (s._source !== 'file') badges.push(notUpSay().replace('.', ''));
     if (C.isSummaryOnly(s)) badges.push('Ranges only');
     if (s.id === data.baseline_session_id) badges.push('Baseline');
     const twin = /#\d+$/.exec(sessTag(s)); // two sessions alike in date, device and clubs
@@ -12526,17 +12417,9 @@
       <div class="row-actions"><button class="btn" data-action="create-session">Create session</button><button class="btn ghost" data-action="cancel-new-session">Cancel</button></div>
     </div>`;
   }
-  // "the coaching notes, 2 shots added and 1 deleted": what this device changed in a file session.
-  function editWords(id) {
-    const e = local.edits[id];
-    if (C.emptyEdit(e)) return '';
-    const parts = [Array.isArray(e.notes) ? 'the coaching notes' : '', e.added && e.added.length ? plural(e.added.length, 'shot') + ' added' : '',
-      e.gone && e.gone.length ? (e.added && e.added.length ? e.gone.length : plural(e.gone.length, 'shot')) + ' deleted' : ''].filter(Boolean);
-    return parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0];
-  }
   // A session's notes on its data, in plain words: its notes (data caveats), what its summary leaves
   // out (summary_note), the numbers worked out rather than measured (estimated), and what's known
-  // only about groups of its shots (group_details), like M2's August sessions.
+  // only about groups of its shots (group_details).
   function numText(k, v) {
     const m = C.METRIC[k], u = m ? (m.unit === '°' ? '°' : m.unit ? ' ' + m.unit : '') : '';
     const t = C.isNum(v) ? C.fmtRaw(v) : typeof v === 'string' ? v.trim().replace(/^(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)$/, '$1–$2') : '';
@@ -12561,17 +12444,17 @@
     });
     return out;
   }
-  // The player's notes on all of his data (M2's data_quality), under a session's own.
+  // The player's notes on all of his data (data_quality), under a session's own.
   function dataQualityHtml() {
     const q = data.dataQuality || [];
-    return q.length ? `<h4 class="dq-h">About all of ${esc(playerName())}’s data</h4>${listHtml(q)}` : '';
+    return q.length ? `<h4 class="dq-h">About all of ${esc(theirs())} data</h4>${listHtml(q)}` : '';
   }
   function listHtml(items) { return items.length ? `<ul class="plain">${items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''; }
   function renderSessionDetail(el, s) {
     const n = shotCount(s);
     const dnotes = dataNotes(s);
     const notMeasured = Array.isArray(s.metrics_not_available) ? s.metrics_not_available.map((k) => keyName(k).toLowerCase()) : [];
-    const coaching = C.asList(s.coaching_notes), newBests = newBestsHtml(s);
+    const coaching = C.asList(s.coaching_notes), newBests = newBestsHtml(s), can = canChange();
     if (!ui.addMode) ui.addMode = n ? 'enter' : 'paste';
     el.innerHTML = `
       <button class="back" data-action="close-session">${icon('chevron')}All sessions</button>
@@ -12580,8 +12463,6 @@
         <p class="meta">${esc(deviceLine(s))}${s.equipment ? ' · ' + esc(s.equipment) : ''} · ${n ? plural(n, 'shot') : 'no individual shots'}</p></div></div>
       <div class="detail-extra">
         ${s.date_note ? `<p class="hint" style="margin-top:0">${esc(s.date_note)}</p>` : ''}
-        ${s._source === 'edited' && !isAcct() ? `<div class="edited"><span class="badge">Edited on this device</span><button class="btn small ghost" data-action="revert-session">Revert to file version</button></div>${editWords(s.id) ? `<p class="hint" style="margin-top:6px">Changed here: ${esc(editWords(s.id))}. Anything fixed in the data file still shows.</p>` : ''}` : ''}
-        ${s._source === 'local' && !isAcct() ? '<div class="edited"><span class="badge">Added on this device</span></div>' : ''}
         ${s._source === 'file' ? '' : `<p class="se-sync" id="seSync" role="status">${sessionSyncHtml(s)}</p>`}
         ${dateApprox(s) ? '' : wkGoHtml(s.date)}
         ${dyCan(s) ? `<div class="dy" data-id="${esc(s.id)}" data-at="session">${dyHtml(s, 'session')}</div>` : ''}
@@ -12589,8 +12470,8 @@
       </div>
       ${newBests ? `<div class="card pb-card">${newBests}</div>` : ''}
       <div class="card">
-        <div class="row-between"><h3>Coaching notes</h3>${ui.editNotes ? '' : '<button class="btn small ghost" data-action="edit-notes">Edit</button>'}</div>
-        ${ui.editNotes
+        <div class="row-between"><h3>Coaching notes</h3>${ui.editNotes || !can ? '' : '<button class="btn small ghost" data-action="edit-notes">Edit</button>'}</div>
+        ${ui.editNotes && can
           ? `<div class="field" style="margin-top:10px"><label for="notesText">One note per line</label><textarea id="notesText" rows="6">${esc(coaching.join('\n'))}</textarea></div>
              <div class="row-actions"><button class="btn small" data-action="save-notes">Save notes</button><button class="btn small ghost" data-action="cancel-notes">Cancel</button></div>`
           : (listHtml(coaching) || '<p class="empty">No coaching notes yet.</p>')}
@@ -12598,18 +12479,18 @@
       ${dnotes.length || notMeasured.length || (data.dataQuality || []).length ? `<div class="card"><h3>Data notes</h3>${listHtml(dnotes)}${notMeasured.length ? `<p class="hint">Not measured: ${esc(notMeasured.join(', '))}.</p>` : ''}${dataQualityHtml()}</div>` : ''}
       ${s.screen_averages ? screenAvgCard(s) : ''}
       ${C.hasSummary(s) ? summaryCard(s) : ''}
-      <div class="card">
+      ${!can ? '' : `<div class="card">
         <h3>Add shots</h3>
         <div class="seg" role="group" aria-label="How to add shots" style="margin:12px 0 16px">
           <button data-action="add-mode" data-mode="enter" aria-pressed="${ui.addMode === 'enter'}">Enter a shot</button>
           <button data-action="add-mode" data-mode="paste" aria-pressed="${ui.addMode === 'paste'}">Paste rows</button>
         </div>
         ${ui.addMode === 'paste' ? pasteForm() : entryForm()}
-      </div>
+      </div>`}
       <div class="card" id="shotCard" data-films="${esc(fvShotsKey(s))}"><h3>Shots</h3>${shotList(s)}</div>
-      <button class="btn danger" data-action="delete-session">Delete session</button>
+      ${can ? '<button class="btn danger" data-action="delete-session">Delete session</button>' : ''}
     `;
-    if (ui.addMode === 'paste') {
+    if (ui.addMode === 'paste' && can) {
       if (ui.imp.text && !ui.imp.parsed) setImportParsed(C.parsePaste(ui.imp.text));
       else renderImportPreview();
     }
@@ -12630,9 +12511,8 @@
       ${keys.map((k) => `<tr><th scope="row">${esc(label(k))}</th>${clubs.map((c) => `<td>${esc(fmt(k, (sa[c] || {})[k]))}</td>`).join('')}</tr>`).join('')}
       </tbody></table></div></div>`;
   }
-  // What a session kept only as a summary: each club's recorded ranges and averages (M2's Aug 5
-  // Rapsodo session has some numbers only that way). Its summary_note, when it has one, says what the summary
-  // leaves out; otherwise recorded numbers include any mis-hits.
+  // What a session kept only as a summary: each club's recorded ranges and averages. Its summary_note, when
+  // it has one, says what the summary leaves out; otherwise recorded numbers include any mis-hits.
   function summaryNote(s) { return typeof s.summary_note === 'string' && s.summary_note.trim() ? s.summary_note.trim() : ''; }
   function summaryCard(s) {
     const sum = s.summary || {};
@@ -12693,7 +12573,7 @@
     ].filter(Boolean).map(span).join('');
     const tag = kind === 'partial' && x.swing ? `${x.swing} wedge swing, left out of the full-swing numbers (it’s in Practice’s wedge matrix)` : SHOT_TAGS[kind];
     return `<div class="shot${tag ? ' ' + kind : ''}"><div class="main">${main}</div>${sub ? `<div class="meta">${sub}</div>` : ''}${tag ? `<p class="shot-tag">${esc(tag)}</p>` : ''}${x.note ? `<p class="shot-note">${esc(x.note)}</p>` : ''}${film ? `<button type="button" class="link-btn shot-film" data-action="fv-kept" data-id="${esc(film)}">${icon('play')}Watch this swing</button>` : ''}
-      <button class="icon-btn" data-action="delete-shot" data-idx="${idx}" aria-label="Delete shot ${esc(x.club)} ${esc(x.time || '')}">×</button></div>`;
+      ${canChange() ? `<button class="icon-btn" data-action="delete-shot" data-idx="${idx}" aria-label="Delete shot ${esc(x.club)} ${esc(x.time || '')}">×</button>` : ''}</div>`;
   }
 
   // ----- Enter a shot -----
@@ -13201,7 +13081,7 @@
     const rows = [[n.full, 'full swings'], [n.half, 'warm-up and half swings, kept out of the full-swing numbers'], [n.swing, 'wedge swings, for the wedge matrix'], [n.target, 'combine balls']].filter((x) => x[0]);
     const extra = v.fresh.length - got.reduce((a, b) => a + b, 0), clock = Math.round(p.m.clock);
     return `<div class="card" id="picPlan"><h3>From the range plan</h3>
-      <p class="note">${esc(playerName())}’s plan that day says when each step was hit, so the times and clubs tell which balls were which.</p>
+      <p class="note">${esc(theirs(true))} plan that day says when each step was hit, so the times and clubs tell which balls were which.</p>
       ${p.m.fits ? '' : '<ul class="plain pic-warn"><li>These shots don’t fit the plan’s steps well, so look through them below before you use it.</li></ul>'}
       <label class="gm-check pic-use"><input type="checkbox" id="picUse" data-change="pl-use"${p.on ? ' checked' : ''}>Mark the balls from the plan</label>
       ${p.on ? `<ul class="plain pic-counts">${rows.map((x) => `<li><strong>${x[0]}</strong><span>${x[1]}</span></li>`).join('')}</ul>` : ''}
@@ -13333,7 +13213,7 @@
     if (bare.length) warn.push(lstBare(bare));
     if (rest.length) warn.push(L.rows.length ? `No All shots list found in ${num(rest)}. If it’s of another launch monitor’s screen, add it by itself, once these are in.` : `No shots found in ${num(rest)}.`);
     if (bad.length) warn.push(`${cap(num(bad))} wouldn’t open here${/heic|heif/i.test(navigator.userAgent) ? '' : ' (this browser may not read iPhone HEIC photos; Safari does)'}.`);
-    L.mixed.forEach((m) => warn.push(`Photos ${m.map((i) => pic.pages[i].n).sort((a, b) => a - b).join(' and ')} cover the same minutes with different shots, so they may be two people’s. Take out the ones that aren’t ${playerName()}’s.`));
+    L.mixed.forEach((m) => warn.push(`Photos ${m.map((i) => pic.pages[i].n).sort((a, b) => a - b).join(' and ')} cover the same minutes with different shots, so they may be two people’s. Take out the ones that aren’t ${ownPage() ? 'yours' : theirs()}.`));
     const days = picDays();
     if (days.size > 1) warn.push(`These photos are from ${days.size} days: ${joinAnd(Array.from(days, ([d, ns]) => `${num(ns)} from ${C.fmtDate(d, { short: true })}`))}. Add one day at a time.`);
     if (L.repeats) info.push(`${plural(L.repeats, 'shot')} in two photos ${L.repeats === 1 ? 'was' : 'were'} counted once.`);
@@ -13365,7 +13245,7 @@
     const warn = notes.warn.length ? `<ul class="plain pic-warn">${notes.warn.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
     if (!v.list.rows.length) {
       el.innerHTML = `${back}<div class="card"><h3>No shots found</h3>${warn}${thumbs}
-        ${pic.pages.every((p) => p.bare) ? '' : `<p class="note" style="margin-top:14px">Take the photo straight on, close enough that the shots fill it, with the names over the numbers in it too, like Carry and Ball speed. If the launch monitor’s app can save a file, add that instead. Or ${isAcct() ? '' : `${sendTo('photos')}, or `}type the shots in with “+ New session”.</p>`}
+        ${pic.pages.every((p) => p.bare) ? '' : `<p class="note" style="margin-top:14px">Take the photo straight on, close enough that the shots fill it, with the names over the numbers in it too, like Carry and Ball speed. If the launch monitor’s app can save a file, add that instead. Or type the shots in with “+ New session”.</p>`}
         <div class="row-actions">${more}</div></div>`;
       return;
     }
@@ -13373,9 +13253,9 @@
     v.keep.forEach((r) => { const c = r.cells[1].v; by[c] = (by[c] || 0) + 1; });
     const clubs = C.sortClubs(Object.keys(by)), had = v.shots.length - v.fresh.length;
     const twins = picTwins(v);
-    const where = !pic.date ? '' : v.target ? `<p class="note">${name} has a session that day already (${plural(shotCount(v.target), 'shot')}), so these go into it.${had ? ` ${had === v.shots.length ? 'All' : had} of them ${had === 1 ? 'is' : 'are'} there already.` : ''}</p>` : '';
+    const where = !pic.date ? '' : v.target ? `<p class="note">${ownPage() ? 'You have' : `${name} has`} a session that day already (${plural(shotCount(v.target), 'shot')}), so these go into it.${had ? ` ${had === v.shots.length ? 'All' : had} of them ${had === 1 ? 'is' : 'are'} there already.` : ''}</p>` : '';
     const todo = v.asks.filter((a) => !a.done), done = v.asks.filter((a) => a.done);
-    const save = !v.fresh.length ? '' : todo.length ? `Check ${plural(todo.length, 'thing')} first` : !pic.date ? 'Pick the day first' : `Add ${plural(v.fresh.length, 'shot')} to ${name}’s`;
+    const save = !v.fresh.length ? '' : todo.length ? `Check ${plural(todo.length, 'thing')} first` : !pic.date ? 'Pick the day first' : `Add ${plural(v.fresh.length, 'shot')}${ownPage() ? '' : ` to ${name}’s page`}`;
     el.innerHTML = `${back}
       <div class="card"><h3>${plural(n, 'shot')} read</h3>
         <p class="note">From ${plural(pic.pages.filter((p) => p.state === 'ok').length, 'photo')}${times.length ? `, ${C.clockTime(times[0])} to ${C.clockTime(times[times.length - 1])}` : ''}. Tap a club to change it for all its shots.</p>
@@ -13384,9 +13264,8 @@
         ${warn}${notes.info.length ? listHtml(notes.info) : ''}
         <details class="more pic-more"${notes.warn.length ? ' open' : ''}><summary>The photos</summary>${thumbs}<div class="row-actions">${more}</div></details>
       </div>
-      <div class="card"><h3>${acct ? 'When' : 'Whose and when'}</h3>
-        ${acct ? '' : `<div class="chips" role="group" aria-label="Whose shots" style="margin:12px 0 16px">${players.map((p) => `<button type="button" class="chip" data-action="pic-who" data-id="${esc(p.id)}" aria-pressed="${p.id === playerId}">${esc(p.name)}</button>`).join('')}</div>`}
-        <div class="field"${acct ? ' style="margin-top:12px"' : ''}><label for="picDate">Day at the range</label><input id="picDate" type="date" max="${todayISO()}" value="${esc(pic.date)}" data-change="pic-date"></div>
+      <div class="card"><h3>When</h3>
+        <div class="field" style="margin-top:12px"><label for="picDate">Day at the range</label><input id="picDate" type="date" max="${todayISO()}" value="${esc(pic.date)}" data-change="pic-date"></div>
         <p class="hint" style="margin:-6px 0 14px">${pic.byHand || (pic.date && pic.date === pic.hint && !picDay()) ? 'The screen shows times but no date, so make sure it’s right.' : pic.date ? 'From the photos.' : 'The screen shows no date and these photos don’t say either, so pick the day.'}</p>
         ${where}${twins.length ? `<ul class="plain pic-warn">${twins.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
         ${v.target ? '' : `<div class="grid2"><div class="field"><label for="picBay">Location or bay</label><input id="picBay" type="text" placeholder="optional" value="${esc(pic.bay)}" data-change="pic-bay"></div>
@@ -13395,7 +13274,7 @@
       ${v.asks.length ? `<div class="card" id="picAsks"><h3>${todo.length ? `Check ${plural(todo.length, 'thing')}` : 'All checked'}</h3>${todo.length ? `<p class="note">The reader wasn’t sure of ${todo.length > 1 ? 'these' : 'this one'}. The rest it’s confident about.</p>` : ''}${todo.map(picAsk).join('')}${done.map(picAsk).join('')}</div>` : ''}
       ${picPlanCard(v)}
       <div class="card pic-save">${v.fresh.length ? `<button class="btn primary block" data-action="pic-save"${todo.length || !pic.date ? ' disabled' : ''}>${save}</button>
-        <p class="hint">${isAcct() ? canSave() ? 'They go in your account.' : 'You’ve been signed out, so they’re kept on this phone until you sign in again.' : ghReady() ? 'They’ll show on every phone.' : 'They’ll be saved on this phone only. To save them for every phone, add the GitHub key in Data &amp; backup.'}</p>` : `<p class="note">${name}’s ${esc(C.fmtDate(pic.date))} session already has every one of these shots, so there’s nothing to add.</p>`}</div>
+        <p class="hint">${esc(goSay())}</p>` : `<p class="note">${esc(theirs(true))} ${esc(C.fmtDate(pic.date))} session already has every one of these shots, so there’s nothing to add.</p>`}</div>
       <div class="card"><h3>Every shot</h3><p class="note">Newest first, like the screen. Tap one to check it against the photo or fix it.</p>${picRows(v)}</div>`;
     picCrops(el);
   }
@@ -13458,7 +13337,6 @@
     Object.assign(ui, { sessionsView: 'list', sessionId: id, editNotes: false, addMode: 'enter' });
     freshEntry();
     resetImport();
-    if (ghReady()) local.outbox[id] = true;
     saveLocal();
     refresh();
     pushSession(id);
@@ -13593,7 +13471,7 @@
         <div class="chips" role="group" aria-label="What each row is"><button type="button" class="chip" data-action="fil-avg" data-v="shots">Single shots</button><button type="button" class="chip" data-action="fil-avg" data-v="averages">Averages</button></div></div>`;
     }
     if (a.kind === 'who') {
-      return `<div class="pic-ask"><p class="note">There are ${v.got.who.length} people’s shots in it. Which are ${isAcct() ? 'yours' : `${esc(playerName())}’s`}?</p>
+      return `<div class="pic-ask"><p class="note">There are ${v.got.who.length} people’s shots in it. Which are ${ownPage() ? 'yours' : `${esc(playerName())}’s`}?</p>
         <div class="chips" role="group" aria-label="Whose shots to add">${v.got.who.map((w) => `<button type="button" class="chip" data-action="fil-who" data-name="${esc(w.name)}">${esc(w.name)} <span class="pic-ct">${w.n}</span></button>`).join('')}</div></div>`;
     }
     if (a.kind === 'club') {
@@ -13860,7 +13738,7 @@
     if (v.one) {
       const day = v.day, s = v.sess[0], had = s ? s.shots.length - s.fresh.length : 0;
       return `${box('Day at the range', day)}<p class="hint" style="margin:-6px 0 14px">${v.dates[0] ? (fil.byHand && fil.date !== v.dates[0] ? `${S.say} ${esc(C.fmtDate(v.dates[0]))}.` : `From ${S.the}.`) : sure || `${S.dont} which day, so pick it.`}</p>${day ? '' : saved}
-        ${s && s.target ? `<p class="note" style="margin:0 0 16px">${name} has a session that day already (${plural(shotCount(s.target), 'shot')}), so these go into it.${had ? ` ${had === s.shots.length ? 'All' : had} of them ${had === 1 ? 'is' : 'are'} there already.` : ''}</p>` : ''}`;
+        ${s && s.target ? `<p class="note" style="margin:0 0 16px">${ownPage() ? 'You have' : `${name} has`} a session that day already (${plural(shotCount(s.target), 'shot')}), so these go into it.${had ? ` ${had === s.shots.length ? 'All' : had} of them ${had === 1 ? 'is' : 'are'} there already.` : ''}</p>` : ''}`;
     }
     const list = v.sess.slice().reverse(), few = fil.allDays || list.length <= FIL_DAYS + 2 ? list : list.slice(0, FIL_DAYS), off = list.filter((s) => !s.on).length;
     return `<p class="note">${S.p + S.n > 1 ? 'They have' : 'It has'} ${v.dates.filter(Boolean).length > 1 ? `${v.dates.filter(Boolean).length} days` : 'some shots with no day'}. Untick any you don’t want.</p>
@@ -13908,9 +13786,8 @@
         ${notes.more && !how[0] ? '<div class="row-actions"><button type="button" class="btn small ghost" data-action="fil-photos">Add more photos</button></div>' : ''}
         ${filHow(v, how[0], how[1])}
       </div>
-      <div class="card"><h3>${acct ? 'When' : 'Whose and when'}</h3>
-        ${acct ? '' : `<div class="chips" role="group" aria-label="Whose shots" style="margin:12px 0 16px">${players.map((p) => `<button type="button" class="chip" data-action="pic-who" data-id="${esc(p.id)}" aria-pressed="${p.id === playerId}">${esc(p.name)}</button>`).join('')}</div>`}
-        <div${acct ? ' style="margin-top:12px"' : ''}>${filWhen(v, name)}</div>
+      <div class="card"><h3>When</h3>
+        <div style="margin-top:12px">${filWhen(v, name)}</div>
         ${twins.length ? `<ul class="plain pic-warn" style="margin:0 0 16px">${twins.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
         ${v.devs.length > 1 && v.devs.indexOf('') < 0 ? '' : `<div class="field"><label for="filDev">Launch monitor</label><select id="filDev" data-change="fil-dev">${v.dev ? '' : '<option value="" selected>Pick the one you hit on</option>'}${C.DEVICES.concat(v.dev && C.DEVICES.indexOf(v.dev) < 0 ? [v.dev] : []).map((d) => `<option${d === v.dev ? ' selected' : ''}>${esc(d)}</option>`).join('')}<option value="other">Another one…</option></select></div>${v.dev && !fil.device && !said ? `<p class="hint" style="margin:-6px 0 14px">${filSrc(g.shots.filter((x) => !x.device)).dont}, so make sure it’s right.</p>` : ''}`}
         ${isNew ? `<div class="grid2"><div class="field"><label for="filBay">Location or bay</label><input id="filBay" type="text" placeholder="optional" value="${esc(fil.bay)}" data-change="fil-bay"></div>
@@ -13918,8 +13795,8 @@
       </div>
       ${v.asks.length ? filAsks(v, done) : ''}
       ${picPlanCard(v)}
-      <div class="card pic-save">${fresh ? `<button class="btn primary block" data-action="fil-save"${v.stop ? ' disabled' : ''}>${v.stop || `Add ${filMany(fresh, 'shot')} to ${name}’s`}</button>
-        <p class="hint">${isAcct() ? canSave() ? 'They go in your account.' : 'You’ve been signed out, so they’re kept on this phone until you sign in again.' : ghReady() ? 'They’ll show on every phone.' : 'They’ll be saved on this phone only. To save them for every phone, add the GitHub key in Data &amp; backup.'}</p>` : `<p class="note">${!n ? 'There’s nothing to add.' : !v.on.length ? 'Tick a day to add its shots.' : `${name}’s sessions already have every one of these shots, so there’s nothing to add.`}</p>`}</div>
+      <div class="card pic-save">${fresh ? `<button class="btn primary block" data-action="fil-save"${v.stop ? ' disabled' : ''}>${v.stop || `Add ${filMany(fresh, 'shot')}${ownPage() ? '' : ` to ${name}’s page`}`}</button>
+        <p class="hint">${esc(goSay())}</p>` : `<p class="note">${!n ? 'There’s nothing to add.' : !v.on.length ? 'Tick a day to add its shots.' : `${esc(theirs(true))} sessions already have every one of these shots, so there’s nothing to add.`}</p>`}</div>
       ${v.rows.length && (v.one || v.on.length) ? `<div class="card"><h3>Every shot</h3><p class="note">In the order they were hit. ${S.p ? 'Tap one to check it against the photo, fix it or leave it out.' : 'Tap one to change its club, say what sort of swing it was, or leave it out.'}</p>${filRows(v)}</div>` : ''}`;
     lstCuts(el);
   }
@@ -13970,7 +13847,6 @@
     v.on.filter((q) => q.fresh.length).forEach((q) => {
       let id;
       if (q.target) { id = q.target.id; addShots(id, q.fresh); } else { const s = filSession(v, q); id = s.id; local.sessions.push(s); }
-      if (ghReady()) local.outbox[id] = true;
       ids.push(id);
     });
     filStop();
@@ -13988,28 +13864,29 @@
 
   // ----- Shots read off the launch monitor's screen in the game (lvShots), ready to go in his sessions -----
   // A day at a time, to look over (the club, a part swing, one to leave out) and add as that day's session. His
-  // own, then anybody else's from a game together on this phone, which go in their own data files, or to them.
-  function lvSaveHtml() { return [playerId].concat(players.map((p) => p.id).filter((id) => id !== playerId), lvGuests()).map(lvCardHtml).join(''); }
+  // own, then anybody else's from a game together on this phone, which go on their pages, or to them.
+  function lvSaveHtml() { return Array.from(new Set([playerId].concat(ownPage() ? players.map((p) => p.id).concat(lvGuests()) : []))).map(lvCardHtml).join(''); }
   // How somebody's get there: 'file' (this phone can save it), 'send' (they've joined him: to their own page, to look
   // over and add), or '' when they can't.
-  function lvWay(id) { return id === playerId || (!frUid(id) && canSave(id)) ? 'file' : lvTo(id) ? 'send' : ''; }
+  function lvWay(id) { return id === playerId ? 'file' : canChange(id) ? (canSave(id) ? 'file' : '') : lvTo(id) ? 'send' : ''; }
   function lvTo(id) { const p = tgPeople().find((x) => x.id === id); return (p && p.uid) || ''; }
   function lvCardId(id) { return 'lvSave' + (id === playerId ? '' : '-' + id); }
-  let lvSending = null;   // whose are on their way to his file
+  let lvSending = null;   // whose are on their way
   function lvCardHtml(id) {
-    const all = lvShots(id), mine = id === playerId, nm = esc(tgName(id));
+    const all = lvShots(id), mine = id === MINE, nm = esc(tgName(id));
     if (!all.length) return '';
     const days = Array.from(new Set(all.map((x) => x.date))).sort().reverse(), dev = lvSettings().device || LV_DEVICES[0], other = LV_DEVICES.indexOf(dev) < 0, way = lvWay(id);
     return `<div class="card lv-save" id="${lvCardId(id)}">
       <div class="card-head"><span class="head-ico">${icon('target')}</span><h3 class="card-title">${mine ? 'Shots read off the screen' : `${nm}’s shots, read off the screen`}</h3></div>
       <p class="note">${mine ? 'From the rounds you hit with real balls. Add them, and they count in your stats like any range session.' : `From a game together on this phone. ${way === 'file' ? `Add them, and they count in ${nm}’s stats, on ${nm}’s own page.` : way ? `Send them, and they’re on ${nm}’s own page, on Sessions, ready to add.`
-        : frUid(id) ? (frGroup() && !frGroup().at ? 'To send them, this phone has to look up who hit them. That needs a signal.' : 'Whoever hit them isn’t playing with you any more, so they can’t be sent.') : `To put them on ${nm}’s page, this phone needs the GitHub key (Data &amp; backup), or ${nm} joins you with your link (Account).`}`}</p>
-      ${way === 'send' || (!way && frUid(id)) ? '' : `<div class="field"><label for="lvDev-${esc(id)}">Launch monitor</label><select id="lvDev-${esc(id)}" data-change="lv-dev">${LV_DEVICES.concat(other ? [dev] : []).map((d) => `<option${d === dev ? ' selected' : ''}>${esc(d)}</option>`).join('')}<option value="other">Another one…</option></select></div>`}
+        : !sendUid(id) ? 'You’ve been signed out, so they wait here until you sign in again.' : frGroup() && !frGroup().at ? 'To send them, this phone has to look up who hit them. That needs a signal.'
+          : pageOf(id) ? `You can look at ${nm}’s page but not change it, so they can’t go on it until ${nm} joins you with your link (Account).` : 'Whoever hit them isn’t playing with you any more, so they can’t be sent.'}`}</p>
+      ${way === 'send' || (!way && sendUid(id)) ? '' : `<div class="field"><label for="lvDev-${esc(id)}">Launch monitor</label><select id="lvDev-${esc(id)}" data-change="lv-dev">${LV_DEVICES.concat(other ? [dev] : []).map((d) => `<option${d === dev ? ' selected' : ''}>${esc(d)}</option>`).join('')}<option value="other">Another one…</option></select></div>`}
       ${way !== 'send' && /toptracer/i.test(dev) ? '<p class="hint">If you’ll add a photo of the bay’s All shots list for that day, throw these away instead, so nothing counts twice.</p>' : ''}
       ${days.map((d) => lvDayHtml(d, all.filter((x) => x.date === d), id)).join('')}</div>`;
   }
   function lvDayHtml(day, list, who) {
-    const mine = who === playerId, D = mine ? data : tgData(who) || BK_NONE, w = ` data-who="${esc(who)}"`, busy = lvSending === who, way = lvWay(who), send = way === 'send' || (!way && !!frUid(who));
+    const mine = who === MINE, D = tgData(who) || BK_NONE, w = ` data-who="${esc(who)}"`, busy = lvSending === who, way = lvWay(who), send = way === 'send' || (!way && !!sendUid(who));
     const on = list.filter((x) => !x.out), open = ui.lvDay === who + day, clubs = C.sortClubs(Array.from(new Set(on.map((x) => x.r.club))));
     const row = (x) => {
       const r = x.r, side = C.isNum(r.offline_ft) ? (Math.round(Math.abs(r.offline_ft) / 3) ? `${Math.round(Math.abs(r.offline_ft) / 3 * 10) / 10} yds ${r.offline_ft < 0 ? 'left' : 'right'}` : 'straight') : '';
@@ -14025,7 +13902,6 @@
         <button type="button" class="btn small" data-action="lv-save" data-d="${day}"${w}${on.length && !busy && way ? '' : ' disabled'}>${busy ? (send ? 'Sending…' : 'Adding…') : !on.length ? `Nothing to ${send ? 'send' : 'add'}` : `${send ? 'Send' : 'Add'} ${on.length === 1 ? 'it' : `all ${on.length}`} to ${mine ? 'your sessions' : send ? esc(tgName(who)) : `${esc(tgName(who))}’s sessions`}`}</button>
         <button type="button" class="btn small ghost danger" data-action="lv-toss" data-d="${day}"${w}>Throw away</button></div></section>`;
   }
-  // The numbers a launch monitor didn't show on any of these, as the data file lists them.
   // The day's session on the same launch monitor, among these, and a new one for it (taken: whether an id's in use).
   function lvSame(sessions, day, dev) { return sessions.find((s) => s.date === day && C.shortDevice(s.device) === C.shortDevice(dev) && s.shot_level_data !== false); }
   function lvSession(day, dev, list, src, taken) {
@@ -14038,12 +13914,12 @@
     return s;
   }
   function lvSrc(list) { return list.map((x) => Object.assign({}, x.r, x.part ? { partial: true } : {})); }
-  // Somebody else's, into his own data file.
+  // Somebody else's, onto a page he can change.
   function lvSaveFor(who, day) {
     const p = players.find((x) => x.id === who), his = lvShots(who).filter((x) => x.date === day && !x.out), dev = lvSettings().device || LV_DEVICES[0], src = lvSrc(his);
     if (!p || !his.length || lvSending) return;
-    if (ghBusy) { toast('Still saving something else. Try again in a moment.'); return; }
-    ghBusy = true;
+    if (upBusy) { toast('Still saving something else. Try again in a moment.'); return; }
+    upBusy = true;
     lvSending = who;
     lvSaveDraw(who);
     saveFile(p, (file) => {
@@ -14051,11 +13927,11 @@
       if (!same) { const s = lvSession(day, dev, his, src, (id) => list.some((x) => x.id === id)); return C.putSessions(file, [{ id: s.id, date: day, session: s }]); }
       const cur = { id: same.id, shots: C.sessionShots(same).slice() }, added = src.map((x) => { const q = finalizeShot(cur, x); cur.shots.push(q); return q; });
       return C.putSessions(file, [{ id: same.id, date: day, edit: { added } }]);
-    }, () => `Add ${plural(his.length, 'shot')} for ${p.name} from ${day} (${C.sortClubs(Array.from(new Set(his.map((x) => x.r.club)))).join(', ')}) from the tracker`).then(({ saved }) => {
+    }).then(({ saved }) => {
       saveJSON(LS + '.' + who + '.bundle', saved);
       lvShotsKeep(who, lvShots(who).filter((x) => x.date !== day));
       toast(`${plural(his.length, 'shot')} added to ${p.name}’s sessions`);
-    }, (e) => toast('Still on this phone. ' + saveErrorText(e, p), 5000)).then(() => { ghBusy = false; lvSending = null; lvSaveDraw(who); });
+    }, (e) => toast('Still on this phone. ' + saveErrorText(e), 5000)).then(() => { upBusy = false; lvSending = null; lvSaveDraw(who); });
   }
   // Or to him: the group keeps them for him until his own phone has them (frTake).
   function lvSendTo(who, day) {
@@ -14083,7 +13959,6 @@
     Object.assign(ui, { sessionsView: 'list', sessionId: id, editNotes: false, addMode: 'enter' });
     freshEntry();
     resetImport();
-    if (ghReady()) local.outbox[id] = true;
     saveLocal();
     refresh();
     pushSession(id);
@@ -14095,172 +13970,31 @@
   function lvSaveDraw(who) { const id = who || playerId, el = $('#' + lvCardId(id)); if (!el) return; const spot = focusSpot(document.activeElement), tmp = document.createElement('div'); tmp.innerHTML = lvCardHtml(id); if (tmp.firstElementChild) el.replaceWith(tmp.firstElementChild); else el.remove(); keepFocus(spot); }
 
   // ----- Data & backup (inside Sessions) -----
-  function localCounts() {
-    const added = local.sessions.filter((s) => !fileSession(s.id)).length;
-    const edited = local.sessions.length - added + Object.keys(local.edits).filter((id) => !C.emptyEdit(local.edits[id]) && !ownSession(id)).length;
-    const other = (local.player ? 1 : 0) + (local.baselineSessionId != null ? 1 : 0);
-    const lg = local.goals || emptyGoals();
-    const goals = lg.added.length + Object.keys(lg.edits).length + lg.removed.length;
-    const plans = local.plans.length, tests = local.tests.length + local.testsGone.length;
-    return { added, edited, hidden: local.hidden.length, other, goals, plans, tests, total: added + edited + local.hidden.length + other + goals + plans + tests };
-  }
-  // Data & backup's GitHub card: whether this phone has the key; with it, a setup code for
-  // another phone or computer (sharing); without it, or when a setup link brought one in
-  // (setupKey), the key box, filled in from the link.
-  function ghCardHtml() {
-    const name = esc(github.repo.split('/')[1]);
-    const cut = setupKey === '' ? '<p class="gh-setup warn" role="status">That setup link was cut short, so there’s no key in it. Make a new code on the other phone and scan it again.</p>' : '';
-    if (ghReady() && !setupKey) {
-      return `${cut}<p class="note"><strong>✓ This phone saves goals, rounds and range sessions to GitHub</strong> (${esc(github.repo)}). Goals added, finished or removed here, rounds finished here and shots added from photos show on every phone. For a session you typed in, tap “Save for every phone” on it.</p>
-        ${ui.ghCopyHint ? `<div class="gh-setup"><p><strong>Use the tracker from your home screen?</strong> It keeps its own storage, apart from Safari, so it needs the key too. Copy it, then open the tracker from your home screen and paste it in Data &amp; backup there.</p>
-          <div class="row-actions"><button class="btn small" data-action="gh-copy-key">Copy the key</button></div></div>` : ''}
-        ${sharing() ? shareHtml() : `<div class="row-actions"><button class="btn small" data-action="gh-share">Set up another phone or computer</button>
-          <button class="btn small danger" data-action="gh-disconnect">Remove the key from this phone</button></div>`}`;
-    }
-    const steps = `<p class="note">Right now, goals, rounds and shots added on this phone stay on this phone. Add a GitHub key once and they save straight to the repo, so they show on every phone.</p>
-      <p class="note">Another phone or computer that has the key can set this one up: in its Data &amp; backup, tap <strong>Set up another phone or computer</strong> and scan the code with this phone’s camera. Or make a key:</p>
-      <ol class="gh-steps">
-        <li>On GitHub, open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Settings → Fine-grained tokens → Generate new token</a>.</li>
-        <li>Name it “Shot tracker”, set an expiration, and under <strong>Repository access</strong> pick <strong>Only select repositories → ${name}</strong>.</li>
-        <li>Under <strong>Permissions</strong>, tap <strong>+ Add permissions</strong>, tick <strong>Contents</strong>, then change it from Read-only to <strong>Read and write</strong>. GitHub adds Metadata (read-only) by itself; leave it.</li>
-        <li>Tap <strong>Generate token</strong> and copy it right away (GitHub shows it only once). Paste it here on each phone.</li>
-      </ol>`;
-    return `${cut}${setupKey ? `<p class="gh-setup ok" role="status"><strong>The key from the setup code is filled in below.</strong> ${ghReady() ? 'This phone has a key already; saving this one replaces it.' : 'Tap Save to keep it on this phone.'}</p>` : steps}
-      <div class="field"><label for="ghTokenInput">GitHub key</label><input id="ghTokenInput" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…"></div>
-      <button class="btn block" data-action="gh-connect">Save key on this phone</button>
-      <p class="gh-msg" id="ghKeyMsg" role="alert" hidden></p>
-      ${setupKey ? '<div class="row-actions"><button class="btn small ghost" data-action="gh-setup-skip">Don’t save it</button></div>' : ''}
-      <p class="hint">The key stays in this phone’s browser and is never added to the site or the repo. It can only change files in ${name}, and you can delete it on GitHub any time.</p>`;
-  }
-  // The setup code: a QR code of the setup link (C.setupLink), drawn here from the QR library in
-  // vendor/qrcode, which loads the first time it's needed. It hides itself after 3 minutes, when
-  // the page goes to the background, and when he leaves Data & backup.
-  const SHARE_MS = 3 * 60 * 1000;
-  let shareUntil = 0, shareTimer = 0, qrLoad = null;
-  function sharing() { return shareUntil > Date.now() && ghReady(); }
-  function shareLink() { return C.setupLink(window.location.origin + window.location.pathname, ghToken()); }
-  function hideShare() {
-    if (!shareUntil) return;
-    shareUntil = 0; clearTimeout(shareTimer);
-    if (ui.tab === 'sessions' && ui.sessionsView === 'data') renderGhCard();
-  }
-  function loadQr() {
-    if (typeof window.qrcode === 'function') return Promise.resolve();
-    if (!qrLoad) {
-      qrLoad = new Promise((ok, fail) => {
-        const s = document.createElement('script');
-        s.src = 'vendor/qrcode/qrcode.js';
-        s.onload = () => (typeof window.qrcode === 'function' ? ok() : fail(new Error('qr')));
-        s.onerror = () => { qrLoad = null; s.remove(); fail(new Error('qr')); };
-        document.head.appendChild(s);
-      });
-    }
-    return qrLoad;
-  }
-  function qrSvg(text) {
-    const q = window.qrcode(0, 'M'); // error correction M: it still reads with a little glare on the screen
-    q.addData(text, 'Byte');
-    q.make();
-    const n = q.getModuleCount(), size = n + 8; // with the quiet margin of 4 modules a QR code needs
-    return `<svg class="qr-code" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><rect class="qr-bg" width="${size}" height="${size}"/><path class="qr-ink" d="${C.qrPath(q.isDark, n, 4)}"/></svg>`;
-  }
-  function shareHtml() {
-    const code = typeof window.qrcode === 'function' ? qrSvg(shareLink()) : '<p class="note">Making the code…</p>';
-    return `<div class="gh-share" id="ghShare">
-        <h4 class="gh-share-title">Set up another phone or computer</h4>
-        <div class="qr-box" role="img" aria-label="Setup code with this phone’s GitHub key">${code}</div>
-        <ol class="gh-steps">
-          <li>On the other phone, open the camera and point it at this code.</li>
-          <li>Tap the link it shows. The tracker opens there with the key filled in.</li>
-          <li>Tap <strong>Save key on this phone</strong>.${acct ? ' Then whoever’s phone it is signs in.' : ''}</li>
-        </ol>
-        <p class="gh-setup warn">Anyone who scans or photographs this code can save to the repo, so show it only to your family’s phones. It hides by itself after 3 minutes.</p>
-        <div class="row-actions"><button class="btn small" data-action="gh-share-hide">Hide the code</button>
-          <button class="btn small ghost" data-action="gh-share-copy">Copy the link for a computer</button></div>
-        <p class="hint">For a computer, copy the link and open it there: a Mac signed in to the same Apple ID can paste what an iPhone copied. Don’t text or email it.</p>
-      </div>`;
-  }
-  function renderData(el) {
-    if (setupKey && setupKey === ghToken()) { setupKey = null; toast('This phone already has this key.'); }
-    if (isAcct() && !setupKey) { renderMyData(el); return; }
-    if (isAcct()) { el.innerHTML = `<h2>Set up this phone</h2><div class="card" id="ghCard">${ghCardHtml()}</div>`; ghCardFill(); return; }
-    const c = localCounts();
-    const file = playerInfo().file;
-    const status = fileStatusWords();
-    const parts = [];
-    if (c.added) parts.push(`${c.added} added`);
-    if (c.edited) parts.push(`${c.edited} edited`);
-    if (c.hidden) parts.push(`${c.hidden} deleted`);
-    el.innerHTML = `
-      <button class="back" data-action="close-data">${icon('chevron')}Sessions</button>
-      <h2 style="margin-top:6px">Data &amp; backup</h2>
-      <p class="lead">For ${esc(playerName())}. Each person’s data and backups are separate.</p>
-      <div class="card"><h3 class="card-title">Player</h3><div class="grid2">
-        <div class="field"><label for="pName">Name</label><input id="pName" type="text" data-change="player" data-k="name" value="${esc(data.player.name || '')}"></div>
-        <div class="field"><label for="pLevel">Level</label><input id="pLevel" type="text" data-change="player" data-k="level" value="${esc(data.player.level || '')}"></div>
-      </div></div>
-      ${baselineCard()}
-      <div class="card" id="ghCard"><h3 class="card-title">Save to GitHub</h3>
-        ${ghCardHtml()}
-      </div>
-      <div class="card"><h3 class="card-title">Backup</h3>
-        <p class="note">${esc(status)} <code>${esc(file)}</code>${bundle && bundleStatus !== 'missing' ? ` (${plural(fileSessions().length, 'session')})` : ''}.</p>
-        <p class="note" style="margin-top:8px">On this device: ${parts.length ? esc(parts.join(', ')) + (c.added + c.edited + c.hidden === 1 ? ' session' : ' sessions') : 'no session changes'}${c.other ? `, plus ${c.other === 1 ? 'one setting' : c.other + ' settings'}` : ''}${c.goals ? `, plus ${c.goals === 1 ? 'one goal change' : c.goals + ' goal changes'}` : ''}${c.plans ? `, plus ${c.plans === 1 ? 'one range plan' : c.plans + ' range plans'}` : ''}${c.tests ? `, plus ${c.tests === 1 ? 'one short-game test' : c.tests + ' short-game tests'}` : ''}.</p>
-        <div class="row-actions">
-          <button class="btn small" data-action="export-json">Export JSON</button>
-          <button class="btn small" data-action="export-csv">Export CSV</button>
-          <button class="btn small ghost" data-action="import-json">Import JSON</button>
-          <button class="btn small danger" data-action="reset-local"${c.total ? '' : ' disabled'}>Reset local changes</button>
-        </div>
-        <p class="hint">Sessions added or edited here are saved in this browser only. To share them, export the JSON and replace <code>${esc(file)}</code> in the repo; every device then picks them up. Import merges sessions by id.</p>
-      </div>`;
-    ghCardFill();
-  }
   function baselineCard() {
     return `<div class="card"><h3 class="card-title">Progress baseline</h3>
         ${data.sessions.length ? `<div class="field"><label for="baseSel">Baseline session</label>
           <select id="baseSel" data-change="baseline"><option value="">First session for each club</option>${data.sessions.slice().reverse().map((s) => `<option value="${esc(s.id)}"${s.id === data.baseline_session_id ? ' selected' : ''}>${esc(sessName(s))}</option>`).join('')}</select></div>` : '<p class="empty">No sessions yet.</p>'}
         <p class="hint">Progress compares each club with this session. A club it doesn’t include uses its own first session.</p></div>`;
   }
-  // The same page for someone's own account: it all goes up by itself, so there's only the baseline and a
-  // copy to keep.
-  function renderMyData(el) {
+  // It all goes up by itself, so there's only the baseline and a copy to keep.
+  function renderData(el) {
+    const own = ownPage(), name = esc(playerName());
     el.innerHTML = `
       <button class="back" data-action="close-data">${icon('chevron')}Sessions</button>
       <h2 style="margin-top:6px">Data &amp; backup</h2>
       ${data.sessions.length ? baselineCard() : ''}
       <div class="card ac-notes"><h3 class="card-title">A copy to keep</h3>
-        <p class="note">${unsavedHere() ? canSave() ? 'Some of what you’ve added here is still on its way to your account.' : 'You’ve been signed out, so what you’ve added since is only on this phone.' : 'Everything you add is in your account, on every phone and computer you sign in on.'}</p>
-        <p class="note">A copy is one file with all of it: your sessions, rounds, goals, tests and clubs. The spreadsheet has every shot, for Excel, Numbers or Google Sheets.</p>
+        <p class="note">${!canSave() ? 'You’ve been signed out, so what you’ve added since is only on this phone.' : !own ? `Everything here is in ${name}’s account.` : unsavedHere() ? 'Some of what you’ve added here is still on its way to your account.' : 'Everything you add is in your account, on every phone and computer you sign in on.'}</p>
+        <p class="note">A copy is one file with all of it: ${own ? 'your' : 'the'} sessions, rounds, goals, tests and clubs. The spreadsheet has every shot, for Excel, Numbers or Google Sheets.</p>
         <div class="row-actions">
           <button class="btn small" data-action="export-json">Save a copy</button>
           <button class="btn small" data-action="export-csv">Save a spreadsheet</button>
           <button class="btn small ghost" data-action="import-json">Bring in a copy</button>
         </div>
-        <p class="hint">Bringing in a copy adds what’s in it to your account. A session you have already becomes the copy’s.</p>
+        <p class="hint">Bringing in a copy adds what’s in it to ${own ? 'your account' : `${name}’s page`}. A session ${own ? 'you have' : 'there'} already becomes the copy’s.</p>
       </div>
-      <button class="setting-row" data-action="ac-open"><span class="head-ico">${icon('person')}</span><span class="set-text"><span class="set-title">Account</span><span class="set-desc">Your name, your emails and your password</span></span>${icon('chevron', 'chev')}</button>`;
+      ${own ? `<button class="setting-row" data-action="ac-open"><span class="head-ico">${icon('person')}</span><span class="set-text"><span class="set-title">Account</span><span class="set-desc">Your name, sharing, your emails and your password</span></span>${icon('chevron', 'chev')}</button>` : ''}`;
   }
-  // The GitHub card alone, drawn again (the rest of Data & backup, like a name being typed, stays).
-  function renderGhCard() {
-    const card = $('#ghCard');
-    if (!card) return;
-    card.innerHTML = '<h3 class="card-title">Save to GitHub</h3>' + ghCardHtml();
-    ghCardFill();
-  }
-  // The key from a setup link goes into the box as its value (never into the page's markup), and
-  // the QR library loads the first time the code is shown.
-  function ghCardFill() {
-    const box = $('#ghTokenInput');
-    if (box && setupKey) box.value = setupKey;
-    if (sharing() && typeof window.qrcode !== 'function') {
-      // once it's loaded, only the code is drawn in (the focus stays on Hide the code)
-      loadQr().then(() => { const qr = $('#ghShare .qr-box'); if (qr && sharing()) qr.innerHTML = qrSvg(shareLink()); },
-        () => { toast('The code didn’t load. Check the signal and try again.'); hideShare(); });
-    }
-  }
-  // Leaving Data & backup: the setup code hides, and a note about a cut-short link goes.
-  function leaveData() { shareUntil = 0; clearTimeout(shareTimer); ui.ghCopyHint = false; if (setupKey === '') setupKey = null; }
   // The data file as it should be now: everything the file has, in its order (a yardage chart,
   // swing notes and reviews, a rounds reset, anything added later), with what the page keeps
   // (the player, clubs, baseline, goals and sessions) brought up to date. So the copy can
@@ -14279,7 +14013,7 @@
     const plans = (PLAN && PLAN.put(out, local.plans)) || out;
     return bkExport((SG && SG.put(plans, local.tests, local.testsGone)) || plans);
   }
-  function exportName(ext) { return isAcct() ? `my-golf-${todayISO()}${ext}` : (playerInfo().file.split('/').pop() || playerId + '_golf_data.json').replace(/\.json$/, '') + ext; }
+  function exportName(ext) { return `${ownPage() ? 'my' : slug(playerName(), 'a')}-golf-${todayISO()}${ext}`; }
   function exportCSV() {
     const cols = ['session_id', 'date', 'device', 'shot_id', 'time', 'club'].concat(C.METRICS.map((m) => m.key), ['likely_mishit', 'outlier', 'practice_swing', 'swing', 'target_yds', 'note']);
     const q = (v) => v == null ? '' : /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
@@ -14295,7 +14029,7 @@
   function importData(d) {
     const sessions = Array.isArray(d) ? d : d && d.sessions, rk = bkImport(d);
     if (!Array.isArray(sessions) && rk) {
-      if (!confirm(`Import ${rk.words} into ${playerName()}’s stat book?`)) return false;
+      if (!confirm(`Import ${rk.words} into ${theirs()} stat book?`)) return false;
       rk.apply();
       refresh();
       return true;
@@ -14310,7 +14044,7 @@
     });
     const existing = new Set(data.sessions.map((s) => s.id));
     const nNew = clean.filter((s) => !existing.has(s.id)).length;
-    if (!confirm(`Import ${plural(clean.length, 'session')} into ${playerName()}’s data? ${nNew} new, ${clean.length - nNew} replacing a session with the same id.${rk ? ` And ${rk.words}.` : ''}`)) return false;
+    if (!confirm(`Import ${plural(clean.length, 'session')} into ${theirs()} data? ${nNew} new, ${clean.length - nNew} replacing a session with the same id.${rk ? ` And ${rk.words}.` : ''}`)) return false;
     if (rk) rk.apply();
     clean.forEach((s) => {
       local.sessions = local.sessions.filter((x) => x.id !== s.id);
@@ -14323,8 +14057,11 @@
     });
     if (!Array.isArray(d)) {
       const b = bundle || {};
-      if (isAcct()) SETS.forEach((k) => { if (d[k] && typeof d[k] === 'object' && JSON.stringify(d[k]) !== JSON.stringify(b[k])) local.sets[k] = clone(d[k]); });
-      else if (d.player && JSON.stringify(d.player) !== JSON.stringify(b.player)) local.player = d.player;
+      SETS.forEach((k) => { if (d[k] && typeof d[k] === 'object' && JSON.stringify(d[k]) !== JSON.stringify(b[k])) local.sets[k] = clone(d[k]); });
+      if (d.player && typeof d.player === 'object') {   // (how tall he is, say; never a name, which his account has)
+        const who = Object.assign({}, b.player, d.player, { name: playerName() });
+        if (JSON.stringify(who) !== JSON.stringify(b.player)) local.player = who;
+      }
       if (d.baseline_session_id && d.baseline_session_id !== b.baseline_session_id) local.baselineSessionId = d.baseline_session_id;
       if (d.clubs && typeof d.clubs === 'object') {
         const extra = {};
@@ -14350,27 +14087,31 @@
   // ---------------------------------------------------------------------------
   // Accounts: the sign-in page, and the page of whoever's signed in (js/account.js)
   // ---------------------------------------------------------------------------
-  // On a phone nobody's signed in on, the sign-in page is all there is ('door'), the family's phones too.
+  // On a phone nobody's signed in on, the sign-in page is all there is ('door').
   const HAD = LS + '.hadAccount';   // someone's signed in on this phone before
   function flag(k) { try { return !!localStorage.getItem(k); } catch (e) { return false; } }
   function setFlag(k) { try { localStorage.setItem(k, '1'); } catch (e) { /* storage blocked */ } }
-  // view: new (making one), in, forgot, or sent (the link's on its way). whose: which of the family he says he is.
-  const door = { view: flag(HAD) || stopNow() ? 'in' : 'new', email: '', name: '', whose: null, weekly: false, say: '', busy: false };
-  // Whether to ask whose page is his: on the family's phones, and from a link to one of their pages.
-  function doorAsks() { return familyPhone() || familyId(urlPlayer()); }
-  const DOOR_GO = { new: ['Make my account', 'Making your account…'], in: ['Sign in', 'Signing in…'], again: ['Sign in', 'Signing in…'], forgot: ['Send me a link', 'Sending it…'] };
+  // view: new (making one), in, forgot, or sent (the link's on its way). code: the one he was given, which lets him in
+  // (js/account.js; Let somebody in, on the page of whoever runs the site, makes them).
+  const door = { view: flag(HAD) || stopNow() ? 'in' : 'new', email: '', name: '', code: '', weekly: false, say: '', at: '', busy: false };
+  const DOOR_GO = { new: ['Make my account', 'Making your account…'], in: ['Sign in', 'Signing in…'], again: ['Sign in', 'Signing in…'], forgot: ['Send me a link', 'Sending it…'], code: ['Open my page', 'Opening it…'] };
+  // What the card's for now: 'again' when he's been signed out since, and 'code' for somebody who's signed in but whose
+  // code hasn't let him in yet (the signal went, say).
+  function doorView() { const m = acct.me() || {}; return m.out ? 'again' : m.shut ? 'code' : door.view; }
+  // A box for a code. It's read as it's meant: small letters, spaces and the dash are all fine (ACC.cleanCode).
+  // say: what was wrong with the last one, which goes by the box.
+  function codeField(id, label, hint, v, say) {
+    return `<div class="field"><label for="${id}">${label}</label><input id="${id}" class="ac-codebox" name="code" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="16" aria-describedby="${id}H" value="${esc(v)}"><p class="ac-msg" id="${id}S" role="alert"${say ? '' : ' hidden'}>${esc(say || '')}</p><p class="hint" id="${id}H">${hint}</p></div>`;
+  }
   function doorPass(fresh) {
-    return `<div class="field"><label for="acPass">Password</label><div class="ac-pass"><input id="acPass" name="password" type="password" autocomplete="${fresh ? 'new-password' : 'current-password'}" autocapitalize="off" spellcheck="false"${fresh ? ' aria-describedby="acPassH"' : ''}><button type="button" data-action="ac-show" aria-controls="acPass" aria-pressed="false" aria-label="Show the password">Show</button></div>${fresh ? `<p class="hint" id="acPassH">At least ${ACC.SHORTEST} characters.</p>` : ''}</div>`;
+    return `<div class="field"><div class="ac-lab"><label for="acPass">Password</label>${fresh ? `<span class="hint" id="acPassH">At least ${ACC.SHORTEST} characters</span>` : ''}</div><div class="ac-pass"><input id="acPass" name="password" type="password" autocomplete="${fresh ? 'new-password' : 'current-password'}" autocapitalize="off" spellcheck="false"${fresh ? ' aria-describedby="acPassH"' : ''}><button type="button" data-action="ac-show" aria-controls="acPass" aria-pressed="false" aria-label="Show the password">Show</button></div></div>`;
   }
-  // Who can see what. One of the family's shots stay in the data files; everybody else's go in their accounts.
-  function doorKept(asks) {
-    return `${familyId(door.whose) ? 'Your shots and rounds stay in the tracker’s own files, where they’ve always been. Your account is only your name and email, and the person who runs this site can see them. '
-      : asks && !door.whose ? '' : 'Your shots and rounds are kept in your account. You can see them, and so can the person who runs this site. Nobody else can, unless you join people to play with: then they see your clubs and range shots. '}You need to be 13 or older.`;
-  }
+  const DOOR_KEPT = 'Your shots and rounds are kept in your account. You can see them, and so can the person who runs this site. Nobody else can, unless you give them a code for your page, or join people to play with: then they see your clubs and range shots. You need to be 13 or older.';
+  const DOOR_CODE = 'Ask whoever told you about the site for one.';
   function doorCard() {
-    const me = (signedIn && acct.me()) || {}, v = me.out ? 'again' : door.view, fresh = v === 'new';   // (out: since the page opened, perhaps)
+    const me = acct.me() || {}, v = doorView(), fresh = v === 'new';
     const email = `<div class="field"><label for="acEmail">Email</label><input id="acEmail" name="email" type="email" inputmode="email" autocomplete="${fresh ? 'email' : 'username'}" autocapitalize="off" spellcheck="false" value="${esc(door.email)}"></div>`;
-    const say = `<p class="gh-msg ac-say" id="acSay" role="alert"${door.say ? '' : ' hidden'}>${esc(door.say)}</p>`, go = DOOR_GO[v];
+    const byCode = door.at === '#acCode' ? door.say : '', rest = byCode ? '' : door.say, say = `<p class="ac-msg ac-say" id="acSay" role="alert"${rest ? '' : ' hidden'}>${esc(rest)}</p>`, go = DOOR_GO[v];
     const button = go ? `<button type="submit" class="btn block primary" id="acGo"${door.busy ? ' disabled' : ''}>${door.busy ? go[1] : go[0]}</button>` : '';
     const form = (inner) => `<form class="ac-form" data-form="door" novalidate>${inner}${say}${button}</form>`;
     const stops = stopNow() ? `<p class="note door-join">${icon('mail')}<span>Sign in, and the weekly email stops.</span></p>` : '';
@@ -14390,16 +14131,18 @@
         ${stops}${form(`<input type="hidden" name="email" value="${esc(me.email)}"><p class="ac-as">${esc(me.email)}</p>${doorPass(false)}`)}
         <button type="button" class="link-btn ac-alt" data-action="ac-forgot">Forgot your password?</button></div>`;
     }
-    const asks = fresh && doorAsks(), pick = asks ? `<div class="field"><span class="label" id="acWhoL">Whose page is yours?</span>
-        <div class="chips" role="group" aria-labelledby="acWhoL">${DEFAULT_PLAYERS.map((p) => [p.id, p.name]).concat([['none', 'I’m new here']]).map(([id, n]) => `<button type="button" class="chip" data-action="ac-whose" data-v="${esc(id)}" aria-pressed="${door.whose === id}">${esc(n)}</button>`).join('')}</div></div>` : '';
+    if (v === 'code') {
+      return `<div class="card door-card"><h2 class="door-h">One more thing: your code</h2><p class="note">You’re signed in as <strong>${esc(me.email)}</strong>. Type the code you were given, and your page opens.</p>
+        ${form(codeField('acCode', 'Your code', DOOR_CODE, door.code || acct.waiting(), byCode))}
+        <button type="button" class="link-btn ac-alt" data-action="ac-out">Sign out</button></div>`;
+    }
     return `<div class="card door-card">
       <div class="seg door-seg" role="group" aria-label="New here, or signing in"><button type="button" data-action="ac-view" data-v="new" aria-pressed="${fresh}">I’m new</button><button type="button" data-action="ac-view" data-v="in" aria-pressed="${!fresh}">Sign in</button></div>
       <h2 class="door-h">${fresh ? 'Make your account' : 'Welcome back'}</h2>
       ${joinNow() ? `<p class="note door-join">${icon('people')}<span>You’ve been invited to play golf together. ${fresh ? 'Make your account, and you can join' : 'Sign in, and you can join'}.</span></p>` : ''}${fresh ? '' : stops}
-      ${asks ? '<p class="note">Make your account once, and the site opens on your page from then on. All your shots and rounds are still there.</p>' : ''}
-      ${form(fresh ? `<div class="field"><label for="acName">Your name</label><input id="acName" name="name" type="text" autocomplete="name" maxlength="${ACC.LONGEST_NAME}" value="${esc(door.name)}"></div>${email}${doorPass(true)}${pick}
+      ${form(fresh ? `<div class="door-two">${codeField('acCode', 'Your code', DOOR_CODE, door.code, byCode)}<div class="field"><label for="acName">Your name</label><input id="acName" name="name" type="text" autocomplete="name" maxlength="${ACC.LONGEST_NAME}" value="${esc(door.name)}"></div></div>${email}${doorPass(true)}
         ${acMailHtml('name="weekly"', door.weekly, 'Stop it any time.')}` : email + doorPass(false))}
-      ${fresh ? `<p class="hint" id="acKept">${doorKept(asks)}</p>`
+      ${fresh ? `<p class="hint">${DOOR_KEPT}</p>`
         : '<button type="button" class="link-btn ac-alt" data-action="ac-view" data-v="forgot">Forgot your password?</button>'}
     </div>`;
   }
@@ -14416,11 +14159,8 @@
   }
   function renderDoor() {
     const el = $('#view-door');
-    // (a phone being set up from another one's code: the key first, then he signs in)
-    if (setupKey === '') { setupKey = null; door.say = 'That setup code was cut short, so there’s no key in it. Make a new one on the other phone and scan it again.'; }
     el.hidden = false;
-    el.innerHTML = `<div class="door-in${doorAsks() ? ' asks' : ''}">${setupKey ? `<div class="card door-card"><h2 class="door-h">Set up this phone</h2><div id="ghCard">${ghCardHtml()}</div></div>` : doorCard()}${doorAbout()}</div>`;
-    ghCardFill();
+    el.innerHTML = `<div class="door-in">${doorCard()}${doorAbout()}</div>`;
     document.title = 'Sign in · The H Golf';
   }
   // The card alone, with what's typed in it kept.
@@ -14436,38 +14176,35 @@
     const f = form.elements;
     if (f.email) door.email = f.email.value.trim();
     if (f.name && f.name.value !== undefined) door.name = f.name.value;
+    if (f.code) door.code = f.code.value.trim();
     if (f.weekly) door.weekly = f.weekly.checked;
     return f.password ? f.password.value : '';
   }
   function doorSay(text, field) {
-    door.say = text;
-    const s = $('#acSay'), el = field && $(field);
-    if (s) { s.textContent = text; s.hidden = !text; }
+    Object.assign(door, { say: text, at: field || '' });
+    const el = field && $(field), by = field === '#acCode';
+    [['#acSay', !by], ['#acCodeS', by]].forEach(([id, on]) => { const s = $(id); if (s) { s.textContent = on ? text : ''; s.hidden = !(on && text); } });
     if (el) el.focus();
   }
-  const DOOR_FIELD = { NO_NAME: '#acName', LONG_NAME: '#acName', INVALID_EMAIL: '#acEmail', EMAIL_EXISTS: '#acEmail', NO_PASSWORD: '#acPass', WEAK_PASSWORD: '#acPass' };
+  const DOOR_FIELD = { NO_NAME: '#acName', LONG_NAME: '#acName', INVALID_EMAIL: '#acEmail', EMAIL_EXISTS: '#acEmail', NO_PASSWORD: '#acPass', WEAK_PASSWORD: '#acPass', NO_CODE: '#acCode', BAD_CODE: '#acCode', WRONG_CODE: '#acCode', USED_CODE: '#acCode', OLD_CODE: '#acCode', PAGE_CODE: '#acCode' };
   function doorGo(form) {
     if (door.busy) return;
-    const password = doorRead(form), now = signedIn && acct.me(), v = now && now.out ? 'again' : door.view, b = $('#acGo'), go = DOOR_GO[v];
-    if (v === 'new' && !door.whose && doorAsks()) {
-      const bad = ACC.trouble({ name: door.name, email: door.email, fresh: password });
-      doorSay(bad ? ACC.says({ code: bad }) : 'Say whose page is yours, or “I’m new here”.', DOOR_FIELD[bad]);
-      return;
-    }
+    const password = doorRead(form), v = doorView(), b = $('#acGo'), go = DOOR_GO[v];
     doorSay('');
     door.busy = true; b.disabled = true; b.textContent = go[1];
-    (v === 'new' ? acct.create({ name: door.name, email: door.email, password, weekly: door.weekly, family: familyId(door.whose) ? door.whose : null })
-      : v === 'forgot' ? acct.forgot(door.email) : acct.signIn(door.email, password)).then(() => {
+    (v === 'new' ? acct.create({ name: door.name, email: door.email, password, weekly: door.weekly, code: door.code })
+      : v === 'code' ? acct.enter(door.code) : v === 'forgot' ? acct.forgot(door.email) : acct.signIn(door.email, password)).then(() => {
       door.busy = false;
       if (v === 'forgot') { door.view = 'sent'; doorDraw(); const h = $('.door-h'); if (h) h.focus(); return; }
       if (!acct.me()) { doorBack(b, go); doorSay('This browser won’t keep you signed in. If it’s a private window, open the site in an ordinary one.'); return; }
-      doorIn(v === 'new' ? 'new' : 'in');
+      if (acct.me().shut) { doorDraw(); if (v === 'new') doorSay('The signal went before your page was ready. Try once more.', '#acCode'); return; }   // (in, but not let in yet)
+      doorIn(v === 'new' || v === 'code' ? 'new' : 'in');
     }, (e) => { doorBack(b, go); doorSay(ACC.says(e, v === 'forgot'), DOOR_FIELD[e && e.code]); });
   }
   function doorBack(b, go) { door.busy = false; if (b.isConnected) { b.disabled = false; b.textContent = go[0]; } }
   // The site opens again, at the top of its page (a browser would go back to where he'd scrolled to).
   function openAgain() { window.scrollTo(0, 0); window.location.reload(); }
-  // He's in: the site opens again, on his own page (one of the family's, for one of the family).
+  // He's in: the site opens again, on his own page.
   function doorIn(how) {
     setFlag(HAD);
     try { sessionStorage.setItem(LS + '.justIn', how); if (ui.tab === 'account' || how === 'new') { history.replaceState(null, '', window.location.pathname + '#home'); saveTab('home'); } } catch (e) { /* private mode */ }
@@ -14477,18 +14214,15 @@
   function doorHello() {
     let how = null;
     try { how = sessionStorage.getItem(LS + '.justIn'); sessionStorage.removeItem(LS + '.justIn'); } catch (e) { /* private mode */ }
-    if (how === 'key') toast(signedIn ? 'Key saved. Now open Account and say whose page is yours.' : 'Key saved. Now sign in, or make your account.', 6000);
-    else if (how && signedIn) toast(how === 'new' ? `You’re in, ${signedIn.name}.${acct.mailed() ? ' We’ve emailed you a link to confirm your address. Look in spam too.' : ''}` : `Welcome back, ${signedIn.name}`, how === 'new' ? 7000 : 5000);
+    if (how && mode === 'mine') toast(how === 'new' ? `You’re in, ${signedIn.name}.${acct.mailed() ? ' We’ve emailed you a link to confirm your address. Look in spam too.' : ''}` : `Welcome back, ${signedIn.name}`, how === 'new' ? 7000 : 5000);
   }
 
   // The way to it, at the top of every page: his initial, or Sign in.
-  // (his own page's name comes with his shots, so a change on one phone shows on them all)
-  function acName(m) { return (mode === 'mine' && data && data.player && data.player.name) || m.name || m.email; }
+  function acName(m) { return m.name || m.email; }
   function acBtnDraw() {
     const b = $('#acBtn');
     if (!b) return;
-    b.hidden = !acct;
-    if (!acct) return;
+    b.hidden = mode === 'door';
     const m = signedIn && acct.me();
     b.classList.toggle('in', !!m);
     b.innerHTML = m ? `<span class="ac-av" aria-hidden="true">${esc(acName(m).charAt(0).toUpperCase())}</span><span class="ac-bt"><span class="sr">Account: </span>${esc(acName(m))}</span>` : `${icon('person')}<span class="ac-bt">Sign in</span>`;
@@ -14500,6 +14234,8 @@
       el.innerHTML = `<h2 class="ac-title">Account</h2>${doorCard()}<div class="row-actions"><button type="button" class="btn small danger" data-action="ac-out">Sign out</button></div>`;
       return;
     }
+    shLook();
+    pagesLook(SH_AGAIN);
     const parts = acParts(m);
     el.innerHTML = `<h2 class="ac-title">Account</h2>${acMeHtml(m)}${foldsHtml(parts)}
       <div class="row-actions ac-end"><button type="button" class="btn ghost" data-action="ac-out">Sign out</button></div>`;
@@ -14517,37 +14253,39 @@
   function acMailHtml(attrs, on, stop) {
     return `<label class="gm-check ac-mail"><input type="checkbox" ${attrs}${on ? ' checked' : ''}><span>Email me how my week went<small>${ACC.WEEKLY ? `On Mondays, after a week with golf in it. ${stop}` : 'Not started yet. Tick it to be on the list.'}</small></span></label>`;
   }
+  // The day it was here at a time: 2026-12-31.
+  function dayAt(ms) { return dayISO(new Date(ms)); }
   // Until his email's confirmed: the link that does it, and where to look for it. Nothing on the site waits for it.
   function acSureHtml() {
-    const at = acct.mailed(), d = new Date(at), day = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-    return `<div class="gh-setup ac-sure"><p><strong>Is that your email?</strong> ${at ? `We sent it a link ${day === todayISO() ? 'today' : `on ${C.fmtDate(day, { short: true })}`}. Tap the link to confirm it’s yours.` : 'We’ll send it a link, and you tap the link to confirm it’s yours.'}</p>
+    const at = acct.mailed(), day = at ? dayAt(at) : '';
+    return `<div class="ac-sure"><p><strong>Is that your email?</strong> ${at ? `We sent it a link ${day === todayISO() ? 'today' : `on ${C.fmtDate(day, { short: true })}`}. Tap the link to confirm it’s yours.` : 'We’ll send it a link, and you tap the link to confirm it’s yours.'}</p>
         <p class="hint">${acFrom()} Everything on the site works without it: only the weekly email waits for it.</p>
         <div class="row-actions"><button type="button" class="btn small ghost" data-action="ac-confirm">${at ? 'Send it again' : 'Send me the link'}</button><button type="button" class="btn small ghost" data-action="ac-sure">I’ve tapped it</button></div></div>`;
   }
   // The page's parts, each a row.
   function acParts(m) {
     return [
-      (mode === 'family' || familyPhone() || familyId(askedFor)) && { id: 'ac-whose', ico: 'people', title: 'Whose page is yours', say: familyId(m.family) ? tgName(m.family) : 'A page of your own', html: () => `<p class="note">The site opens on this page and nobody else’s. Change it only if it isn’t yours.</p>
-        <div class="chips" role="group" aria-label="Whose page is yours" style="margin-top:12px">${DEFAULT_PLAYERS.map((p) => [p.id, p.name]).concat([['none', 'A page of my own']]).map(([id, n]) => `<button type="button" class="chip" data-action="ac-mine" data-v="${esc(id)}" aria-pressed="${(familyId(m.family) ? m.family : 'none') === id}">${esc(n)}</button>`).join('')}</div>` },
+      sh.runs && { id: 'ac-let', ico: 'person', title: 'Let somebody in', say: shLetSay(), html: () => `<div id="acLet">${shLetHtml()}</div>` },
+      { id: 'ac-share', ico: 'share', title: 'Share your page', say: shShareSay(), html: () => `<div id="acShare">${shShareHtml()}</div>` },
+      { id: 'ac-pages', ico: 'people', title: 'Pages shared with you', say: shPagesSay(), html: () => `<div id="acPages">${shPagesHtml()}</div>` },
       GROUP && { id: 'ac-with', ico: 'cup', title: 'Who you play with', say: acWithSay(), html: () => `<div id="acWith">${acWithHtml()}</div>` },
       { id: 'ac-pass', ico: 'lock', title: 'Change your password', say: 'You’ll need your old one', html: () => `<form class="ac-form" data-form="pass" novalidate><input type="hidden" name="email" autocomplete="username" value="${esc(m.email)}">
         <div class="field"><label for="acOld">The one you have now</label><input id="acOld" name="old" type="password" autocomplete="current-password"></div>
         <div class="field"><label for="acNew">The new one</label><input id="acNew" name="fresh" type="password" autocomplete="new-password" aria-describedby="acNewH"><p class="hint" id="acNewH">At least ${ACC.SHORTEST} characters. Your other phones will ask you to sign in again.</p></div>
-        <p class="gh-msg ac-say" role="alert" hidden></p><button type="submit" class="btn">Change it</button></form>` },
+        <p class="ac-msg ac-say" role="alert" hidden></p><button type="submit" class="btn">Change it</button></form>` },
       { id: 'ac-data', ico: 'data', title: 'Your data', say: 'What’s kept and who sees it', html: () => acDataHtml(m) }
     ].filter(Boolean);
   }
   function acDataHtml(m) {
-    return `${mode === 'mine' ? `<p class="note">Your shots, rounds, goals, clubs and tests are kept in your account, so they’re on every phone and computer you sign in on. You can see them, and so can the person who runs this site. Nobody else can, except for what you share to play with people (below).</p>
-        <p class="note">Swing videos, what the live swing tracker sees and rounds in the Game stay on the phone they were made on. Where you’re standing on a course is never saved.</p>`
-      : `<p class="note">Your name, your email and whether you want the weekly email. ${esc(tgName(m.family))}’s shots and rounds are where they’ve always been, in the tracker’s own files.</p>`}
+    return `<p class="note">Your shots, rounds, goals, clubs and tests are kept in your account, so they’re on every phone and computer you sign in on. You can see them, and so can the person who runs this site. Nobody else can, except whoever you’ve given a code for your page, and for what you share to play with people (below).</p>
+      <p class="note">Swing videos, what the live swing tracker sees and rounds in the Game stay on the phone they were made on. Where you’re standing on a course is never saved.</p>
       <p class="note">The people you play with can see your name, clubs, range shots, handicap index, your score in the week’s challenge and the games you play with them, and nothing else. Until you’ve joined somebody, nobody can.</p>
       <p class="note">Your email and password are looked after by Google (Firebase). This site never keeps your password.</p>
-      ${mode === 'mine' ? '<div class="row-actions"><button type="button" class="btn small ghost" data-action="open-data">Save a copy, or bring one in</button></div>' : ''}
-      ${moreHtml('ac-gone', 'Delete my account', `<form class="ac-form" data-form="gone" novalidate><p class="note">${mode === 'mine' ? 'This deletes your account and everything in it, for good. Save a copy first if you want to keep it.' : `This deletes your sign-in. ${esc(tgName(m.family))}’s shots and rounds stay.`}</p>
+      <div class="row-actions"><button type="button" class="btn small ghost" data-action="open-data">Save a copy, or bring one in</button></div>
+      ${moreHtml('ac-gone', 'Delete my account', `<form class="ac-form" data-form="gone" novalidate><p class="note">This deletes your account and everything in it, for good. Save a copy first if you want to keep it.</p>
         <input type="hidden" name="email" autocomplete="username" value="${esc(m.email)}">
         <div class="field"><label for="acGone">Your password</label><input id="acGone" name="old" type="password" autocomplete="current-password"></div>
-        <p class="gh-msg ac-say" role="alert" hidden></p><button type="submit" class="btn danger">Delete my account</button></form>`)}`;
+        <p class="ac-msg ac-say" role="alert" hidden></p><button type="submit" class="btn danger">Delete my account</button></form>`)}`;
   }
   // The email may have been confirmed since the last look (once a visit, and when he says so).
   let sureAsked = false;
@@ -14560,34 +14298,136 @@
   // Everything of this player's on this phone, or only what's in his account too, and the cards he kept for others
   // ('mate.', all of them), which they have on their own pages.
   function dropPlayer(id, kinds) { const at = LS + '.' + id + '.'; dropKeys((k) => k.indexOf(at) === 0 && (!kinds || kinds.some((x) => (/\.$/.test(x) ? k.indexOf(at + x) === 0 : k === at + x)))); }
-  // Signing out loses nothing: what's in his account comes off this phone, and what's only here (anything
-  // still to go up, his rounds in the Game, his swings) waits for him to sign in on it again. A phone that's
-  // only had the family's pages because he was signed in shows them no more, so there he's told first.
+  // Signing out loses nothing: what's in an account comes off this phone, and what's only here (anything
+  // still to go up, his rounds in the Game, his swings) waits for him to sign in on it again.
   function acOut() {
-    const mine = mode === 'mine', lent = !mine && !familyPhone(), waiting = (mine || lent) && unsavedHere();
-    if (!window.confirm(!waiting ? mine ? 'Sign out? Your shots and rounds stay in your account.' : 'Sign out?'
-      : mine ? 'Sign out? Some of what you’ve added hasn’t gone up to your account yet. It waits on this phone until you sign in here again.'
-        : 'Some of what you’ve added is only on this phone, and signing out deletes it. Sign out anyway?')) return;
+    if (mode === 'door') { acLeave(); return; }
+    const waiting = unsavedHere();
+    if (!window.confirm(waiting ? 'Sign out? Some of what you’ve added hasn’t gone up yet. It waits on this phone until you sign in here again.' : 'Sign out? Your shots and rounds stay in your account.')) return;
     clearTimeout(soon);
-    if (mine) dropPlayer(playerId, waiting ? ['bundle'] : ['bundle', 'local', 'book', 'mate.']);
-    else if (lent) players.forEach((p) => dropPlayer(p.id));
+    players.forEach((p) => dropPlayer(p.id, waiting ? ['bundle'] : p.id === MINE ? ['bundle', 'local', 'book', 'mate.'] : null));
+    if (!waiting) dropKeys((k) => k === PAGES);
     acLeave();
   }
   // The account's gone, and everything of his on this phone with it, the swings he kept too.
   function acGone() {
     clearTimeout(soon);
-    if (mode === 'mine') dropPlayer(playerId);
-    else if (!familyPhone()) players.forEach((p) => dropPlayer(p.id));
-    (mode === 'mine' ? fvForget(playerId) : Promise.resolve()).then(acLeave);
+    players.forEach((p) => dropPlayer(p.id));
+    dropKeys((k) => k === PAGES || k === RUNS);
+    fvForget(MINE).then(acLeave);
   }
   function acLeave() {
     frDrop();
     acct.signOut();
-    try { history.replaceState(null, '', window.location.pathname); sessionStorage.removeItem(TAB_KEY); } catch (e) { /* sandboxed */ }
+    try { history.replaceState(null, '', window.location.pathname); [TAB_KEY, PAGE].forEach((k) => sessionStorage.removeItem(k)); } catch (e) { /* sandboxed */ }
     openAgain();
   }
+
+  // ----- Codes: letting somebody in, and sharing a page (js/account.js, firestore.rules) -----
+  // Nobody makes an account without a code from whoever runs the site ('join'), and nobody opens somebody else's page
+  // without one its owner made ('share'). Either works once, for one person, for a week. They're made here and told, or sent,
+  // by whoever made them: the site has nothing of its own to send one with.
+  // sh: runs (he's the one who runs the site), viewers (who can see his page), codes (his: null until they've been looked
+  // up), can (what the next one lets them do), made: { join, share: the one just made }, busy ('join' or 'share', being
+  // made), say: { join, share: what went wrong }, off (the rules that allow codes aren't in yet), at (the last look).
+  const RUNS = LS + '.runs', SH_AGAIN = 20000;
+  const sh = { runs: mode === 'mine' && loadJSON(RUNS) === signedIn.uid, viewers: null, codes: null, can: 'look', made: {}, busy: '', say: {}, off: false, at: 0 };
+  function shSays(e) { return e && e.code === 'PERMISSION_DENIED' ? 'Codes aren’t switched on yet. Whoever runs this site has to put its new rules in first.' : ACC.says(e); }
+  function shLook(now) {
+    if (mode !== 'mine' || meNow().out || (!now && Date.now() - sh.at < SH_AGAIN)) return Promise.resolve();
+    sh.at = Date.now();
+    return Promise.all([acct.viewers(), acct.codes(), acct.runsIt()]).then(([viewers, codes, runs]) => {
+      // (one that's run out is cleared away; whoever a 'join' one let in stays in the list)
+      const over = codes.filter((c) => c.until <= Date.now() && (c.kind === 'share' || !c.used)), was = sh.runs;
+      if (over.length) acct.dropCodes(over.map((c) => c.code)).catch(() => { /* the next look */ });
+      Object.assign(sh, { viewers, codes: codes.filter((c) => over.indexOf(c) < 0), runs, off: false });
+      ['join', 'share'].forEach((k) => { if (sh.made[k] && !shWaiting(k).some((c) => c.code === sh.made[k].code)) delete sh.made[k]; });
+      if (runs) saveJSON(RUNS, signedIn.uid); else dropKeys((k) => k === RUNS);
+      if (runs !== was && ui.tab === 'account') refreshWhenFree(); else shDraw();
+      shWatch();
+    }, (e) => { sh.off = e.code === 'PERMISSION_DENIED'; shDraw(); });
+  }
+  // While a code of his is waiting and he's looking at his account, whoever uses it turns up there by itself.
+  let shTimer = 0;
+  function shWatch() {
+    const left = shWaiting('join').concat(shWaiting('share')).map((c) => c.code);
+    clearTimeout(shTimer);
+    if (!left.length || ui.tab !== 'account' || document.hidden) return;
+    shTimer = setTimeout(() => { acct.spent(left).then((gone) => (gone.length ? shLook(true) : shWatch()), shWatch); }, SH_AGAIN);
+  }
+  function shWaiting(kind) { return (sh.codes || []).filter((c) => c.kind === kind && !c.used && !c.old); }
+  function shDay(ms) { return C.fmtDate(dayAt(ms), { short: true }); }
+  // The one just made, to tell or send; then the others that nobody's used yet.
+  function shCodesHtml(kind) {
+    const c = sh.made[kind], rest = shWaiting(kind).filter((x) => !c || x.code !== c.code), say = sh.say[kind] || (sh.off ? shSays({ code: 'PERMISSION_DENIED' }) : ''), can = (x) => (kind === 'share' ? (x.can === 'change' ? 'to look and change, ' : 'to look, ') : '');
+    return `${c ? `<div class="sh-made" role="status"><p class="sh-code">${esc(c.code)}</p>
+        <p class="hint">${kind === 'join' ? 'Tell them what it is yourself. The site asks for it when they make their account.' : `With it they can ${c.can === 'change' ? 'see and change' : 'see'} your page. They type it in on their own Account page, under Pages shared with you.`} It works once, until ${esc(shDay(c.until))}.</p>
+        <div class="row-actions">${navigator.share ? `<button type="button" class="btn small" data-action="sh-text" data-v="${kind}">Text it</button>` : ''}<button type="button" class="btn small${navigator.share ? ' ghost' : ''}" data-action="sh-copy" data-v="${kind}">Copy it</button><button type="button" class="btn small ghost" data-action="sh-drop" data-v="${esc(c.code)}">Cancel it</button></div></div>` : ''}
+      <p class="ac-msg" role="alert"${say ? '' : ' hidden'}>${esc(say)}</p>
+      <div class="row-actions"><button type="button" class="btn small${c ? ' ghost' : ''}" data-action="sh-make" data-v="${kind}"${sh.busy ? ' disabled' : ''}>${sh.busy === kind ? 'Making it…' : c ? 'Make another code' : 'Make a code'}</button></div>
+      ${rest.length ? `<h4 class="tg-h">Not used yet</h4><ul class="plain fr-list">${rest.map((x) => `<li><span><strong class="nb">${esc(x.code)}</strong> <span class="sub">${can(x)}until ${esc(shDay(x.until))}</span></span><button type="button" class="link-btn" data-action="sh-drop" data-v="${esc(x.code)}">Cancel</button></li>`).join('')}</ul>` : ''}`;
+  }
+  function shLetSay() { const n = shWaiting('join').length; return n ? `${plural(n, 'code')} not used yet` : 'Make a code for them'; }
+  function shLetHtml() {
+    const came = (sh.codes || []).filter((c) => c.kind === 'join' && c.used);
+    return `<p class="note">Nobody can make an account without a code from you. Each one lets one person in, once, in the next ${ACC.CODE_DAYS} days. Only you can see this.</p>
+      ${shCodesHtml('join')}
+      ${came.length ? moreHtml('sh-came', `Who’s come in with one (${came.length})`, `<ul class="plain fr-list">${came.map((c) => `<li><span>${esc(frWords(c.who) || 'Somebody')} <span class="sub">${esc(C.fmtDate(String(c.usedAt).slice(0, 10), { short: true }))}</span></span></li>`).join('')}</ul>`) : ''}`;
+  }
+  function shShareSay() { const l = sh.viewers || []; return l.length ? `${andList(l.map((x) => frWords(x.name) || 'Somebody'))} can see it` : 'Let somebody else open it'; }
+  function shShareHtml() {
+    const list = sh.viewers || [], chip = (v, label) => `<button type="button" class="chip" data-action="sh-can" data-v="${v}" aria-pressed="${sh.can === v}">${label}</button>`;
+    return `<p class="note">Give somebody a code, and they can open your page as well as their own. They need an account here first. You can stop it any time.</p>
+      ${list.length ? `<h4 class="tg-h">Who can see it</h4><ul class="plain fr-list">${list.map((x) => `<li><span>${esc(frWords(x.name) || 'Somebody')} <span class="sub">${x.can === 'change' ? 'can look and change' : 'can look'}</span></span><button type="button" class="link-btn" data-action="sh-stop" data-v="${esc(x.uid)}">Stop</button></li>`).join('')}</ul>` : ''}
+      <div class="field"><span class="label" id="shCanL">With the next code they can</span><div class="chips" role="group" aria-labelledby="shCanL">${chip('look', 'Look at it')}${chip('change', 'Look and change it')}</div>
+        <p class="hint">${sh.can === 'change' ? 'They see everything on your page, and can add, change and delete what’s on it.' : 'They see everything on your page, your goals, notes and rounds too, and can’t change any of it.'}</p></div>
+      ${shCodesHtml('share')}`;
+  }
+  function shPagesSay() { const l = players.slice(1); return l.length ? andList(l.map((p) => p.name)) : 'Type in a code somebody gave you'; }
+  function shPagesHtml() {
+    const list = players.slice(1);
+    return `${list.length ? `<ul class="plain fr-list">${list.map((p) => `<li><span>${esc(p.name)} <span class="sub">${p.can === 'change' ? 'look and change' : 'look'}</span></span><span class="sh-do"><button type="button" class="btn small ghost" data-action="player" data-id="${esc(p.id)}">Open<span class="sr"> ${esc(p.name)}’s page</span></button><button type="button" class="link-btn" data-action="sh-close" data-v="${esc(p.uid)}">Take off<span class="sr"> ${esc(p.name)}’s page</span></button></span></li>`).join('')}</ul>
+        <p class="note">Their names are at the top of every page too, next to yours.</p>` : ''}
+      <form class="ac-form" data-form="page" novalidate>${codeField('acPage', list.length ? 'Another code' : 'The code', 'Whoever’s page it is makes one on their own Account page, under Share your page.', '')}
+        <p class="ac-msg ac-say" role="alert" hidden></p><button type="submit" class="btn">Open their page</button></form>`;
+  }
+  function shDraw() {
+    if (ui.tab !== 'account') return;
+    const spot = focusSpot(document.activeElement), typed = $('#acPage');
+    [['let', shLetSay, shLetHtml], ['share', shShareSay, shShareHtml], ['pages', shPagesSay, shPagesHtml]].forEach(([id, say, html]) => {
+      const line = $(`#fold-ac-${id} .fold-say`), box = $('#ac' + cap(id));
+      if (line) line.textContent = say();
+      if (box && !(id === 'pages' && typed && typed.value)) box.innerHTML = html();
+    });
+    keepFocus(spot);
+  }
+  function shMake(kind) {
+    if (sh.busy) return;
+    const can = kind === 'share' ? sh.can : '';
+    Object.assign(sh, { busy: kind, say: {} });
+    shDraw();
+    // (somebody can only open a page that's there, so a new person's goes up first, empty)
+    (kind === 'share' && !(bundleStatus === 'fresh' && bundleSha) ? fileGet(players[0]).then((f) => (f.sha ? f : acct.putFile(f.text, null))) : Promise.resolve())
+      .then(() => acct.makeCode(kind, can))
+      .then((c) => { sh.made[kind] = Object.assign({ can }, c); sh.codes = [Object.assign({ kind, can, used: false, old: false }, c)].concat(sh.codes || []); sh.off = false; shWatch(); }, (e) => { sh.say[kind] = shSays(e); })
+      .then(() => { sh.busy = ''; shDraw(); const b = $(`[data-action="${navigator.share ? 'sh-text' : 'sh-copy'}"][data-v="${kind}"]`); if (b) b.focus({ preventScroll: true }); });
+  }
+  function shText(kind) {
+    const c = sh.made[kind], day = shDay(c.until);
+    return kind === 'join' ? `Here’s your code to make an account on The H Golf Shot Tracker: ${c.code}. It works once, until ${day}.`
+      : `Here’s a code for my golf page: ${c.code}. Sign in, tap your name at the top, then Pages shared with you, and type it in. It works once, until ${day}.`;
+  }
+  function siteAt() { return window.location.origin + window.location.pathname; }
   const forms = {
     door: doorGo,
+    // a code for somebody's page: it's his to open from now on, and it opens
+    page(form) {
+      formGo(form, () => acct.openPage(form.elements.code.value), 'Looking it up…', (p) => {
+        pagesCame(players.slice(1).filter((x) => x.uid !== p.uid).concat(p));
+        switchPlayer('u-' + p.uid, 'home');
+        toast(`This is ${p.name}’s page. Your own is at the top, next to it.`, 6000);
+      });
+    },
     pass(form) {
       const old = form.elements.old.value, fresh = form.elements.fresh.value;
       formGo(form, () => acct.password(old, fresh), 'Changing it…', () => { foldSet('ac-pass', false); toast('Your password’s changed'); });
@@ -14595,7 +14435,7 @@
     gone(form) {
       const old = form.elements.old.value;
       if (!old) { formSay(form, ACC.says({ code: 'NO_PASSWORD' })); form.elements.old.focus(); return; }
-      if (window.confirm(mode === 'mine' ? 'Delete your account and everything in it? This can’t be undone.' : 'Delete your sign-in? This can’t be undone.')) formGo(form, () => acct.remove(old), 'Deleting it…', acGone);
+      if (window.confirm('Delete your account and everything in it? This can’t be undone.')) formGo(form, () => acct.remove(old), 'Deleting it…', acGone);
     }
   };
   function formSay(form, text) { const s = $('.ac-say', form); if (s) { s.textContent = text; s.hidden = !text; } }
@@ -14613,7 +14453,7 @@
   // ---------------------------------------------------------------------------
   // Somebody makes a link and sends it. Whoever joins with it can be picked in the game, with their own clubs
   // and shots, on one phone or each on their own. This phone keeps who they are (PALS: { gid, by, from, out, at,
-  // list: [{ uid, name, family, stamp, since (when they joined) }] }) and a copy of each one's clubs and shots, and
+  // list: [{ uid, name, stamp, since (when they joined) }] }) and a copy of each one's clubs and shots, and
   // how their weeks went (LS.pal.{uid}: { stamp, text }), fetched again only when it's changed. His own copy goes up
   // when his has.
   const PALS = LS + '.pals', PAL = LS + '.pal.', FR_EVERY = 120000, FR_OLD = 30 * 864e5;
@@ -14627,16 +14467,8 @@
   }
   // Everybody in it but him.
   function frList() { const g = frGroup(); return g ? g.list.filter((x) => x && typeof x.uid === 'string' && x.uid !== signedIn.uid && typeof x.name === 'string' && x.name) : []; }
-  // On the family's pages, which of them is which of the family: { dad: his place in the list }. They have each
-  // other's data files, so their copies aren't needed.
-  function frFamily() {
-    const by = {};
-    if (mode === 'family') frList().forEach((x) => { if (familyId(x.family) && x.family !== playerId && !by[x.family]) by[x.family] = x; });
-    return by;
-  }
-  function frUid(id) { return /^u-./.test(id) ? id.slice(2) : ''; }
   // Who there's something kept here for: their shots from a game on this phone ('guest'), or their cards for a real round ('mate').
-  function frKept(kind) { const at = key(kind + '.'); try { return Object.keys(localStorage).filter((k) => k.indexOf(at) === 0).map((k) => 'u-' + k.slice(at.length)); } catch (e) { return []; } }
+  function frKept(kind) { const at = mineKey(kind + '.'); try { return Object.keys(localStorage).filter((k) => k.indexOf(at) === 0).map((k) => 'u-' + k.slice(at.length)); } catch (e) { return []; } }
   // Somebody's clubs and shots from the copy here, as a page's own data is (tgData), or null.
   function frData(uid) {
     let raw = null;
@@ -14652,34 +14484,34 @@
     return d;
   }
   // Him, as the others see him: his name, and the copy of his clubs, shots and handicap index, with his score in each
-  // week's challenge (FR_SEES says so before he joins).
+  // week's challenge (FR_SEES says so before he joins). Only ever from his own page.
   function frMine() {
     const m = acct.me(), file = Object.assign({}, bundle, local.sets);
     const text = GROUP.copyOf({ clubs: data.clubs, hand: gmHandOf(gmState(), data), equipment: data.equipment, chart: file.yardage_chart, index: tgIndex(playerId), sessions: data.sessions, weeks: wkMine() });
-    return { name: frWords(mode === 'mine' ? acName(m) : m.name) || 'Somebody', family: familyId(m.family) ? m.family : null, stamp: GROUP.stampOf(text), text };
+    return { name: frWords(acName(m)) || 'Somebody', stamp: GROUP.stampOf(text), text };
   }
-  function frMark(gid, d) { return [gid, d.stamp, d.name, d.family || ''].join('|'); }
+  function frMark(gid, d) { return [gid, d.stamp, d.name].join('|'); }
   // It goes up when something in it's changed, once his newest data are here.
   function frShare() {
     const gid = frGid();
-    if (!gid || bundleStatus !== 'fresh') return Promise.resolve();
+    if (!gid || !ownPage() || bundleStatus !== 'fresh') return Promise.resolve();
     if (fr.share) return fr.share;
     const d = frMine(), mark = frMark(gid, d);
-    if (loadJSON(key('copied')) === mark) return Promise.resolve();
-    fr.share = acct.share(d).then(() => { saveJSON(key('copied'), mark); }, () => { /* the next look tries again */ }).then(() => { fr.share = null; });
+    if (loadJSON(mineKey('copied')) === mark) return Promise.resolve();
+    fr.share = acct.share(d).then(() => { saveJSON(mineKey('copied'), mark); }, () => { /* the next look tries again */ }).then(() => { fr.share = null; });
     return fr.share;
   }
   // Who's in it, whose clubs or shots have changed, and the games they've started: when the page opens, and every
   // couple of minutes on Home and the Game tab. → whether there was anything new
   function frLook(now) {
     const gid = frGid();
-    if (!gid || document.hidden || navigator.onLine === false) return Promise.resolve(false);
+    if (!gid || !ownPage() || document.hidden || navigator.onLine === false) return Promise.resolve(false);
     if (fr.look) return fr.look;
     if (!now && Date.now() - fr.at < FR_EVERY) return Promise.resolve(false);
     fr.at = Date.now();
     fr.look = Promise.all([acct.friends(), acct.seeGroup(gid), acct.games(OG_ONES)]).then(([list, g, games]) => {
-      if (frGid() !== gid) return false;
-      const was = JSON.stringify(frGroup().list), who = list.map((x) => ({ uid: String(x.id), name: frWords(x.name), family: typeof x.family === 'string' ? x.family : null, stamp: frWords(x.stamp), since: frWords(x.since) })).filter((x) => x.name);
+      if (frGid() !== gid || !ownPage()) return false;
+      const was = JSON.stringify(frGroup().list), who = list.map((x) => ({ uid: String(x.id), name: frWords(x.name), stamp: frWords(x.stamp), since: frWords(x.since) })).filter((x) => x.name);
       saveJSON(PALS, { gid, by: frWords(g && g.by, 128), from: frWords(g && g.from), out: frWords(g && g.out, 4000), at: Date.now(), list: who });
       frShare();   // (now it knows which week he joined: wkMine)
       const came = ogCame(games, fr.at);
@@ -14687,9 +14519,9 @@
     }).catch((e) => (e && e.code === 'PERMISSION_DENIED' ? frLost(gid) : false)).then((news) => { fr.look = null; if (news) frDraw(); bkGive(); return news; });   // (a card can go once it knows who's there)
     return fr.look;
   }
-  // The copies that have changed since the last look.
+  // The copies that have changed since the last look. (Not of anybody whose page he can open: that's all there.)
   function frCopies() {
-    const have = Object.values(frFamily()).map((x) => x.uid), want = frList().filter((x) => have.indexOf(x.uid) < 0);
+    const want = frList().filter((x) => !pageOf('u-' + x.uid));
     dropKeys((k) => k.indexOf(PAL) === 0 && !want.some((x) => PAL + x.uid === k));
     const get = want.filter((x) => { const p = loadJSON(PAL + x.uid); return x.stamp && (!p || p.stamp !== x.stamp) && !fr.full.has(x.uid + x.stamp); });
     return !get.length ? Promise.resolve(false) : acct.copies(get.map((x) => x.uid)).then((got) => {
@@ -14702,7 +14534,7 @@
     return acct.fresh().then((m) => {
       if (m.group !== gid) { frDrop(); fr.at = 0; return true; }
       return acct.seeGroup(gid).then((g) => {
-        if (g && (' ' + g.out + ' ').indexOf(' ' + signedIn.uid + ' ') < 0) { dropKeys((k) => k === key('copied')); return frShare().then(() => false); }
+        if (g && (' ' + g.out + ' ').indexOf(' ' + signedIn.uid + ' ') < 0) { dropKeys((k) => k === mineKey('copied')); return frShare().then(() => false); }
         ogList().forEach((m) => { if (!m.over) tgSave(ogState(), m); });
         ogKeep();
         return acct.leaveGroup().then(() => { frDrop(); toast(g ? `You’ve been taken out of ${frWords(g.from) || 'that'}’s group` : 'The group you played with isn’t there any more', 6000); return true; });
@@ -14710,14 +14542,15 @@
     }).catch(() => false);
   }
   // Out of it: nothing of theirs stays on this phone.
-  function frDrop() { dropKeys((k) => k === PALS || k.indexOf(PAL) === 0 || k === key('copied') || k === key('dealt')); frMemo.clear(); dc.list = []; dcDraw(); }
+  function frDrop() { dropKeys((k) => k === PALS || k.indexOf(PAL) === 0 || k === mineKey('copied') || k === mineKey('dealt')); frMemo.clear(); dc.list = []; dcDraw(); }
   // What's been sent to him. Shots he hit on somebody else's phone come here, to look over and add on Sessions like the
   // ones he hit on his own; a card somebody kept for him stays where it is till he's answered it (dcHave). Anything
   // this page can't read may be from a newer one, so it's left for a month.
   function frTake() {
-    if (!frGid() || document.hidden || navigator.onLine === false || Date.now() - fr.gave < FR_EVERY) return;
+    if (!frGid() || !ownPage() || document.hidden || navigator.onLine === false || Date.now() - fr.gave < FR_EVERY) return;
     fr.gave = Date.now();
     acct.given().then((all) => {
+      if (!ownPage()) return null;
       const of = (kind) => all.filter((x) => GROUP.kindOf(x.text) === kind), list = of('shots'), cards = dcHave(of('round'));
       const had = lvShots(), more = [].concat(...list.map((x) => GROUP.readShots(x.text).map((s, i) => Object.assign({ id: `${x.id}-${i}`, played: true }, s)))).filter((x) => !had.some((y) => y.id === x.id));
       if (more.length) lvShotsKeep(playerId, had.concat(more));
@@ -14735,18 +14568,21 @@
   }
   // On each of the page's regular looks (and when it comes back on screen), once his newest data are in (frBegin).
   function frTick() {
-    if (!frBegun || !frGid()) return;
+    if (!frBegun || !frGid() || !ownPage()) return;
     if (ui.tab === 'home' || ui.tab === 'game' || ui.tab === 'account' || bkAsking()) frLook();
     if (FR_GIVES.indexOf(ui.tab) >= 0) frTake();
     bkGive();
   }
   const FR_GIVES = ['home', 'sessions', 'rounds'];   // (where what's sent to him shows)
-  // Once his newest data are in, on opening the site. (On the family's pages nothing else has asked which group he's in.)
+  // Once his newest data are in, on opening the site.
   let frBegun = false;
   function frBegin() {
-    if (frBegun || !GROUP || !signedIn) return;
+    if (frBegun || !GROUP || !ownPage()) return;
     frBegun = true;
-    (mode === 'mine' ? Promise.resolve() : acct.fresh()).catch(() => { /* no signal */ }).then(() => { if (jnMine()) jnDraw(); frLook(true); if (FR_GIVES.indexOf(ui.tab) >= 0) frTake(); bkGive(); });
+    if (jnMine()) jnDraw();
+    frLook(true).then(frShare); // (a look that began before they were in couldn't send his copy)
+    if (FR_GIVES.indexOf(ui.tab) >= 0) frTake();
+    bkGive();
   }
   // What went wrong, in words. (Not his fault, and nothing he can do about it: the first of them.)
   function frSays(e) {
@@ -14763,7 +14599,7 @@
   }
 
   // ----- His link -----
-  function frLink() { const gid = frGid(true); return gid ? GROUP.linkTo(window.location.origin + window.location.pathname, gid) : ''; }
+  function frLink() { const gid = frGid(true); return gid ? GROUP.linkTo(siteAt(), gid) : ''; }
   // To a message, or copied for one.
   async function copyWords(text) { try { await navigator.clipboard.writeText(text); toast('Copied. Paste it into a message.'); } catch (e) { toast('This browser won’t copy it.'); } }
   function sendWords(text, url) {
@@ -14773,13 +14609,13 @@
   const FR_SEES = 'Everyone who joins can see each other’s name, clubs, range shots and handicap index, so the game can play them, and everyone’s score in the week’s challenge. Nobody sees your goals, notes, rounds or email.';
   // Asking somebody in: what it does, then the link to send.
   function frAddHtml() {
-    const say = `<p class="gh-msg fr-say" role="alert"${fr.say ? '' : ' hidden'}>${esc(fr.say)}</p>`;
+    const say = `<p class="ac-msg fr-say" role="alert"${fr.say ? '' : ' hidden'}>${esc(fr.say)}</p>`;
     if (!frGroup()) {
       return `<div class="fr-link"><p class="note">Make a link and text it to whoever you play with. Once they’ve joined, you can pick them in the game, with their own clubs and shots, and keep their card on the course.</p>
         <p class="hint">${FR_SEES}</p>${say}
         <div class="row-actions"><button type="button" class="btn small" data-action="fr-make"${fr.busy ? ' disabled' : ''}>${fr.busy ? 'Making it…' : 'Make my link'}</button></div></div>`;
     }
-    return `<div class="fr-link"><p class="note">Text this link to whoever you play with. They make an account or sign in, tap Join, and they’re here for everyone to pick.</p>
+    return `<div class="fr-link"><p class="note">Text this link to whoever you play with. They sign in, tap Join, and they’re here for everyone to pick. (Somebody new needs a code to make an account first.)</p>
       <p class="fr-url">${esc(frLink())}</p>${say}
       <div class="row-actions">${navigator.share ? '<button type="button" class="btn small" data-action="fr-text">Text it</button>' : ''}<button type="button" class="btn small${navigator.share ? ' ghost' : ''}" data-action="fr-copy">Copy it</button></div>
       <p class="hint">Anyone with the link can join, so send it only to people you play with.</p></div>`;
@@ -14793,8 +14629,8 @@
   // is one card), by, from, r (the round, as BK.cardOf reads it) }], the newest round first. LS.{id}.dealt: the records
   // he's answered that couldn't be cleared away yet.
   const dc = { list: [] };
-  function dcAnswered() { const l = loadJSON(key('dealt')); return Array.isArray(l) ? l.filter((x) => typeof x === 'string') : []; }
-  function dcGone(ids) { const l = dcAnswered().filter((x) => ids.indexOf(x) < 0); if (l.length) saveJSON(key('dealt'), l); else dropKeys((k) => k === key('dealt')); }
+  function dcAnswered() { const l = loadJSON(mineKey('dealt')); return Array.isArray(l) ? l.filter((x) => typeof x === 'string') : []; }
+  function dcGone(ids) { const l = dcAnswered().filter((x) => ids.indexOf(x) < 0); if (l.length) saveJSON(mineKey('dealt'), l); else dropKeys((k) => k === mineKey('dealt')); }
   // These are what's there now. → the ones to clear away: answered, or for a round he has already, just the same.
   function dcHave(recs) {
     const done = dcAnswered(), was = dc.list.map((x) => x.id), s = BK ? bkState() : null, by = {}, out = [];
@@ -14815,10 +14651,10 @@
     if (news.length && !$$('.dc-box').some((b) => b.offsetParent)) toast(news.length > 1 ? `${plural(news.length, 'card')} for your rounds: they’re on Rounds, ready to add` : `${dcFrom(news[0])} kept your card at ${news[0].r.name}. It’s on Rounds, ready to add.`, 7000);
     return out;
   }
-  function dcFrom(x) { const p = frList().find((q) => q.uid === x.by); return p ? frShown(p) : frWords(x.from) || 'Somebody'; }
+  function dcFrom(x) { const p = frList().find((q) => q.uid === x.by); return p ? p.name : frWords(x.from) || 'Somebody'; }
   function dcHtml(most) {
     const more = dc.list.length - most;
-    return !BK ? '' : dc.list.slice(0, most).map(dcCardHtml).join('') + (more > 0 ? `<p class="hint">${plural(more, 'more card')} for you ${more > 1 ? 'are' : 'is'} on Rounds.</p>` : '');
+    return !BK || !ownPage() ? '' : dc.list.slice(0, most).map(dcCardHtml).join('') + (more > 0 ? `<p class="hint">${plural(more, 'more card')} for you ${more > 1 ? 'are' : 'is'} on Rounds.</p>` : '');
   }
   function dcCardHtml(x) {
     const r = x.r, S = BK.stats([r]), s = bkState(), mine = bkRound(s, r.id), n = r.cards.length, nm = r.name.trim().toLowerCase(), score = (q) => BK.stats([q]).score;
@@ -14838,7 +14674,7 @@
   // Answered: off the page now, and out of the group's records as soon as they can be.
   function dcAnswer(x) {
     dc.list = dc.list.filter((q) => q !== x);
-    saveJSON(key('dealt'), dcAnswered().concat(x.ids));
+    saveJSON(mineKey('dealt'), dcAnswered().concat(x.ids));
     acct.taken(x.ids).then(() => dcGone(x.ids), () => { /* the next look tries again */ });
   }
   // Into his own rounds, over an earlier copy of it. The rating and slope are the ones on his copy, or else what he
@@ -14859,7 +14695,7 @@
     if (!saveJSON(bkKey(), s)) toast('Couldn’t save the round on this phone');
     render();
     window.scrollTo(0, 0);
-    if (canSave()) bkSend([playerId], isAcct() ? 'It’s in your rounds now, and saved to your account' : 'It’s in your rounds now, on every phone'); else toast('It’s in your rounds now, on this phone');
+    if (canSave()) bkSend([playerId], 'It’s in your rounds now, and saved to your account'); else toast('It’s in your rounds now, on this phone');
   }
 
   // ----- An invitation -----
@@ -14874,10 +14710,10 @@
     return true;
   }
   function jnHtml() {
-    const j = signedIn && GROUP && !acct.me().out ? joinNow() : null;
+    const j = signedIn && GROUP && ownPage() && !acct.me().out ? joinNow() : null;
     if (!j || jnMine()) return '';
     if (jn.for !== j.gid) { Object.assign(jn, { for: j.gid, g: undefined, say: '' }); if (j.gid) jnLook(); }
-    const g = jn.g, from = g ? frWords(g.from) : '', out = g && (' ' + g.out + ' ').indexOf(' ' + signedIn.uid + ' ') >= 0, was = frGroup(), others = was ? frList().map(frShown) : [];
+    const g = jn.g, from = g ? frWords(g.from) : '', out = g && (' ' + g.out + ' ').indexOf(' ' + signedIn.uid + ' ') >= 0, was = frGroup(), others = was ? frList().map((x) => x.name) : [];
     const card = (title, text, buttons) => `<div class="card jn"><div class="card-head"><span class="head-ico">${icon('people')}</span><h3 class="card-title">${title}</h3></div>${text}<div class="row-actions">${buttons}</div></div>`;
     const no = (word) => `<button type="button" class="btn ghost" data-action="jn-no">${word}</button>`;
     if (!j.gid) return card('That link was cut short', '<p class="note">Ask for it again, and tap the whole thing.</p>', no('OK'));
@@ -14902,7 +14738,7 @@
     acct.joinGroup(j.gid, d).then(() => {
       const from = jn.g ? frWords(jn.g.from) : '';
       frDrop();
-      if (bundleStatus === 'fresh') saveJSON(key('copied'), frMark(j.gid, d));
+      if (bundleStatus === 'fresh') saveJSON(mineKey('copied'), frMark(j.gid, d));
       dropKeys((k) => k === JOIN);
       jn.busy = false;
       return frLook(true).then(() => {
@@ -14917,13 +14753,11 @@
   }
 
   // ----- Account: who he plays with -----
-  // Somebody's name on this page: what the family call each other, or the name on their account.
-  function frShown(x) { const f = frFamily(), k = Object.keys(f).find((id) => f[id].uid === x.uid); return k ? tgName(k) : x.name; }
-  function acWithSay() { const l = frList(); return l.length ? andList(l.map(frShown)) : frGroup() ? 'Nobody’s joined yet' : 'Nobody yet'; }
+  function acWithSay() { const l = frList(); return l.length ? andList(l.map((x) => x.name)) : frGroup() ? 'Nobody’s joined yet' : 'Nobody yet'; }
   function acWithHtml() {
     const g = frGroup(), list = frList(), made = !!g && g.by === signedIn.uid;
     if (!g) return frAddHtml();
-    return `${list.length ? `<ul class="plain fr-list">${list.map((x) => `<li><span>${esc(frShown(x))}</span>${made ? `<button type="button" class="link-btn" data-action="fr-out" data-v="${esc(x.uid)}">Take out</button>` : ''}</li>`).join('')}</ul>` : ''}
+    return `${list.length ? `<ul class="plain fr-list">${list.map((x) => `<li><span>${esc(x.name)}</span>${made ? `<button type="button" class="link-btn" data-action="fr-out" data-v="${esc(x.uid)}">Take out</button>` : ''}</li>`).join('')}</ul>` : ''}
       ${frAddHtml()}
       <p class="hint">${FR_SEES}</p>
       <div class="row-actions"><button type="button" class="btn small danger" data-action="fr-leave">Stop playing with them</button></div>`;
@@ -14941,11 +14775,10 @@
   // on a drawing of the fairway (how far up it is gives the yardage), the approach's yardage
   // and club, where it finished on a drawing of the green (on it, or the side it missed), the
   // chips, bunker shots, putts and penalties. The score adds itself up. GolfBook does the
-  // sums: fairways, greens, putts, scrambling, and where the strokes over par went. Rounds
-  // are kept on this phone, not in the data files.
+  // sums: fairways, greens, putts, scrambling, and where the strokes over par went. A round is
+  // kept on this phone until it's finished, and in the account from then on.
   const BK = window.GolfBook;
-  const BK_FOCUS = { tee: ['straight', 'strike', 'games'], approach: ['contact', 'fit', 'speed', 'strike'], short: ['short'], putting: ['short'], contact: ['contact', 'strike'] };
-  const BK_SEARCH = { tee: 'golf driving accuracy drills', approach: 'golf approach shot distance control drills', short: 'golf chipping up and down drills', putting: 'golf putting drills' };
+  const BK_FOCUS = { tee: 'straight', approach: 'contact', short: 'short', putting: 'short', contact: 'contact' };
   const BK_FIRST = [[3, '3 ft or less'], [5, '5'], [8, '8'], [12, '12'], [20, '20'], [30, '30'], [45, '40+']];
   // The fairway drawing (200 × 244): the tee at y 230, 320 yds up at y 10. The green
   // drawing (240 × 210): the green's middle at (120, 105), 58 across and 46 deep.
@@ -14961,21 +14794,24 @@
   // round being played, set aside while a finished one is open to change a hole.
   // id: whose (without one, the page's player's). One phone can keep everyone's cards for a round:
   // each is that player's own round, in his own book here, and they share a group. One for somebody
-  // who's joined him is kept apart from any of their own on this phone (mate.{uid}), with their name on
+  // he can't save for is kept with his own things (mate.{uid}), with their name on
   // it, so it says whose it is after they've left, and sent: { round's id: when what's gone to them
   // was last changed } (bkGive).
-  function bkKey(id) { return bkMate(id) ? key('mate.' + frUid(id)) : LS + '.' + (id || playerId) + '.book'; }
-  function bkMate(id) { return !!id && id !== playerId && !!frUid(id); }
+  function bkKey(id) { return bkMate(id) ? mineKey('mate.' + sendUid(id)) : LS + '.' + (id || playerId) + '.book'; }
+  function bkMate(id) { return !!sendUid(id); }
   function bkMateIds() { return frKept('mate'); }
-  // Everybody there can be a card for: whoever he can pick, and anybody whose card's here who isn't with him any more.
+  // Everybody there can be a card for: whoever's page he can change, whoever's joined him, and anybody whose card's here
+  // who isn't with him any more. (On somebody else's page it's only them: a round with others is kept from his own.)
   function bkPeople() {
     const all = tgPeople();
-    return all.concat(bkMateIds().filter((id) => !all.some((p) => p.id === id)).map((id) => ({ id, name: tgName(id), uid: '' })));
+    if (!ownPage()) return all.filter((p) => p.id === playerId);
+    const can = all.filter((p) => canChange(p.id) || p.uid);
+    return can.concat(bkMateIds().filter((id) => !can.some((p) => p.id === id)).map((id) => ({ id, name: tgName(id), uid: '' })));
   }
   // Whether who's playing is being picked, in the setup or on the hole's page.
   function bkAsking() { return ui.tab === 'rounds' && !!BK && (ui.book.setup || ui.book.who); }
   function bkState(id) {
-    const other = !!id && id !== playerId, d = other ? tgData(id) : null, file = other ? d && d.file : bundle;
+    const other = !!id && id !== playerId, d = other && !bkMate(id) ? tgData(id) : null, file = other ? d && d.file : bundle;
     let s = loadJSON(bkKey(id));
     if (!s || typeof s !== 'object' || !Array.isArray(s.rounds)) s = { v: 2, rounds: [], pending: {}, gone: [] };
     s.rounds = s.rounds.filter((r) => r && Array.isArray(r.cards));
@@ -15033,8 +14869,12 @@
   function bkData() { return bkMine() ? data : tgData(bkPid()) || BK_NONE; }
   function bkYour() { return bkMine() ? 'your' : `${esc(tgName(bkPid()))}’s`; }
   function bkYou() { return bkMine() ? 'you' : esc(tgName(bkPid())); }
-  // The other players' files, once each time the page opens: their clubs, and the rounds played together.
-  function bkFetchAll() { players.forEach((p) => tgFetch(p.id, () => { if (ui.tab === 'rounds' && !userBusy()) renderRounds(); })); if (frBegun) frLook(); }
+  // The other players' pages, once each time the site opens: their clubs, and the rounds played together.
+  function bkFetchAll() {
+    if (!ownPage()) return;
+    players.forEach((p) => tgFetch(p.id, () => { if (ui.tab === 'rounds' && !userBusy()) renderRounds(); }));
+    if (frBegun) frLook();
+  }
   // His clubs, longest first: the ones in his bag and the ones he's hit at the range.
   function bkClubs() {
     const d = bkData(), have = new Set(Object.keys(d.clubs || {}).concat(Object.keys((d.equipment && d.equipment.bag) || {})));
@@ -15183,19 +15023,6 @@
     const done = r.cards.filter((x) => BK.holeParts(x).done);
     return `${bkToPar(done.reduce((t, x) => t + BK.scoreOf(x) - x.par, 0))} after ${plural(done.length, 'hole')}`;
   }
-  // A round the others are playing on this phone, without the page's player: the way back to it.
-  // (with accounts on there's none: this phone only opens his own page)
-  function bkTheirsHtml() {
-    const live = acct ? [] : bkPlaying().filter((x) => x.id !== playerId);
-    if (!live.length) return '';
-    const x = live[0], team = x.r.group ? live.filter((q) => q.r.group === x.r.group) : [x];
-    return `<div class="card bk-cur">
-        <p class="bk-kick">Also on this phone</p>
-        <h3>${esc(andList(team.map((q) => q.name)))} at ${esc(x.r.name)}</h3>
-        <button class="btn block" data-action="bk-theirs" data-id="${esc(x.id)}">${icon('flag')}<span>Go to hole ${x.r.cards[bkClamp(x.r.idx | 0, 0, x.r.cards.length - 1)].n}</span></button>
-      </div>`;
-  }
-
   // ----- The tab: start a round, where the strokes go, the rounds so far -----
   function bkDone(s) {
     return s.rounds.filter((r) => bkPlayed(r) > 0 && (r.done || (r.id !== s.cur && r.id !== s.back)))
@@ -15208,17 +15035,18 @@
   function bkRecent(done) { return BK.lately(done); }
   function bkMainHtml(s) {
     const cur = bkCur(s), done = bkDone(s), full = bkFull(done), recent = bkRecent(done), S = BK.stats(recent);
-    const hero = `<div class="card bk-hero">
+    const hero = !canChange() ? '' : `<div class="card bk-hero">
         <p class="bk-kick">${done.length ? 'Your stat book' : 'Stat book'}</p>
         <h3>${done.length ? 'Playing today?' : 'Keep a stat book on the course'}</h3>
         <p>${done.length ? 'Mark each hole as you go, and see where the strokes went.' : 'Mark each hole as you play: where the drive finished, the approach’s yardage and whether it found the green, then the chips and the putts. After the round it shows where the strokes went.'}</p>
         <button class="btn block primary" data-action="bk-new">${icon('flag')}<span>Start a round</span></button>
       </div>`;
     const mine = foldsHtml([crsPart()].filter(Boolean), 3), dealt = `<div class="dc-box">${dcHtml(9)}</div>`;
-    if (!done.length) return wyTabsHtml() + dealt + (cur ? bkCurHtml(cur) : bkTheirsHtml()) + hero + mine + `<p class="hint bk-keep" id="bkSync">${bkSyncHtml(s, null)}</p>`;
+    if (!canChange() && !done.length) return wyTabsHtml() + emptyHtml('No rounds yet', `${playerName()}’s rounds will show here once there are some.`) + mine;
+    if (!done.length) return wyTabsHtml() + dealt + (cur ? bkCurHtml(cur) : '') + hero + mine + `<p class="hint bk-keep" id="bkSync">${bkSyncHtml(s, null)}</p>`;
     const books = done.some((r) => r.group) ? bkBooks() : [];
     if (books.length) bkFetchAll();
-    return `${wyTabsHtml()}${dealt}${cur ? bkCurHtml(cur) : bkTheirsHtml()}${hero}${mine}
+    return `${wyTabsHtml()}${dealt}${cur ? bkCurHtml(cur) : ''}${hero}${mine}
       <h2>Where your strokes go</h2>
       ${bkStrokesHtml(S, recent.length > 1 ? `Your last ${recent.length} rounds` : 'Your round')}
       ${bkKpisHtml(S)}
@@ -15266,25 +15094,19 @@
       : w.tied.length > 1 ? `<strong>${esc(bkAnd(w.names))}</strong> cost the most: ${per(w.strokes)} ${per(w.strokes) === 1 ? 'stroke' : 'strokes'} each${n > 1 ? ' per 18 holes' : ''}${S.over > 0 ? `, of the ${per(S.over)} over par` : ''}.`
       : `<strong>${esc(w.name)}</strong> cost the most: ${per(w.strokes)} ${per(w.strokes) === 1 ? 'stroke' : 'strokes'}${n > 1 ? ' per 18 holes' : ''}${S.over > 0 ? ` of the ${per(S.over)} over par` : ''}.`;
     const calls = BK.callouts(S, { carry: (club, course) => { const v = bkCarries()[club]; return C.isNum(v) ? v * bkAir({ course }) : null; } });
-    const tips = tipsFor(), drills = (want) => (tips && Array.isArray(tips.focus) ? (BK_FOCUS[want] || [want]).map((id) => tips.focus.find((x) => x.id === id)).find(Boolean) : null);
     return `<div class="card bk-strokes">
       <div class="card-head"><span class="head-ico">${icon('target')}</span><h3 class="card-title">${esc(title)}</h3></div>
       <p class="bk-lead">${lead}</p>
       <ul class="bk-bars" aria-label="Strokes over par by part of the game${n > 1 ? ', per 18 holes' : ''}">${bars}</ul>
       <p class="hint">Strokes over par${n > 1 ? ', per 18 holes played' : ''}. ${bare ? 'Getting to the green: every shot before the putts. Putting: putts over two.' : `Off the tee: penalties from the tee, and extra shots after a missed drive. Approach shots: a missed green counts one, with other penalties and extra shots. Around the green: chips and bunker shots beyond the one a missed green needs. Putting: putts over two.${un && !bare ? ' Not marked: strokes to the green that nothing on the card explains.' : ''}`}</p>
-      ${calls.length ? `<ul class="bk-calls">${calls.map((c) => { const f = c.focus ? drills(c.focus) : null; return `<li>${esc(c.text)}${f ? ` <button type="button" class="link-btn" data-action="goto-tip" data-goto="${esc(f.id)}">See the drills</button>` : ''}</li>`; }).join('')}</ul>` : ''}
+      ${calls.length ? `<ul class="bk-calls">${calls.map((c) => { const f = BK_FOCUS[c.focus]; return `<li>${esc(c.text)}${f ? ` <button type="button" class="link-btn" data-action="goto-tip" data-goto="${f}">See the drills</button>` : ''}</li>`; }).join('')}</ul>` : ''}
       ${w && w.clear ? bkWorkHtml(w) : ''}
     </div>`;
   }
   function bkWorkHtml(w) {
     const kind = SG ? { putting: 'putt', short: 'chip' }[w.key] : '', test = kind ? `<button type="button" class="btn small ghost" data-action="sg-open" data-test="${kind}">${SG.testOf(kind).name} ${icon('chevron')}</button>` : '';
-    const t = tipsFor(), focus = t && Array.isArray(t.focus) ? (BK_FOCUS[w.key] || []).map((id) => t.focus.find((x) => x.id === id)).find(Boolean) : null;
-    if (focus) {
-      return `<div class="bk-work"><p><strong>Work on it:</strong> ${esc(fillText(focus.title || focus.name || ''))}.</p>
-        <button class="btn small ghost" data-action="goto-tip" data-goto="${esc(focus.id)}">See the drills ${icon('chevron')}</button>${test}</div>`;
-    }
-    return `<div class="bk-work"><p><strong>Work on it:</strong> ${esc(w.name.toLowerCase())}.</p>
-      <a class="btn small ghost" href="${esc(C.youtubeSearchUrl(BK_SEARCH[w.key]))}" target="_blank" rel="noopener">Drills on YouTube ${icon('chevron')}</a>${test}</div>`;
+    return `<div class="bk-work"><p><strong>Work on it:</strong> ${esc(TIPS.focus.find((x) => x.id === BK_FOCUS[w.key]).title)}.</p>
+      <button class="btn small ghost" data-action="goto-tip" data-goto="${BK_FOCUS[w.key]}">See the drills ${icon('chevron')}</button>${test}</div>`;
   }
   function bkKpisHtml(S) {
     if (!S.holes) return '';
@@ -16021,7 +15843,7 @@
     if (!cur) return;
     if (x) {
       if (team.length < 2) { toast('To stop, tap “End the round here”'); return; }
-      if (acct && id === playerId) { toast('It’s your stat book, so your card stays. To stop for everyone, tap “End the round here”.'); return; }
+      if (id === playerId) { toast('It’s your stat book, so your card stays. To stop for everyone, tap “End the round here”.'); return; }
       const n = bkPlayed(x.r), who = x.name, sends = bkWay(id) === 'send', stays = bkMate(id) && !sends;
       if (x.r.cards.some(bkTouched) && !window.confirm(n ? `Stop keeping ${who}’s card? The ${plural(n, 'hole')} marked ${sends ? `${n === 1 ? 'goes' : 'go'} to ${who}’s own page` : `${n === 1 ? 'is' : 'are'} kept ${stays ? 'on this phone' : `in ${who}’s stat book`}`}.` : `Stop keeping ${who}’s card? No hole on it is finished, so it’s deleted.`)) return;
       bkEnd(x.s, x.r);
@@ -16337,7 +16159,7 @@
       </section>
       ${bkMate(bkPid()) ? '' : `<section class="bk-sec"><label class="bk-sub" for="bkNote">Notes</label>
         <textarea id="bkNote" rows="2" data-input="bk-note" aria-describedby="bkNoteH" placeholder="The wind, the pin, what you’d do again">${esc(c.note || '')}</textarea>
-        <p class="bk-hint bk-note-h" id="bkNoteH">${isAcct() ? 'Kept with the round in your account.' : ghReady() ? 'Notes go up with the round to the public GitHub repo, where anyone can read them.' : 'Saved on this phone. With a GitHub key, notes go up with the round to the public repo.'}</p></section>`}`;
+        <p class="bk-hint bk-note-h" id="bkNoteH">Kept with the round ${esc(inPlace(pageOf(bkPid())))}.</p></section>`}`;
   }
   // Each row of clubs scrolled so the one picked (or suggested) shows, and the strip of holes
   // so the hole he's on does (hole 18 is off the right of a phone).
@@ -16646,7 +16468,7 @@
       <div class="card bk-sum bk-fam">
         <p class="bk-kick">${esc(bkDate(F.date))}</p>
         <h3 class="bk-sum-t">${esc(F.name)}</h3>
-        <div class="bk-fam-l">${cards.map((x) => [x, live || !acct || x.id === playerId]).map(([x, opens]) => `<${opens ? `button type="button" class="bk-fam-r" data-action="bk-card-of" data-id="${esc(x.id)}"` : 'div class="bk-fam-r"'}>
+        <div class="bk-fam-l">${cards.map((x) => [x, live || !!pageOf(x.id)]).map(([x, opens]) => `<${opens ? `button type="button" class="bk-fam-r" data-action="bk-card-of" data-id="${esc(x.id)}"` : 'div class="bk-fam-r"'}>
           <span class="bk-fam-b"><span class="bk-fam-n">${esc(x.name)}</span>
             <span class="bk-fam-m">${esc([x.round.teeName ? x.round.teeName + ' tees' : '', x.holes < all ? `${x.holes} of ${all} holes` : plural(all, 'hole')].filter(Boolean).join(' · '))}</span>
             ${x.holes ? `<span class="bk-fam-m">${esc(`${plural(x.putts, 'putt')} · ${plural(x.greens, 'green')} hit`)}</span>` : ''}</span>
@@ -16672,16 +16494,16 @@
     const F = BK.together(group, bkBooks());
     if (!F) return '';
     const ids = F.cards.map((x) => x.id), going = (id) => !F.cards.find((x) => x.id === id).round.done, to = ids.filter((id) => bkWay(id) === 'send'), off = ids.filter((id) => bkMate(id) && !bkWay(id)), own = ids.filter((id) => to.indexOf(id) < 0 && off.indexOf(id) < 0);
-    const whose = (l) => esc(bkWhose(l)), cards = (l) => (l.length > 1 ? 'cards' : 'card'), pages = (l) => (l.length > 1 ? 'their own pages' : `${esc(tgName(l[0]))}’s own page`), some = to.length + off.length > 0, lines = [];
-    // his own (and the family's), then the ones that go to somebody else's page: the ones still being played, and the ones that have gone
-    if (own.length && isAcct()) lines.push(!canSave() ? onlyHere(true) : own.some(going) ? 'Your card goes to your account when you finish the round.' : bkCardsSyncHtml(own) || savedOk());
-    else if (own.length && !ghReady()) lines.push(`${some ? `${whose(own)} ${cards(own)} ${own.length > 1 ? 'are' : 'is'}` : 'These cards are'} saved on this phone only. <button type="button" class="link-btn" data-action="open-gh">Save them for every phone</button>`);
-    else if (own.length) lines.push(own.some(going) ? `${some ? `${whose(own)} ${cards(own)} ${own.length > 1 ? 'go' : 'goes'}` : 'The cards go'} up for every phone when you finish the round.` : bkCardsSyncHtml(own) || `<span class="ok">✓ ${some ? `${whose(own)} ${cards(own)} ${own.length > 1 ? 'are saved' : 'is saved'}` : 'Saved'} for every phone.</span>`);
+    const whose = (l) => esc(bkWhose(l)), cards = (l) => (l.length > 1 ? 'cards' : 'card'), pages = (l) => (l.length > 1 ? 'their own pages' : `${esc(tgName(l[0]))}’s own page`), lines = [];
+    const mine = own.length === 1 && own[0] === playerId;
+    // his own and the ones on pages he can change, then the ones that go to somebody to add: the ones still being played, and the ones that have gone
+    if (own.length) lines.push(!canSave() ? onlyHere(true) : own.some(going) ? `${mine ? 'Your card goes ' + esc(toPlace(playerInfo())) : `${whose(own)} ${cards(own)} ${own.length > 1 ? 'go' : 'goes'} up`} when you finish the round.`
+      : bkCardsSyncHtml(own) || (mine ? savedOk() : `<span class="ok">✓ ${whose(own)} ${cards(own)} ${own.length > 1 ? 'are' : 'is'} saved.</span>`));
     const on = to.filter(going), gone = to.filter((id) => !going(id));
     if (on.length) lines.push(`${whose(on)} ${cards(on)} ${on.length > 1 ? 'go' : 'goes'} to ${pages(on)} when you finish the round.`);
     if (gone.length) lines.push(bkCardsSyncHtml(gone) || `<span class="ok">✓ ${whose(gone)} ${cards(gone)} ${gone.length > 1 ? 'have' : 'has'} been sent to ${pages(gone)}.</span> <button type="button" class="link-btn" data-action="bk-again" data-id="${esc(group)}">Send ${gone.length > 1 ? 'them' : 'it'} again</button>`);
     if (off.length) lines.push(`${esc(andList(off.map(tgName)))} ${off.length > 1 ? 'aren’t' : 'isn’t'} playing with you any more, so ${off.length > 1 ? 'those cards stay' : 'that card stays'} on this phone.`);
-    return lines.join('<br>');
+    return lines.filter(Boolean).join('<br>');
   }
 
   // ----- Marking a hole -----
@@ -16817,11 +16639,11 @@
     syncRounds(false);
     bkGive();
   }
-  // What to say when these players' cards are there: in his account, or the family's files, and on the others' own
-  // pages. what: what to call them when they're all the family's.
+  // What to say when these players' cards are there: on the pages he can change, and on the others' own for them to
+  // add. what: what to call them when they're all on his and the ones he can change.
   function bkThereSay(ids, what) {
     const to = ids.filter((id) => bkWay(id) === 'send'), own = ids.filter((id) => bkWay(id) === 'file'), cards = (l) => `${bkWhose(l)} ${l.length > 1 ? 'cards' : 'card'}`;
-    return [!own.length ? '' : isAcct() ? 'Saved to your account' : to.length ? 'Saved to GitHub' : `Saved to GitHub. ${own.length < ids.length ? cards(own) : what || 'The card'} will show on every phone.`,
+    return [!own.length ? '' : own.length === 1 && own[0] === playerId ? savedSay(playerInfo()) : `${own.length === ids.length && what ? what : cards(own)} ${own.length > 1 ? 'are' : 'is'} saved`,
       !to.length ? '' : `${cards(to)} ${to.length > 1 ? 'are on their own pages' : `is on ${tgName(to[0])}’s own page`}, ready to add`].filter(Boolean).join('. ');
   }
   function bkFinish(quit) {
@@ -16849,6 +16671,8 @@
   // ---------------------------------------------------------------------------
   const actions = {
     tab(b) {
+      // (the Game and the account are his alone, so from a page that's shared with him they're on his own)
+      if (tabFor(b.dataset.tab) !== b.dataset.tab) { switchPlayer(MINE, b.dataset.tab); toast('Back on your own page.'); return; }
       // Sessions, tapped again from a session or a page of its own: back to the list
       if (b.dataset.tab === 'sessions' && ui.tab === 'sessions') {
         if (ui.sessionId) { actions['close-session'](); return; }
@@ -16928,15 +16752,13 @@
     },
     // the pinned goal: all of them, on Home (with the box for the next one when they're all done)
     'goals-go'() {
-      if (!(data.goals || []).some((g) => !g.done)) ui.goalsEdit = true;
+      if (canChange() && !(data.goals || []).some((g) => !g.done)) ui.goalsEdit = true;
       actions.tab({ dataset: { tab: 'home' } });
       $('#goalsBar').scrollIntoView({ block: 'start' });
     },
     'bk-kept'() { const r = bkCur(bkState()); ui.book.kept = r ? r.group || r.id : null; renderRounds(); },
     'bk-home'() { Object.assign(ui.book, { home: true, as: null, fam: null, from: null }); renderRounds(); window.scrollTo(0, 0); },
     'bk-resume'() { Object.assign(ui.book, { home: false, open: null, as: null, fam: null, from: null }); renderRounds(); bkScroll(); },
-    // a round the others are playing on this phone: on one of their pages
-    'bk-theirs'(b) { switchPlayer(b.dataset.id); ui.book.home = false; render(); bkScroll(); },
     // whose page of the hole: everyone's, or one player's (his name on everyone's page goes there too)
     'bk-as'(b) {
       const name = b.classList.contains('bk-said-n');
@@ -16968,7 +16790,7 @@
     // who's playing: picked in the setup, or once the round's going
     'bk-pick'(b) {
       const id = b.dataset.v, set = ui.book.set || (ui.book.set = { date: todayISO() }), who = new Set(bkWho(set));
-      if (id === playerId) { toast(acct ? 'It’s your stat book, so you’re always in the round' : `These are ${playerName()}’s pages. For a round without ${playerName()}, start it from another player’s.`); return; }
+      if (id === playerId) { toast('It’s your stat book, so you’re always in the round'); return; }
       if (!who.has(id) && who.size >= TG_MAX) { toast(BK_MOST); return; }
       if (who.has(id)) who.delete(id); else who.add(id);
       set.who = [...who];
@@ -16995,15 +16817,16 @@
       const id = b.dataset.id, group = ui.book.fam, F = BK.together(group, bkBooks()), x = F && F.cards.find((q) => q.id === id);
       if (!x) return;
       if (bkTeam().some((q) => q.r.group === group)) { Object.assign(ui.book, { as: id, fam: null, from: null, home: false }); renderRounds(); bkScroll(); return; }
-      if (id !== playerId) switchPlayer(id);
-      Object.assign(ui.book, { fam: group, from: null, open: x.round.id, yards: false });
+      const there = id !== playerId;   // (somebody else's opens on their page, which has none of the others' on it to go back to)
+      if (there) switchPlayer(id);
+      Object.assign(ui.book, { fam: there ? null : group, from: null, open: x.round.id, yards: false });
       renderRounds();
       window.scrollTo(0, 0);
     },
     'bk-fam-del'(b) {
       const F = BK.together(b.dataset.id, bkBooks()), went = F ? F.cards.filter((x) => bkWay(x.id) === 'send' && !bkWaiting(x.id)).map((x) => x.id) : [], ids = F ? F.cards.map((x) => x.id).filter((id) => went.indexOf(id) < 0) : [];
-      const what = F && `the round at ${F.name} on ${bkDate(F.date)}`, alone = isAcct() && ids.length === 1 && ids[0] === playerId;
-      const ask = F && `${!ids.length ? `Take ${what} off this phone?` : `Delete ${what}${alone ? '' : ` for ${andList(ids.map((id) => (isAcct() && id === playerId ? 'you' : tgName(id))))}`}?`}${ids.some((id) => bkWay(id) === 'file') ? ' It’s deleted on every phone.' : ''}${went.length ? ` ${bkWhose(went)} ${went.length > 1 ? 'cards have' : 'card has'} been sent already, so ${went.length > 1 ? 'they keep them' : `${tgName(went[0])} keeps it`}.` : ''}${ids.length ? ' This can’t be undone.' : ''}`;
+      const what = F && `the round at ${F.name} on ${bkDate(F.date)}`, alone = ids.length === 1 && ids[0] === MINE;
+      const ask = F && `${!ids.length ? `Take ${what} off this phone?` : `Delete ${what}${alone ? '' : ` for ${andList(ids.map((id) => (id === MINE ? 'you' : tgName(id))))}`}?`}${ids.some((id) => bkWay(id) === 'file') ? ' It’s deleted on every phone.' : ''}${went.length ? ` ${bkWhose(went)} ${went.length > 1 ? 'cards have' : 'card has'} been sent already, so ${went.length > 1 ? 'they keep them' : `${tgName(went[0])} keeps it`}.` : ''}${ids.length ? ' This can’t be undone.' : ''}`;
       if (!F || !window.confirm(ask)) return;
       F.cards.forEach((x) => { const s = bkState(x.id), r = bkRound(s, x.round.id); if (r) { bkDrop(x.id, s, r); bkStore(s, x.id); } });
       Object.assign(ui.book, { fam: null, from: null, open: null });
@@ -17242,7 +17065,7 @@
     'bk-delete'(b) {
       const s = bkState(), r = bkRound(s, b.dataset.id);
       const mates = r && r.group ? bkMates(r, bkBooks()) : [];
-      if (!r || !window.confirm(`Delete the round at ${r.name} on ${bkDate(r.date)}?${mates.length ? ` Only ${playerName()}’s card goes: ${andList(mates.map((x) => x + '’s'))} ${mates.length > 1 ? 'stay' : 'stays'}.` : ''}${canSave() ? ' It’s deleted on every phone.' : ''} This can’t be undone.`)) return;
+      if (!r || !window.confirm(`Delete the round at ${r.name} on ${bkDate(r.date)}?${mates.length ? ` Only ${theirs()} card goes: ${andList(mates.map((x) => x + '’s'))} ${mates.length > 1 ? 'stay' : 'stays'}.` : ''}${canSave() ? ' It’s deleted on every phone.' : ''} This can’t be undone.`)) return;
       bkDrop(playerId, s, r);
       bkStore(s);
       ui.book.open = null;
@@ -17483,7 +17306,7 @@
     },
     'gm-new'() { Object.assign(ui.game, { setup: true, tg: null }); gmStop(); renderGame(); window.scrollTo(0, 0); },
     'gm-erase'() {
-      if (!window.confirm(`Erase all of ${playerName()}’s rounds on this phone? The round in progress and every past round are deleted.`)) return;
+      if (!window.confirm(`Erase all of ${theirs()} rounds on this phone? The round in progress and every past round are deleted.`)) return;
       const st = gmState();
       delete st.round; st.history = [];
       gmStop(); gmStore(st);
@@ -17748,65 +17571,8 @@
     },
     'check-shot'() { runCheck(); },
     'check-clear'() { ui.check = {}; savePractice(true); renderTips(); const f = $('#ckCarry'); if (f) f.focus(); },
-    'gh-retry'() { ghError = ''; syncGoals(); },
+    'goals-retry'() { goalsError = ''; syncGoals(); },
     'reload-data'(b) { b.disabled = true; b.textContent = 'Trying again…'; fetchBundle(); },
-    'open-gh'() {
-      ui.tab = 'sessions'; ui.sessionsView = 'data'; ui.sessionId = null; ui.goalsEdit = false; render();
-      const c = $('#ghCard'); if (c) c.scrollIntoView({ block: 'start' });
-    },
-    async 'gh-connect'(b) {
-      const input = $('#ghTokenInput');
-      const token = input ? input.value.trim() : '';
-      if (!token) { toast('Paste the GitHub key first'); if (input) input.focus(); return; }
-      const say = (t) => { const m = $('#ghKeyMsg'); if (m) { m.textContent = t; m.hidden = !t; } };
-      say('');
-      b.disabled = true; b.textContent = 'Checking the key…';
-      try {
-        await ghGetFile((mode === 'family' ? playerInfo() : DEFAULT_PLAYERS[0]).file, token); // it can read the file,
-        await ghCanWrite(token);                   // and save to the repo (without making a commit)
-        try { localStorage.setItem(GH_TOKEN, token); } catch (e) { throw new Error('storage'); }
-        keepStorage();
-        ghError = '';
-        // From a setup link in iPhone Safari: the app on the home screen keeps its own storage,
-        // so the card says how to give it the key too.
-        ui.ghCopyHint = !!setupKey && navigator.standalone === false && navigator.maxTouchPoints > 0;
-        setupKey = null;
-        // (nobody of the family's is signed in: that's next)
-        if (mode !== 'family') { try { sessionStorage.setItem(LS + '.justIn', 'key'); } catch (e) { /* private mode */ } openAgain(); return; }
-        toast('Key saved. Goals and rounds on this phone now save to GitHub.');
-        renderSessions(); renderGoals();
-        syncGoals();
-        syncRounds(true);
-      } catch (e) {
-        const t = e.message === 'storage' ? 'This browser won’t save the key (private mode?).' : ghKeyText(e);
-        say(t.replace(/&amp;/g, '&'));
-        toast(e && e.readOnly ? 'This key can’t save to the repo yet' : t.replace(/&amp;/g, '&'));
-        b.disabled = false; b.textContent = 'Save key on this phone';
-      }
-    },
-    'gh-disconnect'() {
-      if (!confirm('Remove the GitHub key from this phone? Goals and rounds added here will stay on this phone until a key is added again.')) return;
-      try { localStorage.removeItem(GH_TOKEN); } catch (e) { /* ignore */ }
-      leaveData();
-      toast('Key removed from this phone');
-      renderSessions(); renderGoals();
-    },
-    'gh-share'() {
-      shareUntil = Date.now() + SHARE_MS;
-      clearTimeout(shareTimer); shareTimer = setTimeout(hideShare, SHARE_MS);
-      renderGhCard();
-      const hide = $('#ghShare [data-action="gh-share-hide"]'); if (hide) hide.focus({ preventScroll: true });
-      const p = $('#ghShare'); if (p) p.scrollIntoView({ block: 'nearest', behavior: REDUCED ? 'auto' : 'smooth' });
-    },
-    'gh-share-hide'() { hideShare(); const b = $('#ghCard [data-action="gh-share"]'); if (b) b.focus({ preventScroll: true }); },
-    async 'gh-share-copy'() {
-      if (!sharing()) return;
-      try { await navigator.clipboard.writeText(shareLink()); toast('Link copied. Open it on the computer; don’t text or email it.'); } catch (e) { toast('This browser won’t copy it. Scan the code instead.'); }
-    },
-    async 'gh-copy-key'() {
-      try { await navigator.clipboard.writeText(ghToken()); toast('Key copied. Open the tracker from your home screen and paste it in Data & backup.'); } catch (e) { toast('This browser won’t copy it.'); }
-    },
-    'gh-setup-skip'() { setupKey = null; if (mode === 'family') renderGhCard(); else render(); toast('The key from the setup code wasn’t saved.'); },
     'goal-done'(b) { setGoalDone(b.dataset.id); },
     'goal-open'(b) { openGoal(b.dataset.id); },
     // an idea fills in the box, so he can change its number before adding it
@@ -17840,7 +17606,7 @@
     'lt-pic'() {
       const s = lt.show, title = fvTitle({ who: lt.who }), sub = `${C.fmtDate(todayISO())} · ${ltVerdict(s)}`, slow = s.m.slow, box = ltBox(s, 0.6);
       const still = (k) => ltStill(s, k).then((o) => { const c = document.createElement('canvas'); c.width = 540; c.height = Math.round(540 * box.h / box.w); ltDraw(c.getContext('2d'), c.width, Object.assign(o, { box, u: 2, bare: true })); return c; });
-      return fvMakePic([{ p: { w: box.w, h: box.h }, sw: s.sw, tempo: slow ? 'Slow swing' : TRACK.ratio(s.m), times: TRACK.tempoTimes(s.m), still, title, sub, key: ltHas(s) ? LT_KEY : null }], `swing-${playerId}-${todayISO()}-${s.n}.jpg`, `${title}, ${sub}: the start, the top, impact and the finish, with lines on the body${ltHas(s) ? ' and the way the club went' : ''}`, () => {});
+      return fvMakePic([{ p: { w: box.w, h: box.h }, sw: s.sw, tempo: slow ? 'Slow swing' : TRACK.ratio(s.m), times: TRACK.tempoTimes(s.m), still, title, sub, key: ltHas(s) ? LT_KEY : null }], `swing-${fileWho()}-${todayISO()}-${s.n}.jpg`, `${title}, ${sub}: the start, the top, impact and the finish, with lines on the body${ltHas(s) ? ' and the way the club went' : ''}`, () => {});
     },
     // one that shouldn't count: someone else's, or a swish of the club
     'lt-drop'() {
@@ -17987,7 +17753,7 @@
     'fv-slow'(b) { const s = fvCur(); s.slow = +b.dataset.v; s.slowSet = true; if (s.saw && s.saw.k !== s.slow) s.saw = null; fvChanged(); fvPaint(); fvSheet('tempo'); },
     'fv-pic'() {
       const s = fvCur(), k = s.kept, at = k || fvFilmed(), was = fv.i, title = fvTitle(k), saw = fv.mode === 'club' && s.saw || null;
-      return fvMakePic([{ p: fv.p, marks: s.marks, slow: s.slow, lines: s.lines, fps: fv.p.fps, title, sub: fvSub(at), saw, show: Object.assign({}, fvShows), key: saw && saw.club ? LT_KEY.filter((x, i) => fvShows[FV_SHOWS[i][0]]) : null }], `swing-${playerId}-${at.date}.jpg`, `${title}, ${fvSub(at)}: the start, the top, impact and the finish, with a tempo of ${SWING.tempoTitle(SWING.tempo(s.marks, s.slow, fv.p.fps))}${saw && saw.club ? ', and the way the club went' : ''}`, () => fvGo(was));
+      return fvMakePic([{ p: fv.p, marks: s.marks, slow: s.slow, lines: s.lines, fps: fv.p.fps, title, sub: fvSub(at), saw, show: Object.assign({}, fvShows), key: saw && saw.club ? LT_KEY.filter((x, i) => fvShows[FV_SHOWS[i][0]]) : null }], `swing-${fileWho()}-${at.date}.jpg`, `${title}, ${fvSub(at)}: the start, the top, impact and the finish, with a tempo of ${SWING.tempoTitle(SWING.tempo(s.marks, s.slow, fv.p.fps))}${saw && saw.club ? ', and the way the club went' : ''}`, () => fvGo(was));
     },
     'fv-duo'() { const id = fvCur().kept.id; fvShut(); duoOpen(id); },
     // another swing in the same video: at the next strike it heard that he hasn't marked, or from here
@@ -18016,7 +17782,7 @@
     'duo-pic'() {
       if (!duo.ready) return;
       const was = duo.i, names = duo.s.map((x) => fvName(x.rec) + ', ' + C.fmtDate(x.rec.date));
-      return fvMakePic(duo.s.map((x) => ({ p: x.p, marks: x.rec.marks, slow: x.rec.slow, lines: x.rec.lines || [], fps: x.rec.fps, flip: x.p.flip, title: fvTitle(x.rec), sub: fvSub(x.rec), saw: duo.club && x.saw || null, show: { line: true, back: true, down: true }, key: duo.club && x.saw && x.saw.club ? LT_KEY : null })), `swings-${playerId}.jpg`, `Two swings, one over the other: ${names.join(' and ')}, each at the start, the top, impact and the finish`, () => duoGo(was));
+      return fvMakePic(duo.s.map((x) => ({ p: x.p, marks: x.rec.marks, slow: x.rec.slow, lines: x.rec.lines || [], fps: x.rec.fps, flip: x.p.flip, title: fvTitle(x.rec), sub: fvSub(x.rec), saw: duo.club && x.saw || null, show: { line: true, back: true, down: true }, key: duo.club && x.saw && x.saw.club ? LT_KEY : null })), `swings-${fileWho()}.jpg`, `Two swings, one over the other: ${names.join(' and ')}, each at the start, the top, impact and the finish`, () => duoGo(was));
     },
     'rv-frame'(b) {
       const r = reviewById(b.dataset.id), i = +b.dataset.i;
@@ -18096,11 +17862,6 @@
       toast('The plan wasn’t kept');
     },
     'pl-photos'() { const p = ui.trip.open && ui.trip.done ? data.plans.find((x) => x.id === ui.trip.done) : plWaiting(); picPick(p ? p.date : ''); },
-    async 'pl-copy'() {
-      const p = data.plans.find((x) => x.id === ui.trip.done);
-      if (!p) return;
-      try { await navigator.clipboard.writeText(plText(p)); toast('Times copied. Paste them into your message.'); } catch (e) { toast('This browser won’t copy them.'); }
-    },
     'pl-sync'() { seError = ''; syncSessions(true); },
     'yr-year'(b) { ui.year = +b.dataset.v; yrPaint(); },
     'yr-make'(b) { b.disabled = true; b.textContent = 'Making the picture…'; return yrMake(); },
@@ -18169,7 +17930,6 @@
       if (!pic.pages.length) { picStop(); ui.sessionsView = 'list'; }
       renderSessions();
     },
-    'pic-who'(b) { if (b.dataset.id !== playerId) switchPlayer(b.dataset.id); },
     'pic-club'(b) { pic.club = pic.club === b.dataset.club ? null : b.dataset.club; renderSessions(); },
     'pic-all'() { pic.all = true; renderSessions(); },
     'pic-open'(b) { pic.open = pic.open === b.dataset.key ? null : b.dataset.key; renderSessions(); },
@@ -18298,8 +18058,34 @@
       b.setAttribute('aria-label', on ? 'Hide the password' : 'Show the password');
       box.focus();
     },
-    'ac-whose'(b) { door.whose = b.dataset.v; $$('[data-action="ac-whose"]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); $('#acKept').textContent = doorKept(true); if (door.say) doorSay(''); },
     'ac-out': acOut,
+    // codes, and pages shared
+    'sh-can'(b) { sh.can = b.dataset.v; shDraw(); },
+    'sh-make'(b) { shMake(b.dataset.v); },
+    'sh-text'(b) { sendWords(shText(b.dataset.v), siteAt()); },
+    'sh-copy'(b) { copyWords(`${shText(b.dataset.v)} ${siteAt()}`); },
+    'sh-drop'(b) {
+      const code = b.dataset.v;
+      if (!window.confirm(`Cancel ${code}? It won’t work any more.`)) return;
+      b.disabled = true;
+      acct.dropCodes([code]).then(() => {
+        sh.codes = (sh.codes || []).filter((c) => c.code !== code);
+        Object.keys(sh.made).forEach((k) => { if (sh.made[k].code === code) delete sh.made[k]; });
+        shDraw(); toast('Cancelled');
+      }, (e) => { b.disabled = false; toast(shSays(e), 5000); });
+    },
+    'sh-stop'(b) {
+      const x = (sh.viewers || []).find((q) => q.uid === b.dataset.v);
+      if (!x || !window.confirm(`Stop ${frWords(x.name) || 'them'} seeing your page?`)) return;
+      b.disabled = true;
+      acct.stopViewer(x.uid).then(() => { sh.viewers = sh.viewers.filter((q) => q !== x); shDraw(); toast(`${frWords(x.name) || 'They'} can’t see your page now`); }, (e) => { b.disabled = false; toast(shSays(e), 5000); });
+    },
+    'sh-close'(b) {
+      const p = players.find((q) => q.uid === b.dataset.v);
+      if (!p || !window.confirm(`Take ${p.name}’s page off yours? To open it again you’d need another code.`)) return;
+      b.disabled = true;
+      acct.closePage(p.uid).then(() => { pagesCame(players.slice(1).filter((q) => q !== p)); shDraw(); toast(`${p.name}’s page is off yours`); }, (e) => { b.disabled = false; toast(shSays(e), 5000); });
+    },
     // the people he plays with
     'fr-add'() { fr.add = !fr.add; fr.say = ''; if (ui.tab === 'rounds') renderRounds(); else tgRefresh(); const b = $('.fr-link .btn'); if (fr.add && b) b.focus({ preventScroll: true }); },
     'fr-make'() {
@@ -18307,15 +18093,15 @@
       const d = frMine();
       Object.assign(fr, { busy: true, say: '' });
       frDraw();
-      acct.makeGroup(d).then((gid) => { frDrop(); if (bundleStatus === 'fresh') saveJSON(key('copied'), frMark(gid, d)); return frLook(true); }, (e) => { fr.say = frSays(e); }).then(() => { fr.busy = false; frDraw(); const b = $('.fr-link .btn'); if (b) b.focus({ preventScroll: true }); });
+      acct.makeGroup(d).then((gid) => { frDrop(); if (bundleStatus === 'fresh') saveJSON(mineKey('copied'), frMark(gid, d)); return frLook(true); }, (e) => { fr.say = frSays(e); }).then(() => { fr.busy = false; frDraw(); const b = $('.fr-link .btn'); if (b) b.focus({ preventScroll: true }); });
     },
     'fr-text'() { sendWords(frText(), frLink()); },
     'fr-copy'() { copyWords(`${frText()} ${frLink()}`); },
     'fr-out'(b) {
       const g = frGroup(), x = frList().find((q) => q.uid === b.dataset.v);
-      if (!g || !x || !window.confirm(`Take ${frShown(x)} out? They can’t come back in with the same link.`)) return;
+      if (!g || !x || !window.confirm(`Take ${x.name} out? They can’t come back in with the same link.`)) return;
       b.disabled = true;
-      acct.takeOut(x.uid, g.out).then(() => { toast(`${frShown(x)} is out`); saveJSON(PALS, Object.assign(g, { out: `${g.out} ${x.uid}`.trim(), list: g.list.filter((q) => q.uid !== x.uid) })); acWithDraw(); return frLook(true); }, (e) => { b.disabled = false; toast(frSays(e), 5000); });
+      acct.takeOut(x.uid, g.out).then(() => { toast(`${x.name} is out`); saveJSON(PALS, Object.assign(g, { out: `${g.out} ${x.uid}`.trim(), list: g.list.filter((q) => q.uid !== x.uid) })); acWithDraw(); return frLook(true); }, (e) => { b.disabled = false; toast(frSays(e), 5000); });
     },
     'fr-leave'(b) {
       if (navigator.onLine === false) { toast('You need a signal for that'); return; }
@@ -18345,15 +18131,6 @@
       b.disabled = true;
       acct.confirmed().then((yes) => { acMeDraw(); keepFocus(spot); toast(yes ? 'Your email’s confirmed' : 'Not yet. Tap the link in the email, then try again.', 5000); }, (e) => { b.disabled = false; keepFocus(spot); toast(ACC.says(e), 5000); });
     },
-    // whose page is his: the site opens again on it
-    'ac-mine'(b) {
-      const to = b.dataset.v === 'none' ? null : b.dataset.v;
-      if (to === (signedIn.family || null)) return;
-      acct.change({ family: to }).catch(() => { /* it goes up later (js/account.js, change) */ }).then(() => {
-        try { history.replaceState(null, '', window.location.pathname + '#home'); saveTab('home'); } catch (e) { /* sandboxed */ }
-        openAgain();
-      });
-    },
     'open-data'() { ui.tab = 'sessions'; ui.sessionsView = 'data'; ui.sessionId = null; render(); window.scrollTo(0, 0); },
     'close-data'() { ui.sessionsView = 'list'; renderSessions(); window.scrollTo(0, 0); },
     'all-sessions'() { ui.allSessions = true; renderSessions(); },
@@ -18362,29 +18139,11 @@
     'create-session'() { createSession(); },
     'open-session'(b) { Object.assign(ui, { sessionsView: 'list', sessionId: b.dataset.id, editNotes: false, addMode: null }); freshEntry(); resetImport(); renderSessions(); pushSession(b.dataset.id); window.scrollTo(0, 0); },
     'close-session'() { if (pushedSession() === ui.sessionId) { history.back(); return; } ui.sessionId = null; ui.editNotes = false; renderSessions(); window.scrollTo(0, 0); },
-    // A session typed in, pasted or changed here, put in the data file for every phone. Shots
-    // deleted here go from the file too, so that's said first.
-    'session-share'() {
-      const s = getSession(ui.sessionId), e = s && local.edits[s.id];
-      if (!s) return;
-      const why = C.fileTrouble(s);
-      if (why) { toast(`It can’t be saved for every phone: ${why}`); return; }
-      if (e && e.gone && e.gone.length && !ownSession(s.id) && !confirm(`Save this for every phone? ${plural(e.gone.length, 'shot')} deleted here will be deleted for everyone.`)) return;
-      local.outbox[s.id] = true;
-      saveLocal();
-      seError = '';
-      sessionSyncNote();
-      syncSessions(true);
-    },
     'session-sync'() { seError = ''; syncSessions(true); },
-    'revert-session'() {
-      if (confirm('Discard this device’s changes to this session and go back to the version in the data file?')) { revertSession(ui.sessionId); toast('Reverted to the file version'); }
-    },
     'delete-session'() {
       const s = getSession(ui.sessionId);
       if (!s) return;
-      const inFile = !!fileSession(s.id);
-      if (!confirm(`Delete the ${C.fmtDate(s.date)} session${shotCount(s) ? ` and its ${plural(shotCount(s), 'shot')}` : ''}?${isAcct() ? ' This can’t be undone.' : inFile ? ' It stays in the data file; this hides it on this device (Reset local changes brings it back).' : ''}`)) return;
+      if (!confirm(`Delete the ${C.fmtDate(s.date)} session${shotCount(s) ? ` and its ${plural(shotCount(s), 'shot')}` : ''}? This can’t be undone.`)) return;
       ui.sessionId = null;
       deleteSession(s.id);
       toast('Session deleted');
@@ -18448,16 +18207,7 @@
     'imp-clear'() { resetImport(); renderSessions(); },
     'export-json'() { download(exportName('.json'), JSON.stringify(exportObject(), null, 2), 'application/json'); },
     'export-csv'() { exportCSV(); },
-    'import-json'() { $('#importFile').click(); },
-    'reset-local'() {
-      // Says what goes, goal changes not saved to the data file yet among them.
-      const c = localCounts(), what = [c.added ? `${plural(c.added, 'session')} added` : '', c.edited ? `${plural(c.edited, 'session')} edited` : '',
-        c.hidden ? `${plural(c.hidden, 'session')} deleted` : '', c.other ? plural(c.other, 'setting') : '',
-        c.goals ? `${plural(c.goals, 'goal change')} not saved to the data file yet (${c.goals === 1 ? 'it' : 'they'}’ll be lost)` : '',
-        c.plans ? plural(c.plans, 'range plan') : '', c.tests ? plural(c.tests, 'short-game test') : ''].filter(Boolean);
-      if (!confirm(`Discard every change made on this device to ${playerName()}’s data and go back to the data file? That’s ${what.length > 1 ? what.slice(0, -1).join(', ') + ' and ' + what[what.length - 1] : what[0] || 'nothing'}.`)) return;
-      local = emptyLocal(); saveLocal(); ui.sessionId = null; refresh(); toast('Local changes reset');
-    }
+    'import-json'() { $('#importFile').click(); }
   };
   const changes = {
     'bk-plain'(el) { const r = bkShown(bkPid(), bkState(bkPid())); if (!r) return; saveJSON(LS + '.plain', el.checked ? r.group || r.id : null); renderRounds(); },
@@ -18472,7 +18222,7 @@
       const name = el.value.replace(/\s+/g, ' ').trim(), bad = ACC.trouble({ name });
       if (bad) { toast(ACC.says({ code: bad })); el.value = acct.me().name; return; }
       acct.change({ name }).then(() => toast('Saved'), (e) => toast('Saved on this phone. ' + ACC.says(e), 5000));
-      if (mode === 'mine') { players[0].name = name; local.player = Object.assign({}, data.player, { name }); saveLocal(); data = merge(); renderHeader(); pageHead(); }
+      players[0].name = name; local.player = Object.assign({}, data.player, { name }); saveLocal(); data = merge(); renderHeader(); pageHead();
       acMeDraw();
     },
     'sb-day'(el) { sbDay = el.value; sbAll = false; sbPaint(); },
@@ -18619,12 +18369,6 @@
     'imp-club'(el) { ui.imp.defaultClub = el.value; renderImportPreview(); },
     'imp-col'(el) { ui.imp.columns[+el.dataset.j] = el.value; renderImportPreview(); },
     'imp-inc'(el) { ui.imp.include[+el.dataset.i] = el.checked; renderImportPreview(); },
-    player(el) {
-      const p = Object.assign({}, data.player);
-      p[el.dataset.k] = el.value.trim();
-      local.player = bundle && JSON.stringify(bundle.player) === JSON.stringify(p) ? null : p;
-      saveLocal(); data = merge(); renderHeader(); toast('Saved');
-    },
     baseline(el) {
       const fileBase = bundle ? bundle.baseline_session_id || '' : '';
       local.baselineSessionId = el.value === fileBase ? null : el.value;
@@ -18739,7 +18483,7 @@
   window.addEventListener('scroll', hideTip, { passive: true });
 
   // Focus survives a redraw: most actions draw their part of the page again, which takes away the
-  // control that had the focus (Enter on M3, or on a club), and the focus would fall back to the
+  // control that had the focus (Enter on a name, or on a club), and the focus would fall back to the
   // page. So when the focused control is gone afterwards, the focus goes to its new copy (the same
   // id, or the same data-action and data-* attributes), or else to the nearest part of the page
   // around it that's still there. Actions that move the focus themselves (to a field) keep theirs.
@@ -18783,7 +18527,7 @@
     const t = closestTip(e.target);
     if (t) showTip(t); else if (!e.target.closest('#tip')) hideTip();
     const a = e.target.closest ? e.target.closest('[data-action]') : null;
-    if (a && actions[a.dataset.action] && !a.disabled) act(actions[a.dataset.action], a, e);
+    if (a && actions[a.dataset.action] && !a.disabled && mayUse(a.dataset.action)) act(actions[a.dataset.action], a, e);
   });
   document.addEventListener('keydown', (e) => {
     // On a chart (the one tab stop), the arrow keys move from dot to dot; Escape goes back to the chart.
@@ -18809,11 +18553,11 @@
   });
   document.addEventListener('change', (e) => {
     const el = e.target.closest ? e.target.closest('[data-change]') : null;
-    if (el && changes[el.dataset.change]) act(changes[el.dataset.change], el, e);
+    if (el && changes[el.dataset.change] && mayUse(el.dataset.change)) act(changes[el.dataset.change], el, e);
   });
   document.addEventListener('input', (e) => {
     const el = e.target.closest ? e.target.closest('[data-input]') : null;
-    if (el && inputs[el.dataset.input]) inputs[el.dataset.input](el, e);
+    if (el && inputs[el.dataset.input] && mayUse(el.dataset.input)) inputs[el.dataset.input](el, e);
   });
   $('#picFile').addEventListener('change', (e) => {
     const files = Array.from(e.target.files || []);
@@ -18857,16 +18601,15 @@
     if (i >= 0 && i < r.frames.length) actions['rv-frame']({ dataset: { id, i: String(i) } });
   }, { passive: true });
 
-  // Back and Forward (and a typed #tab): the address says whose page and which tab, and the
-  // entry's state which session's details are open.
+  // Back and Forward (and a typed #tab): the address says which tab, and the entry's state which session's details
+  // are open.
   window.addEventListener('popstate', () => {
-    if (C.setupKeyFrom(window.location.hash) || (GROUP && GROUP.joinFrom(window.location.hash)) || STOP_LINK.test(window.location.hash)) return; // a setup link, one to play with somebody, or one that stops the emails: the hashchange below takes it
+    if ((GROUP && GROUP.joinFrom(window.location.hash)) || STOP_LINK.test(window.location.hash)) return; // a link to play with somebody, or one that stops the emails: the hashchange below takes it
     if (backHome) { backHome = false; setURL(); return; } // he tapped Home, and it's drawn already
     if (fvOn()) { fvBack(); return; } // a swing video or the live tracker's open: Back closes it
     if (sm) smDrop();
-    const want = urlPlayer();
-    if (!acct && want && want !== playerId && players.some((p) => p.id === want)) { switchPlayer(want); return; }
-    const tab = hashTab() || ui.tab, sid = pushedSession();
+    const want = hashTab() || ui.tab, tab = tabFor(want), sid = pushedSession();
+    if (tab !== want) { switchPlayer(MINE, want); return; }   // (back to the Game or the account, which are on his own page)
     const open = sid && getSession(sid) ? sid : null;
     if (tab === ui.tab && (tab !== 'sessions' || open === ui.sessionId)) return;
     const spot = focusSpot(document.activeElement);
@@ -18879,7 +18622,7 @@
 
   // Back in signal (after a round out of range): goals, rounds and shots saved meanwhile go up, and
   // anything changed on another phone meanwhile comes down.
-  window.addEventListener('online', () => { ghError = ''; rkRetry(); seError = ''; if (bundleStatus === 'offline' || bundleStatus === 'missing') fetchBundle(); else recheck(0); syncGoals(); syncRounds(false); bkGive(); });
+  window.addEventListener('online', () => { goalsError = ''; rkRetry(); seError = ''; pagesLook(true); if (bundleStatus === 'offline' || bundleStatus === 'missing') fetchBundle(); else recheck(0); syncGoals(); syncRounds(false); bkGive(); });
 
   // A replay pauses while the page is in the background, and picks up when it's back;
   // a swing on the game's meter starts over.
@@ -18912,51 +18655,38 @@
   });
 
   // ---------------------------------------------------------------------------
-  // Start: draw from cached copies right away, then refresh from the files.
+  // Start: draw from this phone's copy right away, then refresh from his account.
   // ---------------------------------------------------------------------------
-  let lastFetch = 0, fetching = null, ghLooked = { at: 0, sha: {} }; // ghLooked: each data file's sha at the last look at their folder
+  let lastFetch = 0, fetching = null;
   // quiet: a re-check (below); if it doesn't get through, the page stays as it was.
   function fetchBundle(quiet) {
     if (mode === 'door') return Promise.resolve();
-    const id = playerId, info = playerInfo(), file = info.file;
+    const id = playerId, info = playerInfo();
     lastFetch = Date.now();
-    // With a GitHub key, read the newest file straight from the repo, so a goal saved on
-    // another phone shows up without waiting for the site to rebuild.
-    const failed = (kind, status) => Object.assign(new Error(kind), { kind, status });
-    const fromPages = () => fetch(file, { cache: 'no-cache' }).then((r) => {
-      if (!r.ok) throw failed('http', r.status);
-      const copy = !!r.headers.get('X-Offline-Copy'); // the service worker's copy: no signal
-      return r.text().then((t) => { let d; try { d = JSON.parse(t); } catch (e) { throw failed('bad'); } return copy ? { offlineCopy: d } : d; });
-    }, () => { throw failed('offline'); });
-    let sha = null;
-    const fromAccount = () => fileGet(info).then((f) => { sha = f.sha; return JSON.parse(f.text); }).catch((e) => { throw /^(OFFLINE|SLOW)$/.test(e.code) ? failed('offline') : Object.assign(failed('account'), { why: e }); });
-    const load = info.account ? fromAccount() : ghReady() ? ghGetFile(file).then((f) => { const d = JSON.parse(f.text); sha = f.sha; return d; }).catch(fromPages) : fromPages();
-    const p = load
-      .then((d) => {
+    const p = fileGet(info)
+      .then((f) => {
+        let d = null;
+        try { d = JSON.parse(f.text); } catch (e) { /* below */ }
+        if (!d || !Array.isArray(d.sessions)) throw Object.assign(new Error('bad'), { code: 'BAD_DATA' });
+        if (id === MINE) tidyOld(); else wasHere(info, d);
         if (id !== playerId) return;
-        if (d && d.offlineCopy) {
-          if (!bundle && d.offlineCopy && Array.isArray(d.offlineCopy.sessions)) bundle = d.offlineCopy;
-          throw failed('offline');
-        }
-        if (!d || !Array.isArray(d.sessions)) throw failed('bad');
         const changed = JSON.stringify(d) !== JSON.stringify(bundle), goalsOnly = changed && onlyGoalsDiffer(d, bundle);
         bundle = d;
-        bundleSha = sha;
+        bundleSha = f.sha;
         bundleStatus = 'fresh';
         bundleError = null;
         saveJSON(key('bundle'), d);
         if (gmApplyReset() && ui.tab === 'game') refreshWhenFree();
         // Only the goals changed (say, on another phone): only the goals bar is drawn again.
         if (changed || !data.sessions.length) refreshWhenFree(goalsOnly && data.sessions.length > 0); else renderBanner();
-        syncGoals(); // upload goal changes made earlier on this phone, if it has a key
+        syncGoals(); // upload goal changes made earlier on this phone
         syncRounds(false); // and rounds finished or deleted here, then sessions waiting (they take turns)
         if (frBegun) frShare(); else frBegin(); // and his copy, for the people he plays with
       })
       .catch((e) => {
-        if (id === playerId && info.account && meNow().out) renderBanner();
+        if (id === playerId && meNow().out) renderBanner();
         if (id !== playerId || (quiet && bundleStatus !== 'missing')) return;
-        bundleError = { kind: e && e.kind ? e.kind : 'bad', status: e && e.status, why: e && e.why };
-        if (navigator.onLine === false) bundleError = { kind: 'offline' };
+        bundleError = { code: navigator.onLine === false ? 'OFFLINE' : (e && e.code) || 'BAD_DATA' };
         bundleStatus = bundle ? 'offline' : 'missing';
         refreshWhenFree();
       })
@@ -18964,51 +18694,35 @@
     fetching = p;
     return p;
   }
-  // A page left open (a tab on a computer, the app on a phone's home screen) looks at the file
-  // again when it comes back on screen, and every couple of minutes while it's showing, so a goal
-  // changed on another phone or computer shows up here without closing and opening the page.
-  // With a key, a look at the folder's list first (each file's sha, a few KB): the whole file is
-  // read only when it's changed. Without one, the site answers "not modified" when it hasn't.
+  // A page left open (a tab on a computer, the app on a phone's home screen) looks again when it comes back on
+  // screen, and every couple of minutes while it's showing, so a goal changed on another phone or computer shows up
+  // here without closing and opening the page. It asks for the name of the newest version first, and reads the whole
+  // file only when that's changed.
   const RECHECK_SOON = 30000, RECHECK_EVERY = 120000;
   function recheck(age) {
     // (a look still going after a minute is taken as stuck, say by the phone sleeping mid-look)
-    if (document.hidden || navigator.onLine === false || Date.now() - lastFetch < Math.max(age, fetching ? 60000 : 0)) return;
-    if (mode === 'door') return;
-    if (mode === 'mine') { recheckMine(); return; }
-    if (!ghReady()) wkFetch();
-    const file = playerInfo().file;
-    if (!ghReady() || !bundleSha || bundleStatus !== 'fresh') { fetchBundle(true); return; }
-    const id = playerId, sha = bundleSha, dir = file.indexOf('/') > 0 ? file.slice(0, file.lastIndexOf('/')) : '';
-    lastFetch = Date.now();
-    const p = ghRequest('GET', `contents/${dir}?ref=${encodeURIComponent(github.branch)}&t=${Date.now()}`)
-      .then((list) => {
-        if (fetching === p) fetching = null;
-        if (Array.isArray(list)) { ghLooked = { at: Date.now(), sha: {} }; list.forEach((x) => { if (x && x.path) ghLooked.sha[x.path] = x.sha; }); wkFetch(); }
-        if (id !== playerId) return;
-        const f = Array.isArray(list) ? list.find((x) => x && x.path === file) : null;
-        if (f && f.sha === sha && bundleSha === sha) { syncGoals(); syncRounds(false); return; }
-        fetchBundle(true);
-      }, () => { if (fetching === p) fetching = null; if (id === playerId) fetchBundle(true); });
-    fetching = p;
-  }
-  // The same for someone's own page: the name of the newest version in his account first.
-  function recheckMine() {
+    if (mode === 'door' || document.hidden || navigator.onLine === false || Date.now() - lastFetch < Math.max(age, fetching ? 60000 : 0)) return;
+    pagesLook();
+    wkFetch();
     if (!bundleSha || bundleStatus !== 'fresh') { fetchBundle(true); return; }
-    const sha = bundleSha;
+    const id = playerId, sha = bundleSha;
     lastFetch = Date.now();
-    const p = acct.look().then((now) => { if (fetching === p) fetching = null; if (now === sha && bundleSha === sha) { syncGoals(); syncRounds(false); } else fetchBundle(true); },
-      () => { if (fetching === p) fetching = null; renderBanner(); });
+    const p = acct.look(id === MINE ? null : playerInfo().uid).then((now) => {
+      if (fetching === p) fetching = null;
+      if (id !== playerId) return;
+      if (now === sha && bundleSha === sha) { syncGoals(); syncRounds(false); } else fetchBundle(true);
+    }, (e) => { if (fetching === p) fetching = null; if (e.code === 'NOT_SHARED') pagesLook(true); else renderBanner(); });
     fetching = p;
   }
   // Signed in, out, or in as somebody else in another tab: these aren't his pages any more.
-  if (acct) window.addEventListener('storage', (e) => { if ((e.key === ACCOUNT || e.key === null) && (acct.me() || {}).uid !== (signedIn || {}).uid) window.location.reload(); });
+  window.addEventListener('storage', (e) => { if ((e.key === ACCOUNT || e.key === null) && (acct.me() || {}).uid !== (signedIn || {}).uid) window.location.reload(); });
   // What's waiting goes up when he leaves the page, rather than next time.
   document.addEventListener('visibilitychange', () => { if (document.hidden) soonNow(); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { recheck(RECHECK_SOON); frTick(); } else hideShare(); });
-  // A setup link opened in a tab that already shows the tracker changes only the # part.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { recheck(RECHECK_SOON); frTick(); if (ui.tab === 'account') shLook(); } });
+  // A link opened in a tab that already shows the tracker changes only the # part. What it's about is on his own page.
   window.addEventListener('hashchange', () => {
-    const k = takeSetupKey();
     if (takeJoin()) {
+      if (!ownPage()) switchPlayer(MINE);
       jn.for = null;
       if (mode !== 'door') { jnMine(); if (!jnOpen()) { ui.tab = 'game'; toast('You play with them already'); } }
       render();
@@ -19016,38 +18730,16 @@
       return;
     }
     if (takeStop()) {
+      if (!ownPage()) switchPlayer(MINE);
       if (mode === 'door') door.view = 'in'; else stOpen();
       render();
       window.scrollTo(0, 0);
       stShow();
-      return;
     }
-    if (k === null) return;
-    setupKey = k;
-    if (mode !== 'door') Object.assign(ui, { tab: 'sessions', sessionsView: 'data', sessionId: null, goalsEdit: false });
-    render();
-    const c = mode !== 'door' && $('#ghCard'); if (c) c.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0);
   });
   window.addEventListener('pageshow', (e) => { if (e.persisted) recheck(RECHECK_SOON); });
   window.addEventListener('focus', () => recheck(RECHECK_SOON));
   setInterval(() => { if (!userBusy()) recheck(RECHECK_EVERY); frTick(); }, RECHECK_SOON);
-  function fetchPlayers() {
-    fetch(REGISTRY_URL, { cache: 'no-cache' })
-      .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      .then((d) => {
-        const list = validPlayers(d && d.players);
-        if (!list) return;
-        players = list;
-        saveJSON(LS + '.players', list);
-        const gh = validGithub(d.github);
-        if (gh) { github = gh; saveJSON(LS + '.github', gh); }
-        const want = acct ? playerId : C.resolvePlayer(players, askedFor || urlPlayer(), lastPlayer());
-        askedFor = null;
-        if (want !== playerId) switchPlayer(want); else renderHeader();
-      })
-      .catch(() => { /* keep the cached or built-in list */ });
-  }
-
   // The web font, switched on now that the page has drawn (index.html loads it as a print sheet).
   const fontCss = document.getElementById('fontCss');
   if (fontCss) fontCss.media = 'all';
@@ -19055,24 +18747,22 @@
   if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => fitTabs());
   // A video's thumbnail that doesn't load is taken away (the play button stays).
   document.addEventListener('error', (e) => { const t = e.target; if (t && t.tagName === 'IMG' && t.closest && t.closest('.vid-btn')) t.remove(); }, true);
-  if (mode === 'door') { document.body.classList.add('at-door'); playerId = 'nobody'; }
+  if (mode === 'door') document.body.classList.add('at-door');
   loadPlayerState();
   setURL();
   try { if (history.state && history.state.swing) history.replaceState(null, ''); } catch (e) { /* sandboxed */ } // reloaded with a swing video open
-  if (!acct) { try { localStorage.setItem(LS + '.lastPlayer', playerId); } catch (e) { /* ignore */ } }
   if (signedIn || unsavedHere()) keepStorage();
-  // The service worker (sw.js) keeps the page, its scripts and the last data files, so the page
-  // opens with no signal; when online it always gets the newest page from the site.
+  // The service worker (sw.js) keeps the page and its scripts, so it opens with no signal; when online it always gets
+  // the newest page from the site.
   if ('serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) {
     window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* private mode, or blocked */ }); });
   }
   render();
   stShow();
   doorHello();
-  if (setupKey !== null && mode !== 'door') { const c = $('#ghCard'); if (c) c.scrollIntoView({ block: 'start' }); }
   if (mode !== 'door') {
     fetchBundle();
+    pagesLook(true);
     setTimeout(gmPrefetch, 1500);
   }
-  if (mode === 'family') fetchPlayers();
 })();

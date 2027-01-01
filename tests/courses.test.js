@@ -1,4 +1,4 @@
-// Tests for the four courses near home (js/courses.js; their maps, heights and trees are in js/courses/,
+// Tests for the four surveyed courses (js/courses.js; their maps, heights and trees are in js/courses/,
 // written by scripts/build-surveyed-course.py): the holes against the card, the notes against the ground,
 // the real trees, the marsh, the ponds and the sea, and what the page says of them. Loaded by
 // tests/core.test.js, which runs them all: node tests/core.test.js
@@ -19,7 +19,7 @@ const hole = (c, n, tee) => GM.buildHole(c, n, tee || c.tees[0].id);
 const turn = (H) => { const t = GM.toHole(H, H.start.x, H.start.z); return (((H.at(H.L - 10).h - H.at(t.s + 15).h) * 180 / Math.PI + 540) % 360 + 360) % 360 - 180; };
 const climb = (H) => Math.round(ft(H, H.green) - ft(H, H.start));
 
-section('The four courses near home: every hole on its map');
+section('The four surveyed courses: every hole on its map');
 FOUR.forEach((c) => {
   const M = c.map, off = [], bad = [], trees = [];
   c.holes.forEach((h) => c.tees.forEach((t) => {
@@ -52,7 +52,7 @@ FOUR.forEach((c) => {
     `${c.name}: a short note on every hole, and where the map, the heights and the trees come from`);
 });
 
-section('The four courses near home: the notes say what the ground does');
+section('The four surveyed courses: the notes say what the ground does');
 {
   const [SP, LP, PC, CS] = FOUR;
   // the climbs and drops in feet, tee to green, from the back tees
@@ -67,7 +67,7 @@ section('The four courses near home: the notes say what the ground does');
   ok(FOUR.every((c) => c.holes.filter((h) => h.par === 3).every((h) => Math.abs(turn(hole(c, h.n))) < 1)), 'every par 3 is straight at its green');
 }
 
-section('The four courses near home: the marsh, the creeks and the sea');
+section('The four surveyed courses: the marsh, the creeks and the sea');
 {
   const [SP, , PC, CS] = FOUR, H = hole(SP, 17), G = H.ground;
   const marsh = G.ponds.filter((p) => p.marsh), mid = (p) => { const b = p.bb; for (let k = 0; k < 400; k++) { const x = b[0] + (b[2] - b[0]) * ((k * 7) % 20 + 0.5) / 20, z = b[1] + (b[3] - b[1]) * (Math.floor(k / 20) + 0.5) / 20; if (GM.inPoly(p.poly, x, z)) return { x, z }; } return null; };
@@ -86,7 +86,7 @@ section('The four courses near home: the marsh, the creeks and the sea');
   eq(over, [], 'the ponds and creeks lie at the height the survey found them, below their banks');
 }
 
-section('The four courses near home: on the page');
+section('The four surveyed courses: on the page');
 {
   const app = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
   const credit = new Function((/  function gmCredit\(course\) \{[\s\S]*?\n {2}\}\n/.exec(app) || [''])[0] + 'return gmCredit;')(), plain = (c) => credit(c).replace(/<[^>]+>/g, '');

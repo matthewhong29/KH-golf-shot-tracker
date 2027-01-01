@@ -3,6 +3,7 @@
 // adds up. Loaded by tests/core.test.js, which runs them all: node tests/core.test.js
 'use strict';
 const { eq, ok, section } = global.T;
+const PEOPLE = require('./people.js');
 const W = require('../js/wind.js');
 
 const near = (got, want, by, label) => ok(Math.abs(got - want) <= by, `${label}: ${Math.round(got * 10) / 10}, not within ${by} of ${want}`);
@@ -168,10 +169,10 @@ eq(odd, 0, 'the words and the numbers never disagree');
 
 section('wind: what a shot plays on a hole');
 
-// The family's own clubs, as the page has them: their usual carries, and each one's flight from what the range showed.
+// Three golfers' clubs, as the page has them: their usual carries, and each one's flight from what the range showed.
 const CORE = require('../js/core.js'), fs = require('fs'), path = require('path');
-const FAMILY = ['dad', 'matthew', 'brother'].map((id) => {
-  const d = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', `${id}_golf_data.json`), 'utf8')), out = {}, lately = CORE.clubsLately(d.sessions), chart = (d.yardage_chart || {}).clubs || {};
+const THREE = ['gus', 'nate', 'leo'].map((id) => {
+  const d = PEOPLE.file(id), out = {}, lately = CORE.clubsLately(d.sessions), chart = (d.yardage_chart || {}).clubs || {};
   Object.keys(lately).forEach((c) => {
     const s = lately[c], mid = (k) => { const xs = s.pooled.solid.map((x) => x[k]).filter(CORE.isNum); return xs.length ? CORE.median(xs) : null; };
     if (s.typical > 0) out[c] = { carry: s.typical, flight: W.match({ club: c, carry: s.typical, ball: mid('ball_speed_mph'), launch: mid('launch_deg'), apex: mid('apex_ft') }) };
@@ -179,21 +180,21 @@ const FAMILY = ['dad', 'matthew', 'brother'].map((id) => {
   Object.keys(chart).forEach((c) => { const m = CORE.chartMid(chart[c].carry_yds); if (m > 0) out[c] = { carry: m, flight: W.match({ club: c, carry: m, ball: CORE.chartMid(chart[c].ball_speed_mph) }) }; });
   return { id, clubs: Object.values(out).filter((c) => c.flight), d };
 });
-ok(FAMILY.every((p) => p.clubs.length > 6), 'every one of them has clubs to fly');
+ok(THREE.every((p) => p.clubs.length > 6), 'every one of them has clubs to fly');
 
 // how steeply those flights come down, which is what a hill goes by, against what Toptracer measured
 const off = [];
-FAMILY.forEach((p) => p.d.sessions.forEach((s) => (s.shots || []).filter((x) => x.carry_yds > 60 && x.landing_deg > 0 && x.apex_ft > 0 && x.ball_speed_mph > 0 && x.launch_deg > 0).forEach((x, i) => {
+THREE.forEach((p) => p.d.sessions.forEach((s) => (s.shots || []).filter((x) => x.carry_yds > 60 && x.landing_deg > 0 && x.apex_ft > 0 && x.ball_speed_mph > 0 && x.launch_deg > 0).forEach((x, i) => {
   if (i % 7) return;
   const f = W.match({ club: x.club, carry: x.carry_yds, ball: x.ball_speed_mph, launch: x.launch_deg, apex: x.apex_ft });
   if (f) off.push(W.fly(f).land - x.landing_deg);
 })));
 off.sort((a, b) => a - b);
 ok(off.length > 60, `real shots to set it against (${off.length})`);
-near(off[Math.floor(off.length / 2)], 0, 1.6, 'they come down as steeply as the family’s really do, give or take a degree and a half');
+near(off[Math.floor(off.length / 2)], 0, 1.6, 'they come down as steeply as real ones do, give or take a degree and a half');
 ok(off[Math.floor(off.length * 0.1)] > -2 && off[Math.floor(off.length * 0.9)] < 3.5, `and hardly one is far off (${off[Math.floor(off.length * 0.1)].toFixed(1)}° to ${off[Math.floor(off.length * 0.9)].toFixed(1)}°)`);
 
-const level = W.playing(FAMILY[0].clubs, { up: 0, along: 0, across: 0, air: 1, more: 1 });
+const level = W.playing(THREE[0].clubs, { up: 0, along: 0, across: 0, air: 1, more: 1 });
 eq([20, 95.5, 148, 260].map((d) => level(d)), [20, 95.5, 148, 260].map((d) => ({ yds: d, hill: 0, wind: 0, air: 0, side: 0 })), 'level, with no wind: it plays what it is');
 eq(W.playing([], {})(150).yds, 150, 'and with nothing to go on');
 // one club alone: the yards it really carries there play its own carry
@@ -202,14 +203,14 @@ eq(W.playing([], {})(150).yds, 150, 'and with nothing to go on');
   near(W.playing([{ carry: 150, flight: f }], h)(got).yds, 150, 0.01, `a 7 iron that goes ${Math.round(got)} there (${JSON.stringify(h)}) plays its 150`);
 });
 // and with a bag of them, each one's own yards still play about its own carry
-FAMILY.forEach((p) => {
+THREE.forEach((p) => {
   const h = { up: 18, along: -8, across: 5 }, f = W.playing(p.clubs, h), miss = p.clubs.map((c) => f(c.carry + W.fly(c.flight, h, h.up).carry - W.fly(c.flight).carry).yds - c.carry);
   ok(miss.every((m) => Math.abs(m) < 6) && Math.abs(CORE.median(miss)) < 1.5, `${p.id}: a club’s yards in the wind and up a hill play its own carry (${miss.map((m) => m.toFixed(1)).join(' ')})`);
 });
 // whatever the hill and the wind: the parts add up, more yards always play more, a climb or a wind into him never plays shorter,
 // a drop or a wind behind never longer, and the harder it blows the more it does
 const wrong = { sum: 0, order: 0, hill: 0, into: 0, behind: 0, more: 0, wild: 0 }, UPS = [-60, -30, -10, 0, 10, 30, 60];
-FAMILY.concat({ id: 'nobody', clubs: [] }).forEach((p) => UPS.forEach((up) => [-20, -10, 0, 10, 20].forEach((along) => {
+THREE.concat({ id: 'nobody', clubs: [] }).forEach((p) => UPS.forEach((up) => [-20, -10, 0, 10, 20].forEach((along) => {
   const h = { up, along, across: 4, air: 1, more: 1 }, f = W.playing(p.clubs, h);
   let last = -1;
   for (let d = 30; d <= 260; d += 5) {
@@ -223,7 +224,7 @@ FAMILY.concat({ id: 'nobody', clubs: [] }).forEach((p) => UPS.forEach((up) => [-
     last = x.yds;
   }
 })));
-FAMILY.forEach((p) => [-10, 0, 25].forEach((up) => [100, 140, 180].forEach((d) => { const by = [5, 10, 15, 20, 25].map((m) => W.playing(p.clubs, { up, along: -m })(d).yds); if (by.some((v, i) => i && v <= by[i - 1])) wrong.more++; })));
+THREE.forEach((p) => [-10, 0, 25].forEach((up) => [100, 140, 180].forEach((d) => { const by = [5, 10, 15, 20, 25].map((m) => W.playing(p.clubs, { up, along: -m })(d).yds); if (by.some((v, i) => i && v <= by[i - 1])) wrong.more++; })));
 eq(wrong, { sum: 0, order: 0, hill: 0, into: 0, behind: 0, more: 0, wild: 0 }, 'it always makes sense, with anybody’s clubs or none');
 // a low hitter and a high one, up the same hill
 const low = W.playing([{ carry: 141, flight: W.match({ club: '4i', carry: 141, ball: 101, launch: 17, apex: 57 }) }], { up: 30 })(125), high2 = W.playing([{ carry: 140, flight: W.match({ club: '8i', carry: 140, ball: 100, launch: 21, apex: 83 }) }], { up: 30 })(125);
@@ -236,10 +237,10 @@ eq(W.playing([tall, squat], { up: 45 })(110).yds, W.playing([tall], { up: 45 })(
 ok(W.playing([squat], { up: 45 })(110).yds > 125, 'but it’s all he has if that’s the only club');
 ok(W.middling().length > 8 && W.middling().every((c, i, a) => c.flight && (!i || c.carry > a[i - 1].carry)), 'who has a full bag');
 // a wind pushes it the way it's blowing, a short shot less than a long one, and past his longest club as much again for the time
-const push = W.playing(FAMILY[2].clubs, { across: 10 });
-ok(push(140).side > 3 && W.playing(FAMILY[2].clubs, { across: -10 })(140).side < -3 && push(20).side < push(100).side && push(100).side < push(300).side, 'a crosswind’s push has a side, and grows with the shot');
+const push = W.playing(THREE[2].clubs, { across: 10 });
+ok(push(140).side > 3 && W.playing(THREE[2].clubs, { across: -10 })(140).side < -3 && push(20).side < push(100).side && push(100).side < push(300).side, 'a crosswind’s push has a side, and grows with the shot');
 ok(Math.abs(push(140).wind) < 3, 'and hardly changes how far it plays');
 // thin air: the ball goes farther, so it plays shorter, before any hill or wind
-const thin = W.playing(FAMILY[1].clubs, { air: W.thinAt(6250), more: 1.0725 })(150);
+const thin = W.playing(THREE[1].clubs, { air: W.thinAt(6250), more: 1.0725 })(150);
 near(thin.yds, 150 / 1.0725, 0.01, '150 yds at 6,250 ft');
 eq([Math.round(thin.air), thin.hill, thin.wind], [-10, 0, 0], 'and it’s the air’s doing');

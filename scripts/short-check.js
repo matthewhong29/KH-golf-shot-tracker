@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Checks the short-game tests (Practice, "Short game") end to end in a browser with a pretend GitHub:
-// a putting test from start to finish, on this phone and another, one against the last, a phone that
-// loses its place, no signal, another phone's test arriving meanwhile, no key, a backup, a test cut
-// short or thrown away, chips on a green, and the goals, bests and stat book that use them. Needs
-// Playwright (preinstalled in Claude's cloud sessions). Usage: node scripts/short-check.js [dir for
+// Checks the short-game tests (Practice, "Short game") end to end in a browser with made-up golfers and a pretend
+// Firebase (scripts/hub.js): a putting test from start to finish, on this phone and another, one against
+// the last, a phone that loses its place, no signal, another phone's test arriving meanwhile, a phone
+// that's been signed out, a copy, a test cut short or thrown away, chips on a green, and the goals,
+// bests and stat book that use them. Needs Playwright (preinstalled in Claude's cloud sessions). Usage: node scripts/short-check.js [dir for
 // screenshots]   (PORT=8817 to choose the port, ONLY=part of a check's name for just that one)
 'use strict';
 const fs = require('fs');
@@ -12,25 +12,22 @@ const path = require('path');
 const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const SG = require('../js/short.js'), BK = require('../js/book.js');
-const { hub, until, ours, FILES } = require('./hub.js');
+const { hub, until, ours, signedOut, signIn } = require('./hub.js');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`, OUT = process.argv[2] || '';
 let bad = 0, good = 0;
 function ok(cond, msg, more) { if (cond) good++; else { bad++; console.error(`  ✗ ${msg}${more === undefined ? '' : `: ${JSON.stringify(more).slice(0, 500)}`}`); } }
 
-// A phone with its own storage, on a player's Practice tab in the Short game section, looking at this
-// pretend GitHub. says: what its confirm boxes asked (all answered OK).
-async function phone(browser, h, { player = 'dad', key = true, width = 390, at = '2026-12-20T15:00:00', tab = 'tips' } = {}) {
+// A phone with its own storage, on a player's Practice tab in the Short game section, in this
+// pretend world. says: what its confirm boxes asked (all answered OK).
+async function phone(browser, h, { player = 'gus', width = 390, at = '2026-12-20T15:00:00', tab = 'tips' } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: 1, serviceWorkers: 'block', isMobile: width < 1024, hasTouch: width < 1024, acceptDownloads: true });
   const p = await ctx.newPage(), errors = [], says = [];
   p.setDefaultTimeout(4000);
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('dialog', (d) => { says.push(d.message()); d.accept(); });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|ytimg/, (r) => r.abort());
-  await ctx.route(/api\.github\.com/, h.route);
-  await ctx.route(new RegExp(`localhost:${PORT}/data/\\w+_golf_data\\.json`), h.site);
-  await ours(ctx);
-  if (key) await ctx.addInitScript(() => localStorage.setItem('golfTracker.v3.githubToken', 'test-key-not-real')); // not a key: the pretend GitHub takes anything
+  await ours(ctx, h);
   await p.clock.install({ time: new Date(at) });
   await p.goto(`${BASE}?player=${player}#${tab}`);
   if (tab === 'tips') { await p.waitForSelector(A('practice-view', { view: 'short' })); await p.click(A('practice-view', { view: 'short' })); await p.waitForSelector('#sg-putt'); }
@@ -75,21 +72,21 @@ const CHECKS = {
     ok(await text(p, '#sg-putt .sg-sofar') === '13 of 20 from 3 to 6 ft and 3 of 20 from 6 to 9 ft.' && await text(p, A('sg-save', { test: 'putt' })) === 'Save the test', 'every spot marked', await text(p, '#sg-putt .sg-sofar'));
     await picture(p, 'marked');
     await p.click(A('sg-save', { test: 'putt' }));
-    ok(await until(() => h.puts.length === 1) && h.puts[0].file === FILES.dad && h.puts[0].message === 'Add Dad’s putting test from 2026-12-20 from the tracker', 'saved to his data file, with a clear message', h.puts);
-    const t = tests(h, 'dad')[0] || {};
-    ok(tests(h, 'dad').length === 1 && !SG.trouble(t) && /^putt-2026-12-20-1500\d\d$/.test(t.id) && t.time === '15:00' && t.where === 'mat' && JSON.stringify(t.got) === JSON.stringify(PUTTS), 'as he tapped it', tests(h, 'dad'));
-    ok(await until(async () => await text(p, '#sgSync') === '✓ Saved for every phone.') && await text(p, '#toast') === 'The test is saved for every phone.', 'and it says so', [await text(p, '#sgSync'), await text(p, '#toast')]);
+    ok(await until(() => h.puts.length === 1) && h.puts[0].id === 'gus', 'saved to his account', h.puts);
+    const t = tests(h, 'gus')[0] || {};
+    ok(tests(h, 'gus').length === 1 && !SG.trouble(t) && /^putt-2026-12-20-1500\d\d$/.test(t.id) && t.time === '15:00' && t.where === 'mat' && JSON.stringify(t.got) === JSON.stringify(PUTTS), 'as he tapped it', tests(h, 'gus'));
+    ok(await until(async () => await text(p, '#sgSync') === '✓ Saved in your account.') && await text(p, '#toast') === 'Saved to your account', 'and it says so', [await text(p, '#sgSync'), await text(p, '#toast')]);
     ok((await all(p, '#sg-putt .kpi .v, #sg-putt .kpi .kpi-value')).join().replace(/\s/g, '') === '65%,15%' || /65%.*15%/.test((await all(p, '#sg-putt .kpis')).join()), 'both scores', await all(p, '#sg-putt .kpis'));
     ok((await all(p, '#sg-putt .sg-say'))[0] === '13 of 20 from 3 to 6 ft matches a 10 handicap’s average on the course (65%). Next up: 14 of 20, a 5 handicap’s average (67%).', 'whose average that is, and what the next one takes', await all(p, '#sg-putt .sg-say'));
     ok(await p.locator('#sg-putt .sg-t .sg-ok').count() === 4 && (await all(p, '#sg-putt .sg-you td')).join() === '65%,15%', 'a tick by each average he reaches', await all(p, '#sg-putt .sg-t tr'));
     ok(/flat mat is easier/.test(await text(p, '#sg-putt .hint')) && await p.evaluate(() => document.activeElement.id) === 'sg-putt-h', 'what a mat’s worth, read from the heading again');
-    // another phone, with no key, has it too
-    const q = await phone(b, h, { key: false });
-    ok(/Dec 20, 2026 · Mat or carpet/.test(await text(q, '.sg-when')) && await text(q, '#sg-putt details.more summary') === 'Every test (1)' && await text(q, '#sgSync') === '✓ Saved for every phone.', 'another phone shows it', [await text(q, '.sg-when'), await text(q, '#sgSync')]);
+    // another phone has it too
+    const q = await phone(b, h);
+    ok(/Dec 20, 2026 · Mat or carpet/.test(await text(q, '.sg-when')) && await text(q, '#sg-putt details.more summary') === 'Every test (1)' && await text(q, '#sgSync') === '✓ Saved in your account.', 'another phone shows it', [await text(q, '.sg-when'), await text(q, '#sgSync')]);
     // a week on: one half clearly better, the other no more than luck
     await p.clock.setSystemTime(new Date('2026-12-27T16:20:00'));
     await doTest(p, 'putt', { 3: 5, 4: 5, 5: 5, 6: 5, 7: 1, 8: 1, 9: 0 });
-    ok(await until(() => h.puts.length === 2) && tests(h, 'dad').map((x) => x.date).join() === '2026-12-20,2026-12-27', 'a second goes after the first', tests(h, 'dad'));
+    ok(await until(() => h.puts.length === 2) && tests(h, 'gus').map((x) => x.date).join() === '2026-12-20,2026-12-27', 'a second goes after the first', tests(h, 'gus'));
     const tiles = await all(p, '#sg-putt .kpi');
     ok(tiles.length === 2 && /20 of 20, your best/.test(tiles[0]) && /7 more than Dec 20/.test(tiles[0]) && /About the same as Dec 20 \(\+4\)/.test(tiles[1]), 'against the last one: a real change, and one that could be luck', tiles);
     await picture(p, 'second');
@@ -97,25 +94,25 @@ const CHECKS = {
     await p.click('#sg-putt details.more summary');
     await p.click(A('sg-del', { id: t.id }));
     ok(p.says.length === 1 && /^Delete the putting test from Dec 20, 2026\?/.test(p.says[0]) && /13 of 20 from 3 to 6 ft/.test(p.says[0]), 'it asks first, and says what’s in it', p.says);
-    ok(await until(() => h.puts.length === 3) && h.puts[2].message === 'Delete Dad’s putting test from 2026-12-20 from the tracker' && tests(h, 'dad').length === 1, 'and it’s off the file', h.puts);
-    ok(await until(async () => await text(p, '#sgSync') === '✓ Saved for every phone.') && await p.locator('#sg-putt details.more[open] .sg-all li').count() === 1, 'the list stays open, one shorter');
+    ok(await until(() => h.puts.length === 3) && tests(h, 'gus').map((x) => x.date).join() === '2026-12-27', 'and it’s out of his account', tests(h, 'gus'));
+    ok(await until(async () => await text(p, '#sgSync') === '✓ Saved in your account.') && await p.locator('#sg-putt details.more[open] .sg-all li').count() === 1, 'the list stays open, one shorter');
     await q.reload();
     ok(await until(async () => await text(q, '#sg-putt details.more summary') === 'Every test (1)' && /Dec 27/.test(await text(q, '.sg-when'))), 'gone from the other phone too', await text(q, '#sg-putt details.more summary'));
     await q.close(); await p.close();
   },
 
   async 'no signal, and another phone’s test'(b) {
-    const h = hub(), p = await phone(b, h, { player: 'brother' });
+    const h = hub(), p = await phone(b, h, { player: 'leo' });
     h.down = true;
     await doTest(p, 'chip', { 5: 4, 10: 3, 15: 1, 20: 1 });
-    ok(await until(async () => /^Not on other phones yet\./.test(await text(p, '#sgSync')) && await p.locator(A('sg-sync')).count() === 1) && !h.puts.length, 'with no signal it stays on this phone, and says so', await text(p, '#sgSync'));
+    ok(await until(async () => /^Not in your account yet\./.test(await text(p, '#sgSync')) && await p.locator(A('sg-sync')).count() === 1) && !h.puts.length, 'with no signal it stays on this phone, and says so', await text(p, '#sgSync'));
     ok(/9 of 20 chips within 5 ft matches a 5 handicap’s average on the course \(45%\)\.$/.test(await text(p, '#sg-chip .sg-say')), 'scored all the same', await text(p, '#sg-chip .sg-say'));
-    // another phone's test gets in first; the file ends up with both, in order
+    // another phone's test gets in first; his account ends up with both, in order
     h.down = false; h.conflicts = 1;
-    h.meanwhile = (f) => { f.text = JSON.stringify(SG.put(JSON.parse(f.text), [made('putt-2026-12-19-100000', 'putt', '2026-12-19', '10:00', 'mat', PUTTS)], []), null, 2) + '\n'; };
+    h.meanwhile = (f) => { Object.assign(f, SG.put(f, [made('putt-2026-12-19-100000', 'putt', '2026-12-19', '10:00', 'mat', PUTTS)], [])); };
     await p.click(A('sg-sync'));
-    ok(await until(() => h.puts.length === 1) && h.puts[0].message === 'Add M3’s chipping test from 2026-12-20 from the tracker', 'Try again sends it', h.puts);
-    ok(tests(h, 'brother').map((t) => t.test).join() === 'putt,chip', 'next to the one from another phone', tests(h, 'brother'));
+    ok(await until(() => h.puts.length === 1) && h.puts[0].id === 'leo', 'Try again sends it', h.puts);
+    ok(tests(h, 'leo').map((t) => t.test).join() === 'putt,chip', 'next to the one from another phone', tests(h, 'leo'));
     ok(await until(async () => await text(p, '#sg-putt details.more summary') === 'Every test (1)'), 'which shows here too', await text(p, '#sg-putt details.more summary'));
     // deleted before it ever went up: nothing to send
     h.down = true;
@@ -124,43 +121,45 @@ const CHECKS = {
     await until(async () => await p.locator(A('sg-sync')).count() === 1);
     await p.click('#sg-chip details.more summary');
     await p.locator('#sg-chip .sg-all ' + A('sg-del')).first().click();
-    ok(await until(async () => await text(p, '#sgSync') === '✓ Saved for every phone.') && await text(p, '#sg-chip details.more summary') === 'Every test (1)', 'one never sent just goes', [await text(p, '#sgSync'), await text(p, '#sg-chip details.more summary')]);
+    ok(await until(async () => await text(p, '#sgSync') === '✓ Saved in your account.') && await text(p, '#sg-chip details.more summary') === 'Every test (1)', 'one never sent just goes', [await text(p, '#sgSync'), await text(p, '#sg-chip details.more summary')]);
     // one that was sent, deleted with no signal: it goes when there's signal
     await p.locator('#sg-chip .sg-all ' + A('sg-del')).first().click();
-    ok(await until(async () => /^Not on other phones yet\./.test(await text(p, '#sgSync'))) && await p.locator(A('sg-start', { test: 'chip' })).count() === 1 && tests(h, 'brother').length === 2, 'deleted here, and still to come off the others', await text(p, '#sgSync'));
+    ok(await until(async () => /^Not in your account yet\./.test(await text(p, '#sgSync'))) && await p.locator(A('sg-start', { test: 'chip' })).count() === 1 && tests(h, 'leo').length === 2, 'deleted here, and still to come off the others', await text(p, '#sgSync'));
     await p.reload();
     await p.waitForSelector('#sg-chip');
     ok(/Start the chipping test/.test(await text(p, '#sg-chip')), 'it doesn’t come back meanwhile');
     h.down = false;
     if (await p.locator(A('sg-sync')).count()) await p.click(A('sg-sync'));
-    ok(await until(() => tests(h, 'brother').map((t) => t.test).join() === 'putt') && h.puts[1].message === 'Delete M3’s chipping test from 2026-12-20 from the tracker', 'then it’s gone everywhere', h.puts);
+    ok(await until(() => tests(h, 'leo').map((t) => t.test).join() === 'putt') && h.puts.length === 2, 'then it’s gone everywhere', h.puts);
     await p.close();
   },
 
-  async 'no key, and a backup'(b) {
-    const h = hub(), p = await phone(b, h, { player: 'matthew', key: false });
+  async 'signed out, and a copy'(b) {
+    const h = hub(), p = await phone(b, h, { player: 'nate' });
+    await signedOut(p);
+    await p.waitForSelector('#sg-putt');
     await doTest(p, 'putt', PUTTS);
-    ok(await text(p, '#toast') === 'Saved on this phone' && /^Saved on this phone only\. Save for every phone$/.test(await text(p, '#sgSync')) && !h.puts.length, 'with no key it’s kept on this phone, and says how to change that', [await text(p, '#toast'), await text(p, '#sgSync')]);
-    ok(/^Drill: /.test(await text(p, '#sg-putt ' + A('goto-tip'))), 'a player with no drills of his own (M2) gets one of the ones for any golfer', await text(p, '#sg-putt ' + A('goto-tip')));
+    ok(await text(p, '#toast') === 'Saved on this phone' && await text(p, '#sgSync') === 'You’ve been signed out, so it’s saved on this phone only. Sign in again' && !h.puts.length, 'signed out, it’s kept on this phone, and says what to do', [await text(p, '#toast'), await text(p, '#sgSync')]);
+    ok(/^Drill: /.test(await text(p, '#sg-putt ' + A('goto-tip'))), 'with a drill to go with it', await text(p, '#sg-putt ' + A('goto-tip')));
     await p.reload();
     ok(await until(async () => await text(p, '#sg-putt details.more summary') === 'Every test (1)'), 'still there after a reload');
-    await p.click('#sgSync ' + A('open-gh'));
-    ok(await until(() => p.locator('#ghTokenInput').isVisible()), 'the link opens the place for the key');
-    // the backup has it, and gives it to another phone once
-    ok(/one short-game test/.test(await text(p, '#view-sessions')), 'Data & backup counts it among what’s only here', await text(p, '#view-sessions'));
+    await p.click('#sgSync ' + A('ac-open'));
+    ok(await until(async () => await text(p, '.door-h') === 'Sign in again'), 'the link opens the place to sign in', await text(p, '#view-account'));
+    // a copy has it, and gives it to another phone once
+    await p.click('nav.tabs [data-tab="stats"]'); await p.click('#subTabs [data-tab="sessions"]'); await p.click(A('open-data'));
+    ok(/what you’ve added since is only on this phone/.test(await text(p, '#view-sessions')), 'where Data & backup says the same', await text(p, '#view-sessions'));
     const [file] = await Promise.all([p.waitForEvent('download'), p.locator(A('export-json')).first().click()]);
     const kept = JSON.parse(fs.readFileSync(await file.path(), 'utf8'));
-    ok(SG.merge(kept.short_game_tests, []).length === 1 && JSON.stringify(kept.short_game_tests[0].got) === JSON.stringify(PUTTS), 'the backup has the test in it', kept.short_game_tests);
-    const q = await phone(b, h, { player: 'matthew', key: false });
+    ok(SG.merge(kept.short_game_tests, []).length === 1 && JSON.stringify(kept.short_game_tests[0].got) === JSON.stringify(PUTTS), 'the copy has the test in it', kept.short_game_tests);
+    const q = await phone(b, hub(), { player: 'nate' });
     for (let i = 0; i < 2; i++) {
-      await q.setInputFiles('#importFile', { name: 'm2.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(kept)) });
+      await q.setInputFiles('#importFile', { name: 'nate.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(kept)) });
       ok(await until(async () => await text(q, '#sg-putt details.more summary') === 'Every test (1)'), i ? 'and brought in twice, it’s still there once' : 'brought into another phone, it’s there', await text(q, '#sg-putt details.more summary'));
     }
     await q.close();
-    // the key arrives: what waited goes up by itself
-    await p.evaluate(() => localStorage.setItem('golfTracker.v3.githubToken', 'test-key-not-real'));
-    await p.reload();
-    ok(await until(() => h.puts.length === 1) && h.puts[0].message === 'Add M2’s putting test from 2026-12-20 from the tracker' && tests(h, 'matthew').length === 1, 'once there’s a key, it goes up by itself', h.puts);
+    // signed in again: what waited goes up by itself
+    await signIn(p, 'nate');
+    ok(await until(() => h.puts.length === 1) && h.puts[0].id === 'nate' && tests(h, 'nate').length === 1, 'signed in again, it goes up by itself', h.puts);
     await p.close();
   },
 
@@ -179,7 +178,7 @@ const CHECKS = {
     await mark(p, 'putt', { 3: 3, 4: 2, 5: 1 });
     ok(await text(p, A('sg-save', { test: 'putt' })) === 'Save what’s marked', 'cut short, the button says so');
     await p.click(A('sg-save', { test: 'putt' }));
-    ok(await until(() => h.puts.length === 1) && Object.keys(tests(h, 'dad')[0].got).join() === '3,4,5', 'only the spots he did are kept', tests(h, 'dad'));
+    ok(await until(() => h.puts.length === 1) && Object.keys(tests(h, 'gus')[0].got).join() === '3,4,5', 'only the spots he did are kept', tests(h, 'gus'));
     ok(/From 3, 4 and 5 ft/.test(await text(p, '#sg-putt .kpi')) && /40%/.test(await text(p, '#sg-putt .kpi')) && await p.locator('#sg-putt .sg-t').count() === 0 && await p.locator('#sg-putt .sg-say').count() === 0, 'its own score, and no one else’s to go with it', await text(p, '#sg-putt'));
     ok(/To see how it compares with other golfers, do every spot from 3 to 6 ft\./.test(await text(p, '#sg-putt .hint')), 'and what it would take', await text(p, '#sg-putt .hint'));
     await picture(p, 'cut-short');
@@ -198,8 +197,8 @@ const CHECKS = {
     await p.click(A('sg-start', { test: 'putt' }));
     ok(await pressed(p, A('sg-where', { test: 'putt', v: 'green' })) === 'true', 'and the next starts on the green');
     await p.click(A('sg-drop', { test: 'putt' }));
-    // the drill it links to is the player's own
-    ok(/^Drill: /.test(await text(p, '#sg-putt ' + A('goto-tip'))), 'Dad’s own putting drill', await text(p, '#sg-putt ' + A('goto-tip')));
+    // and the drill it links to
+    ok(/^Drill: /.test(await text(p, '#sg-putt ' + A('goto-tip'))), 'a putting drill', await text(p, '#sg-putt ' + A('goto-tip')));
     await p.click('#sg-putt ' + A('goto-tip'));
     ok(await until(() => p.evaluate(() => { const v = document.querySelector('.pv [aria-pressed="true"]'); return v && v.textContent.trim() === 'Drills'; })), 'opens on Drills', await all(p, '.pv [aria-pressed="true"]'));
     await p.close();
@@ -208,9 +207,9 @@ const CHECKS = {
   async 'goals, bests and the stat book'(b) {
     const h = hub();
     // a finished round where the putting cost him the most
-    const f = h.files[FILES.dad], j = JSON.parse(f.text);
+    const j = h.file('gus');
     j.stat_book_rounds = [{ v: 1, id: 'made-up-round', date: '2026-12-18', course: 'sharp-park', name: 'Sharp Park', tee: 'white', teeName: 'White', holes: 'front', updated: 1, cards: Array.from({ length: 9 }, (q, i) => ({ n: i + 1, par: 4, yds: 350, hcp: i + 1, tee: { to: 'fairway' }, app: { to: 'green' }, putts: i < 6 ? 3 : 2 })) }];
-    f.text = JSON.stringify(j, null, 2) + '\n';
+    h.put('gus', j);
     ok(!BK.check(j.stat_book_rounds[0]).length, 'the made-up round is a sound one', BK.check(j.stat_book_rounds[0]));
     const p = await phone(b, h, { tab: 'rounds' });
     await p.waitForSelector('.bk-row');
@@ -246,7 +245,7 @@ const CHECKS = {
     await p.click(A('sg-save', { test: 'putt' }));
     ok(/Reached/.test(await goal()) && /16 of 20/.test(await goal()), 'reached, by the test alone', await goal());
     ok(/^Reached: Hole 15 of 20 from 3 to 6 ft/.test(await pinned()), 'and the pinned line says so', await pinned());
-    ok(await until(() => h.puts.filter((x) => /putting test/.test(x.message)).length === 2), 'both tests saved', h.puts);
+    ok(await until(() => tests(h, 'gus').length === 2), 'both tests saved', tests(h, 'gus'));
     // from another page, the pinned goal opens Home, and its number there opens the test
     await p.click('nav.tabs [data-tab="stats"]'); await p.click('#subTabs [data-tab="progress"]'); await p.click('#fold-bests>summary');
     await until(async () => /Best putting, 3 to 6 ft/.test(await text(p, '#view-progress')));

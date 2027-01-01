@@ -30,7 +30,7 @@ async function open(name, o) {
   const b = await chromium.launch(), errs = [], phone = o.width < 700;
   const ctx = await b.newContext({ viewport: { width: o.width, height: o.height }, deviceScaleFactor: 1, hasTouch: phone, isMobile: phone, serviceWorkers: 'block' });
   await ours(ctx);
-  const pg = await ctx.newPage(), pid = o.player || 'dad';
+  const pg = await ctx.newPage(), pid = o.player || 'gus';
   pg.setDefaultTimeout(8000);
   pg.on('pageerror', (e) => errs.push(e.message));
   pg.on('console', (m) => { if (/Service Worker registration blocked|willReadFrequently/.test(m.text())) return; if (m.type() === 'error' || (m.type() === 'warning' && !/GPU stall|GL Driver/.test(m.text()))) errs.push(m.text().slice(0, 300)); });
@@ -39,7 +39,7 @@ async function open(name, o) {
     if (!localStorage.getItem('seeded')) {
       localStorage.setItem('seeded', '1');
       Object.keys(first).forEach((k) => localStorage.setItem('golfTracker.v3.' + k, JSON.stringify(first[k])));
-      localStorage.setItem('golfTracker.v3.' + pid + '.game', JSON.stringify({ last }));
+      localStorage.setItem('golfTracker.v3.u-' + pid + '.game', JSON.stringify({ last }));
     }
     let now = 200000, id = 0;
     const q = new Map();
@@ -78,7 +78,7 @@ async function open(name, o) {
     for (let k = 1; k <= 6; k++) { await pg.mouse.move(x, y + 100 - 130 * k / 6); await pg.waitForTimeout(41); }
     await pg.mouse.up(); await pg.waitForTimeout(60);
   };
-  me.strokes = () => pg.evaluate((id) => { const st = JSON.parse(localStorage.getItem('golfTracker.v3.' + id + '.game')), r = st.round || (st.history || [])[0], c = r && r.cards && r.cards[r.idx]; return c ? c.strokes : -1; }, pid);
+  me.strokes = () => pg.evaluate((id) => { const st = JSON.parse(localStorage.getItem('golfTracker.v3.u-' + id + '.game')), r = st.round || (st.history || [])[0], c = r && r.cards && r.cards[r.idx]; return c ? c.strokes : -1; }, pid);
   me.gfx = () => pg.evaluate(() => localStorage.getItem('golfTracker.v3.graphics'));
   me.close = async () => { ok(!errs.length, name, 'nothing went wrong on the page', errs.slice(0, 3)); await b.close(); };
   return me;
@@ -132,13 +132,13 @@ async function hole(name, o) {
 }
 
 const CHECKS = {
-  phone: () => hole('phone', { player: 'dad', course: 'harding-park', hole: 1, width: 390, height: 844, wants: (i) => i.w === 390 && i.h > 540 && i.pad && i.pad[1] > i.stage[1] && i.pad[1] + i.pad[3] <= i.stage[1] + i.h + 2 }),
-  sideways: () => hole('sideways', { player: 'brother', course: 'edgewood-tahoe', hole: 4, width: 844, height: 390, wants: (i) => /\bside\b/.test(i.cls) && i.pad && i.pad[0] >= i.stage[0] + i.w - 2 && i.h < 390 }),
-  computer: () => hole('computer', { player: 'matthew', course: 'sharp-park', hole: 17, width: 1280, height: 900, wants: (i) => i.w > 600 && i.h > 400 }),
+  phone: () => hole('phone', { player: 'gus', course: 'harding-park', hole: 1, width: 390, height: 844, wants: (i) => i.w === 390 && i.h > 540 && i.pad && i.pad[1] > i.stage[1] && i.pad[1] + i.pad[3] <= i.stage[1] + i.h + 2 }),
+  sideways: () => hole('sideways', { player: 'leo', course: 'edgewood-tahoe', hole: 4, width: 844, height: 390, wants: (i) => /\bside\b/.test(i.cls) && i.pad && i.pad[0] >= i.stage[0] + i.w - 2 && i.h < 390 }),
+  computer: () => hole('computer', { player: 'nate', course: 'sharp-park', hole: 17, width: 1280, height: 900, wants: (i) => i.w > 600 && i.h > 400 }),
   // Real balls on the big screen, off a pretend launch monitor on a shared window. (scripts/live-check.js
   // checks the rest of it, with the simple drawing.)
   real: async () => {
-    const name = 'real', g = await open(name, { player: 'dad', course: 'harding-park', hole: 1, width: 390, height: 844, mode: 'live', monitor: true });
+    const name = 'real', g = await open(name, { player: 'gus', course: 'harding-park', hole: 1, width: 390, height: 844, mode: 'live', monitor: true });
     // the clock's wound a quarter of a second at a time, and the reader has a moment to look after each
     const until = async (fn, n) => { for (let k = 0; k < n; k++) { if (await fn()) return true; await g.run(1, 250); await g.pg.waitForTimeout(60); } return fn(); };
     // Where everything is: the picture, what's over its foot, the credits, and how far the ball (the lowest
@@ -183,7 +183,7 @@ const CHECKS = {
   },
   // The Stats tab's shot replay, on a phone.
   replay: async () => {
-    const name = 'replay', g = await open(name, { player: 'dad', width: 390, height: 844, tab: 'stats' });
+    const name = 'replay', g = await open(name, { player: 'gus', width: 390, height: 844, tab: 'stats' });
     try {
       let r = await g.rp();
       ok(r.d3 && r.wait && r.view === 'Follow' && r.views === 'Follow,Tee box,Side,Green', name, 'opens on the camera that follows the ball, and doesn’t get its hole ready till the card’s near', r);
@@ -223,7 +223,7 @@ const CHECKS = {
       ok(await g.gfx() === null, name, 'nothing’s left behind to say 3D shut the page', await g.gfx());
     } catch (e) { ok(false, name, 'finished', e.message.split('\n')[0]); }
     await g.close();
-    const s = await open(name, { player: 'brother', width: 1280, height: 900, tab: 'stats', first: { graphics: 'simple' } });
+    const s = await open(name, { player: 'leo', width: 1280, height: 900, tab: 'stats', first: { graphics: 'simple' } });
     try {
       const r = await s.rp();
       ok(!r.d3 && !r.wait && r.views === 'Tee box,Side,Green' && /simple graphics/.test(r.note), name, 'a phone set to simple graphics has the simple drawing, and is told so', r);
@@ -232,7 +232,7 @@ const CHECKS = {
   },
   // The graphics card is taken away from the page, as a phone does with one left in the background.
   lost: async () => {
-    const name = 'lost', g = await open(name, { player: 'dad', course: 'harding-park', hole: 5, width: 390, height: 700 });
+    const name = 'lost', g = await open(name, { player: 'gus', course: 'harding-park', hole: 5, width: 390, height: 700 });
     try {
       await g.start(); await g.skip(); await g.run(5);
       await g.pg.evaluate(async () => { GolfScene.renderer().gl.getExtension('WEBGL_lose_context').loseContext(); await new Promise((f) => setTimeout(f, 200)); });
@@ -250,7 +250,7 @@ const CHECKS = {
   },
   // A phone that 3D shut the page on, one told to keep it simple, and one that can't.
   simple: async () => {
-    const name = 'simple', g = await open(name, { player: 'dad', course: 'harding-park', hole: 1, width: 390, height: 844, first: { graphics: 'trying' } });
+    const name = 'simple', g = await open(name, { player: 'gus', course: 'harding-park', hole: 1, width: 390, height: 844, first: { graphics: 'trying' } });
     try {
       const box = () => g.pg.evaluate(() => { const e = document.querySelector('[data-change="gm-simple"]'); return e ? [e.checked, /too much for this phone/.test(document.querySelector('.gm-setup').textContent)] : null; });
       ok(JSON.stringify([await box(), await g.gfx()]) === '[[true,true],"\\"closed\\""]', name, 'a phone it shut the page on is back to the simple drawing, and told so', [await box(), await g.gfx()]);
@@ -258,7 +258,7 @@ const CHECKS = {
       ok(!/\bd3\b/.test((await g.game()).cls) && /from above/.test(await g.label()), name, 'and plays from above', await g.label());
     } catch (e) { ok(false, name, 'finished', e.message.split('\n')[0]); }
     await g.close();
-    const h = await open(name, { player: 'dad', course: 'harding-park', hole: 1, width: 390, height: 844 });
+    const h = await open(name, { player: 'gus', course: 'harding-park', hole: 1, width: 390, height: 844 });
     try {
       await h.pg.click('.gm-check:has([data-change="gm-simple"])');
       ok(await h.gfx() === '"simple"', name, 'ticking the box keeps it simple', await h.gfx());
@@ -267,7 +267,7 @@ const CHECKS = {
       ok(await h.gfx() === null && /You stand behind the ball/.test(await h.pg.textContent('.gm-how')), name, 'unticking it brings 3D back', await h.gfx());
     } catch (e) { ok(false, name, 'finished', e.message.split('\n')[0]); }
     await h.close();
-    const n = await open(name, { player: 'dad', course: 'harding-park', hole: 1, width: 390, height: 844, can: false });
+    const n = await open(name, { player: 'gus', course: 'harding-park', hole: 1, width: 390, height: 844, can: false });
     try {
       ok(await n.pg.evaluate(() => !document.querySelector('[data-change="gm-simple"]')), name, 'a phone that can’t draw 3D isn’t asked');
       await n.start(); await n.skip(); await n.run(4);

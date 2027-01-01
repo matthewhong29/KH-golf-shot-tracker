@@ -494,7 +494,7 @@
   function plural0(n, w) { return n + ' ' + (n === 1 ? w : w + 's'); }
 
   // ---------------------------------------------------------------------------
-  // The tracker: the range screen, a phone photo, then a text to Matthew
+  // The tracker: the range screen, then a phone's photo of it
   // ---------------------------------------------------------------------------
   function trackerScene(art, frame, o) {
     var step = frame.step || 0, out = [];
@@ -508,10 +508,6 @@
       out.push(path('da-bracket', [[160, 84], [160, 78], [166, 78]]), path('da-bracket', [[208, 78], [214, 78], [214, 84]]), path('da-bracket', [[160, 152], [160, 158], [166, 158]]), path('da-bracket', [[208, 158], [214, 158], [214, 152]]));
       for (var j = 0; j < 5; j++) out.push(ln('da-row on', [166, 96 + j * 11], [208, 96 + j * 11]));
       out.push(dot('da-shutter', [187, 176], 6));
-    }
-    if (step >= 3) {
-      out.push('<path class="da-bubble" d="M18 140 h112 a12 12 0 0 1 12 12 v16 a12 12 0 0 1 -12 12 h-96 l-12 10 v-10 a12 12 0 0 1 -4 -10 v-18 a12 12 0 0 1 0 -12 z"/>');
-      out.push(label(o, 'To Matthew', 76, 166, 'middle'));
     }
     return out.join('');
   }

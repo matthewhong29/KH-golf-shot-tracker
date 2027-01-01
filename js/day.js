@@ -1,4 +1,4 @@
-// GolfDay: a day at the range as one picture to text ("Dad at the range"): how many he hit, how many
+// GolfDay: a day at the range as one picture to text ("Gus at the range"): how many he hit, how many
 // were solid and on line, his longest, each club's balls by how far they carried, and what was new that
 // day. The numbers are the ones the session's own page shows. It's read by whoever he sends it to, so
 // its words never say "you". draw is handed a canvas (js/year.js's pen draws on it); nothing else needs a

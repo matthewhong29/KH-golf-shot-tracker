@@ -1,5 +1,5 @@
 // Who's asked for the weekly email, and their golf, out of the site's database (README, "The weekly email"). It's read with
-// a key that can only read: a Google service account's, which Matthew made for this and put in GitHub's secrets himself.
+// a key that can only read: a Google service account's, which whoever runs the site made for this and put in GitHub's secrets.
 // The job's log is public, so a fault here is only ever a code.
 'use strict';
 const crypto = require('crypto');
@@ -58,13 +58,13 @@ function reader(o) {
   const list = (r) => (Array.isArray(r) ? r : []);
 
   return {
-    // Everyone who's ticked the box: [{ uid, name, email, sure (they've confirmed it's theirs), family }]. The database's rules
+    // Everyone who's ticked the box: [{ uid, name, email, sure (they've confirmed it's theirs) }]. The database's rules
     // (firestore.rules) only let a person write the address they signed in with, and `sure` only as Google has it.
     async people() {
       const q = { from: [{ collectionId: 'people' }], where: { fieldFilter: { field: { fieldPath: 'weekly' }, op: 'EQUAL', value: { booleanValue: true } } }, limit: MOST };
-      return list(await db('runQuery', { structuredQuery: q })).filter((x) => x.document).map((x) => { const d = ACCOUNT.plain(x.document); return { uid: x.document.name.split('/').pop(), name: d.name || '', email: d.email || '', sure: d.sure === true, family: d.family || null }; });
+      return list(await db('runQuery', { structuredQuery: q })).filter((x) => x.document).map((x) => { const d = ACCOUNT.plain(x.document); return { uid: x.document.name.split('/').pop(), name: d.name || '', email: d.email || '', sure: d.sure === true }; });
     },
-    // One person's golf, as a data file; {} when they've nothing yet. It's kept in pieces, and they have to be of one save.
+    // One person's golf, as their account keeps it; {} when they've nothing yet. It's kept in pieces, and they have to be of one save.
     async file(uid) {
       const at = (i) => `${docs}/people/${uid}/file/${i}`;
       const get = async (names) => { const out = {}; list(await db('batchGet', { documents: names })).forEach((x) => { if (x.found) out[x.found.name] = ACCOUNT.plain(x.found); }); return names.map((n) => out[n] || {}); };

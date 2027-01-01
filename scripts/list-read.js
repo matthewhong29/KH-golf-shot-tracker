@@ -1,19 +1,17 @@
 #!/usr/bin/env node
 // Reads photos or screenshots of any launch monitor's shot list the way the page does (js/list.js), for ones sent to Claude
-// instead of added on a phone. (Toptracer's All shots list on a range's own screen is photo-read.js's.) Two steps, with a look
-// at the pictures between them:
-//   node scripts/list-read.js [--player dad] [--out DIR] PHOTO…
-//     prints what's in each picture, which column each number came from, every shot, and what it isn't sure of. DIR gets
-//     shots.csv, the list as the screen has it with a ? after each of those (shots-2.csv and on, for lists laid out
-//     another way), and ask.png, each of them up close. Put anything wrong right in shots.csv, and take the ?s out.
-//   node scripts/file-read.js --player dad --add --photos 3 --date 2026-12-20 --device "SkyTrak" DIR/shots.csv
-//     adds them as the page would, and asks what it asks of a file (--photos: how many pictures they came from).
-// It never guesses and changes nothing. DIR is best outside the repo, which is public: never commit a picture.
+// to check, or that the page couldn't read. (Toptracer's All shots list on a range's own screen is photo-read.js's.)
+//   node scripts/list-read.js [--of COPY.json] [--out DIR] PHOTO…
+// It prints what's in each picture, which column each number came from, every shot, and what it isn't sure of. DIR gets
+// shots.csv, the list as the screen has it with a ? after each of those (shots-2.csv and on, for lists laid out another way), and
+// ask.png, each of them up close. Put anything wrong right in shots.csv, and take the ?s out; node scripts/file-read.js says what
+// the page will make of it, and whoever's shots they are adds it on his page (Stats → Sessions → Add shots from a file).
+// --of: a copy of his page (Data & backup, Save a copy), when he's sent one, for which clubs he has.
+// It never guesses. DIR is best outside the repo, which is public: never commit a picture.
 // Needs Playwright (preinstalled in Claude's cloud sessions) to open them.
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const ROOT = path.join(__dirname, '..');
 const C = require('../js/core.js'), LIVE = require('../js/live.js'), LIST = require('../js/list.js'), F = require('../js/files.js'), PHOTO = require('../js/photo.js');
 const { show } = require('./file-read.js');
 const args = process.argv.slice(2);
@@ -60,10 +58,9 @@ function sheet(items) {
 }
 
 (async () => {
-  const id = take('player'), out = take('out'), players = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'players.json'), 'utf8')).players, p = players.find((q) => q.id === id);
-  if (id && !p) stop(`--player: one of ${players.map((q) => q.id).join(', ')}`);
+  const of = take('of'), out = take('out');
   if (!args.length || args.some((q) => q.startsWith('--'))) stop(`Which pictures? node scripts/list-read.js --out DIR PHOTO…${args.length ? ` (it doesn’t know ${args.find((q) => q.startsWith('--'))})` : ''}`);
-  const data = p ? JSON.parse(fs.readFileSync(path.join(ROOT, p.file), 'utf8')) : {}, bag = (data.equipment || {}).bag || {}, known = {};
+  const data = of ? JSON.parse(fs.readFileSync(of, 'utf8')) : {}, bag = (data.equipment || {}).bag || {}, known = {};
   Object.keys(data.clubs || {}).concat(Object.keys(bag)).forEach((c) => { known[c] = true; });
   const browser = await require('playwright').chromium.launch(), page = await browser.newPage(), pics = [], likes = [];
   await page.setContent('<p>pictures</p>');
@@ -129,7 +126,7 @@ function sheet(items) {
       fs.writeFileSync(files[i], tables[i].map((t) => say(t).join(',')).join('\n') + '\n');
     });
     if (crops.length) fs.writeFileSync(path.join(out, 'ask.png'), Buffer.from(await page.evaluate(sheet, crops), 'base64'));
-    console.log(`\nWrote ${files.join(', ')}${crops.length ? ` and ${path.join(out, 'ask.png')}` : ''}. Check every row against the pictures and take the ?s out, then:\n  node scripts/file-read.js --player ${id || 'dad'} --add --photos ${pics.filter((q) => q.out.ok).length} --date YYYY-MM-DD --device "…" ${files.join(' ')}`);
+    console.log(`\nWrote ${files.join(', ')}${crops.length ? ` and ${path.join(out, 'ask.png')}` : ''}. Check every row against the pictures and take the ?s out, then:\n  node scripts/file-read.js ${files[0]}`);
   }
   await browser.close();
   if (!lists.length) process.exit(1);

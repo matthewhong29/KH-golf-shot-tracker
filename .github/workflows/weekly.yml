@@ -1,7 +1,7 @@
 # The weekly email (README, "The weekly email"): how last week went, to everyone who's asked for it on the site.
 # It goes on Monday evenings in California. The second time is for when the first couldn't get through: it stops at once
-# if this week's have gone. It needs three secrets, which Matthew puts in this repository's settings himself; until
-# they're all there it does nothing. Run it by hand (Actions, Weekly email, Run workflow) for a test that only goes to him.
+# if this week's have gone. It needs three secrets in this repository's settings, put there by whoever runs the site; until
+# they're all there it does nothing. Run it by hand (Actions, Weekly email, Run workflow) for a test that only goes to them.
 name: Weekly email
 run-name: "Weekly email: ${{ inputs.who || 'everyone who asked for it' }}"
 on:

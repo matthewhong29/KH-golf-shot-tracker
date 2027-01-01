@@ -3,6 +3,7 @@
 // needs a browser (scripts/scene-check.js). With the clip's turf (js/club.js) and the made-up tee boxes.
 // Loaded by tests/core.test.js, which runs them all: node tests/core.test.js
 'use strict';
+const PEOPLE = require('./people.js');
 const fs = require('fs');
 const path = require('path');
 const { eq, ok, section, wait } = global.T;
@@ -132,7 +133,7 @@ CO.list.forEach((c) => {
 section('3D: a shot over the real ground');
 {
   const course = CO.get('harding-park'), W = worlds['harding-park'], yAt = W.maps.yAt;
-  const pool = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'dad_golf_data.json'), 'utf8')).sessions.filter((s) => (s.date || '') <= '2026-11-25').flatMap((s) => s.shots || []);
+  const pool = PEOPLE.file('gus').sessions.filter((s) => (s.date || '') <= '2026-11-25').flatMap((s) => s.shots || []);
   const shots = [['PW', 85], ['7i', 118], ['5w', 155], ['Driver', 170]].map(([club, yds]) => pool.filter((s) => s.club === club && s.carry_yds && s.apex_ft > 15).sort((a, b) => Math.abs(a.carry_yds - yds) - Math.abs(b.carry_yds - yds))[0]).filter(Boolean);
   shots.push(Object.assign({}, shots[1], { id: 'slice', curve_ft: 90, offline_ft: 110 }), Object.assign({}, shots[1], { id: 'hook', curve_ft: -80, offline_ft: -120 }));
   shots.push({ id: 'topped', club: '5hy', carry_yds: 18, total_yds: 84, ball_speed_mph: 74, launch_deg: 4, apex_ft: 3, landing_deg: 6, curve_ft: -2, offline_ft: -36 });   // (runs on long after it lands)
@@ -170,8 +171,8 @@ section('3D: the replay’s made-up hole');
 {
   // every shot any of them has hit, laid out club by club as the page does it (rpClub)
   const KP = FL.keyPoints, clubs = [];
-  ['dad', 'matthew', 'brother'].forEach((pid) => {
-    const d = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', pid + '_golf_data.json'), 'utf8')), by = {};
+  ['gus', 'nate', 'leo'].forEach((pid) => {
+    const d = PEOPLE.file(pid), by = {};
     d.sessions.forEach((s) => C.sessionShots(s).forEach((x) => { if (x.club && x.carry_yds > 0) (by[x.club] = by[x.club] || []).push(x); }));
     Object.keys(by).forEach((club) => {
       const win = C.launchWindow(club, d.equipment), trs = by[club].map((s) => FL.trajectory(s, { kind: C.clubKind(club), club, launch: win ? (win[0] + win[1]) / 2 : null })).filter(Boolean);

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Reads a screenshot (or a photo) of a launch monitor's screen the way the Game tab does, to check the reader
-// against a real one (say, a Rapsodo screenshot Matthew sends). It finds the numbers by the names beside them
+// against a real one (say, a Rapsodo screenshot Nate sends). It finds the numbers by the names beside them
 // and prints each with how sure it is, the shot they make, and the words it saw but has no use for: a name it
 // should know goes in NAMES in js/live.js. A list of balls gets a line a row, with the one whose numbers those are:
 // the last ball, when it's on the big tiles too or it's the only one there. (Otherwise one picture can't say which is

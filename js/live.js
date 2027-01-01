@@ -122,8 +122,8 @@
   // can't go with it (a total shorter than the carry, a ball speed that couldn't carry that far) is left
   // out, and named in `left`. But a total far past the carry, a ball speed and launch that would have
   // flown it much farther, or two of the others telling the same story, mean it's the carry that's wrong,
-  // with a digit or its point gone: then it's null, no shot. The limits are well outside every shot in the
-  // family's data files, the topped ones too (tests).
+  // with a digit or its point gone: then it's null, no shot. The limits are well outside every real shot
+  // in the tests, the topped ones too.
   function checkReading(r) {
     r = r || {};
     if (!(isNum(r.carry) && r.carry >= FIELD.carry.lo)) return null;
@@ -178,7 +178,7 @@
     var C = r.carry, R = isNum(r.total) ? r.total - C : 0.06 * C, dir = isNum(r.start) ? Math.tan(r.start * Math.PI / 180) : null, land = isNum(r.sidecarry) ? r.sidecarry / 3 : null, cY = 0, s = shown(r, club), f;
     s.offline_ft = isNum(r.side) ? r1(r.side) : 0;
     s.curve_ft = null;
-    // How it left, from how high it went. (On the family's Toptracer shots half are within 3°, and by what the club
+    // How it left, from how high it went. (On the real shots in the tests half are within 3°, and by what the club
     // usually does within 4°; not a wedge's.)
     if (s.launch_deg === null && s.apex_ft !== null && !/W$/.test(club)) s.launch_deg = r1(Math.atan(s.apex_ft / 3 / 0.45 / C) * 180 / Math.PI);
     // How high it went and how steeply it came down, by the site's own ball flight: with the height, half of them are

@@ -60,8 +60,8 @@
     // Greenskeeper.org's (GolfPass has the same Red), and every one of those Red and Gold
     // yardages has a tee box on the map that fits it; the handicap row (hcp, the men's) from
     // GolfPass's and Greenskeeper.org's cards, which agree; the course rating and slope (the
-    // men's row for each set of tees, as Matthew sent them from the USGA's Course Rating and
-    // Slope Database on 2026-12-05); the notes from the course guides and hole-by-hole
+    // men's row for each set of tees, from the USGA's Course Rating and
+    // Slope Database, looked up on 2026-12-05); the notes from the course guides and hole-by-hole
     // write-ups; the map from OpenStreetMap.
     sources: [
       { title: 'Scorecard, Blue tees (Offcourse)', url: 'https://offcourse.co/courses/scorecard/tpc-harding-park/' },
@@ -126,8 +126,8 @@
     elev: null
   };
 
-  // ----- The courses near home -----
-  // Four public ones, cheaper than the two above, that the family could really play. Their cards are
+  // ----- The four built from the laser survey -----
+  // Four public ones on the Peninsula, cheaper than the two above. Their cards are
   // GolfPass's (`by`), each backed up by another site's: where two sites' cards differ, the one a third
   // site agrees with. Nobody has checked them against the card at the course yet, so the page says whose
   // they are and lets a player change a hole that's different on the card in his hand. No course rating or

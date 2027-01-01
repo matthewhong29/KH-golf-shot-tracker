@@ -8,6 +8,7 @@
 // pictures at an angle.
 'use strict';
 const { eq, ok, section } = global.T;
+const PEOPLE = require('./people.js');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
@@ -54,11 +55,11 @@ section('Reading the launch monitor’s screen (js/live.js)');
   // the carry's the odd one out: a digit gone from it
   eq([but({ carry: 52.3 }), but({ carry: 15.2 }), but({ carry: 12.3 }), L.checkReading({ carry: 52.3, total: 160.1 }), L.checkReading({ carry: 52.3, speed: 112.4, launch: 18.7 }), L.checkReading({ carry: 15.3, apex: 82.5, hang: 6.1 }), L.checkReading({ carry: 161, total: 16.9, speed: 31 })], [null, null, null, null, null, null, null],
     'a carry the rest say is wrong is no shot at all, rather than one he never hit: a digit gone from it, or its point');
-  // every shot the family has hit, topped ones and all
+  // every real shot in tests/people, topped ones and all
   const all = [];
-  ['dad', 'matthew', 'brother'].forEach((p) => JSON.parse(fs.readFileSync(path.join(root, 'data', p + '_golf_data.json'), 'utf8')).sessions.forEach((s) => s.shots.forEach((x) => { if (x.carry_yds >= 1) all.push({ carry: x.carry_yds, total: x.total_yds, side: x.offline_ft, speed: x.ball_speed_mph, launch: x.launch_deg, apex: x.apex_ft, descent: x.landing_deg, club: x.club_speed_mph, smash: x.smash_factor, hang: x.hang_time_s }); })));
+  ['gus', 'nate', 'leo'].forEach((p) => PEOPLE.file(p).sessions.forEach((s) => s.shots.forEach((x) => { if (x.carry_yds >= 1) all.push({ carry: x.carry_yds, total: x.total_yds, side: x.offline_ft, speed: x.ball_speed_mph, launch: x.launch_deg, apex: x.apex_ft, descent: x.landing_deg, club: x.club_speed_mph, smash: x.smash_factor, hang: x.hang_time_s }); })));
   const whole = all.filter((r) => { const g = L.checkReading(r); return g && !g.left.length; }).length;
-  ok(all.length > 800 && whole >= all.length * 0.995, `${whole} of the family’s ${all.length} real shots go through whole`);
+  ok(all.length > 800 && whole >= all.length * 0.995, `${whole} of the ${all.length} real shots go through whole`);
   const cutOff = [], got = (r) => ['total', 'speed', 'launch', 'apex'].every((k) => r[k] != null);
   all.filter(got).forEach((r) => { const c = r.carry; if (c >= 100) cutOff.push(Object.assign({}, r, { carry: c % 100 })); if (c >= 10) cutOff.push(Object.assign({}, r, { carry: Math.floor(c / 10) })); });
   const through = cutOff.filter((r) => r.carry >= 1 && L.checkReading(r)).length;
@@ -91,10 +92,10 @@ section('Reading the launch monitor’s screen (js/live.js)');
   ok(tilt(5) > 4 && tilt(5) < 9 && Math.abs(tilt(-5) + tilt(5)) < 0.1 && tilt(10) > 1.8 * tilt(5) && tilt(0) === 0, `with a spin axis and no side, a 150-yd 7 iron tilted 5° right curves ${Math.round(tilt(5) * 10) / 10} yds right`, [tilt(-5), tilt(5), tilt(10)]);
   eq(L.toShot({ carry: 150, total: 162, start: 2.5, sidecarry: -15, axis: 12, speed: 110, launch: 19 }, '7i').curve_ft, down.curve_ft, 'where it landed is measured, so it goes before the tilt');
   eq(Object.keys(L.toRecord({ carry: 150, start: 1, axis: 5 }, '7i')).filter((k) => /axis|curve/.test(k)).map((k) => L.toRecord({ carry: 150, start: 1, axis: 5 }, '7i')[k]), [null], 'and no curve worked out from it is kept');
-  // how high it went and how it came down, when the screen doesn't say: closer to what the family's own shots did than
+  // how high it went and how it came down, when the screen doesn't say: closer to what the real shots did than
   // the replay's rule of thumb is, and never kept
   const hit = [], out = { launch: [[], []], apex: [[], []], land: [[], []] }, half = (l) => l.sort((x, y) => x - y)[l.length >> 1];
-  ['dad', 'matthew', 'brother'].forEach((p) => JSON.parse(fs.readFileSync(path.join(root, 'data', p + '_golf_data.json'), 'utf8')).sessions.forEach((q) => (q.shots || []).forEach((x) => { if (/[iW]$/.test(x.club) && [x.carry_yds, x.total_yds, x.ball_speed_mph, x.launch_deg, x.apex_ft, x.landing_deg].every(Number.isFinite) && x.carry_yds > 40 && x.launch_deg > 6) hit.push(x); })));
+  ['gus', 'nate', 'leo'].forEach((p) => PEOPLE.file(p).sessions.forEach((q) => (q.shots || []).forEach((x) => { if (/[iW]$/.test(x.club) && [x.carry_yds, x.total_yds, x.ball_speed_mph, x.launch_deg, x.apex_ft, x.landing_deg].every(Number.isFinite) && x.carry_yds > 40 && x.launch_deg > 6) hit.push(x); })));
   hit.forEach((x) => {
     const r = { carry: x.carry_yds, total: x.total_yds, speed: x.ball_speed_mph, launch: x.launch_deg }, k = { kind: 'iron' }, rule = (more) => FL.trajectory(Object.assign({ club: x.club, carry_yds: x.carry_yds, total_yds: x.total_yds, launch_deg: x.launch_deg }, more), k);
     out.apex[0].push(Math.abs(L.toShot(r, x.club).apex_ft - x.apex_ft)); out.apex[1].push(Math.abs(rule({}).apex * 3 - x.apex_ft));

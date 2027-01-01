@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Checks the data files before they're committed.
+// Checks somebody's golf as the page saves it (README, "Data format"), and the drills.
 // Errors fail the check (exit code 1); warnings are printed for a human to look at.
 // Usage:
-//   node scripts/check-data.js                    checks data/players.json and every player file it lists
-//   node scripts/check-data.js path/to/data.json  checks one player file
+//   node scripts/check-data.js                 the made-up golfers the tests play as (tests/people/), and js/tips.js
+//   node scripts/check-data.js copy.json …     a copy of somebody's page (Data & backup, Save a copy). Keep it out of the repo
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -16,6 +16,7 @@ const GolfCore = require('../js/core.js');
 const Courses = require('../js/courses.js');
 const Plan = require('../js/plan.js');
 const Short = require('../js/short.js');
+const PEOPLE = require('../tests/people.js');
 const CLUB_RE = /^(Driver|[2-9]w|[2-7]hy|[2-9]i|PW|GW|SW|LW|\d{2}°)$/;
 const CORE_KEYS = ['carry_yds', 'total_yds', 'ball_speed_mph', 'launch_deg', 'apex_ft', 'landing_deg', 'hang_time_s', 'curve_ft', 'offline_ft'];
 // Loose plausibility ranges: outside them is a warning (likely a misread), not an error.
@@ -34,16 +35,15 @@ function readJSON(file, errors) {
   }
 }
 
-// Checks one player data file. Returns { errors, warnings, sessions, shots, name }.
-// playerId (from players.json) lets swing reviews check their drill links against js/tips.js.
-function checkPlayerFile(file, playerId) {
+// Checks one person's file. Returns { errors, warnings, sessions, shots, name }.
+function checkPlayerFile(file) {
   const errors = [];
   const warnings = [];
   const data = readJSON(file, errors);
   if (!data) return { errors, warnings, sessions: 0, shots: 0 };
 
   if (!data.player || typeof data.player !== 'object' || !data.player.name) errors.push('top level: "player" needs a "name"');
-  if ('rounds_reset' in data && !/^\d{4}-\d{2}-\d{2}$/.test(String(data.rounds_reset))) errors.push('top level: "rounds_reset" must be a day, YYYY-MM-DD (every phone then erases this player\'s rounds from that day or before)');
+  if ('rounds_reset' in data && !/^\d{4}-\d{2}-\d{2}$/.test(String(data.rounds_reset))) errors.push('top level: "rounds_reset" must be a day, YYYY-MM-DD (every phone then erases his rounds from that day or before)');
   if (!Array.isArray(data.sessions)) errors.push('top level: "sessions" must be an array');
   const clubs = data.clubs || {};
   const sessionIds = new Set();
@@ -120,8 +120,8 @@ function checkPlayerFile(file, playerId) {
     // The screen's own averages, when the session kept them: each club's average over every
     // shot in the file should be within a step of the screen's (the screen rounds each shot but
     // averages its unrounded numbers, so half a step can come from the rows and half from the
-    // average: Dad's Nov 25 5 hybrid). One that isn't usually means a misread row. (Curve and
-    // offline are left out: the screen may average them without their sides.)
+    // average). One that isn't usually means a misread row. (Curve and offline are left out: the
+    // screen may average them without their sides.)
     if (s.screen_averages && typeof s.screen_averages === 'object') {
       for (const [club, avgs] of Object.entries(s.screen_averages)) {
         const mine = s.shots.filter((x) => x.club === club);
@@ -176,9 +176,9 @@ function checkPlayerFile(file, playerId) {
       goals = data.personal_goals.length;
     }
   }
-  // stat_book_rounds: his real rounds from the Rounds tab's stat book. The page writes them
-  // (a phone with a GitHub key saves each round when it's finished): each { v, id, date,
-  // course, name, tee, teeName, updated, cards: [{ n, par, yds, tee, app, chips, sand, putts, … }] }.
+  // stat_book_rounds: his real rounds from the Rounds tab's stat book. The page writes them,
+  // each round when it's finished: { v, id, date, course, name, tee, teeName, updated,
+  // cards: [{ n, par, yds, tee, app, chips, sand, putts, … }] }.
   let realRounds = 0;
   if (data.stat_book_rounds != null) {
     if (!Array.isArray(data.stat_book_rounds)) {
@@ -239,7 +239,7 @@ function checkPlayerFile(file, playerId) {
       tests = data.short_game_tests.length;
     }
   }
-  // equipment (optional): { note, hand ("L" or "R"), bag: { "7i": { "model": "Lynx Black Cat", "loft_deg": 33 }, ... } }
+  // equipment (optional): { note, hand ("L" or "R"), bag: { "7i": { "model": "Ping G430", "loft_deg": 33 }, ... } }
   // The page sets each club's launch target from its loft (loft_deg may be null when unknown).
   if (data.equipment != null) {
     const eq = data.equipment, ok = typeof eq === 'object' && !Array.isArray(eq);
@@ -275,7 +275,7 @@ function checkPlayerFile(file, playerId) {
       if (mine.length >= 10 && same >= 0.8 * mine.length) warnings.push(`session ${b.id}: ${same} of its ${mine.length} shots match session ${a.id}'s in carry, total, ball speed, launch and landing; check it isn't the same range session added twice`);
     }));
   }
-  // combine (optional): the combine's targets, when Matthew sets them ({ targets: [yds], driver: yds
+  // combine (optional): the combine's targets, when they've been set ({ targets: [yds], driver: yds
   // or null }); without it, the first combine's are the plan. Every combine should use the plan's
   // targets, or its score won't compare.
   if (data.combine != null) {
@@ -340,18 +340,17 @@ function checkPlayerFile(file, playerId) {
       mine.filter((id) => known.indexOf(id) < 0).forEach((id) => warnings.push(`my_courses: "${id}" isn't a course in js/courses.js`));
     }
   }
-  // swing_reviews (optional): frames from a swing video with markup; see CLAUDE.md and js/review.js.
+  // swing_reviews (optional): frames from a swing video with markup; see js/review.js.
   let reviews = 0;
   if (data.swing_reviews != null) {
     if (!Array.isArray(data.swing_reviews)) errors.push('"swing_reviews" must be an array (use [] for none)');
     else {
       const ids = new Set();
-      const tips = playerId ? TIPS[playerId] || TIPS.anyone : null;
       const ctx = {
         fileExists: (src) => fs.existsSync(path.join(ROOT, src)),
         clubOk: (c) => CLUB_RE.test(c),
         sessionExists: (id) => sessionIds.has(id),
-        drillExists: tips ? (key) => { const m = /^([\w-]+):(\d+)$/.exec(key); const f = m && tips.focus.find((x) => x.id === m[1]); return !!(f && f.drills[+m[2]]); } : null
+        drillExists: (key) => { const m = /^([\w-]+):(\d+)$/.exec(key); const f = m && TIPS.focus.find((x) => x.id === m[1]); return !!(f && f.drills[+m[2]]); }
       };
       data.swing_reviews.forEach((r) => {
         if (r && r.id) { if (ids.has(r.id)) errors.push(`swing review ${r.id}: duplicate id`); ids.add(r.id); }
@@ -363,31 +362,6 @@ function checkPlayerFile(file, playerId) {
     }
   }
   return { errors, warnings, sessions: sessionIds.size, shots: shotIds.size, goals, reviews, chartClubs, realRounds, plans, tests, name: data.player && data.player.name };
-}
-
-// Checks data/players.json. Returns { errors, warnings, files: [{ id, name, file }] }.
-function checkRegistry(file) {
-  const errors = [];
-  const files = [];
-  const reg = readJSON(file, errors);
-  if (!reg) return { errors, warnings: [], files };
-  if (!Array.isArray(reg.players) || !reg.players.length) {
-    errors.push('"players" must be a non-empty array');
-    return { errors, warnings: [], files };
-  }
-  const ids = new Set();
-  reg.players.forEach((p, i) => {
-    const where = `player ${p && p.id ? p.id : '#' + (i + 1)}`;
-    if (!p || typeof p !== 'object') { errors.push(`${where}: must be an object`); return; }
-    if (!/^[a-z0-9-]+$/.test(p.id || '')) errors.push(`${where}: id must be lowercase letters, digits or dashes (it's used in ?player=)`);
-    else if (ids.has(p.id)) errors.push(`${where}: duplicate id`);
-    ids.add(p.id);
-    if (!p.name) errors.push(`${where}: missing name`);
-    if (!/^data\/[\w.-]+\.json$/.test(p.file || '')) errors.push(`${where}: file must look like data/<name>.json`);
-    else if (!fs.existsSync(path.join(ROOT, p.file))) errors.push(`${where}: ${p.file} doesn't exist`);
-    else files.push({ id: p.id, name: p.name, file: p.file });
-  });
-  return { errors, warnings: [], files };
 }
 
 function report(label, res) {
@@ -403,8 +377,8 @@ function checkTips() {
   const DrillArt = require('../js/drillart.js');
   const errors = [], warnings = [];
   let drills = 0, videos = 0;
-  Object.entries(TIPS).forEach(([pid, t]) => (t.focus || []).forEach((f) => (f.drills || []).forEach((d, i) => {
-    const w = `${pid}/${f.id}:${i} ${d.name}`;
+  TIPS.focus.forEach((f) => f.drills.forEach((d, i) => {
+    const w = `${f.id}:${i} ${d.name}`;
     drills++;
     if (!d.art) warnings.push(`${w}: no animation`);
     else {
@@ -416,29 +390,19 @@ function checkTips() {
       if (!/^[\w-]{11}$/.test(d.video.id || '')) errors.push(`${w}: video id "${d.video.id}" isn't an 11-character YouTube id`);
       if (!d.video.title || !d.video.by) errors.push(`${w}: video needs a title and "by" (the coach)`);
     }
-  })));
+  }));
   return { errors, warnings, drills, videos };
 }
 
 let failed = 0;
-const arg = process.argv[2];
-if (arg) {
-  const res = checkPlayerFile(arg);
-  report(path.basename(arg), res);
+const asked = process.argv.slice(2);
+(asked.length ? asked : PEOPLE.IDS.map(PEOPLE.at)).forEach((file) => {
+  const res = checkPlayerFile(file), name = asked.length ? path.basename(file) : path.relative(ROOT, file);
+  report(name, res);
   failed += res.errors.length;
-  if (!res.errors.length) console.log(`✓ ${path.basename(arg)}: ${summary(res)}`);
-} else {
-  const reg = checkRegistry(path.join(ROOT, 'data', 'players.json'));
-  report('data/players.json', reg);
-  failed += reg.errors.length;
-  if (!reg.errors.length) console.log(`✓ data/players.json: ${reg.files.length} players`);
-  for (const p of reg.files) {
-    const res = checkPlayerFile(path.join(ROOT, p.file), p.id);
-    if (res.name && res.name !== p.name) res.warnings.push(`player.name "${res.name}" differs from the name in players.json ("${p.name}")`);
-    report(p.file, res);
-    failed += res.errors.length;
-    if (!res.errors.length) console.log(`✓ ${p.file} (${p.name}): ${summary(res)}`);
-  }
+  if (!res.errors.length) console.log(`✓ ${name}: ${summary(res)}`);
+});
+if (!asked.length) {
   const tips = checkTips();
   report('js/tips.js', tips);
   failed += tips.errors.length;

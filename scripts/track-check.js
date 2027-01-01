@@ -22,7 +22,7 @@ const http = require('http');
 const path = require('path');
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
 const ROOT = path.join(__dirname, '..');
-const G = require('../tests/golfer.js'), SWING = require('../js/swing.js'), { ours, asking } = require('./hub.js');
+const G = require('../tests/golfer.js'), SWING = require('../js/swing.js'), { hub, ours, asking } = require('./hub.js');
 const FPS = 30;
 
 // ----- The films: he walks out of the picture between swings, and it goes round and round -----
@@ -147,7 +147,7 @@ function spy(o) {
   }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
 }
 let many = 0;
-async function phone({ film: view, player = 'dad', width = 390, height = 844, open = true, motion = 'no-preference', no, cams, iphone, talk, files = '', noDraw = false, noFilm = false } = {}) {
+async function phone({ film: view, player = 'gus', width = 390, height = 844, open = true, motion = 'no-preference', no, cams, iphone, talk, files = '', noDraw = false, noFilm = false } = {}) {
   const { chromium } = require('playwright'), id = 'p' + ++many, touch = width < 1000;
   phones[id] = { files, noDraw };
   // (a browser of its own, so that the film starts when his camera does)
@@ -160,7 +160,8 @@ async function phone({ film: view, player = 'dad', width = 390, height = 844, op
   p.on('console', (m) => { if (m.type() === 'error' && !/ERR_FAILED|ERR_ABORTED/.test(m.text()) && !(phones[id].files && /404|ERR_|Failed to load/.test(m.text()))) errors.push(m.text()); });
   c.on('request', (r) => { if (asking(r)) return; if (r.method() !== 'GET' || r.postData() || !/^(blob:|data:)/.test(r.url()) && r.url().indexOf(BASE) !== 0 && !/fonts\.(googleapis|gstatic)\.com|i\.ytimg\.com\/vi\/[\w-]+\/\w+\.jpg$/.test(r.url())) sent.push(r.method() + ' ' + r.url().slice(0, 120)); });
   await c.route(/fonts\.(googleapis|gstatic)\.com|ytimg/, (r) => r.abort());
-  await ours(c);
+  const h = hub({ share: 'change' });
+  await ours(c, h);
   await c.addInitScript(spy, { no, cams, iphone, talk });
   if (noFilm) await c.addInitScript(() => { delete window.VideoEncoder; }); // (a browser that can't make a video)
   await p.goto(`${BASE}?player=${player}#tips`);
@@ -168,7 +169,9 @@ async function phone({ film: view, player = 'dad', width = 390, height = 844, op
   await p.waitForSelector('#ltCard');
   if (open) await p.click('[data-action="lt-open"]');
   p.is = phones[id];
+  p.hub = h;
   p.spy = (k) => p.evaluate((x) => window.spy[x], k);
+  p.asked = (from) => asked.filter((x) => x.id === id && x.at > from); // (what it's asked the site for since then)
   // done: what the site was asked, and by whom, comes to nothing but its own files
   p.done = async () => {
     ok(!errors.length, 'no errors on the page', errors);
@@ -243,7 +246,7 @@ async function sizes(p, name) {
   }
   await p.setViewportSize(was);
 }
-const saved = (p, id = 'dad') => p.evaluate((k) => JSON.parse(localStorage.getItem(`golfTracker.v3.${k}.track`) || '{}'), id);
+const saved = (p, id = 'gus') => p.evaluate((k) => JSON.parse(localStorage.getItem(`golfTracker.v3.u-${k}.track`) || '{}'), id);
 // The video that's been made: its size, how long it is, whether it plays by itself, and how many dots there are of his club's two
 // colours, before he's gone back and once he's done.
 const watch = (p) => p.evaluate(async () => {
@@ -288,7 +291,7 @@ const CHECKS = {
     const p = await phone({ film: 'face', open: false }), him = MEN.face;
     ok(/It all happens on this phone, and nothing is sent\. A swing’s video is kept only when you tap Keep\./.test(await text(p, '#ltCard')) && !(await p.locator('.lt-past').count()), 'the card says where it happens, with no sessions yet');
     await p.click('[data-action="lt-open"]');
-    ok(await p.inputValue('#ltTall') === '73' && await p.getAttribute('[data-action="lt-sound"][data-v="beeps"]', 'aria-pressed') === 'true', 'where to stand the phone, his height from his numbers, and beeps to start with');
+    ok(await p.inputValue('#ltTall') === '72' && await p.getAttribute('[data-action="lt-sound"][data-v="beeps"]', 'aria-pressed') === 'true', 'where to stand the phone, his height from his numbers, and beeps to start with');
     await sizes(p, 'before the camera');
     await act(p, 'lt-sound', 'off');
     ok(/^No sound/.test(await text(p, '#ltSoundH')) && !(await p.spy('beeps')).length, 'sound off');
@@ -341,7 +344,7 @@ const CHECKS = {
     await p.waitForSelector('.fv-made');
     const pic = await p.evaluate(async () => { const i = document.querySelector('.fv-made'); await i.decode(); return { w: i.naturalWidth, h: i.naturalHeight, alt: i.alt }; });
     const [file] = await Promise.all([p.waitForEvent('download'), act(p, 'fv-savepic')]), jpg = fs.readFileSync(await file.path());
-    ok(pic.w >= 1000 && /start, the top, impact and the finish, with lines on the body and the way the club went/.test(pic.alt) && /^swing-dad-.*\.jpg$/.test(file.suggestedFilename()) && jpg[0] === 0xff && jpg[1] === 0xd8 && jpg.length > 40000, 'a picture of it to save', [pic, file.suggestedFilename(), jpg.length]);
+    ok(pic.w >= 1000 && /start, the top, impact and the finish, with lines on the body and the way the club went/.test(pic.alt) && /^swing-gus-.*\.jpg$/.test(file.suggestedFilename()) && jpg[0] === 0xff && jpg[1] === 0xd8 && jpg.length > 40000, 'a picture of it to save', [pic, file.suggestedFilename(), jpg.length]);
     if (OUT) fs.writeFileSync(path.join(OUT, 'picture.jpg'), jpg);
     await p.goBack();
     ok(await until(async () => !(await p.locator('.fv-sheet').count())) && await p.locator('#fv').count() === 1, 'Back closes the sheet, and only that');
@@ -385,10 +388,10 @@ const CHECKS = {
     // what's kept
     const s = (await saved(p)).sessions, all = await p.evaluate(() => JSON.stringify(Object.keys(localStorage).filter((k) => !/\.track$|\.swings$|bundle/.test(k)).map((k) => localStorage[k])));
     ok(s.length === 1 && s[0].n === 1 && near(s[0].tempo.mean, true2, 0.25 * true2) && JSON.stringify(s).length < 900, 'only the numbers are kept, on this phone', s);
-    ok(!/tempo|hang|"runs"/.test(all) && !JSON.stringify(require('../data/dad_golf_data.json')).includes('"tempo"'), 'and nothing of it with his shots, goals and rounds, which are what’s saved to GitHub');
+    ok(!/tempo|\bhang\b|\bruns\b/.test(all) && !p.hub.puts.length && !p.hub.text('gus').includes('"tempo"'), 'and nothing of it with his shots, goals and rounds, which are what’s saved in his account', p.hub.puts);
     // the swing itself, to line up with the balls he hit: its numbers and the time of day, the one he left out gone
-    const runs = await p.evaluate(() => JSON.parse(localStorage.getItem('golfTracker.v3.dad.swings')).runs), k = runs[0].list[0], d = new Date(up), of = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
-    ok(runs.length === 1 && runs[0].list.length === 1 && runs[0].id === s[0].id && runs[0].date === s[0].date && runs[0].tall === 73 && k.v === 'face' && near(k.b / k.d, s[0].tempo.mean, 0.06) && k.hips[2] < 0.5 && !k.ball && JSON.stringify(runs).length < 260, 'and that swing’s own numbers, small, with no ball seen to go', runs);
+    const runs = await p.evaluate(() => JSON.parse(localStorage.getItem('golfTracker.v3.u-gus.swings')).runs), k = runs[0].list[0], d = new Date(up), of = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
+    ok(runs.length === 1 && runs[0].list.length === 1 && runs[0].id === s[0].id && runs[0].date === s[0].date && runs[0].tall === 72 && k.v === 'face' && near(k.b / k.d, s[0].tempo.mean, 0.06) && k.hips[2] < 0.5 && !k.ball && JSON.stringify(runs).length < 260, 'and that swing’s own numbers, small, with no ball seen to go', runs);
     ok(near((k.at - of + 43200 + 86400) % 86400 - 43200, -4, 4.5), 'by when he hit it, in the few seconds before his numbers went up', [k.at, of]);
     ok(await until(async () => (await text(p, '#fold-sw-balls .fold-say')) === '1 swing, no shots yet'), 'its row on the page waits for that day’s shots', await text(p, '#fold-sw-balls .fold-say'));
     await p.click('#fold-sw-balls>summary'); await p.click('[data-more="sb-l"]>summary');
@@ -460,27 +463,27 @@ const CHECKS = {
     await drill.click();
     ok(await until(async () => !(await p.locator('#fv').count())) && await until(() => p.locator(`#drill-${at.replace(':', '-')}`).isVisible()) && (await text(p, `#drill-${at.replace(':', '-')} h4`)) === name, 'its button closes the tracker and opens the drill', [name, at]);
     ok((await saved(p)).sessions[0].n === second && (await saved(p)).sessions[0].rows.some((x) => x.id === 'plane' && x.good < x.of), 'and the session’s kept, his swing plane with the rest', await saved(p));
-    const list = await p.evaluate(() => JSON.parse(localStorage.getItem('golfTracker.v3.dad.swings')).runs[0].list), last = list[list.length - 1];
+    const list = await p.evaluate(() => JSON.parse(localStorage.getItem('golfTracker.v3.u-gus.swings')).runs[0].list), last = list[list.length - 1];
     ok(list.length === second && list.every((x) => x.v === 'line' && x.lean && x.plane && x.ball === 1) && last.plane[2] > 3 && list[0].plane[2] < 3 && last.at - list[0].at > 5, 'every swing’s numbers with it, his club’s way down among them, and a ball seen to go from each', list);
     await p.done();
   },
   async 'kept as videos: somebody else’s, then his own'() {
-    const p = await phone({ film: 'line', player: 'matthew' }), g = G.make(MEN.line[0]), cam = CAMS.line(), runs = () => p.evaluate(() => (JSON.parse(localStorage.getItem('golfTracker.v3.matthew.swings') || '{}').runs || []).length);
+    const p = await phone({ film: 'line', player: 'nate' }), g = G.make(MEN.line[0]), cam = CAMS.line(), runs = () => p.evaluate(() => (JSON.parse(localStorage.getItem('golfTracker.v3.u-nate.swings') || '{}').runs || []).length);
     p.on('dialog', (d) => d.accept());
-    ok((await p.locator('#ltWho option').allTextContents()).join() === 'Me,Dad,M3,Someone else' && await p.inputValue('#ltWho') === '' && /but for the videos you keep/.test(await text(p, '#ltSetup')), 'who’s swinging: him, to start with, or anybody he plays with');
-    await p.selectOption('#ltWho', 'Dad');
-    ok(await until(async () => await p.inputValue('#ltTall') === '73', 5000) && (await text(p, '#ltTallL')) === 'How tall is Dad?' && /These won’t count in your numbers/.test(await text(p, '#ltWhoH')), 'Dad: by Dad’s own height, and it won’t count as his', [await p.inputValue('#ltTall'), await text(p, '.lt-who')]);
+    ok((await p.locator('#ltWho option').allTextContents()).join() === 'Me,Gus,Leo,Someone else' && await p.inputValue('#ltWho') === '' && /but for the videos you keep/.test(await text(p, '#ltSetup')), 'who’s swinging: him, to start with, or anybody he plays with');
+    await p.selectOption('#ltWho', 'Gus');
+    ok(await until(async () => await p.inputValue('#ltTall') === '72', 5000) && (await text(p, '#ltTallL')) === 'How tall is Gus?' && /These won’t count in your numbers/.test(await text(p, '#ltWhoH')), 'Gus: by Gus’s own height, and it won’t count as his', [await p.inputValue('#ltTall'), await text(p, '.lt-who')]);
     await act(p, 'lt-sound', 'off');
     await act(p, 'lt-go');
-    ok(await swing(p, 1), 'Dad’s swing is seen', await p.spy('heard'));
+    ok(await swing(p, 1), 'Gus’s swing is seen', await p.spy('heard'));
     await hold(p);
     const r = await planeIn(p);
     await act(p, 'lt-more');
     await act(p, 'mv-keep');
-    ok(/^Dad’s swing 1 ?Keeping it on this phone…$/.test(await text(p, '.fv-sheet')), 'a tap keeps it, and says so while it does', await text(p, '.fv-sheet'));
+    ok(/^Gus’s swing 1 ?Keeping it on this phone…$/.test(await text(p, '.fv-sheet')), 'a tap keeps it, and says so while it does', await text(p, '.fv-sheet'));
     ok(await until(() => p.locator('video.fv-made').count(), 40000), 'then it’s up, with the lines in it', await text(p, '.fv-sheet'));
     const v = await watch(p);
-    ok(v.w === 720 && v.h === 1280 && v.long > 11 && v.long < 18 && v.plays && v.of === 'Dad’s swing, at real speed and then slowly, with lines on the body and the way the club went', 'the whole swing, twice, playing by itself', v);
+    ok(v.w === 720 && v.h === 1280 && v.long > 11 && v.long < 18 && v.plays && v.of === 'Gus’s swing, at real speed and then slowly, with lines on the body and the way the club went', 'the whole swing, twice, playing by itself', v);
     ok(v.first.down < 60 && v.last.down > 1500 && v.last.back > v.first.back + 1500, 'his club’s way back and down drawn in it by the end', [v.first, v.last]);
     ok(/It’s kept on this phone, under Your swing on video/.test(await text(p, '.fv-sheet')), 'and where it’s kept');
     const [file] = await Promise.all([p.waitForEvent('download'), act(p, 'mv-save')]), mp4 = fs.readFileSync(await file.path()), read = readFilm(mp4);
@@ -492,16 +495,16 @@ const CHECKS = {
     await act(p, 'lt-more');
     ok((await text(p, '[data-action="mv-keep"]')) === 'Watch the video', 'and it’s there to watch again');
     await p.goBack(); await act(p, 'fv-close');
-    ok(await until(async () => /^Dad’s session/.test(await text(p, '.fv-sheet'))) && /These are Dad’s, so they aren’t added to yours\. One video is kept/.test(await text(p, '.fv-sheet')) && !(await p.locator('[data-action="mv-all"]').count()), 'what Dad’s session came to, with nothing left to keep', await text(p, '.fv-sheet'));
+    ok(await until(async () => /^Gus’s session/.test(await text(p, '.fv-sheet'))) && /These are Gus’s, so they aren’t added to yours\. One video is kept/.test(await text(p, '.fv-sheet')) && !(await p.locator('[data-action="mv-all"]').count()), 'what Gus’s session came to, with nothing left to keep', await text(p, '.fv-sheet'));
     await act(p, 'lt-done');
     await until(async () => !(await p.locator('#fv').count()));
-    ok(!(await saved(p, 'matthew')).sessions.length && !(await p.locator('.lt-past').count()) && await runs() === 0, 'none of it’s in his own numbers', await saved(p, 'matthew'));
+    ok(!(await saved(p, 'nate')).sessions.length && !(await p.locator('.lt-past').count()) && await runs() === 0, 'none of it’s in his own numbers', await saved(p, 'nate'));
     let s = await store(p);
-    ok(s.length === 1 && s[0].who === 'Dad' && s[0].player === 'matthew' && s[0].live === 1 && s[0].view === 'down-the-line' && s[0].club && s[0].still && s[0].size > 1e5 && s[0].size < 4e6, 'but his video is on the phone, with his club’s way', s);
-    ok(/^Dad’s swing 1/.test(await text(p, '.fv-item')) && /\d:\d\d [AP]M ?Down the line · /.test(await text(p, '.fv-item')) && !(await p.locator('.fv-avg').count()), 'in the list by his name, and left out of his average', await text(p, '#fvCard'));
+    ok(s.length === 1 && s[0].who === 'Gus' && s[0].player === 'u-nate' && s[0].live === 1 && s[0].view === 'down-the-line' && s[0].club && s[0].still && s[0].size > 1e5 && s[0].size < 4e6, 'but his video is on the phone, with his club’s way', s);
+    ok(/^Gus’s swing 1/.test(await text(p, '.fv-item')) && /\d:\d\d [AP]M ?Down the line · /.test(await text(p, '.fv-item')) && !(await p.locator('.fv-avg').count()), 'in the list by his name, and left out of his average', await text(p, '#fvCard'));
     // his own: every one of them at the end
     await p.click('[data-action="lt-open"]');
-    ok(await p.inputValue('#ltWho') === 'Dad' && await p.inputValue('#ltTall') === '73', 'the same day, it’s still Dad');
+    ok(await p.inputValue('#ltWho') === 'Gus' && await p.inputValue('#ltTall') === '72', 'the same day, it’s still Gus');
     await p.selectOption('#ltWho', '');
     ok((await text(p, '#ltTallL')) === 'How tall are you?' && await p.inputValue('#ltTall') === '', 'until he says it’s him');
     await act(p, 'lt-go');
@@ -520,11 +523,11 @@ const CHECKS = {
     s = await store(p);
     ok(s.length === n + 1 && s.filter((x) => !x.who).map((x) => x.n).sort().join() === Array.from({ length: n }, (_, i) => i + 1).join() && s.every((x) => x.size > 1e5) && await p.locator('.fv-item').count() === Math.min(4, n + 1), 'every one with its own number and its own video', s.map((x) => [x.who, x.n, x.size]));
     // a session that shouldn't count
-    ok((await saved(p, 'matthew')).sessions.length === 1 && await runs() === 1 && await p.locator('.lt-past li').count() === 1, 'and his own count');
+    ok((await saved(p, 'nate')).sessions.length === 1 && await runs() === 1 && await p.locator('.lt-past li').count() === 1, 'and his own count');
     await p.click('[data-action="lt-forget"]');
-    ok(await until(async () => !(await p.locator('.lt-past').count())) && !(await saved(p, 'matthew')).sessions.length && await runs() === 0 && (await store(p)).length === n + 1, 'the bin takes that session out of his numbers, and leaves the videos', await saved(p, 'matthew'));
+    ok(await until(async () => !(await p.locator('.lt-past').count())) && !(await saved(p, 'nate')).sessions.length && await runs() === 0 && (await store(p)).length === n + 1, 'the bin takes that session out of his numbers, and leaves the videos', await saved(p, 'nate'));
     // another day
-    await p.goto(`${BASE}?player=matthew#tips`); await p.reload();
+    await p.goto(`${BASE}?player=nate#tips`); await p.reload();
     if (!(await p.locator('#fvCard').count())) await p.click('[data-action="practice-view"][data-view="swing"]');
     await until(() => p.locator('.fv-item').count());
     if (await p.locator('[data-action="fv-all"]').count()) await p.click('[data-action="fv-all"]');
@@ -576,7 +579,7 @@ const CHECKS = {
     await run(1);
     // it doesn't go while he's looking, though somebody's set up in front of the camera
     await show(p, 'him');
-    ok(await says(p, 'Swing', 6000), 'his brother, say, is set up for the next one', await p.spy('heard'));
+    ok(await says(p, 'Swing', 6000), 'somebody else, say, is set up for the next one', await p.spy('heard'));
     await p.click('.lt-tab.last');
     await run(2);
     await p.waitForTimeout(3500);
@@ -601,8 +604,8 @@ const CHECKS = {
   },
   async 'a computer’s camera, a left-hander, on a phone whose workers can’t draw'() {
     // (an iPhone before iOS 17: the tracker runs in the page. And with less motion asked for, and no way to make a video)
-    const p = await phone({ film: 'wide', player: 'brother', width: 1280, height: 800, noDraw: true, noFilm: true, motion: 'reduce' }), him = MEN.wide[0];
-    ok(await p.inputValue('#ltTall') === '60', 'M3’s height is his own', await p.inputValue('#ltTall'));
+    const p = await phone({ film: 'wide', player: 'leo', width: 1280, height: 800, noDraw: true, noFilm: true, motion: 'reduce' }), him = MEN.wide[0];
+    ok(await p.inputValue('#ltTall') === '62', 'Leo’s height is his own', await p.inputValue('#ltTall'));
     await p.selectOption('#ltTall', '63');
     await act(p, 'lt-sound', 'off');
     await act(p, 'lt-go');
@@ -621,14 +624,14 @@ const CHECKS = {
     ok(await until(async () => /^Your session/.test(await text(p, '.fv-sheet'))), 'Escape says what the session came to');
     ok(!(await p.locator('[data-action^="mv-"]').count()) && /The pictures go when you close it\./.test(await text(p, '.fv-sheet')) && /No picture is kept\./.test(await text(p, '#ltCard')), 'with no videos to keep, it doesn’t offer to', await text(p, '.fv-sheet'));
     await act(p, 'lt-done');
-    ok(await until(async () => !(await p.locator('#fv').count())) && (await saved(p, 'brother')).tall === 63 && !(await saved(p, 'dad')).sessions, 'Done closes it, and it’s kept as his, height and all', await saved(p, 'brother'));
+    ok(await until(async () => !(await p.locator('#fv').count())) && (await saved(p, 'leo')).tall === 63 && !(await saved(p, 'gus')).sessions, 'Done closes it, and it’s kept as his, height and all', await saved(p, 'leo'));
     await p.click('[data-action="lt-open"]');
     ok(await p.inputValue('#ltTall') === '63', 'the height he picked is there next time');
     await p.done();
   },
   async 'a camera that’s refused, busy, missing, taken away, out of sight, or watching nobody'() {
-    const p = await phone({ player: 'matthew', cams: 2, no: ['NotAllowedError', 'NotReadableError', 'NotFoundError'] });
-    ok(await p.inputValue('#ltTall') === '', 'nobody’s told it M2’s height', await p.inputValue('#ltTall'));
+    const p = await phone({ player: 'nate', cams: 2, no: ['NotAllowedError', 'NotReadableError', 'NotFoundError'] });
+    ok(await p.inputValue('#ltTall') === '', 'nobody’s told it Nate’s height', await p.inputValue('#ltTall'));
     await act(p, 'lt-go');
     for (const [words, how] of [['Camera’s off', /allow the camera/], ['Camera’s busy', /Close that/], ['No camera', /no camera here/]]) {
       ok(await says(p, words) && how.test(await text(p, '#ltPanel .lt-cue span')), `${words}, and what to do about it`, await text(p, '#ltPanel'));
@@ -641,7 +644,7 @@ const CHECKS = {
     ok(await p.evaluate(() => { const v = window.spy.asks[3].video; return v.facingMode === 'user' && window.spy.asks[3].audio === false && document.querySelector('#ltVideo').classList.contains('flip'); }), 'the camera on the screen’s side, seen as in a mirror, and never the microphone');
     // the other one
     await act(p, 'lt-flip');
-    ok(await until(async () => (await streams()).join() === 'ended,live') && await p.evaluate(() => window.spy.asks[4].video.facingMode === 'environment' && !document.querySelector('#ltVideo').classList.contains('flip')) && (await saved(p, 'matthew')).cam === 'environment', 'the back camera, not mirrored, and remembered', await streams());
+    ok(await until(async () => (await streams()).join() === 'ended,live') && await p.evaluate(() => window.spy.asks[4].video.facingMode === 'environment' && !document.querySelector('#ltVideo').classList.contains('flip')) && (await saved(p, 'nate')).cam === 'environment', 'the back camera, not mirrored, and remembered', await streams());
     // out of sight and back
     await p.evaluate(() => window.spy.hide(true));
     ok((await streams()).every((s) => s === 'ended'), 'out of sight, the camera’s off', await streams());
@@ -658,7 +661,7 @@ const CHECKS = {
     await act(p, 'lt-again', 'cam');
     ok(await says(p, 'Step in', 8000) && await p.spy('awake') === 1, 'until he starts it again', [await big(p), await p.spy('awake')]);
     await act(p, 'fv-close');
-    ok(await until(async () => !(await p.locator('#fv').count())) && !(await saved(p, 'matthew')).sessions.length && !(await p.locator('.lt-past').count()), 'with no swings, it just closes, and there’s nothing to keep');
+    ok(await until(async () => !(await p.locator('#fv').count())) && !(await saved(p, 'nate')).sessions.length && !(await p.locator('.lt-past').count()), 'with no swings, it just closes, and there’s nothing to keep');
     await p.done();
   },
   async 'no signal, then a slow one, and nothing goes out'() {
@@ -681,7 +684,7 @@ const CHECKS = {
     const w = p.workers().find((x) => /tracker/.test(x.url())), open = async () => { const no = []; for (const k of ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'WebTransport', 'BroadcastChannel', 'importScripts', 'indexedDB', 'caches', 'Worker']) if (typeof self[k] !== 'undefined') no.push(k); return no; }, shut = [await w.evaluate(open), await club(p).evaluate(open)];
     ok(p.workers().length === 2 && !shut.flat().length, 'the tracker has no way left to send anything, and neither has what looks for his club', shut);
     const from = Date.now(); await p.waitForTimeout(1500);
-    ok(!asked.some((x) => x.at > from && /mediapipe|tracker|shaft/.test(x.url)), 'and asks for nothing more while it watches', asked.filter((x) => x.at > from));
+    ok(!p.asked(from).some((x) => /mediapipe|tracker|shaft/.test(x.url)), 'and asks for nothing more while it watches', p.asked(from));
     ok(await p.evaluate(() => document.querySelector('#ltWait').hidden && document.querySelector('#ltVideo').videoWidth > 0), 'the camera’s on all the while');
     await act(p, 'fv-close');
     await until(async () => !(await p.locator('#fv').count()));

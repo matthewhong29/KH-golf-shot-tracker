@@ -1,6 +1,7 @@
 // Tests for the Stats, Progress and Sessions tabs. Loaded by tests/core.test.js, which runs them all:
 //   node tests/core.test.js
 'use strict';
+const PEOPLE = require('./people.js');
 const { eq, ok, section, C } = global.T;
 
 section('stats');
@@ -76,11 +77,11 @@ section('stats');
   const sum = (vals) => C.summarize(vals.map((v) => ({ carry_yds: v })), 'carry_yds');
   const t = C.trend('carry_yds', sum([140, 141, 139, 142]), sum([110, 112, 109, 111, 113, 110, 112, 108]));
   eq([t.dir, t.level, t.few, t.counts], ['same', 0, true, [4, 8]], 'a 4-shot baseline 30 yds longer: no arrow (too few to tell), and the counts are given');
-  const m2 = C.progressFor(require('../data/matthew_golf_data.json').sessions, 'Driver', null);
-  ok(m2.latest && m2.latest.entry.shots.length >= 5 && m2.rows.some((r) => r.few), 'M2’s Driver: Latest is a session with 5 or more shots, not his one Aug 16 best shot (marked few)');
+  const nate = C.progressFor(PEOPLE.file('nate').sessions, 'Driver', null);
+  ok(nate.latest && nate.latest.entry.shots.length >= 5 && nate.rows.some((r) => r.few), 'Nate’s Driver: Latest is a session with 5 or more shots, not his one Aug 16 best shot (marked few)');
   // his sessions through Nov 22, so a new session doesn't move the answer
   const d5 = C.progressFor(fileData.sessions.filter((s) => (s.date || '') <= '2026-11-22'), '5hy', fileData.baseline_session_id);
-  eq([d5.latest.session.id, d5.first.session.id, d5.prev && d5.prev.session.id], ['2026-11-22-toptracer', '2026-11-10-toptracer', '2026-11-12-toptracer'], 'Dad’s 5 hybrid: the first session with 5 or more (Nov 1 had 4) and the previous one, to compare with');
+  eq([d5.latest.session.id, d5.first.session.id, d5.prev && d5.prev.session.id], ['2026-11-22-toptracer', '2026-11-10-toptracer', '2026-11-12-toptracer'], 'Gus’s 5 hybrid: the first session with 5 or more (Nov 1 had 4) and the previous one, to compare with');
 }
 
 // ----- Progress's trend over time (C.trendOver): improving, slipping, flat or unclear -----
@@ -166,7 +167,7 @@ section('stats');
     const e = nov29[c], l = C.landingArea(e);
     if (!l || !l.rx) return;
     ok(l.pts.every((p) => e.solid.indexOf(p.shot) >= 0) && l.inside / l.n >= 0.5 && l.inside / l.n <= 0.9,
-      `Dad’s ${c} on Nov 29: solid shots only, and its oval holds ${l.inside} of ${l.n} (about 2 of every 3)`);
+      `Gus’s ${c} on Nov 29: solid shots only, and its oval holds ${l.inside} of ${l.n} (about 2 of every 3)`);
   });
 }
 
@@ -187,7 +188,7 @@ section('stats');
   const ranges = { id: '2026-11-20-rapsodo', date: '2026-11-20', device: 'Rapsodo', summary: { '7i': { carry_yds: { min: 120, max: 140 } } } };
   eq(days(C.recentSessions([mk('2026-11-01', 100), ranges, mk('2026-11-29', 100)])), ['2026-11-01', '2026-11-29'], 'a session with ranges only isn’t in it');
   eq(days(C.recentSessions(fileData.sessions.filter((s) => (s.date || '') <= '2026-11-29'))), ['2026-11-10', '2026-11-12', '2026-11-22', '2026-11-29'],
-    'Dad through Nov 29: Nov 10 to Nov 29, 271 shots (196 without Nov 10 is farther from 250; Nov 1 would make 319)');
+    'Gus through Nov 29: Nov 10 to Nov 29, 271 shots (196 without Nov 10 is farther from 250; Nov 1 would make 319)');
 
   // the game: a club hit lately plays those shots; one he hasn't hit lately still plays, from all of them
   const old = mk('2026-10-01', 300, '7i', 120);
@@ -233,15 +234,15 @@ section('stats');
   eq(C.weekStreak(days.slice(0, 4), '2026-11-27').current, 3, 'a week without a session yet keeps the run alive');
   eq(C.weekStreak(days.slice(0, 4), '2026-12-01').current, 0, 'a whole week without one ends it');
   eq(C.weekStreak([], '2026-12-01'), { current: 0, best: 0, bestFrom: null, bestTo: null, thisWeek: false }, 'no sessions, no streak');
-  const m3 = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'data', 'brother_golf_data.json'), 'utf8'));
-  const nov12 = m3.sessions.find((s) => s.date === '2026-11-12');
-  eq(C.bestRun([nov12]).n, 21, 'M3’s Nov 12: 21 solid, on-line shots in a row');
+  const leo = PEOPLE.file('leo');
+  const nov12 = leo.sessions.find((s) => s.date === '2026-11-12');
+  eq(C.bestRun([nov12]).n, 21, 'Leo’s Nov 12: 21 solid, on-line shots in a row');
   eq(C.buildHighlights([nov12], null).find((h) => h.id === 'run').text, 'Best run: 21 solid shots in a row within 10 yds of the line (15:28–15:39).', 'the session’s highlights give the run, with its times');
-  eq(C.buildHighlights(m3.sessions, null).find((h) => h.id === 'run').text, 'Best run: 21 solid shots in a row within 10 yds of the line (Nov 12, 15:28–15:39).', 'over several sessions it names the day');
+  eq(C.buildHighlights(leo.sessions, null).find((h) => h.id === 'run').text, 'Best run: 21 solid shots in a row within 10 yds of the line (Nov 12, 15:28–15:39).', 'over several sessions it names the day');
   eq(C.runText({ n: 4, session: sess, from: { time: null }, to: { time: null } }, false), 'Best run: 4 solid shots in a row within 10 yds of the line.', 'no times, no times in the text');
   ok(!C.buildHighlights([{ id: 'two', date: '2026-11-01', shots: [good(0), good(1)] }], null).some((h) => h.id === 'run'), 'a run of 2 is too short for a highlight');
-  const m2 = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'data', 'matthew_golf_data.json'), 'utf8'));
-  eq([C.weekStreak(m2.sessions, '2026-12-04').best, C.dateApprox(m2.sessions.find((s) => s.id === '2026-08-d-9i-12-shots'))], [1, true], 'M2’s “on or before Aug 16” sessions don’t count as a week');
+  const nate = PEOPLE.file('nate');
+  eq([C.weekStreak(nate.sessions, '2026-12-04').best, C.dateApprox(nate.sessions.find((s) => s.id === '2026-08-d-9i-12-shots'))], [1, true], 'Nate’s “on or before Aug 16” sessions don’t count as a week');
 }
 
 // ----- The weather: a session's temperature (temp_f) -----
@@ -268,12 +269,12 @@ section('Stats: solid contact from the shots it can judge; launch past its windo
   const e = { shots: [{ carry_yds: 100 }, { launch_deg: 20 }, { total_yds: 150 }, { total_yds: 150 }], mis: [] };
   eq([C.judged(e), C.solidCount(e), C.solidPct(e)], [2, 2, 100], 'a shot with only a total can’t be judged: 2 of 2, not 4 of 4');
   eq([C.solidPct({ shots: [{ total_yds: 150 }], mis: [] }), C.judgeable({ carry_yds: 0 }), C.judgeable({ total_yds: 140 })], [null, true, false], 'nothing to judge, no rate');
-  const m2 = global.T.loadPlayer ? null : null;
+  const nate = global.T.loadPlayer ? null : null;
   const fs = require('fs'), path = require('path');
-  const m2data = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'matthew_golf_data.json'), 'utf8'));
-  const aug5 = m2data.sessions.find((s) => s.id === '2026-08-05-rapsodo-7i'), a5 = C.clubData([aug5])['7i'];
-  eq([a5.shots.length, C.judged(a5), C.solidPct(a5)], [6, 0, null], 'M2’s Aug 5 7 iron gave only totals, so its solid contact is unknown (not 100%)');
-  const tr = C.trendOver(C.progressFor(m2data.sessions, '7i', null).rows, 'solid_pct');
+  const natedata = PEOPLE.file('nate');
+  const aug5 = natedata.sessions.find((s) => s.id === '2026-08-05-rapsodo-7i'), a5 = C.clubData([aug5])['7i'];
+  eq([a5.shots.length, C.judged(a5), C.solidPct(a5)], [6, 0, null], 'Nate’s Aug 5 7 iron gave only totals, so its solid contact is unknown (not 100%)');
+  const tr = C.trendOver(C.progressFor(natedata.sessions, '7i', null).rows, 'solid_pct');
   ok(tr.left.some((x) => x.session.id === '2026-08-05-rapsodo-7i' && x.why === 'blind'), 'and the trend leaves it off, saying why');
   // launch: right past the window, from above it to below
   const shot = (launch, w) => ({ club: 'PW', carry_yds: 110 + w, total_yds: 115, ball_speed_mph: 85, launch_deg: launch + w / 10, apex_ft: 70, landing_deg: 48, hang_time_s: null, curve_ft: 0, offline_ft: 0 });

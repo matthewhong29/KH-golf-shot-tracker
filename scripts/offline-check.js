@@ -1,27 +1,25 @@
 #!/usr/bin/env node
-// Checks the service worker (sw.js) end to end in a browser, on a copy of the site: the page
-// opens with no signal after one visit (a reload, and opening it from the home screen), with every
-// player's shots that came down on it, says "No signal" in plain words, the live swing tracker starts
-// with none once it's been used, and a new deploy is picked up as soon as there's signal again (never
-// an out-of-date page when online).
-// Needs Playwright (preinstalled in Claude's cloud
-// sessions). Usage: node scripts/offline-check.js   (PORT=8815 to choose the port)
+// Checks the service worker (sw.js) end to end in a browser, on a copy of the site: the page opens
+// with no signal after one visit (a reload, and opening it from the home screen), with his shots and
+// those of anybody whose page he can open that came down on it, says "No signal" in plain words, the
+// live swing tracker starts with none once it's been used, and a new deploy is picked up as soon as
+// there's signal again (never an out-of-date page when online). Needs Playwright (preinstalled in
+// Claude's cloud sessions). Usage: node scripts/offline-check.js   (PORT=8815 to choose the port)
 'use strict';
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
 const { spawn, execFileSync } = require('child_process');
-const { ours } = require('./hub.js');
+const { hub, ours } = require('./hub.js');
 
 const ROOT = path.join(__dirname, '..');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`;
 const SITE = fs.mkdtempSync(path.join(os.tmpdir(), 'offline-check-'));
-// the copy: the page and what it loads (not the QR code's library, the swing frames or git)
-['index.html', 'sw.js', 'manifest.webmanifest', 'favicon.svg', 'apple-touch-icon.png', 'icons', 'js', 'data', 'scripts', 'vendor/mediapipe']
+// the copy: the page and what it loads
+['index.html', 'sw.js', 'manifest.webmanifest', 'favicon.svg', 'apple-touch-icon.png', 'icons', 'js', 'scripts', 'vendor/mediapipe']
   .forEach((f) => fs.cpSync(path.join(ROOT, f), path.join(SITE, f), { recursive: true }));
-fs.rmSync(path.join(SITE, 'data', 'brother_golf_data.json')); // (M3's never comes down: the others' do, for Home's challenge)
 
 let srv = null;
 function serve() {
@@ -42,8 +40,10 @@ function unserve() { return new Promise((res) => { if (!srv) return res(); srv.o
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }); // (the swing tracker needs WebGL)
   try {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'allow' });
-    await ctx.route(/fonts\.googleapis\.com|fonts\.gstatic\.com|i\.ytimg\.com|youtube|api\.github\.com/, (r) => r.abort());
-    await ours(ctx);
+    await ctx.route(/fonts\.googleapis\.com|fonts\.gstatic\.com|i\.ytimg\.com|youtube/, (r) => r.abort());
+    // (Nate and Leo have shared their pages with him, for Home's challenge; Leo's shots never come down)
+    const on = { offline: false, lost: (body) => /people\/leo\/file/.test(body) };
+    await ours(ctx, hub({ share: 'change' }), { cache: true, on });
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -54,19 +54,18 @@ function unserve() { return new Promise((res) => { if (!srv) return res(); srv.o
     }));
     const caches = () => page.evaluate(async () => { const out = {}; for (const k of await caches.keys()) out[k] = (await (await caches.open(k)).keys()).map((r) => r.url.replace(location.origin, '')); return out; });
 
-    // 1. A visit with signal: the worker installs, takes over, and keeps the page and the data.
-    await page.goto(BASE + '?player=dad');
+    // 1. A visit with signal: the worker installs, takes over, and keeps the page.
+    await page.goto(BASE + '?player=gus');
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 10000 });
-    await page.reload(); await page.waitForTimeout(2500); // the data file through the worker, and the courses prefetched
+    await page.reload(); await page.waitForTimeout(2500); // his data and theirs, and the courses prefetched
     let c = await caches();
     const names = Object.keys(c), shell = names.find((k) => /:shell-/.test(k)), all = [].concat(...Object.values(c));
     const scripts = fs.readFileSync(path.join(SITE, 'index.html'), 'utf8').match(/src="js\/[\w-]+\.js\?v=\w+/g).map((m) => m.slice(5));
     check(names.every((k) => /^hgolf:\//.test(k)) && shell && c[shell].some((u) => /\/index\.html$/.test(u)) && scripts.length > 10 && scripts.every((f) => c[shell].some((u) => u.endsWith('/' + f))),
       `the page and its ${scripts.length} stamped scripts are kept (${names.join(', ')})`);
-    check(all.some((u) => /data\/dad_golf_data\.json$/.test(u)) && all.some((u) => /data\/players\.json$/.test(u)), 'the data files it read are kept');
     check(all.some((u) => /js\/courses\/[\w-]+\.js\?v=/.test(u)), 'a course’s files are kept once used (the prefetch)');
-    check(!all.some((u) => /^https?:/.test(u)), 'nothing from another site is kept (GitHub, fonts, YouTube)');
+    check(!all.some((u) => /^https?:|googleapis/.test(u)), 'nothing from another site is kept (his account, fonts, YouTube)');
 
     // The swing tracker's 13 MB: not fetched until it's used, then kept (one copy of each, an older one's gone).
     // (He gets to it on Practice's Swing page, which brings js/tracker.js; then it's back Home.)
@@ -86,26 +85,27 @@ function unserve() { return new Promise((res) => { if (!srv) return res(); srv.o
     check(b.where === 'worker' && b.open && !b.open.length && four.length === 4 && four.every((u) => /v=0\.10\.35$/.test(u)), `used once, they’re kept: ${four.join(', ')} ${b.bad || ''}`);
 
     // 2. No signal (the browser's offline switch): a reload, and opening it from the home screen.
-    await ctx.setOffline(true);
+    await ctx.setOffline(true); on.offline = true;
     await page.reload(); await page.waitForTimeout(1500);
     let s = await state();
     const whole = (t) => /Last session[\s\S]*Solid\s+\d+%[\s\S]*See the whole session/.test(t);   // Home, with his numbers on it
-    check(/Dad/.test(s.title) && whole(s.page) && /^No signal: showing Dad’s shots/.test(s.banner), `offline, a reload opens the page: “${s.title}”, “${s.banner}”`);
-    const go = async (id) => { await page.goto(BASE + '?player=' + id); await page.waitForTimeout(1200); s = await state(); }; // (another of them, signed in on it)
-    await go('matthew');
-    check(/M2/.test(s.title) && whole(s.page) && /^No signal: showing M2’s shots/.test(s.banner), `and so does the page of a player never opened here, whose shots Home fetched: “${s.title}”, “${s.banner}”`);
-    await go('brother');
-    check(/^No signal: M3’s shots aren’t on this phone yet/.test(s.banner) && !/No sessions yet/.test(await page.evaluate(() => document.body.innerText)), `one whose shots never came down: “${s.banner}”`);
+    check(/Gus/.test(s.title) && whole(s.page) && /^No signal: showing your shots/.test(s.banner), `offline, a reload opens the page: “${s.title}”, “${s.banner}”`);
+    const go = async (id) => { await page.click(`#players [data-id="u-${id}"]`); await page.waitForTimeout(600); s = await state(); };
+    await go('nate');
+    check(/Nate/.test(s.title) && whole(s.page) && /^No signal: showing Nate’s shots/.test(s.banner), `and so does somebody else’s, never opened here, whose shots Home fetched: “${s.title}”, “${s.banner}”`);
+    await go('leo');
+    check(/^No signal: Leo’s shots aren’t on this phone yet/.test(s.banner) && !/No sessions yet/.test(await page.evaluate(() => document.body.innerText)), `one whose shots never came down: “${s.banner}”`);
+    await go('gus');
     await page.goto(BASE); await page.waitForTimeout(1200);
     s = await state();
-    check(/The H Golf/.test(s.title) && s.page.length > 0, `offline, the home screen’s address (./) opens: “${s.title}”`);
+    check(/Gus/.test(s.title) && whole(s.page), `offline, the home screen’s address (./) opens: “${s.title}”`);
 
     // 3. No server at all (signal, but the site unreachable): the same.
-    await ctx.setOffline(false);
+    await ctx.setOffline(false); on.offline = false;
     await unserve();
-    await page.goto(BASE + '?player=dad'); await page.waitForTimeout(1500);
+    await page.goto(BASE + '?player=gus'); await page.waitForTimeout(1500);
     s = await state();
-    check(/Dad/.test(s.title) && whole(s.page), 'with the site unreachable, it still opens from the worker');
+    check(/Gus/.test(s.title) && whole(s.page), 'with the site unreachable, it still opens from the worker');
     b = await body();
     check(b.where === 'worker' && b.sees === null, `and so does the swing tracker ${b.bad || ''}`);
 
@@ -115,7 +115,7 @@ function unserve() { return new Promise((res) => { if (!srv) return res(); srv.o
     fs.appendFileSync(path.join(SITE, 'js', 'app.js'), '\n// a new deploy\n');
     execFileSync('node', [path.join(SITE, 'scripts', 'stamp.js')], { stdio: 'ignore' });
     await serve();
-    await page.goto(BASE + '?player=dad'); await page.waitForTimeout(1500);
+    await page.goto(BASE + '?player=gus'); await page.waitForTimeout(1500);
     s = await state();
     check(s.app && s.app !== old, `with signal, the new page loads at once (${old} → ${s.app})`);
     await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); if (r) await r.update(); });

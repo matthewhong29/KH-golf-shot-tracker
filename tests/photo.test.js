@@ -200,7 +200,7 @@ section('sessions saved from a phone');
   eq([C.fileTrouble({ date: '2026-12-06', shots: [a] }), /no date/.test(C.fileTrouble({ shots: [a] })), /club/.test(C.fileTrouble({ date: '2026-12-06', shots: [s('12:00', 'Stick', 9)] })), C.fileTrouble({ date: '2026-12-06', shots: [s('12:00', '60°', 9)] })],
     ['', true, true, ''], 'a session the data file’s check would turn down isn’t sent');
 
-  const file = { player: { name: 'Dad' }, clubs: { '7i': '7 iron' }, sessions: [
+  const file = { player: { name: 'Gus' }, clubs: { '7i': '7 iron' }, sessions: [
     { id: '2026-11-01-toptracer', date: '2026-11-01', shots: [Object.assign({ id: '2026-11-01-toptracer-001' }, s('10:00', '7i', 128)), Object.assign({ id: '2026-11-01-toptracer-002' }, s('10:05', '7i', 131))] },
     { id: '2026-12-01-toptracer', date: '2026-12-01', shots: [Object.assign({ id: '2026-12-01-toptracer-001' }, s('10:00', '7i', 125))] }] };
   const before = JSON.stringify(file);
@@ -222,10 +222,10 @@ section('sessions saved from a phone');
 section('photos on the page');
 {
   const part = app.slice(app.indexOf('// ----- Shots from photos'), app.indexOf('// ----- Data & backup (inside Sessions)'));
-  ok(part.length > 5000 && !/fetch\(|XMLHttpRequest|ghRequest|sendBeacon/.test(part), 'reading photos sends nothing anywhere');
+  ok(part.length > 5000 && !/fetch\(|XMLHttpRequest|sendBeacon/.test(part), 'reading photos sends nothing anywhere');
   ok(/<input type="file" id="picFile" accept="image\/\*" multiple hidden>/.test(html), 'photos are picked with the phone’s own picker, several at once');
   ok(/function picPick\(date, only\) \{\s*part\('photo'\)/.test(app) && /const get = async \(name\) => \{\s*try \{ await part\(name\); \} catch \(e\) \{[\s\S]{0,200}none: true/.test(part) && /await get\('photo'\)/.test(part), 'the reader starts to come as he goes to pick his photos, they wait for it, and he’s told if it doesn’t');
   const fn = (name) => (app.match(new RegExp(`async function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n {2}\\}`)) || [''])[0], sync = fn('syncSessions'), save = fn('saveFile');
-  ok(/if \(!canSave\(\) \|\| ghBusy\) return;/.test(sync) && /await saveFile\(info, \(obj\) => \{\s*let next = sent\.length \? C\.putSessions\(obj, sent\)/.test(sync) && /attempt < 3/.test(save) && /await fileGet\(p\)/.test(save) && /409/.test(save), 'a session goes up on its own turn, from the file’s latest copy, and tries again when another phone got in first');
-  ok(/if \(!box\.puts\.length && !box\.dels\.length\) \{ if \(mine\) syncSessions\(false\); return; \}/.test(app) && /if \(ghBusy && pendingGoals\(\)\)/.test(app), 'rounds hand on to sessions, and the goals card only says it’s saving when goals are');
+  ok(/if \(!canSave\(\) \|\| upBusy\) return;/.test(sync) && /await saveFile\(info, \(obj\) => putIn\(obj, w, false\)\)/.test(sync) && /C\.putSessions\(/.test((app.match(/function putIn\([\s\S]*?\n {2}\}/) || [''])[0]) && /attempt < 3/.test(save) && /await fileGet\(p\)/.test(save) && /409/.test(save), 'a session goes up on its own turn, from the file’s latest copy, and tries again when another phone got in first');
+  ok(/if \(!box\.puts\.length && !box\.dels\.length\) \{ if \(mine\) syncSessions\(false\); return; \}/.test(app) && /if \(upBusy && pendingGoals\(\)\)/.test(app), 'rounds hand on to sessions, and the goals card only says it’s saving when goals are');
 }

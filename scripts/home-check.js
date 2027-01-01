@@ -1,10 +1,9 @@
 #!/usr/bin/env node
-// Checks Home (js/home.js, and "Home" in js/app.js) end to end in a browser with a pretend GitHub:
+// Checks Home (js/home.js, and "Home" in js/app.js) end to end in a browser with a pretend Firebase:
 // the four places and Back to Home from each, a range plan, photos, a round and an old link picked up
 // where they were left, its numbers against Stats', everything there is to try, the goals, the week's
-// challenge from Monday to the next one, a page left open overnight, and a phone with no sessions, no
-// signal or no key. Needs Playwright (preinstalled in
-// Claude's cloud sessions). Usage: node scripts/home-check.js [dir for screenshots]
+// challenge from Monday to the next one, a page left open overnight, and a phone with no sessions or no
+// signal. Needs Playwright (preinstalled in Claude's cloud sessions). Usage: node scripts/home-check.js [dir for screenshots]
 //        (PORT=8816 to choose the port, ONLY=part of a check's name for just that one)
 'use strict';
 const fs = require('fs');
@@ -14,24 +13,22 @@ const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const HOME = require('../js/home.js');
 const WEEK = require('../js/week.js');
-const { hub, until, again, ours, FILES } = require('./hub.js');
+const { hub, until, again, ours } = require('./hub.js');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`, OUT = process.argv[2] || '', DAY = '2026-12-20';
 let bad = 0, good = 0;
 function ok(cond, msg, more) { if (cond) good++; else { bad++; console.error(`  ✗ ${msg}${more === undefined ? '' : `: ${JSON.stringify(more).slice(0, 500)}`}`); } }
 
-// A phone with its own storage, looking at this pretend GitHub. address: what follows the site's own
+// A phone with its own storage, in this pretend world. address: what follows the site's own
 // (a player and nothing else, unless told); first: what's on the phone already, by key.
-async function phone(browser, h, { address = '?player=dad', width = 390, at = DAY + 'T10:00:00', first = {} } = {}) {
+async function phone(browser, h, { address = '?player=gus', width = 390, at = DAY + 'T10:00:00', first = {} } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: 1, serviceWorkers: 'block', isMobile: width < 1024, hasTouch: width < 1024 });
   const p = await ctx.newPage(), errors = [], says = [];
   p.setDefaultTimeout(4000);
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('dialog', (d) => { says.push(d.message()); d.accept(); });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|ytimg/, (r) => r.abort());
-  await ctx.route(/api\.github\.com/, h.route);
-  await ctx.route(new RegExp(`localhost:${PORT}/data/\\w+_golf_data\\.json`), h.site);
-  await ours(ctx);
+  await ours(ctx, h);
   await ctx.addInitScript((list) => { if (!localStorage.getItem('seeded')) { localStorage.setItem('seeded', '1'); Object.keys(list).forEach((k) => localStorage.setItem('golfTracker.v3.' + k, JSON.stringify(list[k]))); } }, first);
   await p.clock.install({ time: new Date(at) });
   await p.goto(BASE + address);
@@ -54,10 +51,10 @@ const back = async (p) => { await p.goBack(); return until(() => isAt(p, 'home',
 const CHECKS = {
   async 'the four places, and Back'(b) {
     const h = hub(), p = await phone(b, h, { address: '' });
-    ok(await isAt(p, 'home', '#home') && await inView(p, '.hm-tiles') && /^Dad · The H Golf|^Home · Dad/.test(await p.title()), 'the site opens on Home', [await at(p), await p.title()]);
+    ok(await isAt(p, 'home', '#home') && await inView(p, '.hm-tiles') && /^Gus · The H Golf|^Home · Gus/.test(await p.title()), 'the site opens on Home', [await at(p), await p.title()]);
     ok((await all(p, 'nav.tabs button')).join() === 'Home,Stats,Practice,Rounds,Game' && (await p.evaluate(() => Array.from(document.querySelectorAll('nav.tabs .tl')).every((e) => e.getBoundingClientRect().width > 20))), 'five tabs, with their names');
     ok(!(await lit(p)).length && /-ball plan$/.test(await tile(p, 'hm-range')), 'nothing’s half done, and the range has a plan ready', [await lit(p), await tile(p, 'hm-range')]);
-    await picture(p, 'dad');
+    await picture(p, 'gus');
     await p.click(A('hm-range'));
     ok(await isAt(p, 'tips', '#tips') && await inView(p, '#plTitle') && (await at(p)).top === 0, 'at the range: the plan', await at(p));
     ok(await back(p) && await inView(p, '.hm-tiles') && (await at(p)).top === 0, 'Back comes back to Home', await at(p));
@@ -141,7 +138,7 @@ const CHECKS = {
 
   async 'the same numbers as Stats'(b) {
     const h = hub();
-    for (const id of ['dad', 'brother', 'matthew']) {
+    for (const id of ['gus', 'leo', 'nate']) {
       const p = await phone(b, h, { address: '?player=' + id });
       await p.waitForSelector('.hm-last');
       const pct = (l, k) => ((l.find((t) => t.startsWith(k)) || '').match(/\d+%?/) || [])[0], home = await all(p, '.hm-nums>div');
@@ -176,15 +173,15 @@ const CHECKS = {
       await until(() => isAt(p, 'home', '#home'));
       if (t === 'wind' || t === 'plan') ok(await id() !== t, `${t}: once he’s seen it, it’s something else`, await id());
     }
-    // (Dad's own page: what he's used already isn't there)
-    const used = await p.evaluate(() => JSON.parse(localStorage.getItem('golfTracker.v3.dad.seen') || '{}'));
+    // (Gus's own page: what he's used already isn't there)
+    const used = await p.evaluate(() => JSON.parse(localStorage.getItem('golfTracker.v3.u-gus.seen') || '{}'));
     ok(Object.keys(seen).length >= 6 && used.wind === 1, 'every one had its day', [Object.keys(seen), used]);
     await p.close();
   },
 
   async 'goals'(b) {
-    const h = hub(), f = h.files[FILES.dad], j = JSON.parse(f.text), g = (i, t, done) => ({ id: 'goal-2026-01-01-' + i, text: t, source: 'me', added: '2026-01-01', done: !!done });
-    const set = (list) => { j.personal_goals = list; f.text = JSON.stringify(j, null, 2) + '\n'; };
+    const h = hub(), g = (i, t, done) => ({ id: 'goal-2026-01-01-' + i, text: t, source: 'me', added: '2026-01-01', done: !!done });
+    const set = (list) => h.change('gus', (j) => { j.personal_goals = list; });
     set([g(1, 'Keep your head still'), g(2, 'Hit it 60 yards')]);
     let p = await phone(b, h);
     await p.waitForSelector('.hm-last');
@@ -220,31 +217,31 @@ const CHECKS = {
 
   async 'the week’s challenge'(b) {
     // Monday, and nobody's been: what it is, and his usual
-    const h = hub(), p = await phone(b, h, { at: '2026-12-28T10:00:00' }), card = () => text(p, '#hmWeek .wk'), rows = () => all(p, '.wk-rows li');
+    const h = hub({ share: 'change' }), p = await phone(b, h, { at: '2026-12-28T10:00:00' }), card = () => text(p, '#hmWeek .wk'), rows = () => all(p, '.wk-rows li');
     const look = async (to) => { await p.clock.setSystemTime(new Date(to)); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.clock.runFor(2000); };
-    const usual = WEEK.aim({ sessions: h.file('dad').sessions, tests: [] }, '2026-12-28', null);
+    const usual = WEEK.aim({ sessions: h.file('gus').sessions, tests: [] }, '2026-12-28', null);
     await p.waitForSelector('.wk');
     ok(/^This week’s challenge ?Keep it on line · until Sunday How many of your solid shots finish within 10 yds of the line/.test(await card()) && !(await rows()).length, 'Monday: the challenge, and no table yet', await card());
     ok(await until(async () => { await p.clock.runFor(300); return /Nobody’s been yet\./.test(await card()); }) && (await card()).includes(`You usually have ${usual.usual} of ${usual.of} on line.`), 'nobody’s been, and his usual', [await card(), usual]);
     ok(await p.evaluate(() => { const y = (q) => document.querySelector(q).getBoundingClientRect().top; return y('.hm-work') < y('.wk') && y('.wk') < y('#goalsBar'); }), 'it’s after what to work on, and before his goals');
     await picture(p, 'week-empty');
-    // M3 goes on Tuesday and his photos go in on his phone: Dad's page, left open, has him by itself
-    h.change('brother', (j) => j.sessions.push(again(j, '2026-12-29', 60)));
+    // Leo goes on Tuesday, and his photos go in on his own phone: Gus's page, left open, has him by itself
+    h.change('leo', (j) => j.sessions.push(again(j, '2026-12-29', 60)));
     await look('2026-12-29T18:00:00');
     ok(await until(async () => (await rows()).length === 3), 'somebody else’s day turns up on a page left open', await card());
-    const m3 = () => WEEK.best({ sessions: h.file('brother').sessions, tests: [] }, '2026-12-28'), said = (go) => `Score: ${go.score}${WEEK.says(go)}`;
-    ok((await rows()).join('|') === `M3Leads${said(m3())}|DadNot yet|M2Not yet`, 'M3 leads, with what he did and what’s usual', [await rows(), m3()]);
-    ok(/You usually have \d+ of \d+ on line\.( About \d+ would take the lead\.)?/.test(await card()), 'and Dad’s told what it takes', await card());
-    // Dad goes: his session's own page says what it counts for, and the way back is to the table
-    h.change('dad', (j) => j.sessions.push(again(j, '2026-12-30', 60)));
+    const leo = () => WEEK.best({ sessions: h.file('leo').sessions, tests: [] }, '2026-12-28'), said = (go) => `Score: ${go.score}${WEEK.says(go)}`;
+    ok((await rows()).join('|') === `LeoLeads${said(leo())}|GusNot yet|NateNot yet`, 'Leo leads, with what he did and what’s usual', [await rows(), leo()]);
+    ok(/You usually have \d+ of \d+ on line\.( About \d+ would take the lead\.)?/.test(await card()), 'and Gus’s told what it takes', await card());
+    // Gus goes: his session's own page says what it counts for, and the way back is to the table
+    h.change('gus', (j) => j.sessions.push(again(j, '2026-12-30', 60)));
     await look('2026-12-30T18:00:00');
     await p.reload(); await p.waitForSelector('.wk-rows'); await p.clock.runFor(2000);
-    const dad = WEEK.best({ sessions: h.file('dad').sessions, tests: [] }, '2026-12-28'), order = [['Dad', dad.score], ['M3', m3().score]].sort((x, y) => y[1] - x[1]);
+    const gus = WEEK.best({ sessions: h.file('gus').sessions, tests: [] }, '2026-12-28'), order = [['Gus', gus.score], ['Leo', leo().score]].sort((x, y) => y[1] - x[1]);
     ok(await until(async () => (await rows()).filter((r) => /Score/.test(r)).map((r) => r.replace(/(Leads|Level)?Score: (\d\d?).*/, ' $2')).join() === order.map((x) => x.join(' ')).join().replace(/(\d+)/g, (n) => n)) || order[0][1] === order[1][1], 'the best one’s first', [await rows(), order]);
-    ok(await p.locator('.wk-rows .me').count() === 1 && /^Dad/.test(await text(p, '.wk-rows .me')), 'and his own is marked');
+    ok(await p.locator('.wk-rows .me').count() === 1 && /^Gus/.test(await text(p, '.wk-rows .me')), 'and his own is marked');
     await picture(p, 'week');
     await p.click('.hm-last ' + A('hm-last')); await p.click('#subTabs [data-tab="sessions"]'); await p.click(A('open-session'));
-    ok((await text(p, '.wk-go')).startsWith(`This week’s challenge: ${dad.score}, where 50 is a usual day. ${WEEK.says(dad)}.`), 'a session’s own page says what it counts for', await text(p, '.wk-go'));
+    ok((await text(p, '.wk-go')).startsWith(`This week’s challenge: ${gus.score}, where 50 is a usual day. ${WEEK.says(gus)}.`), 'a session’s own page says what it counts for', await text(p, '.wk-go'));
     await p.click(A('wk-go'));
     ok(await until(async () => await isAt(p, 'home', '#home') && await inView(p, '.wk')), 'and leads to everyone’s', await at(p));
     // a putting test at home counts too
@@ -253,11 +250,11 @@ const CHECKS = {
     await p.click('#sg-putt ' + A('sg-save'));
     ok(await text(p, '#sg-putt .wk-go') === 'This week’s challenge: 50, where 50 is a usual day. 16 of 20 putts made. No usual to go by yet, so it counts as 50. See everyone’s', 'and so does a putting test, on its own card', await text(p, '#sg-putt .wk-go'));
     await tab(p, 'home');
-    // to the family: the standings, and the site's plain address
+    // to whoever's in it: the standings, and the site's plain address
     await p.evaluate(() => { navigator.share = (d) => { window.sent = d; return Promise.resolve(); }; });
     await p.click(A('wk-text'));
     const sent = await p.evaluate(() => window.sent);
-    ok(sent && sent.url === BASE && /^This week’s golf challenge: Keep it on line \(.*\)\. .*M2 hasn’t been yet\. Until Sunday, Jan 3\.$/.test(sent.text) && !/undefined|null|NaN/.test(sent.text), 'text it: the standings and the address', sent);
+    ok(sent && sent.url === BASE && /^This week’s golf challenge: Keep it on line \(.*\)\. .*Nate hasn’t been yet\. Until Sunday, Jan 3\.$/.test(sent.text) && !/undefined|null|NaN/.test(sent.text), 'text it: the standings and the address', sent);
     await p.evaluate(() => { navigator.share = undefined; Object.defineProperty(navigator, 'clipboard', { value: { writeText: (t) => { window.copied = t; return Promise.resolve(); } }, configurable: true }); });
     await p.click(A('wk-text'));
     ok(await until(async () => await p.evaluate(() => window.copied) === `${sent.text} ${BASE}`) && /Copied/.test(await text(p, '#toast')), 'or copied, where the browser can’t share', await p.evaluate(() => window.copied));
@@ -267,7 +264,7 @@ const CHECKS = {
     await look('2027-01-03T10:00:00');
     ok(/last day today/.test(await text(p, '.wk .hm-when')), 'Sunday', await text(p, '.wk .hm-when'));
     await look('2027-01-04T09:00:00');
-    const top = order[0][1] === order[1][1] ? 'Dad and M3 shared last week with ' : `${order[0][0]} won last week with `;
+    const top = order[0][1] === order[1][1] ? 'Gus and Leo shared last week with ' : `${order[0][0]} won last week with `;
     ok(await until(async () => { await p.clock.runFor(300); return (await text(p, '.wk-last')).startsWith(top + order[0][1] + '.'); }) && /Hit your number · until Sunday/.test(await card()) && !(await rows()).length, 'Monday: a new challenge, and who won the last', [await card(), order]);
     ok(new RegExp(`Weeks won in 2027: ${order[0][0]} 1, `).test(await text(p, '.wk-last')), 'and the weeks won', await text(p, '.wk-last'));
     await p.click('[data-more="wk-past"] summary');
@@ -276,30 +273,27 @@ const CHECKS = {
     await p.close();
   },
 
-  async 'the week’s challenge, with a key and without signal'(b) {
-    // with a key, somebody's new day comes down by itself, and a file that hasn't changed isn't read again
-    const h = hub(), key = { githubToken: 'test-key-not-real' };
-    let p = await phone(b, h, { at: '2026-12-29T10:00:00', first: key });
+  async 'the week’s challenge, left open and without signal'(b) {
+    // somebody's new day comes down by itself, and anybody's that hasn't changed isn't read again
+    const h = hub({ share: 'change' }), p = await phone(b, h, { at: '2026-12-29T10:00:00' });
     const card = () => text(p, '#hmWeek .wk'), pass = async (min) => { for (let i = 0; i < min * 2; i++) { await p.clock.runFor(30000); await p.waitForTimeout(20); } };
-    ok(await until(async () => { await p.clock.runFor(300); return /Nobody’s been yet\./.test(await card()); }), 'with a key: nobody’s been', await card());
+    ok(await until(async () => { await p.clock.runFor(300); return /Nobody’s been yet\./.test(await card()); }), 'nobody’s been', await card());
     const n = h.reads.length;
     await pass(30);
-    ok(h.reads.length === n && new Set(h.reads).size === 3, 'half an hour on Home reads no file again when none has changed', [n, h.reads]);
-    h.change('matthew', (j) => { j.short_game_tests = [{ id: 'putt-2026-12-29-1', test: 'putt', date: '2026-12-29', where: 'mat', got: { 3: 5, 4: 4, 5: 3, 6: 3, 7: 2, 8: 1, 9: 1 } }]; });
+    ok(h.reads.length === n && new Set(h.reads).size === 3, 'half an hour on Home reads nobody’s again when none has changed', [n, h.reads]);
+    h.change('nate', (j) => { j.short_game_tests = [{ id: 'putt-2026-12-29-1', test: 'putt', date: '2026-12-29', where: 'mat', got: { 3: 5, 4: 4, 5: 3, 6: 3, 7: 2, 8: 1, 9: 1 } }]; });
     await pass(4);
-    ok(await until(async () => /M2LeadsScore: 5019 of 35 putts made/.test(await card())) && h.reads.length === n + 1, 'and M2’s putting test turns up in a few minutes, his file the only one read', [await card(), h.reads.slice(n)]);
+    ok(await until(async () => /NateLeadsScore: 5019 of 35 putts made/.test(await card())) && h.reads.length === n + 1, 'and Nate’s putting test turns up in a few minutes, his the only one read', [await card(), h.reads.slice(n)]);
     await p.close();
-    // a first visit whose signal goes before the others' files come: it doesn't say nobody's been
-    const g = hub(), gone = { status: 503, body: '' };
+    // a first visit whose signal goes before the others' shots come: it doesn't say nobody's been
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', isMobile: true, hasTouch: true }), q = await ctx.newPage();
     let some = false;
-    await ours(ctx);
-    await ctx.route(/fonts\.(googleapis|gstatic)\.com|api\.github\.com|ytimg/, (r) => r.abort());
-    await ctx.route(new RegExp(`localhost:${PORT}/data/\\w+_golf_data\\.json`), (r) => (some || /dad_golf/.test(r.request().url()) ? g.site(r) : r.fulfill(gone)));
+    await ours(ctx, hub({ share: 'change' }), { on: { lost: (body) => !some && /people\/(nate|leo)\/file/.test(body) } });
+    await ctx.route(/fonts\.(googleapis|gstatic)\.com|ytimg/, (r) => r.abort());
     await q.clock.install({ time: new Date('2026-12-29T10:00:00') });
-    await q.goto(BASE + '?player=dad'); await q.waitForSelector('.wk'); await q.clock.runFor(2000); await q.waitForTimeout(200);
+    await q.goto(BASE + '?player=gus'); await q.waitForSelector('.wk'); await q.clock.runFor(2000); await q.waitForTimeout(200);
     const says = () => text(q, '#hmWeek .wk');
-    ok(/M2 and M3 haven’t loaded on this phone yet\./.test(await says()) && !/Nobody’s been/.test(await says()) && !(await q.locator(A('wk-text')).count()), 'the others’ files not in: it says so, and there’s nothing to text', await says());
+    ok(/Leo and Nate haven’t loaded on this phone yet\./.test(await says()) && !/Nobody’s been/.test(await says()) && !(await q.locator(A('wk-text')).count()), 'the others’ not in: it says so, and there’s nothing to text', await says());
     some = true;
     for (let i = 0; i < 6; i++) { await q.clock.runFor(30000); await q.waitForTimeout(40); }
     ok(await until(async () => { await q.clock.runFor(500); return /Nobody’s been yet\./.test(await says()) && await q.locator(A('wk-text')).count() === 1; }), 'and it puts that right by itself once they are', await says());
@@ -308,7 +302,7 @@ const CHECKS = {
 
   async 'old links, and a page left open'(b) {
     const h = hub();
-    let p = await phone(b, h, { address: '?player=dad#stats' });
+    let p = await phone(b, h, { address: '?player=gus#stats' });
     ok(await isAt(p, 'home', '#home'), 'an old bookmark, from when the site opened on Stats, opens Home', await at(p));
     await p.waitForSelector('.hm-last');
     const ago = () => text(p, '.hm-ago'), was = await ago();
@@ -321,7 +315,7 @@ const CHECKS = {
     ok(/Get fresh numbers/.test(await text(p, '.hm-work')), 'and by then the clubs need fresh numbers', await text(p, '.hm-work'));
     await p.close();
     for (const [hash, t, sub] of [['#numbers', 'stats', 'stats'], ['#progress', 'stats', 'progress'], ['#sessions', 'stats', 'sessions'], ['#game', 'game', '']]) {
-      p = await phone(b, h, { address: '?player=dad' + hash });
+      p = await phone(b, h, { address: '?player=gus' + hash });
       ok(await isAt(p, t, hash, sub), `${hash} opens where it says`, await at(p));
       if (sub === 'progress') { await p.reload(); await p.waitForSelector('.view:not([hidden])'); ok(await isAt(p, t, hash, sub), 'and a reload stays there', await at(p)); }
       await p.close();
@@ -329,11 +323,12 @@ const CHECKS = {
   },
 
   async 'no sessions, and no signal'(b) {
-    const h = hub(), f = h.files[FILES.brother], j = JSON.parse(f.text);
-    Object.assign(j, { sessions: [], personal_goals: [], baseline_session_id: null });
-    f.text = JSON.stringify(j, null, 2) + '\n';
-    let p = await phone(b, h, { address: '?player=brother' });
-    ok(await until(async () => /No sessions yet/.test(await text(p, '#view-home'))) && /“After the range” above/.test(await text(p, '#view-home')) && !(await p.locator('.hm-last, .hm-work').count()), 'nobody’s hit a ball: it says how to start', await text(p, '#view-home .empty-card'));
+    const h = hub();
+    h.change('leo', (j) => { Object.assign(j, { sessions: [], personal_goals: [], baseline_session_id: null }); });
+    let p = await phone(b, h, { address: '?player=leo' });
+    ok(await until(async () => /^Get set up/.test(await text(p, '#view-home .hm-setup'))) && (await all(p, '.hm-step .set-title')).length === 3, 'nobody’s hit a ball: three things to start with', await text(p, '#view-home'));
+    await p.click(A('hm-setup-hide'));
+    ok(await until(async () => /No sessions yet/.test(await text(p, '#view-home'))) && /“After the range” above/.test(await text(p, '#view-home')) && !(await p.locator('.hm-last, .hm-work').count()), 'put away, it says how to add some', await text(p, '#view-home .empty-card'));
     ok(await p.locator('.hm-tile').count() === 4 && /What to aim for$/.test(await tile(p, 'hm-range')), 'with the four places still there', await tile(p, 'hm-range'));
     await picture(p, 'empty');
     await p.click(A('hm-range'));
@@ -341,7 +336,7 @@ const CHECKS = {
     await p.close();
     // a first visit out of signal, then the signal comes back
     h.down = true;
-    p = await phone(b, h, { address: '?player=dad' });
+    p = await phone(b, h, { address: '?player=gus' });
     ok(await until(async () => /Not on this phone yet/.test(await text(p, '#view-home'))) && !/No sessions yet/.test(await text(p, 'main')) && /^No signal/.test(await text(p, '#banner')), 'no signal on the first visit: it says so', [await text(p, '#view-home'), await text(p, '#banner')]);
     await picture(p, 'no-signal');
     h.down = false;
@@ -350,7 +345,7 @@ const CHECKS = {
     // and out of signal again, the numbers it had
     h.down = true;
     await p.reload();
-    ok(await until(async () => await p.locator('.hm-last').count() === 1 && /^No signal: showing Dad’s shots/.test(await text(p, '#banner'))), 'with none after that, Home has his last ones', await text(p, '#banner'));
+    ok(await until(async () => await p.locator('.hm-last').count() === 1 && /^No signal: showing your shots/.test(await text(p, '#banner'))), 'with none after that, Home has his last ones', await text(p, '#banner'));
     await p.close();
   }
 };

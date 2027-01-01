@@ -12,7 +12,7 @@ const path = require('path');
 const http = require('http');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
-const { until, ours, asking } = require('./hub.js');
+const { hub, until, ours, asking } = require('./hub.js');
 const ROOT = path.join(__dirname, '..');
 const FIX = path.join(ROOT, 'tests', 'fixtures');
 const HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
@@ -29,7 +29,7 @@ function counter() { const ok = (cond, msg, more) => { if (cond) { good++; retur
 // many seconds the browser may use its own copy of a file for (600, as GitHub Pages says).
 async function site() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'load-check-')), at = port++;
-  ['index.html', 'sw.js', 'manifest.webmanifest', 'favicon.svg', 'apple-touch-icon.png', 'icons', 'js', 'data', 'scripts'].forEach((f) => fs.cpSync(path.join(ROOT, f), path.join(dir, f), { recursive: true }));
+  ['index.html', 'sw.js', 'manifest.webmanifest', 'favicon.svg', 'apple-touch-icon.png', 'icons', 'js', 'scripts'].forEach((f) => fs.cpSync(path.join(ROOT, f), path.join(dir, f), { recursive: true }));
   const waiting = [], st = { dir, asked: [], age: 600, lag: () => 0, say: () => null, now: (f) => { st.say = f; waiting.splice(0).forEach((r) => r.destroy()); }, base: `http://localhost:${at}/`, scripts: () => st.asked.map((u) => (/^js\/([\w-]+)\.js/.exec(u) || [])[1]).filter(Boolean).sort() };
   const srv = http.createServer((q, r) => {
     const u = q.url.slice(1), f = path.join(dir, u.split('?')[0] || 'index.html'), say = st.say(u);
@@ -49,22 +49,23 @@ async function site() {
   st.deploy = (...files) => { files.forEach((f) => fs.appendFileSync(path.join(dir, 'js', f + '.js'), '\n// a new deploy\n')); execFileSync('node', [path.join(dir, 'scripts', 'stamp.js')], { stdio: 'ignore' }); };
   return st;
 }
-// A phone on it. worker: with the service worker; first: what it has kept.
+// A phone on it, Gus's. worker: with the service worker; first: what it has kept. on.offline: his account can't be reached.
 async function phone(b, ok, st, { worker = false, first = {}, three = false } = {}) {
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce', serviceWorkers: worker ? 'allow' : 'block' });
-  const p = await ctx.newPage(), errors = [], out = [];
+  const p = await ctx.newPage(), errors = [], out = [], on = { offline: false, sent: [] };
   p.setDefaultTimeout(9000);
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('dialog', (d) => d.accept());
   // (no route() here: it turns off the browser's own cache, which is part of what's checked. The browser is started so that it can't
-  // find any other computer; the font and GitHub are the only ones the page may look for.)
-  ctx.on('request', (q) => { const u = new URL(q.url()); if (!asking(q) && /^http/.test(u.protocol) && u.hostname !== 'localhost' && !/^(fonts\.(googleapis|gstatic)|api\.github)\.com$/.test(u.hostname)) out.push(q.url()); });
-  await ours(ctx, true);
+  // find any other computer; the font is the only one the page may look for, and his account is hub.js's.)
+  ctx.on('request', (q) => { const u = new URL(q.url()); if (/^http/.test(u.protocol) && u.hostname !== 'localhost' && !/^fonts\.(googleapis|gstatic)\.com$/.test(u.hostname)) out.push(q.url()); });
+  await ours(ctx, hub(), { cache: true, on });
   await ctx.addInitScript(([kept, v]) => { if (v) window.GOLF_3D = 'software'; Object.keys(kept).forEach((k) => { if (!localStorage.getItem(k)) localStorage.setItem(k, JSON.stringify(kept[k])); }); }, [first, three]);
   return Object.assign(p, {
+    on,
     has: (n) => p.evaluate((x) => !!window[x], n),
     text: async (q) => ((await p.locator(q).first().textContent({ timeout: 3000 }).catch(() => '')) || '').replace(/\s+/g, ' ').trim(),
-    done: async () => { ok(!errors.length, 'no errors on the page', errors); ok(!out.length, 'nothing sent anywhere else', out); await ctx.close(); st.close(); },
+    done: async () => { ok(!errors.length, 'no errors on the page', errors); out.push(...on.sent.filter(([, url, body]) => !asking({ url: () => url, postData: () => body })).map((q) => q.join(' ').slice(0, 200))); ok(!out.length, 'nothing sent anywhere but his account, and it only asked for what’s his', out); await ctx.close(); st.close(); },
     // the service worker's in, with everything this version of the site names kept
     whole: () => { const need = 1 + NOW.length + LATER.length, v = /const VERSION = '(\w+)'/.exec(fs.readFileSync(path.join(st.dir, 'sw.js'), 'utf8'))[1]; return until(() => p.evaluate(async ([n, ver]) => { const ks = (await caches.keys()).filter((k) => /:shell-/.test(k)); return ks.length === 1 && ks[0].endsWith(':shell-' + ver) && (await (await caches.open(ks[0])).keys()).length === n && !!navigator.serviceWorker.controller; }, [need, v]).catch(() => false), 15000); }
   });
@@ -77,7 +78,7 @@ const CHECKS = {
   async 'a first visit'(b, ok) {
     const st = await site(), p = await phone(b, ok, st);
     st.lag = (u) => (/^js\/[\w-]+\.js/.test(u) ? 500 : 0);
-    await p.goto(st.base + '?player=dad', { waitUntil: 'commit' });
+    await p.goto(st.base + '?player=gus', { waitUntil: 'commit' });
     const early = await p.waitForFunction(() => { const c = document.querySelector('#view-home .skel .card'); return c && c.getBoundingClientRect().height > 100 && { tabs: document.querySelectorAll('nav.tabs button').length, scripts: !!window.GolfCore }; }).then((h) => h.jsonValue());
     ok(early.tabs === 5 && !early.scripts, 'the frame, the tabs and the loading shapes are up before any script is in', early);
     await p.waitForSelector('.hm-last');
@@ -90,11 +91,11 @@ const CHECKS = {
     await p.done();
   },
   async 'each big part when it’s used'(b, ok) {
-    const st = await site(), p = await phone(b, ok, st, { first: { 'golfTracker.v3.dad.game': { last: { course: 'harding-park', tee: 'white', holes: 'one', one: 1, mode: 'live', v: 2 } } } });
+    const st = await site(), p = await phone(b, ok, st, { first: { 'golfTracker.v3.u-gus.game': { last: { course: 'harding-park', tee: 'white', holes: 'one', one: 1, mode: 'live', v: 2 } } } });
     const came = () => { const l = st.scripts().filter((f) => LATER.includes(f)); return l.filter((f) => !came.had.includes(f)).concat(l.length > new Set(l).size ? ['something twice'] : []); };
     came.had = [];
     const now = async (want, msg) => { await until(async () => came().length >= want.length); const got = came(); ok(got.join() === want.slice().sort().join(), msg, got); came.had.push(...got); };
-    await p.goto(st.base + '?player=dad');
+    await p.goto(st.base + '?player=gus');
     await p.waitForSelector('.hm-last');
     await p.click('.hm-last [data-action="dy-make"]');
     ok(await p.waitForSelector('.hm-last .yr-pic').then(() => true, () => false), 'Text it makes his picture');
@@ -117,7 +118,7 @@ const CHECKS = {
     ok(!st.scripts().includes('scene'), 'a phone that can’t draw 3D never fetches it');
     await p.done();
     const s3 = await site(), q = await phone(b, ok, s3, { three: true });
-    await q.goto(s3.base + '?player=dad#game');
+    await q.goto(s3.base + '?player=gus#game');
     ok(await until(async () => (await q.has('GolfScene')) && q.has('GolfClub')) && LATER.filter((f) => s3.scripts().includes(f)).sort().join() === 'club,scene', 'one that can has it from when the Game tab opens', s3.scripts());
     await q.done();
   },
@@ -125,7 +126,7 @@ const CHECKS = {
     const st = await site(), p = await phone(b, ok, st), film = () => p.setInputFiles('#fvFile', path.join(FIX, 'swing.mp4'));
     const no = { swing: { status: 503 }, photo: { status: 503 }, day: { status: 503 } };
     st.say = (u) => no[(/^js\/([\w-]+)\.js/.exec(u) || [])[1]] || null;
-    await p.goto(st.base + '?player=dad');
+    await p.goto(st.base + '?player=gus');
     await p.click('.hm-last [data-action="dy-make"]');
     ok(await until(async () => /The picture didn’t load\. Check the signal/.test(await p.text('#toast.show'))), 'Text it says its picture didn’t load', await p.text('#toast'));
     delete no.day;
@@ -161,22 +162,22 @@ const CHECKS = {
   async 'an update'(b, ok) {
     const st = await site(), p = await phone(b, ok, st, { worker: true }), came = Date.now();
     st.age = 5;   // (his next visit's another day, so the browser's own copies are past it)
-    await p.goto(st.base + '?player=dad');
+    await p.goto(st.base + '?player=gus');
     ok(await p.whole(), 'after one visit the phone has the whole site');
     ok(st.scripts().length === NOW.length + LATER.length && new Set(st.scripts()).size === st.scripts().length, 'each script fetched once', st.scripts());
     st.asked.length = 0;
     await p.reload(); await p.waitForSelector('.hm-last'); await p.waitForTimeout(800);
-    ok(!st.scripts().length && st.asked.some((u) => /^index\.html/.test(u)), 'opening it again asks for the page and the shots, no scripts', st.asked);
+    ok(!st.scripts().length && st.asked.some((u) => /^index\.html/.test(u)), 'opening it again asks for the page, and no scripts', st.asked);
     await until(() => Date.now() - came > 8000, 9000);
     st.deploy('app', 'photo');
     st.asked.length = 0;
-    await p.goto(st.base + '?player=dad'); await p.waitForSelector('.hm-last');
+    await p.goto(st.base + '?player=gus'); await p.waitForSelector('.hm-last');
     const app = /js\/app\.js\?v=\w+/.exec(fs.readFileSync(path.join(st.dir, 'index.html'), 'utf8'))[0];
     ok(await p.locator(`script[src="${app}"]`).count() === 1, 'after an update, the next visit is the new page at once');
     ok(await p.whole(), 'its worker takes over, and the last version’s copies go');
     ok(st.scripts().join() === 'app,photo' && st.asked.includes(app), 'and only the two files that changed were fetched, once each', st.scripts());
     // no signal: the parts it's never used are here too
-    st.now(() => 'nothing');
+    st.now(() => 'nothing'); p.on.offline = true;
     await p.context().setOffline(true);
     await p.reload(); await p.waitForSelector('.hm-last');
     await swing(p);
@@ -187,20 +188,20 @@ const CHECKS = {
   },
   async 'a signal too weak to bring the page'(b, ok) {
     const st = await site(), p = await phone(b, ok, st, { worker: true });
-    await p.goto(st.base + '?player=dad');
+    await p.goto(st.base + '?player=gus');
     ok(await p.whole(), 'after one visit the phone has the whole site');
     st.deploy('app');
-    st.now(() => 'nothing');
+    st.now(() => 'nothing'); p.on.offline = true;
     let t0 = Date.now();
-    await p.goto(st.base + '?player=dad', { waitUntil: 'commit' }); await p.waitForSelector('.hm-last');
+    await p.goto(st.base + '?player=gus', { waitUntil: 'commit' }); await p.waitForSelector('.hm-last');
     const took = Date.now() - t0;
     ok(took > 3500 && took < 7000, 'nothing’s come after 4 seconds: the copy on the phone opens, with his numbers', took);
     st.now(() => ({ status: 503, body: 'busy' }));
     t0 = Date.now();
-    await p.goto(st.base + '?player=dad', { waitUntil: 'commit' });
+    await p.goto(st.base + '?player=gus', { waitUntil: 'commit' });
     ok(await p.waitForSelector('.hm-last').then(() => true, () => false) && Date.now() - t0 < 3500, 'and when the site’s having trouble, it opens at once');
-    st.now(() => null);
-    await p.goto(st.base + '?player=dad'); await p.waitForSelector('.hm-last');
+    st.now(() => null); p.on.offline = false;
+    await p.goto(st.base + '?player=gus'); await p.waitForSelector('.hm-last');
     ok(await p.locator('script[src^="js/app.js"]').getAttribute('src') === /js\/app\.js\?v=\w+/.exec(fs.readFileSync(path.join(st.dir, 'index.html'), 'utf8'))[0], 'with the signal back, it’s the new page');
     await p.done();
   }

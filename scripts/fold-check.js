@@ -5,7 +5,7 @@
 // opening and closing one from anywhere in it, what stays open and for how long, the links that open
 // one, the keyboard, a computer's width, a phone turned on its side, and a shot that was playing. And
 // that what the page says his good swings share is what js/pairs.js finds in them (made-up swings behind
-// his real shots, tests/swings.js).
+// his shots, tests/swings.js).
 // Needs Playwright (preinstalled in Claude's cloud sessions). Usage: node scripts/fold-check.js
 //        (PORT=8816 to choose the port, ONLY=part of a check's name for just that one)
 'use strict';
@@ -13,20 +13,20 @@ const http = require('http');
 const path = require('path');
 const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
-const { hub, until, ours } = require('./hub.js');
-const C = require('../js/core.js'), FILE = (id) => require(`../data/${id}_golf_data.json`), P = require('../js/pairs.js'), { behind } = require('../tests/swings.js');
+const { until, ours } = require('./hub.js');
+const PEOPLE = require('../tests/people.js');
+const C = require('../js/core.js'), FILE = PEOPLE.file, P = require('../js/pairs.js'), { behind } = require('../tests/swings.js');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
-const BASE = `http://localhost:${PORT}/`, PLAYERS = ['dad', 'matthew', 'brother'];
+const BASE = `http://localhost:${PORT}/`, PLAYERS = PEOPLE.IDS;
 let bad = 0, good = 0;
 function ok(cond, msg, more) { if (cond) good++; else { bad++; console.error(`  ✗ ${msg}${more === undefined ? '' : `: ${JSON.stringify(more).slice(0, 500)}`}`); } }
 
-// A phone (or a computer, from 1024 wide) on one of a player's pages, looking at this pretend GitHub.
+// A phone (or a computer, from 1024 wide) on one of a made-up golfer's pages (hub.js). first: what's on it already.
 async function page(browser, address, { width = 390, height = 844, ctx, first = {} } = {}) {
-  const phone = width < 1024, h = hub(), own = !ctx;
+  const phone = width < 1024, own = !ctx;
   ctx = ctx || await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, serviceWorkers: 'block', isMobile: phone, hasTouch: phone, reducedMotion: 'reduce' });
   if (own) {
     await ctx.route(/fonts\.(googleapis|gstatic)\.com|ytimg/, (r) => r.abort());
-    await ctx.route(/api\.github\.com/, h.route);
     await ours(ctx);
     await ctx.addInitScript((list) => { if (!localStorage.getItem('seeded')) { localStorage.setItem('seeded', '1'); Object.keys(list).forEach((k) => localStorage.setItem('golfTracker.v3.' + k, JSON.stringify(list[k]))); } }, first);
   }
@@ -34,7 +34,6 @@ async function page(browser, address, { width = 390, height = 844, ctx, first = 
   p.setDefaultTimeout(4000);
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('dialog', (d) => d.accept());
-  // (made-up reviews and the like come from the phone's own copy; the players' files are the site's)
   await p.goto(BASE + address);
   await p.waitForSelector('.view:not([hidden])');
   await p.waitForTimeout(250);
@@ -64,7 +63,7 @@ PLAYERS.forEach((id) => {
         if (hash === 'game') await until(async () => !/once their shots are in/.test(await text(p, '#tgBox')));
         const L = await rows(p), tall = await p.evaluate(() => document.documentElement.scrollHeight), what = `${hash}${v ? ' ' + v : ''} @${width}`;
         ok(tall < most, `${what}: it’s ${tall} px, under ${most}`);
-        ok(L.length > 0 || (id === 'matthew' && v === 'drills'), `${what}: it has parts that fold`);
+        ok(L.length > 0, `${what}: it has parts that fold`);
         ok(L.every((r) => !r.open && r.empty && r.icon), `${what}: all shut, and nothing drawn in them yet`, L.filter((r) => r.open || !r.empty || !r.icon));
         ok(L.every((r) => r.title && r.say && !/undefined|NaN|null|Infinity/.test(r.title + r.say) && r.lines <= 2 && r.tall >= 76), `${what}: every row has its name and a line of one or two lines`, L.filter((r) => r.lines > 2 || r.tall < 76 || !r.say));
       }
@@ -100,7 +99,7 @@ Object.assign(CHECKS, {
 
   // A tap opens it where it is; its heading stays at the top; one tap closes it from inside.
   async 'opening one, and closing it from anywhere in it'(b) {
-    const p = await page(b, '?player=dad#numbers');
+    const p = await page(b, '?player=gus#numbers');
     await p.locator(row('shape')).scrollIntoViewIfNeeded();
     const others = (await opened(p)).length;
     await p.click(row('shape'));
@@ -181,20 +180,20 @@ Object.assign(CHECKS, {
 
   // Open parts stay open on this visit; a new visit starts short.
   async 'what stays open'(b) {
-    const p = await page(b, '?player=dad#numbers');
+    const p = await page(b, '?player=gus#numbers');
     await p.click(row('shape'));
     await p.click('nav.tabs [data-tab="rounds"]'); await p.click('nav.tabs [data-tab="stats"]');
     ok(await until(async () => (await opened(p)).join() === 'shape'), 'shot shape is still open after another tab', await opened(p));
     await p.reload(); await p.waitForSelector('#fold-shape');
     ok((await opened(p)).join() === 'shape' && await p.locator('#shapeChart svg').count() === 1, 'and after a reload', await opened(p));
-    const q = await page(b, '?player=dad#numbers', { ctx: p.ctx });
+    const q = await page(b, '?player=gus#numbers', { ctx: p.ctx });
     ok(!(await opened(q)).length, 'a new visit starts with the short page', await opened(q));
     await q.done(); await p.done();
   },
 
   // Everything that sends him to a part: it's opened, at what he tapped, clear of its heading.
   async 'links that open a part'(b) {
-    let p = await page(b, '?player=dad#numbers');
+    let p = await page(b, '?player=gus#numbers');
     const club = await p.locator(A('focus-club')).first().getAttribute('data-club');
     await p.locator(A('focus-club')).first().click();
     ok(await until(async () => (await opened(p)).join() === 'clubs' && await top(p, '#fold-clubs') >= -2 && await top(p, '#fold-clubs') < 300) && await p.locator('#fold-clubs ' + A('stat-club', { club }) + '[aria-pressed="true"]').count() === 1, `a club that needs work (${club}) opens Club by club, on it`, [await opened(p), await top(p, '#fold-clubs')]);
@@ -206,7 +205,7 @@ Object.assign(CHECKS, {
     ok((await opened(p)).join() === `tip-${drill[0]}` && at.top >= at.head - 2 && at.top < at.H * 0.6, 'its drill’s link opens the drill, clear of the heading', [drill, at]);
     await p.done();
     // a club in Practice's yardages opens what to aim for with it
-    p = await page(b, '?player=brother#tips');
+    p = await page(b, '?player=leo#tips');
     await p.click(A('practice-club', { club: '7i' }));
     ok(await until(async () => (await opened(p)).join() === 'club' && await top(p, '#fold-club') < 300) && /7 iron/.test(await text(p, row('club'))) && /7 iron/.test(await text(p, '#practiceCard')), 'a club’s yardage opens what to aim for with it', [await opened(p), await text(p, row('club'))]);
     await p.click(row('club'));
@@ -214,14 +213,14 @@ Object.assign(CHECKS, {
     ok(await until(async () => /driver/i.test(await text(p, row('club'))) && (await opened(p)).join() === 'club'), 'and another, after it was shut', await text(p, row('club')));
     await p.done();
     // a session with no shot shape: the button for all of them
-    p = await page(b, '?player=matthew#numbers');
+    p = await page(b, '?player=nate#numbers');
     await p.click(row('shape')); await p.click(A('shape-recent'));
     ok(await until(async () => await p.locator('#shapeChart svg').count() === 1) && await top(p, '#fold-shape') > -3 && await top(p, '#fold-shape') < 300, 'a session with no shape opens it for all of them', await top(p, '#fold-shape'));
     await p.done();
   },
 
   async 'the keyboard'(b) {
-    const p = await page(b, '?player=dad#numbers', { width: 1280, height: 900 });
+    const p = await page(b, '?player=gus#numbers', { width: 1280, height: 900 });
     ok((await opened(p)).join() === 'replay,clubs', 'on a computer the replay and club by club start open', await opened(p));
     await p.focus(row('gap')); await p.keyboard.press('Enter');
     ok((await opened(p)).includes('gap') && await p.evaluate(() => document.activeElement.matches('#fold-gap>summary')), 'Enter opens one, and stays on it');
@@ -237,7 +236,7 @@ Object.assign(CHECKS, {
 
   // A shot that's playing stops when its part is shut, and the replay's as good as new after.
   async 'the replay, shut while a shot’s playing'(b) {
-    const p = await page(b, '?player=dad#numbers');
+    const p = await page(b, '?player=gus#numbers');
     ok(!(await p.locator('#replay').count()), 'nothing’s drawn for it until it’s opened');
     await p.click(row('replay')); await p.waitForSelector('#replay .rp-canvas');
     await p.click('.rp-play');
@@ -257,11 +256,11 @@ Object.assign(CHECKS, {
   // The swing tracker's swings and the balls they hit: what the page says of them is what js/pairs.js finds, and a day's
   // can be forgotten.
   async 'what his good ones share, and his swing day by day'(b) {
-    const file = (id) => require(`../data/${id}_golf_data.json`).sessions, last = file('dad').filter((s) => P.ballsOf([s]).length).slice(-3), made = behind(last, { view: (d) => (d === 1 ? 'face' : 'line'), more: { right: { over: 4.6, feet: 2.2 }, miss: { up: 1.8 } } });
+    const file = (id) => PEOPLE.file(id).sessions, last = file('gus').filter((s) => P.ballsOf([s]).length).slice(-3), made = behind(last, { view: (d) => (d === 1 ? 'face' : 'line'), more: { right: { over: 4.6, feet: 2.2 }, miss: { up: 1.8 } } });
     const days = made.runs.map((r) => P.day([r], last.filter((s) => s.date === r.date))), found = P.found(days), sure = days.reduce((n, d) => n + d.sure, 0), finds = found.views.flatMap((v) => v.finds), best = finds.slice().sort((x, y) => x.p - y.p)[0];
-    // (a day he's added no shots for, and one of his brother's days whose shots have no times on them)
+    // (a day he's added no shots for, and one of Nate's days whose shots have no times on them)
     const bare = Object.assign({}, made.runs[0], { id: 7, date: '2026-01-03', list: made.runs[0].list.slice(0, 9) }), track = made.track.map((t, i) => Object.assign({}, t, { rows: t.rows.map((r) => (i < 2 && r.id === 'plane' ? Object.assign({}, r, { good: Math.round(r.of / 2) }) : r)) }));
-    let p = await page(b, '?player=dad#tips', { first: { 'dad.swings': { runs: [bare].concat(made.runs) }, 'dad.track': { sessions: track, tall: 73 } } });
+    let p = await page(b, '?player=gus#tips', { first: { 'u-gus.swings': { runs: [bare].concat(made.runs) }, 'u-gus.track': { sessions: track, tall: 73 } } });
     await view(p, 'tips', 'swing');
     ok(finds.length >= 2 && best.kind === 'right' && await until(async () => (await text(p, '#fold-sw-balls .fold-say')) === 'Right: over the top'), 'the row says the thing it’s surest of', [await text(p, '#fold-sw-balls .fold-say'), finds.map((g) => g.title)]);
     ok(await p.evaluate(() => document.documentElement.scrollHeight) < 2150, 'and the page is still short', await p.evaluate(() => document.documentElement.scrollHeight));
@@ -281,7 +280,7 @@ Object.assign(CHECKS, {
     await p.selectOption('#sbDay', '2026-01-03');
     ok((await L()).length === 9 && (await L()).every((s) => /No shots that day/.test(s)), 'another day', await L());
     await p.click(A('sb-forget'));
-    const kept = () => p.evaluate(() => JSON.parse(localStorage.getItem('golfTracker.v3.dad.swings')).runs.map((r) => r.date));
+    const kept = () => p.evaluate(() => JSON.parse(localStorage.getItem('golfTracker.v3.u-gus.swings')).runs.map((r) => r.date));
     ok(await until(async () => await p.inputValue('#sbDay') === d.date) && (await kept()).join() === made.runs.map((r) => r.date).join() && !/no shots on the site/.test(await text(p, '#fold-sw-balls .fold-body')), 'a day’s swings forgotten: they’re gone from the phone, and the rest stay', await kept());
     await p.click(row('sw-balls'));
     // his swing, day by day: the row's tempo is the last two days', and one check is better by more than luck
@@ -297,8 +296,8 @@ Object.assign(CHECKS, {
     ok(await until(async () => (await opened(p)).includes('sw-balls') && Math.abs(await top(p, '#fold-sw-balls')) < 300), 'and a session’s own page has the way there', [await opened(p), await top(p, '#fold-sw-balls')]);
     await p.done();
     // shots with no times on them: he's told that, and not to add them
-    const none = file('matthew').find((s) => (s.shots || []).length && !P.ballsOf([s]).length);
-    p = await page(b, '?player=matthew#tips', { first: { 'matthew.swings': { runs: [Object.assign({}, made.runs[0], { date: none.date })] } } });
+    const none = file('nate').find((s) => (s.shots || []).length && !P.ballsOf([s]).length);
+    p = await page(b, '?player=nate#tips', { first: { 'u-nate.swings': { runs: [Object.assign({}, made.runs[0], { date: none.date })] } } });
     await view(p, 'tips', 'swing');
     ok(await until(async () => (await text(p, '#fold-sw-balls .fold-say')) === 'No balls matched yet'), 'shots with no times: none matched', await text(p, '#fold-sw-balls .fold-say'));
     await p.click(row('sw-balls'));
@@ -310,7 +309,7 @@ Object.assign(CHECKS, {
   // A phone turned on its side: open charts are drawn again to fit, and the heading doesn't take up
   // half the screen by staying.
   async 'a phone turned on its side'(b) {
-    const p = await page(b, '?player=brother#numbers'), wide = (q) => p.evaluate((s) => { const e = document.querySelector(s + ' svg'); return e ? [Math.round(e.getBoundingClientRect().width), Math.round(e.parentElement.getBoundingClientRect().width)] : null; }, q);
+    const p = await page(b, '?player=leo#numbers'), wide = (q) => p.evaluate((s) => { const e = document.querySelector(s + ' svg'); return e ? [Math.round(e.getBoundingClientRect().width), Math.round(e.parentElement.getBoundingClientRect().width)] : null; }, q);
     for (const k of ['gap', 'shape', 'miss']) await p.click(row(k));
     const before = await wide('#missChart');
     await p.setViewportSize({ width: 844, height: 390 });

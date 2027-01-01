@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Checks what a shot plays on a real hole (README, "What it plays"), end to end in a browser with a pretend position and a
-// pretend GitHub: the yards by GPS and what they play against the course's map, the wind's dial and the same wind on every
+// pretend Firebase: the yards by GPS and what they play against the course's map, the wind's dial and the same wind on every
 // hole, walking up a fairway, plain yards for a tournament, everyone's page, the clubs in the hole's wind, a course with no
 // map, a map that comes late, an old wind, the page at three sizes, and that where he stood is never kept or sent. Needs
 // Playwright (preinstalled in Claude's cloud sessions). Usage: node scripts/yards-check.js [dir for screenshots]
@@ -39,7 +39,7 @@ function words(from, head) {
 
 // A phone stood at a spot, on a player's Rounds tab. spy: what the page asked GolfWind.playing, so its hill, wind and air
 // can be set against the map's here. says: what its confirm boxes asked (all answered OK). asked: every address it wanted.
-async function phone(browser, h, spot, { player = 'dad', key = false, width = 390, hold } = {}) {
+async function phone(browser, h, spot, { player = 'gus', width = 390, hold } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: 1, serviceWorkers: 'block', isMobile: width < 1024, hasTouch: width < 1024, permissions: ['geolocation'], geolocation: spot });
   const p = await ctx.newPage(), errors = [], says = [], asked = [];
   p.setDefaultTimeout(4000);
@@ -47,11 +47,8 @@ async function phone(browser, h, spot, { player = 'dad', key = false, width = 39
   p.on('dialog', (d) => { says.push(d.message()); d.accept(); });
   p.on('request', (q) => asked.push(q.url() + ' ' + (q.postData() || '')));
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|ytimg/, (r) => r.abort());
-  await ctx.route(/api\.github\.com/, h.route);
-  await ctx.route(new RegExp(`localhost:${PORT}/data/\\w+_golf_data\\.json`), h.site);
   if (hold) { let on = !hold.first; hold.until.then(() => { on = true; }); await ctx.route(hold.what, async (r) => { if (!on) return r.abort('internetdisconnected'); await hold.until; return r.continue(); }); } // first: no signal till then
-  await ours(ctx);
-  if (key) await ctx.addInitScript(() => localStorage.setItem('golfTracker.v3.githubToken', 'test-key-not-real')); // not a key: the pretend GitHub takes anything
+  await ours(ctx, h);
   await p.goto(`${BASE}?player=${player}#rounds`);
   await p.waitForSelector('[data-action="bk-new"]');
   await p.evaluate(() => {
@@ -70,7 +67,7 @@ async function start(p, { who = [], course, tee = 'white', holes = 'all', name, 
   for (const id of who) await p.click(A('bk-pick', { v: id }));
   await p.click(A('bk-set', { k: 'course', v: course }));
   if (name) await p.fill('#bkName', name);
-  else for (const id of who.length ? ['dad'].concat(who) : ['']) { if (id) await p.selectOption(`select[data-id="${id}"]`, tee); else await p.click(A('bk-set', { k: 'tee', v: tee })); }
+  else for (const id of who.length ? ['u-gus'].concat(who) : ['']) { if (id) await p.selectOption(`select[data-id="${id}"]`, tee); else await p.click(A('bk-set', { k: 'tee', v: tee })); }
   await p.click(A('bk-set', { k: 'holes', v: holes }));
   await p.click(A('bk-start'));
   await p.waitForSelector('.bk-page');
@@ -136,13 +133,13 @@ const CHECKS = {
   },
 
   async 'downhill, and the thin air'(b) {
-    const g = hole('lincoln-park', 8), p = await phone(b, hub(), g.at(g.start), { player: 'brother' });
+    const g = hole('lincoln-park', 8), p = await phone(b, hub(), g.at(g.start), { player: 'leo' });
     await start(p, { course: g.id, n: g.n });
     await p.click(A('bk-gps'));
     const c = await same(p, g, g.start, null, 'downhill');
     ok(c.up < -30 && c.middle[1] < c.middle[0] - 8, 'down a steep hill it plays shorter', [c.up, c.middle]);
     await p.close();
-    const e = hole('edgewood-tahoe', 5), q = await phone(b, hub(), e.at(e.start), { player: 'matthew' });
+    const e = hole('edgewood-tahoe', 5), q = await phone(b, hub(), e.at(e.start), { player: 'nate' });
     await start(q, { course: e.id, n: e.n });
     await q.click(A('bk-gps'));
     const air = WIND.thinAt(e.course.altitudeFt), more = 1 + GM.AIR_K * e.course.altitudeFt, d = await same(q, e, e.start, null, 'at 6,250 ft', air, more);
@@ -248,7 +245,7 @@ const CHECKS = {
   },
 
   async 'plain yards for a tournament'(b) {
-    const h = hub(), g = hole('crystal-springs', 11), p = await phone(b, h, g.at(g.start), { key: true });
+    const h = hub(), g = hole('crystal-springs', 11), p = await phone(b, h, g.at(g.start));
     await start(p, { course: g.id, n: g.n });
     await p.click(A('bk-gps'));
     await wind(p, 225, 10);
@@ -288,8 +285,8 @@ const CHECKS = {
   },
 
   async 'everyone’s page'(b) {
-    const g = hole('sharp-park', 5), p = await phone(b, hub(), g.at(g.start));
-    await start(p, { who: ['brother'], course: g.id, n: g.n });
+    const g = hole('sharp-park', 5), p = await phone(b, hub({ share: 'change' }), g.at(g.start));
+    await start(p, { who: ['u-leo'], course: g.id, n: g.n });
     ok(/^No wind set/.test(await row(p)) && await p.locator('.bk-all').count() === 1, 'the wind’s line is on it', await row(p));
     await p.click(A('bk-gps'));
     await wind(p, 270, 10);
@@ -298,7 +295,7 @@ const CHECKS = {
     await p.click(A('bk-wind'));
     await p.click('.wd-plain');
     await p.click(A('bk-wind'));
-    await p.locator(A('bk-as', { v: 'brother' })).first().click();
+    await p.locator(A('bk-as', { v: 'u-leo' })).first().click();
     ok(/^Plain yards/.test(await row(p)) && !/Plays|Suggested/.test(await hint(p)), 'plain yards are for everybody in the round', [await row(p), await hint(p)]);
     await p.close();
   },
@@ -311,7 +308,6 @@ const CHECKS = {
     await p.click('.bk-yards');
     ok(await text(p, '.wy-wind .card-title') === 'The wind on hole 11' && await p.locator('.wy .wd-p').count() === 8 && !(await p.locator(A('wy-dir')).count()), 'Yardages from a hole has that hole’s dial', await text(p, '.wy-wind .card-title'));
     ok(await text(p, '.wy-yards .card-title') === `10 mph ${words(slant, head)}`, 'and its wind over the table', await text(p, '.wy-yards .card-title'));
-    await p.click(A('wy-who', { v: 'dad' }));
     const cols = (await p.locator('.wy-yards thead th').allTextContents()).map((t) => t.trim()), side = /left$/.test(words(slant, head)) ? 'right' : 'left';
     ok(cols.slice(-3).join() === 'Carry,Total,Push' && new RegExp(`pushed about \\d+ yds? ${side} too`).test(await text(p, '.wy-say')), 'at a slant: carry, total and push, and the sentence says both', [cols, await text(p, '.wy-say')]);
     // a row against the sums: across the hole and into it at once
@@ -363,7 +359,7 @@ const CHECKS = {
   },
 
   async 'where he stood is never kept or sent'(b) {
-    const h = hub(), g = hole('crystal-springs', 11), at = g.at(g.start), p = await phone(b, h, at, { key: true });
+    const h = hub(), g = hole('crystal-springs', 11), at = g.at(g.start), p = await phone(b, h, at);
     await start(p, { course: g.id, n: g.n });
     await p.click(A('bk-gps'));
     await wind(p, 270, 10);
@@ -373,7 +369,7 @@ const CHECKS = {
     await p.click(A('bk-putts', { v: 2 }));
     await p.locator(A('bk-quit')).first().click();
     ok(await until(() => h.puts.length === 1, 6000), 'the round’s saved', [h.puts, p.says]);
-    const r = (h.file('dad').stat_book_rounds || [])[0] || { cards: [] }, kept = await p.evaluate(() => JSON.stringify(Object.assign({}, localStorage)) + JSON.stringify(Object.assign({}, sessionStorage)));
+    const r = (h.file('gus').stat_book_rounds || [])[0] || { cards: [] }, kept = await p.evaluate(() => JSON.stringify(Object.assign({}, localStorage)) + JSON.stringify(Object.assign({}, sessionStorage)));
     ok(r.cards.some((x) => x.app && x.app.yds === c.middle[0]), 'with the yards he used', r.cards.map((x) => x.app));
     const digits = [at.latitude, -at.longitude].map((v) => v.toFixed(4).slice(0, -1)), all = JSON.stringify(r) + kept + p.asked.join('\n');
     ok(!digits.some((d) => all.includes(d)) && !/"(wind|from|plays|mph|lat|lon|latitude|longitude)"/.test(JSON.stringify(r)), 'and nothing of where he was, the wind or what it played', [digits, JSON.stringify(r).slice(0, 300)]);
@@ -382,7 +378,7 @@ const CHECKS = {
 
   async 'every size'(b) {
     for (const [w, id, n] of [[320, 'crystal-springs', 11], [390, 'sharp-park', 5], [1280, 'crystal-springs', 13]]) {
-      const g = hole(id, n), p = await phone(b, hub(), g.at(g.start), { width: w });
+      const g = hole(id, n), p = await phone(b, hub({ share: 'change' }), g.at(g.start), { width: w });
       await start(p, { course: id, n });
       const look = async (name) => {
         await p.waitForTimeout(120);
@@ -404,7 +400,7 @@ const CHECKS = {
       await p.click(A('bk-wind'));
       await look('set');
       await p.click('.bk-yards');
-      await p.click(A('wy-who', { v: 'dad' }));
+      await p.click(A('wy-who', { v: 'u-gus' }));
       await look('the yardages');
       await p.close();
     }

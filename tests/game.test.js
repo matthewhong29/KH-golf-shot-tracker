@@ -7,14 +7,14 @@ section('game');
 
 const fs = require('fs'), path = require('path');
 const GG = require('../js/game.js');
-const gload = (f) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', f), 'utf8'));
+const PEOPLE = require('./people.js');
 // As in core.test.js, the sessions through Nov 25, 2026, so new range sessions don't move the answers.
 const gameSess = (d) => d.sessions.filter((s) => (s.date || '') <= '2026-11-25');
 
 section('Game: each club plans with how far it usually goes');
 {
-  const dad = gload('dad_golf_data.json'), m2 = gload('matthew_golf_data.json');
-  const pools = GG.playPools(gameSess(dad), dad.equipment, null, (l) => C.recentSessions(l));
+  const gus = PEOPLE.file('gus'), nate = PEOPLE.file('nate');
+  const pools = GG.playPools(gameSess(gus), gus.equipment, null, (l) => C.recentSessions(l));
   const p7 = pools['7i'], tots = p7.ranked.map(GG.totalOf);
   ok(Object.keys(pools).every((c) => pools[c].typical <= pools[c].full + 1e-9 && pools[c].typCarry <= pools[c].carry + 1e-9 && GG.planYds(pools[c]) === pools[c].typical),
     'every club plans with its typical total, which is no longer than a good swing’s');
@@ -29,7 +29,7 @@ section('Game: each club plans with how far it usually goes');
   ok(Math.max.apply(null, flown) > p7.typical * 0.8 + 3, 'and a pure strike flies past it');
   const cl = GG.clubList(pools).map((p) => p.club);
   ok(cl.every((c, i) => !i || GG.planYds(pools[cl[i - 1]]) <= GG.planYds(pools[c])), `the bag is in order of the typical distance: ${cl.join(', ')}`);
-  const chart = GG.playPools(gameSess(m2), m2.equipment, C.yardageChart(m2.yardage_chart), (l) => C.recentSessions(l));
+  const chart = GG.playPools(gameSess(nate), nate.equipment, C.yardageChart(nate.yardage_chart), (l) => C.recentSessions(l));
   ok(Object.keys(chart).filter((c) => chart[c].chart).every((c) => chart[c].typical === chart[c].full && chart[c].typCarry === chart[c].carry),
     'a yardage chart’s club plans with the chart’s numbers');
   const plain = { club: '7i', full: 130, carry: 124, ranked: [] };
@@ -66,19 +66,19 @@ section('Game: the hole planner (his real shots laid on a hole from its tee)');
   const tree = one(150, 165, -150, '5hy'), hit = GG.playShot(H1, { x: H1.start.x, z: H1.start.z, lie: 'tee' }, mid, tree.ranked[0], { rnd: () => 0.5 });
   eq([hit.result, GG.planShots(H1, tree, mid).shots[0].lie], ['tree', 'trees'], 'a shot that hits a tree counts as in the trees');
   // the counts, his mis-hits, shots it can't place and a club that plays the yardage chart
-  const dad = gload('dad_golf_data.json'), m2 = gload('matthew_golf_data.json');
-  const pools = GG.playPools(gameSess(dad), dad.equipment, null, (l) => C.recentSessions(l)), hy = pools['5hy'];
+  const gus = PEOPLE.file('gus'), nate = PEOPLE.file('nate');
+  const pools = GG.playPools(gameSess(gus), gus.equipment, null, (l) => C.recentSessions(l)), hy = pools['5hy'];
   const H1r = GG.buildHole(HP, 1, 'white'), r = GG.planShots(H1r, hy, GG.planAim(H1r, GG.planYds(hy), 0));
   const tally = Object.keys(r.counts).reduce((x, k) => x + r.counts[k], 0), placeable = hy.ranked.concat(hy.mis).filter((x) => C.isNum(x.offline_ft)).length;
   ok(tally === r.n && r.n === placeable && r.n + r.noSide === hy.ranked.length + hy.mis.length && r.shots.filter((x) => x.mis).length === hy.mis.filter((x) => C.isNum(x.offline_ft)).length,
-    `Dad’s 5 hybrid off the 1st: all ${r.n} of his shots placed (solid and mis-hit), and the counts add up`);
+    `Gus’s 5 hybrid off the 1st: all ${r.n} of his shots placed (solid and mis-hit), and the counts add up`);
   eq(r.trouble, GG.PLAN_TROUBLE.reduce((x, k) => x + (r.counts[k] || 0), 0), 'trouble: the sand, the trees, the water and out of bounds');
   // every shot finishes where the game's swing would put it, on the real ground (the slopes and the thin air too)
   const same = (H, pool) => {
-    const aim = GG.planAim(H, GG.planYds(pool) * (H.air || 1), 0), res = GG.planShots(H, pool, aim, null, { equip: dad.equipment });
+    const aim = GG.planAim(H, GG.planYds(pool) * (H.air || 1), 0), res = GG.planShots(H, pool, aim, null, { equip: gus.equipment });
     const from = { x: H.start.x, z: H.start.z, lie: 'tee' }, list = pool.ranked.concat(pool.mis).filter((x) => C.isNum(x.carry_yds) && x.carry_yds > 0 && C.isNum(x.offline_ft));
     return res.n === list.length && res.shots.every((x, i) => {
-      const g = GG.playShot(H, from, aim, list[i], { equip: dad.equipment, rnd: () => 0.5 });
+      const g = GG.playShot(H, from, aim, list[i], { equip: gus.equipment, rnd: () => 0.5 });
       return Math.hypot(g.rest.x - x.x, g.rest.z - x.z) < 1e-9 && (g.result === 'tree' ? 'trees' : g.lie) === x.lie;
     });
   };
@@ -87,7 +87,7 @@ section('Game: the hole planner (his real shots laid on a hole from its tee)');
     'each shot on the planner finishes where the game plays it off the tee: Harding’s 1st and 13th, and Edgewood’s 3rd up in the thin air');
   const noSide = GG.planShots(H1, one(150, 158, null), mid);
   eq([noSide.n, noSide.noSide], [0, 1], 'a shot without a left-right number can’t be placed');
-  const chart = GG.playPools(gameSess(m2), m2.equipment, C.yardageChart(m2.yardage_chart), (l) => C.recentSessions(l));
+  const chart = GG.playPools(gameSess(nate), nate.equipment, C.yardageChart(nate.yardage_chart), (l) => C.recentSessions(l));
   const dr = GG.planShots(H1, chart.Driver, mid);
   eq([chart.Driver.chart, dr.n, dr.noSide], [true, 0, 0], 'a club that plays the yardage chart has no real shots to lay on the hole');
   // up a mountain the ball carries farther
@@ -119,19 +119,19 @@ section('Game: the hole planner (his real shots laid on a hole from its tee)');
 
 section('Game: a club plays his recent shots only once it has 5 solid ones in them');
 {
-  const dad = gload('dad_golf_data.json'), sess = gameSess(dad), recent = (l) => C.recentSessions(l);
+  const gus = PEOPLE.file('gus'), sess = gameSess(gus), recent = (l) => C.recentSessions(l);
   const flies = { '7i': [105, 18, 80, 45], SW: [60, 30, 60, 50] };   // ball speed, launch, apex and landing like a solid strike
   const shot = (i, club, carry, total, off) => { const f = flies[club]; return { id: 'z-' + i, time: '10:' + String(i).padStart(2, '0'), club, carry_yds: carry, total_yds: total, ball_speed_mph: f[0], launch_deg: f[1], apex_ft: f[2], landing_deg: f[3], hang_time_s: null, curve_ft: 0, offline_ft: off }; };
   const session = (list) => ({ id: '2026-12-01-toptracer', date: '2026-12-01', device: 'toptracer', shot_level_data: true, shots: list });
   const sevens = Array.from({ length: 29 }, (x, i) => shot(i, '7i', 140 + (i % 5), 148 + (i % 5), (i % 7) - 3));
-  const before = GG.playPools(sess, dad.equipment, null, recent);
-  const withOne = sess.concat(session(sevens.concat(shot(40, 'SW', 70, 74, 0)))), one = GG.playPools(withOne, dad.equipment, null, recent);
+  const before = GG.playPools(sess, gus.equipment, null, recent);
+  const withOne = sess.concat(session(sevens.concat(shot(40, 'SW', 70, 74, 0)))), one = GG.playPools(withOne, gus.equipment, null, recent);
   ok(before.SW.ranked.length >= 5 && one.SW.ranked.length === before.SW.ranked.length + 1, `one sand wedge in a new session doesn’t replace its ${before.SW.ranked.length} solid shots: it joins them`);
   const lately = new Set(C.recentSessions(withOne).reduce((a, x) => a.concat(x.shots.map((y) => y.id)), []));
   ok(one['7i'].ranked.every((x) => lately.has(x.id)) && one['7i'].ranked.length < sess.reduce((n, x) => n + x.shots.filter((y) => y.club === '7i').length, 0) + 29,
     'a club with plenty of shots lately plays only those');
   const withFive = sess.concat(session(sevens.concat([0, 1, 2, 3, 4].map((k) => shot(41 + k, 'SW', 70 + k, 74 + k, k - 2)))));
-  const five = GG.playPools(withFive, dad.equipment, null, recent), swLately = GG.clubPools(C.recentSessions(withFive), dad.equipment).SW;
+  const five = GG.playPools(withFive, gus.equipment, null, recent), swLately = GG.clubPools(C.recentSessions(withFive), gus.equipment).SW;
   eq([GG.RECENT_SOLID, five.SW.ranked.length], [5, swLately.ranked.length], `with 5 solid ones lately, the sand wedge plays only its recent shots (${swLately.ranked.length})`);
 }
 
@@ -140,14 +140,14 @@ section('Game: his clubs from a launch monitor that gives the direction, not the
   const SH = require('../js/shape.js');
   const inDir = (x) => { const r = SH.split(x); return r ? Object.assign({}, x, { curve_ft: null, launch_dir_deg: Math.round(r.deg * 10) / 10 }) : x; };
   let n = 0, curve = 0, deg = 0, spread = 0;
-  ['dad_golf_data.json', 'matthew_golf_data.json', 'brother_golf_data.json'].forEach((f) => {
-    const d = gload(f), a = GG.clubPools(d.sessions, d.equipment), b = GG.clubPools(d.sessions.map((s) => Object.assign({}, s, s.shots ? { shots: s.shots.map(inDir) } : {})), d.equipment);
+  PEOPLE.IDS.forEach((f) => {
+    const d = PEOPLE.file(f), a = GG.clubPools(d.sessions, d.equipment), b = GG.clubPools(d.sessions.map((s) => Object.assign({}, s, s.shots ? { shots: s.shots.map(inDir) } : {})), d.equipment);
     Object.keys(a).filter((c) => a[c].curve != null).forEach((c) => {
       const x = GG.swingProfile(a[c]), y = GG.swingProfile(b[c]);
       n++; curve = Math.max(curve, Math.abs(a[c].curve - b[c].curve)); deg = Math.max(deg, Math.abs(x.face - y.face), Math.abs(x.path - y.path)); spread = Math.max(spread, Math.abs(x.sdStart - y.sdStart), Math.abs(x.sdF2p - y.sdF2p));
     });
   });
-  ok(n >= 20 && curve < 0.1 && deg < 0.06 && spread < 0.06, `all ${n} of the family’s clubs swing the same: their curve to ${curve.toFixed(2)} yds, their face and path to ${deg.toFixed(2)}°, their scatter to ${spread.toFixed(2)}°`);
+  ok(n >= 20 && curve < 0.1 && deg < 0.06 && spread < 0.06, `all ${n} of their clubs swing the same: their curve to ${curve.toFixed(2)} yds, their face and path to ${deg.toFixed(2)}°, their scatter to ${spread.toFixed(2)}°`);
   const x = { club: '7i', carry_yds: 120, total_yds: 128, offline_ft: 0, curve_ft: null, launch_dir_deg: 4 }, half = GG.adjustShot(x, 0.5, 'fairway'), fp = GG.facePathOf(x);
   ok(Math.abs(fp.start - 4) < 1e-9 && fp.f2p < 0 && fp.face < fp.path, `started 4° right and came back: a draw, its face ${(fp.path - fp.face).toFixed(1)}° closed to the path`);
   ok(Math.abs(half.curve_ft * 2 - require('../js/flight.js').curveOf(x)) < 1e-9 && Math.abs(GG.facePathOf(half).start - 4) < 1e-6, 'half a swing starts on the same line and curves half as far');
@@ -215,10 +215,10 @@ section('Game: playing together (pass the phone, each player with their own club
   ok(/Object\.assign\(ui\.game, \{ setup: false, card: false, dir: null, tg: false \}\);\n    gmScrollOnLoad/.test(app) && /'gm-new'\(\) \{ Object\.assign\(ui\.game, \{ setup: true, tg: null \}\)/.test(app),
     'a round alone started after a game together shows the round, not the game');
   ok(/Object\.assign\(ui\.game, \{ card: false, tg: false \}\);   \/\/ a finished round alone shows its summary/.test(act('gm-next')), 'a finished round alone shows its own summary');
-  // the other players' files: from the repo with a key (the site's copy only fills in), and fetched in a game too
+  // the others' pages: out of their accounts, read whole only when they've changed, and fetched in a game too
   const fetchOf = app.slice(app.indexOf('  function tgFetch(id, done, every) {'), app.indexOf('  function tgFetchAll() {'));
-  ok(/ghReady\(\) \? ghGetFile\(p\.file\)\.then\(\(f\) => \{ const d = JSON\.parse\(f\.text\); ask\.sha = f\.sha; return \{ d, copy: false \}; \}\)\.catch\(\(\) => site\(true\)\) : site\(false\)/.test(fetchOf) && /if \(\(got\.copy && old\)/.test(fetchOf),
-    'with a GitHub key another player’s file comes from the repo, and the site’s copy never replaces one this phone has');
+  ok(/ask\.sha \? acct\.look\(id === MINE \? null : p\.uid\)/.test(fetchOf) && /now && now === ask\.sha \? false : fileGet\(p\)/.test(fetchOf) && /\.catch\(\(\) => \{ ask\.at = 0; return false; \}\)/.test(fetchOf),
+    'another player’s page comes out of his account, whole only when it’s changed, and one that can’t be read leaves the copy this phone has');
   ok(/function renderTogether\(el, t, m\) \{\n    gmStop\(\);\n    tgFetchAll\(\);/.test(app) && /id="tgMissing"/.test(app), 'opening the page straight into a game fetches the other players’ newest files too');
   // strokes set by hand count for 18 holes and scale, with a way back
   ok(/tgByHand\(t, id\) \? Math\.round\(by\[id\] \* holes \/ 18\)/.test(app) && /\[id\]: Math\.min\(TG_MAX_STROKES, Math\.round\(next \* 18 \/ holes\)\)/.test(act('tg-str')),
@@ -275,7 +275,7 @@ section('Game: taking turns on every shot');
   ok(/if \(m\) m\.up = u\.who;/.test(fn('smBack')) && /q\.id === u\.who/.test(fn('smBackTo')), 'and one taken back is whoever hit it’s to hit again, even after the turn’s moved on');
   // the setup: just him until he taps somebody, for the day, and by whoever's signed in
   ok(/l\.day === todayISO\(\) && l\.by === tgBy\(\)/.test(fn('tgToday')) && /players: now \? l\.players : \[playerId\], how: now && l\.how === 'own' \? 'own' : 'one'/.test(fn('tgToday')), 'it’s just him, on this screen, until he taps somebody, and his picks are for the day');
-  ok(/if \(m\.players\.length < 2\) return;/.test(fn('tgSave')) && fn('tgSave').indexOf('tgKeep(m, p,') < fn('tgSave').indexOf('if (m.players.length < 2) return;'), 'one of the others alone is a round of theirs, not a game together');
+  ok(/if \(!cards\.length \|\| p\.id !== playerId\) return;/.test(fn('tgKeep')) && /const won = m\.players\.length < 2 \? \[\] : /.test(fn('tgSave')), 'only his own go in his rounds: one of the others alone is in the games on this phone, with nobody the winner');
   ok(!/\b(draw|fade|slice|hook|curv)/i.test([fn('smPassHtml'), fn('smWhoHtml'), fn('gmTurnHtml'), fn('tgUpSay')].join().replace(/gm(Draw|FT)\w*/g, '')), 'and nothing between turns says a word about anybody’s shape');
   ok(/smCanBack\(\)/.test(fn('smPassHtml')) && !/sm-stay/.test(fn('smPassHtml')), 'between turns there’s no waiting to ask for: the next ball is the next player’s whenever it’s hit');
 }

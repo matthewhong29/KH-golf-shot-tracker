@@ -17,7 +17,7 @@ const http = require('http');
 const path = require('path');
 const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
-const S = require('../js/swing.js'), M = require('../js/movie.js'), K = require('../js/track.js'), G = require('../tests/golfer.js'), { ours, asking } = require('./hub.js');
+const S = require('../js/swing.js'), M = require('../js/movie.js'), K = require('../js/track.js'), G = require('../tests/golfer.js'), { hub, ours, asking } = require('./hub.js');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`;
 const OUT = process.argv[2] || '';
@@ -54,8 +54,8 @@ function slowed() {
 }
 const file = (name, buffer) => ({ name, mimeType: 'video/mp4', buffer });
 
-// A phone: its own storage, with a range session of made-up shots from the day it was filmed.
-async function phone(browser, { player = 'dad', width = 390, height = 844, init = null, ctx = null, calm = false } = {}) {
+// A phone with its own storage, Gus's or player's. Gus has a range session of made-up shots from the day it was filmed.
+async function phone(browser, { player = 'gus', width = 390, height = 844, init = null, ctx = null, calm = false } = {}) {
   const touch = width < 1000;
   const c = ctx || await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, serviceWorkers: 'block', isMobile: touch, hasTouch: touch });
   const p = await c.newPage(), errors = [], sent = [];
@@ -67,12 +67,9 @@ async function phone(browser, { player = 'dad', width = 390, height = 844, init 
   p.on('request', (r) => { if (asking(r)) return; if (r.method() !== 'GET' || r.postData() || !/^(blob:|data:)/.test(r.url()) && r.url().indexOf(BASE) !== 0 && !/fonts\.(googleapis|gstatic)\.com/.test(r.url())) sent.push(r.method() + ' ' + r.url().slice(0, 120)); });
   if (!ctx) {
     await c.route(/fonts\.(googleapis|gstatic)\.com|ytimg/, (r) => r.abort());
-    await c.route(new RegExp(`localhost:${PORT}/data/dad_golf_data\\.json`), (r) => {
-      const d = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'dad_golf_data.json'), 'utf8'));
-      d.sessions = d.sessions.filter((s) => s.date !== DAY).concat({ id: SESSION, date: DAY, device: 'Toptracer Range', shot_level_data: true, metrics_not_available: [], notes: [], shots: SHOTS });
-      return r.fulfill({ contentType: 'application/json', body: JSON.stringify(d) });
-    });
-    await ours(c);
+    const h = hub({ share: 'change' });
+    h.change('gus', (d) => { d.sessions = d.sessions.filter((s) => s.date !== DAY).concat({ id: SESSION, date: DAY, device: 'Toptracer Range', shot_level_data: true, metrics_not_available: [], notes: [], shots: SHOTS }); });
+    await ours(c, h);
     if (init) await c.addInitScript(init);
   }
   await p.goto(`${BASE}?player=${player}#tips`);
@@ -233,7 +230,7 @@ const CHECKS = {
     const size = await p.evaluate(() => { const i = document.querySelector('.fv-made'); return [i.naturalWidth, i.naturalHeight]; });
     ok(size[0] === 1200 && size[1] > 500, 'a picture of the four moments', size);
     const [dl] = await Promise.all([p.waitForEvent('download'), act(p, 'fv-savepic')]);
-    ok(dl.suggestedFilename() === `swing-dad-${DAY}.jpg`, 'saved under his name and the day', dl.suggestedFilename());
+    ok(dl.suggestedFilename() === `swing-gus-${DAY}.jpg`, 'saved under his name and the day', dl.suggestedFilename());
     if (OUT) await dl.saveAs(path.join(OUT, 'swing-picture.jpg'));
     await p.done();
   },
@@ -317,7 +314,7 @@ const CHECKS = {
     ok(await until(async () => /Kept/.test(await text(p, '#fvKeepBtn'))), 'kept');
     let s = await store(p);
     ok(s.swings.length === 1 && s.videos.length === 1 && s.videos[0].size === fs.statSync(FILM).size && s.swings[0].video === s.videos[0].id, 'the swing and its whole video are in the phone’s store', s.videos);
-    ok(s.swings[0].player === 'dad' && s.swings[0].shot.id === SHOTS[5].id && /^data:image\/jpeg/.test(s.swings[0].still), 'with whose it is, its shot and a small still');
+    ok(s.swings[0].player === 'u-gus' && s.swings[0].shot.id === SHOTS[5].id && /^data:image\/jpeg/.test(s.swings[0].still), 'with whose it is, its shot and a small still');
     await shut(p);
     const item = await text(p, '.fv-item');
     ok(item.includes('Dec 20') && item.includes('Face-on') && item.includes(MARKS[0].says) && item.includes(`${SHOTS[5].carry_yds} carry`) && item.includes('Weight back at the top'), 'the card lists it', item);
@@ -409,7 +406,7 @@ const CHECKS = {
     await act(p, 'duo-pic');
     await p.waitForSelector('.fv-made', { timeout: 15000 });
     const [dl] = await Promise.all([p.waitForEvent('download'), act(p, 'fv-savepic')]);
-    ok(dl.suggestedFilename() === 'swings-dad.jpg', 'a picture of the two', dl.suggestedFilename());
+    ok(dl.suggestedFilename() === 'swings-gus.jpg', 'a picture of the two', dl.suggestedFilename());
     if (OUT) await dl.saveAs(path.join(OUT, 'swing-two.jpg'));
     await p.keyboard.press('Escape');
     ok(await p.locator('#fv').count() === 1 && !(await p.locator('.fv-sheet').count()), 'Escape closes the picture');
@@ -425,10 +422,10 @@ const CHECKS = {
     await p.click('.fv-item');
     ok(await until(async () => (await p.locator('.fv-tempo').count()) === 1), 'which still opens');
     await p.done(true);
-    // another player's page has none of them
-    const q = await phone(b, { ctx: p.phone, player: 'brother' });
+    // somebody else's page on the same phone has none of them
+    const q = await phone(b, { ctx: p.phone, player: 'leo' });
     await q.waitForTimeout(400);
-    ok(await q.locator('.fv-item').count() === 0, 'another player’s page doesn’t show Dad’s');
+    ok(await q.locator('.fv-item').count() === 0, 'somebody else signed in on it doesn’t see Gus’s');
     await q.done();
   },
 
@@ -555,7 +552,7 @@ const CHECKS = {
     await p.waitForTimeout(OUT ? 300 : 0); await snap(p, 'club-sheet');
     await act(p, 'fv-pic'); await p.waitForSelector('.fv-made', { timeout: 20000 });
     const [dl] = await Promise.all([p.waitForEvent('download'), act(p, 'fv-savepic')]);
-    ok(/^swing-dad-\d{4}-\d\d-\d\d\.jpg$/.test(dl.suggestedFilename()) && /the way the club went/.test(await p.getAttribute('.fv-made', 'alt')), 'and a picture of its four moments has the lines on it', await p.getAttribute('.fv-made', 'alt'));
+    ok(/^swing-gus-\d{4}-\d\d-\d\d\.jpg$/.test(dl.suggestedFilename()) && /the way the club went/.test(await p.getAttribute('.fv-made', 'alt')), 'and a picture of its four moments has the lines on it', await p.getAttribute('.fv-made', 'alt'));
     if (OUT) await dl.saveAs(path.join(OUT, 'club-picture.jpg'));
     await p.click('.fv-sheet .fv-x');
     // one he moves himself: it goes by his
@@ -649,7 +646,7 @@ const CHECKS = {
     await act(p, 'duo-pic'); await p.waitForSelector('.fv-made', { timeout: 20000 });
     const [dl] = await Promise.all([p.waitForEvent('download'), act(p, 'fv-savepic')]);
     if (OUT) await dl.saveAs(path.join(OUT, 'club-two.jpg'));
-    ok(dl.suggestedFilename() === 'swings-dad.jpg', 'a picture of the two');
+    ok(dl.suggestedFilename() === 'swings-gus.jpg', 'a picture of the two');
     await p.done();
   },
 
@@ -705,24 +702,24 @@ const CHECKS = {
     ok(await until(async () => !(await p.locator('.fv-sheet').count())) && await p.locator('#fv').count() === 1, 'Back closes it, and he’s still in the swing');
     // whose it is: his to start with
     await p.click('#fvKeepBtn');
-    ok((await p.locator('#fvWho option').allTextContents()).join() === 'Me,M2,M3,Someone else' && await p.inputValue('#fvWho') === '' && await p.locator('#fvShot').count() === 1, 'whose swing is it: his, or anybody he plays with', await p.locator('#fvWho option').allTextContents());
+    ok((await p.locator('#fvWho option').allTextContents()).join() === 'Me,Leo,Nate,Someone else' && await p.inputValue('#fvWho') === '' && await p.locator('#fvShot').count() === 1, 'whose swing is it: his, or anybody he plays with', await p.locator('#fvWho option').allTextContents());
     await p.click('.fv-sheet .fv-x');
     ok(await keep(p, { club: '7i', view: 'face-on' }), 'the first one’s his');
     await p.click('.fv-tempo'); await act(p, 'fv-another');
     await until(async () => near(await at(p), TRUE[1].hit, 1.6));
     await markAll(p, MARKS[1]);
-    await p.click('#fvKeepBtn'); await p.selectOption('#fvWho', 'M3');
-    ok(!(await p.locator('#fvShot').count()), 'M3’s: his own shots aren’t offered');
+    await p.click('#fvKeepBtn'); await p.selectOption('#fvWho', 'Leo');
+    ok(!(await p.locator('#fvShot').count()), 'Leo’s: his own shots aren’t offered');
     await p.click('.fv-sheet .fv-x');
-    ok(await keep(p, { club: '7i', view: 'face-on', who: 'M3' }), 'and it’s kept');
+    ok(await keep(p, { club: '7i', view: 'face-on', who: 'Leo' }), 'and it’s kept');
     await p.click('.fv-tempo');
-    ok(/^M3’s tempo/.test(await text(p, '.fv-sheet')), 'its sheet says whose', await text(p, '.fv-sheet'));
+    ok(/^Leo’s tempo/.test(await text(p, '.fv-sheet')), 'its sheet says whose', await text(p, '.fv-sheet'));
     await p.click('.fv-sheet .fv-x');
     await shut(p);
     const names = async () => (await p.locator('.fv-item strong').allTextContents()).sort().join();
-    ok(await names() === '7 iron,M3’s 7 iron' && !(await p.locator('.fv-avg').count()), 'in the list by M3’s name, and left out of his average', [await names(), await text(p, '#fvCard')]);
+    ok(await names() === '7 iron,Leo’s 7 iron' && !(await p.locator('.fv-avg').count()), 'in the list by Leo’s name, and left out of his average', [await names(), await text(p, '#fvCard')]);
     await snap(p, 'swing-whose');
-    await p.click('.fv-item:has-text("M3’s")'); await p.waitForSelector('#fvWait', { state: 'hidden' });
+    await p.click('.fv-item:has-text("Leo’s")'); await p.waitForSelector('#fvWait', { state: 'hidden' });
     await p.click('#fvKeepBtn'); await p.selectOption('#fvWho', ''); await act(p, 'fv-save');
     await until(async () => !(await p.locator('.fv-sheet').count()));
     await shut(p);

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Checks the page against the design's rules in a browser: every player and every tab, at 320 and
-// 390 px (a phone) and 1280 px (a computer), as it opens and with every part that folds and every
+// Checks the page against the design's rules in a browser: three made-up golfers (tests/people.js), who can open each other's
+// pages, and every tab, at 320 and 390 px (a phone) and 1280 px (a computer), as it opens and with every part that folds and every
 // explanation open, with Home's goals and their edit form, a week's challenge with everybody in it, every club's shot
 // shape, his year's picture made, shared and saved, a session's page, a range plan walked through, a
 // swing video opened, drawn on, kept and compared, the short-game tests, everyone's yardages in the
@@ -8,10 +8,9 @@
 // sideways scrolling, visible text under 16px (chart labels included), tap targets under 44px tall or
 // 24px wide (inline links in a sentence excepted), and text under WCAG AA contrast (4.5:1, or 3:1 for
 // large text; switched-off buttons excepted). Needs Playwright (preinstalled in Claude's cloud sessions).
-// Usage: node scripts/ui-check.js [--players dad,brother] [--tabs stats,game] [--widths 390]
+// Usage: node scripts/ui-check.js [--players gus,leo] [--tabs stats,game] [--widths 390]
 //        (PORT=8815 to choose the port)
 'use strict';
-const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const { spawn } = require('child_process');
@@ -20,16 +19,17 @@ const ROOT = path.join(__dirname, '..');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`;
 const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return i > 0 && process.argv[i + 1] ? process.argv[i + 1].split(',') : def; };
-const FAMILY = require('../data/players.json').players, PLAYERS_ALL = FAMILY.map((p) => p.id);
-const { again, ours } = require('./hub.js'), FILE = (p) => JSON.parse(fs.readFileSync(path.join(ROOT, p.file), 'utf8'));
+const PEOPLE = require('../tests/people.js'), { hub, again, ours } = require('./hub.js'), FILE = PEOPLE.file;
+// The others, by name, as the page has them: { id (their page's), uid, name }.
+const others = (pid) => PEOPLE.LIST.filter((p) => p.id !== pid).sort((a, b) => (a.name < b.name ? -1 : 1)).map((p) => ({ id: 'u-' + p.id, uid: p.id, name: p.name }));
 // The live swing tracker's last two days for a player: made-up swings behind his real shots of those days, or for one whose
 // shots have no times, the same swings on a day of his and on one with no shots at all.
 const { behind } = require('../tests/swings.js'), swung = (p) => {
-  const timed = (f) => FILE(f).sessions.filter((s) => (s.shots || []).some((x) => x.time)).slice(-2), o = { view: (d) => (d ? 'line' : 'face'), more: { right: { over: 5, feet: 2.4 }, miss: { up: 2.4 }, left: { up: 1.6 } } }, l = timed(p), b = behind(l.length ? l : timed(FAMILY[0]), o);
+  const timed = (f) => FILE(f).sessions.filter((s) => (s.shots || []).some((x) => x.time)).slice(-2), o = { view: (d) => (d ? 'line' : 'face'), more: { right: { over: 5, feet: 2.4 }, miss: { up: 2.4 }, left: { up: 1.6 } } }, l = timed(p), b = behind(l.length ? l : timed('gus'), o);
   if (!l.length) { const d = FILE(p).sessions.filter((s) => (s.shots || []).length).pop().date; b.runs.forEach((r, i) => { r.date = b.track[i].date = i ? d : '2026-01-03'; }); }
   return { runs: b.runs, sessions: b.track };
 };
-const PLAYERS = arg('players', ['dad', 'matthew', 'brother']);
+const PLAYERS = arg('players', ['gus', 'nate', 'leo']);
 const TABS = arg('tabs', ['home', 'stats', 'progress', 'tips', 'rounds', 'game', 'sessions']);
 const WIDTHS = arg('widths', ['320', '390', '1280']).map(Number);
 // A range plan hit in step with the made-up photos (tests/fixtures/range-screen.json).
@@ -142,21 +142,20 @@ if (require.main !== module) return;
         const phone = w < 1024;
         const ctx = await browser.newContext(Object.assign({ viewport: { width: w, height: phone ? 844 : 860 }, deviceScaleFactor: 1, serviceWorkers: 'block' }, phone ? { isMobile: true, hasTouch: true } : {}));
         await ctx.route(BLOCKED, (r) => r.abort());
-        await ctx.route(/api\.github\.com/, (r) => r.abort()); // never the real GitHub (there's no key here anyway)
-        await ours(ctx);
+        const world = hub({ share: 'change' }), on = { lost: null }, page0 = 'u-' + pid;
+        await ours(ctx, world, { on });
         // the first player has a range plan that fits the made-up photos, for their review
-        const plans = pid === PLAYERS[0] ? [PLAN] : [];
-        await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [`golfTracker.v3.${pid}.local`, JSON.stringify({ sessions: [], plans, tests: TESTS, goals: { added: GOALS, edits: {}, removed: [] } })]);
+        world.change(pid, (d) => Object.assign(d, { personal_goals: d.personal_goals.concat(GOALS), short_game_tests: TESTS }, pid === PLAYERS[0] ? { range_plans: [PLAN] } : {}));
         // and two days with the live swing tracker, for its card, what his good ones share and his swing day by day
-        const swings = swung(FAMILY.find((p) => p.id === pid));
-        await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [`golfTracker.v3.${pid}.track`, JSON.stringify({ sessions: swings.sessions })]);
-        await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [`golfTracker.v3.${pid}.swings`, JSON.stringify({ runs: swings.runs })]);
+        const swings = swung(pid);
+        await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [`golfTracker.v3.${page0}.track`, JSON.stringify({ sessions: swings.sessions })]);
+        await ctx.addInitScript(([k, v]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [`golfTracker.v3.${page0}.swings`, JSON.stringify({ runs: swings.runs })]);
         // the yardages on a phone that couldn't load the others' files: his own, and who's missing by name
         if (TABS.includes('rounds')) {
-          const others = FAMILY.filter((p) => p.id !== pid), names = others.map((p) => p.name), where = `${pid} rounds (yardages, no signal) @${w}`;
+          const names = others(pid).map((p) => p.name), where = `${pid} rounds (yardages, no signal) @${w}`;
           const first = await ctx.newPage();
           first.on('pageerror', (e) => add('console errors', e.message.split('\n')[0], where));
-          await first.route((u) => others.some((p) => u.pathname.endsWith('/' + p.file)), (r) => r.abort());
+          on.lost = (body) => others(pid).some((p) => body.includes(`people/${p.uid}/file/`));
           await first.goto(`${BASE}?player=${pid}#rounds`, { waitUntil: 'load' });
           await first.waitForSelector('[data-action="wy-open"]', { timeout: 10000 });
           await first.waitForTimeout(500);
@@ -166,17 +165,19 @@ if (require.main !== module) return;
           if (!text.includes(`${names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' : ''}${names[names.length - 1]}’s numbers load the first time this phone has a signal.`)) add('console errors', 'with no signal, the yardages don’t say whose numbers are missing', where);
           await check(first, w, where);
           await first.close();
+          on.lost = null;
         }
         // a week's challenge with everybody in it: his own day and a putting test, one of the others with a day and
         // the other with too few balls, last week's winner, and his session's and his test's own pages
         if (TABS.includes('home')) {
-          const where = (what) => `${pid} home (the challenge${what}) @${w}`, bad = (what) => add('console errors', what, where('')), others = FAMILY.filter((p) => p.id !== pid), c2 = await browser.newContext(Object.assign({ viewport: { width: w, height: phone ? 844 : 860 }, deviceScaleFactor: 1, serviceWorkers: 'block' }, phone ? { isMobile: true, hasTouch: true } : {}));
+          const where = (what) => `${pid} home (the challenge${what}) @${w}`, bad = (what) => add('console errors', what, where('')), few = others(pid)[1].uid, c2 = await browser.newContext(Object.assign({ viewport: { width: w, height: phone ? 844 : 860 }, deviceScaleFactor: 1, serviceWorkers: 'block' }, phone ? { isMobile: true, hasTouch: true } : {}));
           await c2.route(BLOCKED, (r) => r.abort());
-          await c2.route(/api\.github\.com/, (r) => r.abort());
-          await ours(c2);
-          const seed = Object.fromEntries(FAMILY.map((p) => [`golfTracker.v3.${p.id}.local`, { sessions: [again(FILE(p), '2026-12-30', p.id === others[1].id ? 40 : 60), again(FILE(p), '2027-01-05', p.id === others[1].id ? 12 : 50)], edits: {}, plans: [],
-            tests: p.id === pid ? TESTS.concat({ ...TESTS[0], id: 'putt-check-week', date: '2027-01-06' }) : [], goals: { added: [], edits: {}, removed: [] } }]));
-          await c2.addInitScript((o) => { Object.keys(o).forEach((k) => { if (!localStorage.getItem(k)) localStorage.setItem(k, JSON.stringify(o[k])); }); }, seed);
+          const week = hub({ share: 'change' });
+          PEOPLE.IDS.forEach((id) => week.change(id, (d) => {
+            d.sessions.push(again(FILE(id), '2026-12-30', id === few ? 40 : 60), again(FILE(id), '2027-01-05', id === few ? 12 : 50));
+            if (id === pid) d.short_game_tests = TESTS.concat({ ...TESTS[0], id: 'putt-check-week', date: '2027-01-06' });
+          }));
+          await ours(c2, week);
           const p = await c2.newPage();
           p.on('pageerror', (e) => bad(e.message.split('\n')[0]));
           await p.clock.install({ time: new Date('2027-01-06T12:00:00') });
@@ -227,7 +228,7 @@ if (require.main !== module) return;
             const where = `${pid} stats (shot shape) @${w}`, bad = (what) => add('console errors', what, where);
             await page.evaluate(() => { const s = document.querySelector('#scope'); s.value = 'all'; s.dispatchEvent(new Event('change', { bubbles: true })); });
             await page.waitForTimeout(250);
-            await unfold(`${pid} stats (every session, all open) @${w}`); // parts his last session didn't have, like the misses after M2's Rapsodo one
+            await unfold(`${pid} stats (every session, all open) @${w}`); // parts his last session didn't have, like the misses after Nate's Rapsodo one
             const clubs = await page.evaluate(() => Array.from(document.querySelectorAll('#shapeCard [data-action="shape-club"]'), (b) => b.dataset.club).filter((c) => c !== 'All'));
             const rows = await page.evaluate(() => document.querySelectorAll('#shapeChart g.pt').length);
             if (!clubs.length || rows !== clubs.length) bad(`${rows} rows for ${clubs.length} clubs`);
@@ -260,7 +261,7 @@ if (require.main !== module) return;
             if (!/can check this one: /.test(await has('#goalHint'))) bad('an idea isn’t one the tracker can check');
             await check(page, w, `${pid} goals (editing) @${w}`);
             await click('[data-change="goal-check"][data-id="goal-check-0"]');
-            const off = await page.evaluate((k) => (JSON.parse(localStorage.getItem(k)).goals.edits['goal-check-0'] || {}).check, `golfTracker.v3.${pid}.local`);
+            let off; for (let i = 0; i < 40 && off === undefined; i++) { off = world.file(pid).personal_goals.find((g) => g.id === 'goal-check-0').check; await page.waitForTimeout(50); }
             await click('[data-action="goals-close"]');
             if (off !== false || await page.$('[data-action="goal-open"][data-id="goal-check-0"]')) bad('a goal he turned the check off for is still checked');
             await click('[data-action="goal-open"][data-id="goal-check-1"]');
@@ -325,7 +326,7 @@ if (require.main !== module) return;
               await page.evaluate(() => { document.querySelector('#plClubs').open = true; });
               await check(page, w, `${pid} tips (range plan: setting up) @${w}`);
               await click('[data-action="pl-start"]');
-              const seen = {}, now = () => page.evaluate((k) => { const t = JSON.parse(localStorage.getItem(k) || '{}').now; return t && { at: t.at, n: t.steps.length, step: t.steps[t.at] }; }, `golfTracker.v3.${pid}.trip`);
+              const seen = {}, now = () => page.evaluate((k) => { const t = JSON.parse(localStorage.getItem(k) || '{}').now; return t && { at: t.at, n: t.steps.length, step: t.steps[t.at] }; }, `golfTracker.v3.${page0}.trip`);
               for (let st = await now(); st; st = await now()) {
                 const kind = st.step.kind + (st.step.kind === 'target' && st.step.club === 'Driver' ? ', a drive' : '');
                 if (!seen[kind]) {
@@ -514,7 +515,7 @@ if (require.main !== module) return;
             await click('.wy-go');
             await page.waitForTimeout(700);
             await wind('calm', 0, 'all');
-            const calm = await table(), at = PLAYERS_ALL.indexOf(pid);
+            const calm = await table(), at = 0; // (his own come first)
             await check(page, w, `${pid} rounds (yardages) @${w}`);
             if (!calm.length || !calm[0].cells.every((x, i) => calm.some((r) => r.cells[i].v > 0))) say('a player has no yardages');
             // a yardage chart's range (248–253) is played at its middle
@@ -523,11 +524,11 @@ if (require.main !== module) return;
             const into = await table();
             await check(page, w, `${pid} rounds (yardages, into the wind) @${w}`);
             if (!into.every((r, i) => r.cells.every((x, j) => (x.v === null ? calm[i].cells[j].v === null : x.d < 0 && x.v - x.d === calm[i].cells[j].v)))) say('a wind in the face didn’t shorten every club by what it says');
-            await wind('behind', 5, pid);
+            await wind('behind', 5, page0);
             if (!(await table()).every((r) => r.cells[0].d >= 0 && r.cells[1].d > 0 && r.cells[2].v === r.cells[0].v + r.cells[1].v && r.cells[2].d === r.cells[0].d + r.cells[1].d)) say('a wind behind didn’t lengthen every club, or its numbers don’t add up');
             await page.evaluate(() => { document.querySelector('.wy details').open = true; });
             await check(page, w, `${pid} rounds (yardages, one player) @${w}`);
-            await wind('across', 20, pid);
+            await wind('across', 20, page0);
             await check(page, w, `${pid} rounds (yardages, a crosswind) @${w}`);
             if (!(await table()).every((r) => r.cells[2].v > 0)) say('a crosswind didn’t push every club');
             await wind('calm', 0, 'all');
@@ -570,25 +571,25 @@ if (require.main !== module) return;
             // everyone's cards on one phone: the setup with each player's tees, everyone's page (with
             // its numbers, and who's playing), another player's own page, and the card with all of them,
             // being played and after
-            const others = ['dad', 'matthew', 'brother'].filter((x) => x !== pid), family = async (what, q) => {
+            const mates = others(pid).map((p) => p.id), together = async (what, q) => {
               await page.waitForTimeout(150);
               if (!(await page.$(q))) add('console errors', `everyone’s cards: ${what} didn’t show`, `${pid} rounds @${w}`);
               await check(page, w, `${pid} rounds (everyone’s cards: ${what}) @${w}`);
             };
-            for (const sel of ['[data-action="bk-home"]', '[data-action="bk-new"]'].concat(others.map((x) => `[data-action="bk-pick"][data-v="${x}"]`))) await click(sel);
-            await family('the setup', '.bk-tees select');
+            for (const sel of ['[data-action="bk-home"]', '[data-action="bk-new"]'].concat(mates.map((x) => `[data-action="bk-pick"][data-v="${x}"]`))) await click(sel);
+            await together('the setup', '.bk-tees select');
             await click('[data-action="bk-start"]');
-            await family('a hole', '.bk-all');
-            for (const sel of [`[data-action="bk-said"][data-id="${pid}"][data-v="more"]`, `[data-action="bk-sput"][data-id="${pid}"][data-v="2"]`, `[data-action="bk-said"][data-id="${others[0]}"][data-v="5"]`, '[data-action="bk-fix"]', '[data-action="bk-who"]']) await click(sel);
-            await family('a hole marked, and who’s playing', '.bk-whos select');
-            for (const sel of ['[data-action="bk-who"]', '[data-action="bk-fix"]', `[data-action="bk-sput"][data-id="${others[0]}"][data-v="2"]`, `.bk-said-n[data-v="${others[0]}"]`]) await click(sel);
-            await family('another player’s page', '.bk-tabs [aria-pressed="true"][data-v="' + others[0] + '"]');
+            await together('a hole', '.bk-all');
+            for (const sel of [`[data-action="bk-said"][data-id="${page0}"][data-v="more"]`, `[data-action="bk-sput"][data-id="${page0}"][data-v="2"]`, `[data-action="bk-said"][data-id="${mates[0]}"][data-v="5"]`, '[data-action="bk-fix"]', '[data-action="bk-who"]']) await click(sel);
+            await together('a hole marked, and who’s playing', '.bk-whos select');
+            for (const sel of ['[data-action="bk-who"]', '[data-action="bk-fix"]', `[data-action="bk-sput"][data-id="${mates[0]}"][data-v="2"]`, `.bk-said-n[data-v="${mates[0]}"]`]) await click(sel);
+            await together('another player’s page', '.bk-tabs [aria-pressed="true"][data-v="' + mates[0] + '"]');
             await click('[data-action="bk-card"]');
-            await family('the scorecard', '.bk-fam-l');
+            await together('the scorecard', '.bk-fam-l');
             for (const sel of ['[data-action="bk-fam-back"]', '[data-action="bk-quit"]']) await click(sel);
-            await family('finished', '[data-action="bk-fam-del"]');
-            await click(`[data-action="bk-card-of"][data-id="${pid}"]`);
-            await family('one player’s, after', '.bk-with');
+            await together('finished', '[data-action="bk-fam-del"]');
+            await click(`[data-action="bk-card-of"][data-id="${page0}"]`);
+            await together('one player’s, after', '.bk-with');
           }
         }
         await ctx.close();

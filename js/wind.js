@@ -12,7 +12,7 @@
  *     7 iron -17 yds into a 10 mph wind and +13 with it, the published test numbers.
  *   - Range screens don't show spin, so match() finds the spin (and how draggy the ball is:
  *     range balls are a bit more so) that give the club's own height and carry.
- *   - ROLL is fitted to the family's own Toptracer shots: a ball landing flatter and faster
+ *   - ROLL is fitted to real Toptracer shots: a ball landing flatter and faster
  *     runs farther.
  *
  * Plain numbers in and out, no DOM: tests/wind.test.js loads it in node.
@@ -133,7 +133,7 @@
   }
 
   // How far a ball runs on after it lands (yds), from how fast (mph) and how steeply (deg) it comes
-  // down: fitted to 773 of the family's Toptracer shots, half of them to within a yard.
+  // down: fitted to 773 real Toptracer shots, half of them to within a yard.
   function rolls(speed, land) { return 35.5 * Math.pow(Math.max(0, speed) / 50, 1.38) * Math.exp(-Math.pow(Math.max(0, land) / 33.4, 2.92)); }
 
   // What a wind does to a flight, against the same ball in still air:

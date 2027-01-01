@@ -2,6 +2,7 @@
 // was new that day, its words, and the drawing itself, on a pretend canvas that says what was drawn where.
 // Loaded by tests/core.test.js, which runs them all: node tests/core.test.js
 'use strict';
+const PEOPLE = require('./people.js');
 const fs = require('fs');
 const path = require('path');
 const { eq, ok, section, C } = global.T;
@@ -11,10 +12,10 @@ const { canvas, wrong } = require('./canvas.js');
 section('a day at the range in one picture: the numbers');
 
 // The three of them, with their sessions up to Dec 6, 2026 (their phones add new ones).
-const file = (id) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', id + '_golf_data.json'), 'utf8'));
-const WHO = { dad: 'Dad', matthew: 'M2', brother: 'M3' };
-const family = Object.fromEntries(Object.keys(WHO).map((id) => { const d = file(id); return [id, { who: WHO[id], names: d.clubs, sessions: d.sessions.filter((s) => s.date <= '2026-12-06') }]; }));
-const real = [].concat(...Object.keys(family).map((id) => family[id].sessions.filter((s) => (s.shots || []).length).map((s) => ({ id, s, f: family[id] }))));
+const file = (id) => PEOPLE.file(id);
+const WHO = { gus: 'Gus', nate: 'Nate', leo: 'Leo' };
+const three = Object.fromEntries(Object.keys(WHO).map((id) => { const d = file(id); return [id, { who: WHO[id], names: d.clubs, sessions: d.sessions.filter((s) => s.date <= '2026-12-06') }]; }));
+const real = [].concat(...Object.keys(three).map((id) => three[id].sessions.filter((s) => (s.shots || []).length).map((s) => ({ id, s, f: three[id] }))));
 const pictured = (x, o) => D.of(x.f.sessions, x.s.id, { names: x.f.names, prev: C.prevSession(x.f.sessions, x.s), ...o });
 const find = (id, sid) => real.find((x) => x.id === id && x.s.id === sid);
 const words = (P, names) => D.tiles(P, names).map((t) => [t.label, t.value + (t.unit ? ' ' + t.unit : ''), t.sub].join(' / '));
@@ -35,11 +36,11 @@ real.forEach((x) => {
   });
   if (P.left !== P.clubs.some((c) => c.dots.some((d) => !d.ok))) say('left');
 });
-eq([real.length >= 17, off], [true, []], `all ${real.length} of the family’s days: every ball, the numbers their own pages show, and each club’s average, worked out again here`);
-eq(words(pictured(find('dad', '2026-12-06-toptracer')), family.dad.names), ['Shots / 95 / 5 clubs', 'Solid / 93% / 88 of 95', 'On line / 55% / 48 of 88', 'Longest / 153 yds / 5 hybrid'], 'Dad’s Dec 6');
-eq(words(pictured(find('brother', '2026-12-06-toptracer')), family.brother.names), ['Shots / 67 / 8 clubs', 'Solid / 98% / 63 of 64', 'On line / 73% / 46 of 63', 'Longest / 177 yds / Driver'], 'M3’s, less the 3 he warmed up with');
-eq(words(pictured(find('matthew', '2026-08-d-9i-12-shots')), family.matthew.names), ['Shots / 12 / 1 club', 'Solid / 92% / 11 of 12', 'Longest / 137 yds / 9 iron'], 'M2’s 9 irons, which nobody measured left or right');
-eq([D.of(family.dad.sessions, 'nope', {}), D.of([], 'x'), D.of(null, 'x')], [null, null, null], 'no such day, no picture');
+eq([real.length >= 17, off], [true, []], `all ${real.length} of their days: every ball, the numbers their own pages show, and each club’s average, worked out again here`);
+eq(words(pictured(find('gus', '2026-12-06-toptracer')), three.gus.names), ['Shots / 95 / 5 clubs', 'Solid / 93% / 88 of 95', 'On line / 55% / 48 of 88', 'Longest / 153 yds / 5 hybrid'], 'Gus’s Dec 6');
+eq(words(pictured(find('leo', '2026-12-06-toptracer')), three.leo.names), ['Shots / 67 / 8 clubs', 'Solid / 98% / 63 of 64', 'On line / 73% / 46 of 63', 'Longest / 177 yds / Driver'], 'Leo’s, less the 3 he warmed up with');
+eq(words(pictured(find('nate', '2026-08-d-9i-12-shots')), three.nate.names), ['Shots / 12 / 1 club', 'Solid / 92% / 11 of 12', 'Longest / 137 yds / 9 iron'], 'Nate’s 9 irons, which nobody measured left or right');
+eq([D.of(three.gus.sessions, 'nope', {}), D.of([], 'x'), D.of(null, 'x')], [null, null, null], 'no such day, no picture');
 
 section('a day at the range in one picture: what was new');
 
@@ -48,10 +49,10 @@ const some = (n, o, from) => Array.from({ length: n }, (x, i) => ball((from || 0
 const day = (id, date, shots, o) => ({ id, date, device: 'Toptracer Range', shots, ...o });
 const news = (sessions, id, o) => { const s = sessions.find((x) => x.id === id); return D.of(sessions, id, { names: {}, prev: C.prevSession(sessions, s), ...o }).news.map((x) => `${x.kind}: ${x.text}`); };
 eq(real.map((x) => pictured(x).news.length).filter((n) => n > D.NEWS), [], 'never more than three lines');
-eq(pictured(find('brother', '2026-12-06-toptracer'), { goals: ['Hit 10 consistent shots in a row'] }).news.map((x) => x.text), ['Goal reached: Hit 10 consistent shots in a row', 'Straightest day yet: 73% on line', '3 more new bests'], 'M3’s Dec 6: his goal first, his best, and how many more');
-eq(pictured(find('dad', '2026-11-29-toptracer')).news.map((x) => x.text), ['Longest 7 iron yet: 137 yds'], 'Dad’s Nov 29: his fastest 7 iron too, but the yards are what’s said');
-eq(pictured(find('dad', '2026-12-06-toptracer')).news.map((x) => x.text), ['Best run: 9 solid and on line in a row'], 'his Dec 6 set no records: its best run instead');
-eq(pictured(find('matthew', '2026-05-01-toptracer')).news, [], 'M2’s first day had nothing to beat, and no run of 5');
+eq(pictured(find('leo', '2026-12-06-toptracer'), { goals: ['Hit 10 consistent shots in a row'] }).news.map((x) => x.text), ['Goal reached: Hit 10 consistent shots in a row', 'Straightest day yet: 73% on line', '3 more new bests'], 'Leo’s Dec 6: his goal first, his best, and how many more');
+eq(pictured(find('gus', '2026-11-29-toptracer')).news.map((x) => x.text), ['Longest 7 iron yet: 137 yds'], 'Gus’s Nov 29: his fastest 7 iron too, but the yards are what’s said');
+eq(pictured(find('gus', '2026-12-06-toptracer')).news.map((x) => x.text), ['Best run: 9 solid and on line in a row'], 'his Dec 6 set no records: its best run instead');
+eq(pictured(find('nate', '2026-05-01-toptracer')).news, [], 'Nate’s first day had nothing to beat, and no run of 5');
 {
   const A = day('a', '2026-05-10', some(8, (i) => ({ offline_ft: i % 2 ? 60 : 6 }))), wide = (id, date, solid, line) => day(id, date, some(50, (i) => ({ offline_ft: i < line ? 3 : 60, carry_yds: i < solid ? 140 : 15, total_yds: i < solid ? 148 : 40, launch_deg: i < solid ? 17 : 2, apex_ft: i < solid ? 75 : 3, landing_deg: i < solid ? 43 : 5, ball_speed_mph: i < solid ? 108 : 60 })));
   eq(news([A], 'a'), [], 'a first day whose best run is 1 has nothing to say');
@@ -79,7 +80,7 @@ eq(pictured(find('matthew', '2026-05-01-toptracer')).news, [], 'M2’s first day
 }
 
 // the week's challenge: said when it was better than a usual day, after any goal, with a line to itself
-const wk = (o, id = '2026-12-06-toptracer') => pictured(find('brother', id), o).news.map((n) => n.text);
+const wk = (o, id = '2026-12-06-toptracer') => pictured(find('leo', id), o).news.map((n) => n.text);
 eq([wk({ week: 84 }), wk({ week: 84, goals: ['Hit 10 in a row'] }).slice(0, 2)], [['This week’s challenge: 84 (50 is a usual day)', ...wk({})], ['Goal reached: Hit 10 in a row', 'This week’s challenge: 84 (50 is a usual day)']], 'a good day in the week’s challenge comes first, on top of what else was new');
 eq([wk({ week: 50 }), wk({ week: 12 }), wk({ week: null })], [wk({}), wk({}), wk({})], 'a usual one, a poor one or none says nothing');
 ok(real.every((x) => pictured(x, { week: 90, goals: ['a', 'b', 'c'] }).news.length <= D.NEWS + 1), 'never more than four lines');
@@ -88,8 +89,8 @@ section('a day at the range in one picture: its words');
 
 const all = real.map((x) => { const P = pictured(x, { goals: ['Hit 10 in a row'] }); return [D.title(x.f.who), D.when(P), D.alt(P, x.f.who, x.f.names)].concat(D.caption(P)).join(' | '); });
 eq(all.filter((t) => /\byou(r|rs|’re|’ve)?\b/i.test(t) || /undefined|null|NaN|  /.test(t)), [], 'whoever he sends it to reads it, so it never says you');
-eq([D.when(pictured(find('dad', '2026-12-06-toptracer'))), D.when(pictured(find('matthew', '2026-08-d-9i-12-shots'))), D.when({ date: '2026-01-04', device: '' }), D.when({ date: '', device: 'Rapsodo' }), D.when({ date: '', device: '' })], ['Sunday, December 6, on Toptracer', 'August 2026, on Rapsodo', 'Sunday, January 4', 'On Rapsodo', ''], 'when: the day of the week, or the month when that’s all that’s known');
-eq(D.alt(pictured(find('dad', '2026-12-06-toptracer')), 'Dad', family.dad.names), 'Dad at the range, Sunday, December 6, on Toptracer: shots 95 (5 clubs), solid 93% (88 of 95), on line 55% (48 of 88), longest 153 yds (5 hybrid). Average carry: Pitching wedge 82, 8 iron 104, 6 iron 118, 5 hybrid 152, 4 iron 136 yds. Best run: 9 solid and on line in a row.', 'the whole picture in words, for a screen reader');
+eq([D.when(pictured(find('gus', '2026-12-06-toptracer'))), D.when(pictured(find('nate', '2026-08-d-9i-12-shots'))), D.when({ date: '2026-01-04', device: '' }), D.when({ date: '', device: 'Rapsodo' }), D.when({ date: '', device: '' })], ['Sunday, December 6, on Toptracer', 'August 2026, on Rapsodo', 'Sunday, January 4', 'On Rapsodo', ''], 'when: the day of the week, or the month when that’s all that’s known');
+eq(D.alt(pictured(find('gus', '2026-12-06-toptracer')), 'Gus', three.gus.names), 'Gus at the range, Sunday, December 6, on Toptracer: shots 95 (5 clubs), solid 93% (88 of 95), on line 55% (48 of 88), longest 153 yds (5 hybrid). Average carry: Pitching wedge 82, 8 iron 104, 6 iron 118, 5 hybrid 152, 4 iron 136 yds. Best run: 9 solid and on line in a row.', 'the whole picture in words, for a screen reader');
 eq([D.caption({ left: true }), D.caption({ left: false })], [['Each dot is a ball, by how far it carried.', 'The number is the average, without the hollow ones.'], ['Each dot is a ball, by how far it carried.', 'The number is the average carry in yards.']], 'hollow ones are only explained when there are some');
 eq(words(D.of([day('one', '2026-07-04', [ball(0)])], 'one', {}), {})[0], 'Shot / 1 / 1 club', 'one shot is a shot');
 
@@ -135,14 +136,14 @@ real.forEach((x) => {
   const panel = c.boxes.find((b) => b.fill === '#eef7f1');
   if (!panel || !q.dots.every((d) => d.X - d.r > panel.X && d.X + d.r < panel.X + panel.w - 120 && d.Y - d.r > panel.Y && d.Y + d.r < panel.Y + panel.h - 50)) say('a ball outside its panel');
 });
-eq(bad, [], 'every one of the family’s days: all its words in full with their own space, and every ball and average where its yards say');
+eq(bad, [], 'every one of their days: all its words in full with their own space, and every ball and average where its yards say');
 {
   // each row's balls are in that row
-  const P = pictured(find('brother', '2026-11-12-toptracer')), c = drawn(P, 'M3', family.brother.names), q = plotted(c), rows = q.marks.map((b) => b.Y + b.h / 2);
+  const P = pictured(find('leo', '2026-11-12-toptracer')), c = drawn(P, 'Leo', three.leo.names), q = plotted(c), rows = q.marks.map((b) => b.Y + b.h / 2);
   eq(rows.length, 9, 'nine clubs, nine averages');
   eq(D.rows(P).map((r, i) => q.dots.filter((d) => Math.abs(d.Y - rows[i]) < (rows[1] - rows[0]) / 2).length), D.rows(P).map((r) => r.dots.length), 'and every ball in its own club’s row');
   // the numbers across the top are all the same size
-  ['dad', 'matthew', 'brother'].forEach((id) => {
+  ['gus', 'nate', 'leo'].forEach((id) => {
     const x = real.filter((y) => y.id === id && (y.s.shots || []).length > 20).pop(), T = D.tiles(pictured(x), x.f.names), k = drawn(pictured(x), x.f.who, x.f.names);
     eq(new Set(T.map((t) => k.words.find((w) => w.t === t.value && w.Y === 462).s)).size, 1, `${x.f.who}’s numbers are all one size`);
   });
@@ -159,11 +160,11 @@ eq(bad, [], 'every one of the family’s days: all its words in full with their 
   ok(c.words.some((w) => /^Goal reached: Carry my 7 iron 150 yds.*…$/.test(w.t)) && c.words.some((w) => /^5 hybrid \(.*…$/.test(w.t)), 'what’s too long for its space loses its end');
   ok(c.words.some((w) => w.t === '100' && w.s === 28) && !c.words.some((w) => w.t === '50' && w.s === 28), 'past 260 yds the lines are every 100');
   // a day the screen gave no carry for, and one of short wedges
-  const none = drawn(pictured(find('matthew', '2026-08-05-rapsodo-7i')), 'M2', family.matthew.names);
+  const none = drawn(pictured(find('nate', '2026-08-05-rapsodo-7i')), 'Nate', three.nate.names);
   eq([wrong(none), none.dots.filter((d) => d.r === DOT || d.r === HOLLOW).length, none.words.some((w) => /dot|average/.test(w.t))], [[], 0, false], 'no carry: no balls, and nothing said of them');
-  const chips = D.of([day('w', '2026-07-04', some(6, { club: 'SW', carry_yds: 40, total_yds: 44, ball_speed_mph: 45, launch_deg: 38, apex_ft: 30, landing_deg: 50 }))], 'w', {}), w = drawn(chips, 'M3', {});
+  const chips = D.of([day('w', '2026-07-04', some(6, { club: 'SW', carry_yds: 40, total_yds: 44, ball_speed_mph: 45, launch_deg: 38, apex_ft: 30, landing_deg: 50 }))], 'w', {}), w = drawn(chips, 'Leo', {});
   eq([wrong(w), plotted(w).dots.length, c.words.length > 0], [[], 6, true], 'six 40-yard wedges');
-  const rough = drawn(pictured(find('matthew', '2026-08-d-9i-12-shots')), 'M2', family.matthew.names);
+  const rough = drawn(pictured(find('nate', '2026-08-d-9i-12-shots')), 'Nate', three.nate.names);
   ok(!rough.words.some((t) => /2026$/.test(t.t) && t.s === 32), 'a day only roughly known has no date in the corner');
 }
 

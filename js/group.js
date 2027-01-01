@@ -203,7 +203,7 @@
   // ----- A game on several phones -----
   // Its record has whose phone plays each player, their names and their cards (firestore.rules), and the rest of it
   // as one text: the course, the tees, the holes, the pins, the strokes given, and who each player is on the page
-  // that started it (one of the family's ids, or 'u-' and their uid), because one phone can play two of them.
+  // that started it ('u-' and their uid), because one phone can play two of them.
   function setupText(o) {
     return JSON.stringify({ course: o.course, tee: o.tee, label: o.label || '', game: o.game === 'skins' ? 'skins' : 'stroke', holes: o.holes, seed: o.seed, easy: !!o.easy, strokes: o.strokes, who: o.who });
   }

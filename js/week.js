@@ -1,8 +1,8 @@
-// GolfWeek: the challenge each week (Home), for the family and everybody they play with: the same one for all
+// GolfWeek: the challenge each week (Home), for him and everybody he plays with: the same one for all
 // of them, Monday to Sunday, each scored against his own usual, so it's won by whoever has the best week for
-// him, not by the best golfer. It's worked out from the data files alone, so every phone shows the same,
-// photos added late still count, and nothing about it is saved. Somebody outside the family has his worked out
-// on his own page, and it goes with the copy of his shots the others have (weeksOf). No DOM: the tests load it.
+// him, not by the best golfer. It's worked out from their sessions and tests alone, so every phone shows the
+// same, photos added late still count, and nothing about it is saved. Each one's is worked out on his own page,
+// and it goes with the copy of his shots the others have (weeksOf). No DOM: the tests load it.
 // The page's part is "Home: this week's challenge" in js/app.js.
 //
 // A score is where a go comes among his usual ones, 1 to 99: 50 is a usual day, 75 beats 3 of them in 4.
@@ -18,7 +18,7 @@
   var NEAR = 10;              // yds from his usual carry, for Hit your number
   var FIVE = 5;               // solid shots before a club has a usual carry
   var EVEN = 6;               // a club's own share is evened out with this many balls at his overall one: about
-                              // what tells the family's next session best from the ones before it
+                              // what tells a golfer's next session best from the ones before it
   var LAST = 5;               // his usual on a short-game test: his last few before the week
   var MOST = 4;               // with more people than this, only the ones who've been are listed
 
@@ -244,7 +244,7 @@
     if (go.few) return 'Only ' + count(go.of, 'shot') + ' to go by: it takes ' + BALLS;
     return go.made + ' of ' + go.of + ' ' + didWord(go.kind) + (go.usual == null ? '. No usual to go by yet, so it counts as 50' : ', usually ' + go.usual);
   }
-  // Who's ahead, or won: "M3", "Dad and M3".
+  // Who's ahead, or won: "Leo", "Gus and Leo".
   function names(rows) { return and(rows.map(function (r) { return r.who.name; })); }
   // For him, under the table: what's usual, and about how many it takes to lead. '' when he leads, or with
   // nothing to say.
@@ -258,7 +258,7 @@
     if (went) return lead ? lead + '.' : '';
     return 'You usually have ' + a.usual + ' of ' + a.of + ' ' + didWord(a.kind) + '.' + (lead ? ' About ' + a.need + ' would take the lead.' : '');
   }
-  // The last week: "M3 won last week with 71." '' when nobody had a go.
+  // The last week: "Leo won last week with 71." '' when nobody had a go.
   function lastSays(P, m) {
     var w = P.weeks[0];
     if (!w || w.monday !== monday(weekNo(m) - 1)) return '';
@@ -266,7 +266,7 @@
     if (w.rows.length < 2) return 'You scored ' + top[0].go.score + ' last week.';
     return names(top) + (top.length > 1 ? ' shared last week with ' : ' won last week with ') + top[0].go.score + '.';
   }
-  // "Weeks won in 2027: Dad 2, M3 1, M2 0", most first; '' before anybody has. With more than four of them, only
+  // "Weeks won in 2027: Gus 2, Leo 1, Nate 0", most first; '' before anybody has. With more than four of them, only
   // the ones who've won. "since Jan 18" for somebody who was on his own till then.
   function wonSays(people, P) {
     if (people.length < 2) return '';   // on his own there's nobody to beat
@@ -274,9 +274,9 @@
     if (list.length > MOST) list = list.filter(function (x) { return x.n; });
     return list.length && list[0].n ? 'Weeks won ' + (P.since ? 'since ' + C.fmtDate(P.since, { short: true }) : 'in ' + P.year) + ': ' + list.map(function (x) { return x.p.name + ' ' + x.n; }).join(', ') + '.' : '';
   }
-  // A past week's scores: "M3 71, Dad 58"; just the number for someone on his own.
+  // A past week's scores: "Leo 71, Gus 58"; just the number for someone on his own.
   function scores(rows) { return rows.length === 1 && rows[0].place ? 'You scored ' + rows[0].go.score : rows.filter(function (r) { return r.place; }).map(function (r) { return r.who.name + ' ' + r.go.score; }).join(', '); }
-  // For a text to the family.
+  // For a text to the others.
   function text(rows, m, until) {
     var k = kindOf(m), had = rows.some(function (r) { return r.place; }), rest = rows.filter(function (r) { return !r.place; }).map(function (r) { return r.who.name; });
     return 'This week’s golf challenge: ' + k.name + ' (' + k.what + ', compared with your usual). ' + (had ? scores(rows) + (rest.length ? '. ' + and(rest) + (rest.length > 1 ? ' haven’t' : ' hasn’t') + ' been yet' : '') : 'Nobody’s been yet') + '. ' + until + '.';

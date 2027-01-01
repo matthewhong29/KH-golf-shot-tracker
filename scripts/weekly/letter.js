@@ -1,8 +1,8 @@
-// What the weekly email says (README, "The weekly email"): one player's week, Monday to Sunday, in plain words.
+// What the weekly email says (README, "The weekly email"): one golfer's week, Monday to Sunday, in plain words.
 // of() works the week out by the rules the pages use (js/core.js, js/goals.js, js/book.js…), so it never says
 // anything the site doesn't; says() puts it in words; html() and text() are the two copies every email carries.
 // Nothing here opens a file, sends anything or knows an address: scripts/weekly-email.js does that. The tests are
-// tests/weekly.test.js, and `node scripts/weekly-email.js --look DIR` writes a real week to look at.
+// tests/weekly.test.js, and `node scripts/weekly-email.js --look DIR` writes a week to look at.
 'use strict';
 const C = require('../../js/core.js');
 const GG = require('../../js/goals.js');
@@ -34,18 +34,17 @@ const span = (a, b) => day(a) + ' to ' + (a.slice(0, 7) === b.slice(0, 7) ? Stri
 const over = (n) => (n > 0 ? '+' + n : n < 0 ? '−' + -n : 'even');
 
 // ----- The week, worked out -----
-// who: { id (one of the family's page, or null), file (his data, as a data file), family ([{ id, name, sessions,
-// tests }] for the challenge, or null) }. monday: the week's; today: the day it's sent, for what to work on next.
+// file: his data, as his account keeps it. monday: the week's; today: the day it's sent, for what to work on next.
 // → what says() needs, or null when there was no golf that week.
-function of(who, monday, today) {
-  const f = who.file && typeof who.file === 'object' ? who.file : {}, end = WEEK.sundayOf(monday);
+function of(file, monday, today) {
+  const f = file && typeof file === 'object' ? file : {}, end = WEEK.sundayOf(monday);
   const dated = (x) => !!x && typeof x === 'object' && /^\d{4}-\d{2}-\d{2}$/.test(x.date || ''), inIt = (x) => x.date >= monday && x.date <= end;
   const names = (c) => { const n = C.clubName(c, f.clubs || {}); return n.charAt(0).toLowerCase() + n.slice(1); };
   const every = arr(f.sessions).filter((s) => dated(s) && C.sessionShots(s).length).sort(C.compareSessions), all = every.filter((s) => s.date <= end);
   const range = all.filter((s) => inIt(s) && !C.dateApprox(s)), had = C.recentSessions(all.filter((s) => s.date < monday));
   const book = arr(f.stat_book_rounds).filter((r) => BK.okRound(r) && BK.stats([r]).holes).sort((a, b) => (a.date + a.id < b.date + b.id ? -1 : 1)), upTo = book.filter((r) => r.date <= end);
   const every2 = SG.merge(f.short_game_tests, []), tests = every2.filter((t) => t.date <= end);
-  const D = { who, monday, end, names, range, had, rounds: upTo.filter(inIt), tests: tests.filter(inIt), all, book: upTo, shorts: tests };
+  const D = { file: f, monday, end, names, range, had, rounds: upTo.filter(inIt), tests: tests.filter(inIt), all, book: upTo, shorts: tests };
   if (!range.length && !D.rounds.length && !D.tests.length) return null;
 
   D.days = range.map((s) => s.date).filter((d, i, a) => a.indexOf(d) === i);
@@ -63,8 +62,7 @@ function of(who, monday, today) {
   D.index = { now: indexOf(upTo), was: indexOf(upTo.filter((r) => r.date < monday)) };
   D.shares = shares(all, monday, rates);
   D.far = far(D);
-  D.work = work(who.id, f, every, book, today);
-  D.table = who.family && WEEK.on(monday) ? WEEK.table(who.family, monday) : [];
+  D.work = work(f, every, book, today);
   return D;
 }
 function indexOf(rounds) { const h = BK.handicap(rounds); return h && C.isNum(h.index) ? h.index : null; }
@@ -120,17 +118,16 @@ function far(D) {
 }
 
 // The one thing to work on, the same as Home's (js/home.js), and its drill from js/tips.js.
-function work(id, f, every, book, today) {
+function work(f, every, book, today) {
   const now = C.clubsLately(every), clubs = {}, bag = Object.keys((f.equipment && f.equipment.bag) || {}), late = BK.lately(book), S = late.length ? BK.stats(late) : null;
   Object.keys(now).forEach((c) => { clubs[c] = { entry: now[c].entry, typical: now[c].typical, last: now[c].last, date: now[c].session.date || '' }; });
   const w = HOME.work({ clubs, have: bag.length ? bag : Object.keys(now), equipment: f.equipment || null, today }, S ? { w: BK.weakness(S), date: late[0].date, rounds: late.length } : null);
-  return w && { w, drill: w.kind === 'club' ? drillFor(id, w.focus, w.club) : null };
+  return w && { w, drill: w.kind === 'club' ? drillFor(w.focus, w.club) : null };
 }
 // The drill Practice gives him for a club: { name, reps, video }, or null. own: it's hit with that club, as the range plan has
 // it (js/plan.js), so says() doesn't send him off with the ones its card names ("10 balls with the hybrid or 5 wood").
-function drillFor(id, focus, club) {
-  const mine = TIPS[id] || TIPS.anyone, at = (k) => { const m = /^([\w-]+):(\d+)$/.exec(k), p = m && mine.focus.find((x) => x.id === m[1]); return (p && p.drills[+m[2]]) || null; };
-  const key = C.focusDrills(focus, club).find(at), d = key && at(key);
+function drillFor(focus, club) {
+  const key = C.focusDrill(focus, club), [at, n] = key ? key.split(':') : [], d = key && TIPS.focus.find((x) => x.id === at).drills[+n];
   return d ? { name: d.name, reps: d.reps || '', video: d.video || null, own: !PLAN.DRILLS[key] } : null;
 }
 // How much of it to do, in words. club: his club's name.
@@ -201,7 +198,7 @@ function wentLess(D) {
   // the clubs the page would mark "Needs work" on the week's shots alone, the one furthest off first
   const clubs = {}, have = Object.keys(D.clubs).filter((c) => D.clubs[c].shots.length >= FEW);
   have.forEach((c) => { clubs[c] = { entry: D.clubs[c], typical: null, last: D.end, date: D.end }; });
-  const off = PLAN.needs({ clubs, have, equipment: (D.who.file || {}).equipment || null, today: D.end }).filter((x) => x.flags.length);
+  const off = PLAN.needs({ clubs, have, equipment: D.file.equipment || null, today: D.end }).filter((x) => x.flags.length);
   off.forEach((x) => range.push({ lead: cap(D.names(x.club)), text: x.flags[0].text }));
   moves(D, 'worse', off.map((x) => x.club)).forEach((x) => range.push(x));
 
@@ -249,17 +246,8 @@ function says(D) {
     tiles, first: first ? 'These are your first numbers here. From next week they’re set against your usual.' : '',
     played: played.concat(shorts), well, less, none: D.rounds.length || D.tests.length || N.full >= USUAL ? 'Nothing stood out. That’s a good week.' : 'Too few balls to tell this time.',
     days: D.shares.map((d) => ({ when: day(d.date), now: d.now, solid: whole(d.solid), line: d.line == null ? null : whole(d.line) })), far, rounds, index,
-    work: wk && { title: wk.title, text: wk.text, sub: less.some((x) => wk.sub.toLowerCase().indexOf(x.text.toLowerCase()) >= 0) ? '' : wk.sub, drill: dr ? { name: dr.name, reps: amount(dr, D.names(D.work.w.club)), video: dr.video ? { url: 'https://www.youtube.com/watch?v=' + dr.video.id, by: dr.video.by } : null } : null },
-    week: challenge(D)
+    work: wk && { title: wk.title, text: wk.text, sub: less.some((x) => wk.sub.toLowerCase().indexOf(x.text.toLowerCase()) >= 0) ? '' : wk.sub, drill: dr ? { name: dr.name, reps: amount(dr, D.names(D.work.w.club)), video: dr.video ? { url: 'https://www.youtube.com/watch?v=' + dr.video.id, by: dr.video.by } : null } : null }
   };
-}
-// How the family's challenge went, for one of the family: null with no score in it.
-function challenge(D) {
-  const top = WEEK.leaders(D.table), name = (r, i) => (r.who.id === D.who.id ? (i ? 'you' : 'You') : r.who.name);
-  if (!top.length) return null;
-  const k = WEEK.kindOf(D.monday), next = WEEK.kindOf(WEEK.mondayOf(new Date(Date.parse(D.end) + 864e5).toISOString().slice(0, 10)));
-  return { title: 'The family challenge: ' + k.name, won: and(top.map(name)) + (top.length > 1 ? ' shared it with ' : ' won it with ') + top[0].go.score + ', where 50 is a usual week.',
-    rows: D.table.filter((r) => r.go).map((r) => ({ name: name(r, 0), score: r.go.few ? '–' : String(r.go.score), say: WEEK.says(r.go) })), next: `This week’s is ${next.name}: ${next.what}.` };
 }
 
 // ----- The copy with a look: tables and styles on every tag, which is what mail apps understand -----
@@ -335,7 +323,6 @@ ${part(h2('What didn’t go as well') + (L.less.length ? listHtml(L.less, '●',
 ${trends(L) ? part(h2('Your trends') + (L.days.length ? daysHtml(L) : '') + (L.far.length ? farHtml(L) : '') + (L.rounds.length || L.index ? roundsHtml(L) : '')) : ''}
 ${part((L.work ? h2('Next time out') + p(`<strong style="color:${INK}">${esc(L.work.title)}.</strong> ${keep(L.work.text)}`) + (L.work.sub ? p(keep(L.work.sub), `font-size:16px;color:${MUTED};padding-top:4px;`) : '')
     + (L.work.drill ? p(`<strong style="color:${INK}">Drill: ${esc(L.work.drill.name)}.</strong> ${keep(L.work.drill.reps)}${L.work.drill.reps ? '. ' : ''}${L.work.drill.video ? link(L.work.drill.video.url, 'Watch it') + ` (${esc(L.work.drill.video.by)})` : ''}`, 'padding-top:10px;') : '') : '') + button)}
-${L.week ? part(h2(L.week.title) + p(esc(L.week.won)) + `<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;margin-top:6px">${L.week.rows.map((r) => `<tr><th scope="row" align="left" style="${FONT}font-size:16px;line-height:1.4;font-weight:600;color:${INK};padding:6px 12px 6px 0;white-space:nowrap">${esc(r.name)}</th>${cell(`<strong style="color:${INK}">${esc(r.score)}</strong>`, 'padding:6px 14px 6px 0;')}${cell(esc(r.say), 'padding:6px 0;')}</tr>`).join('')}</table>` + p(esc(L.week.next), `font-size:16px;color:${MUTED};padding-top:8px;`)) : ''}
 </table></td></tr>
 <tr><td style="padding:16px 6px 0">${p(`You get this on Mondays after a week with golf in it, because you ticked the box on the site. ${link(stopAt(o || {}), 'Stop these emails')}, or just reply with a question.`, `font-size:16px;color:${MUTED};`)}</td></tr>
 </table>
@@ -364,14 +351,13 @@ function text(L, o) {
     const d = L.work.drill;
     if (d) out.push(`Drill: ${d.name}.${d.reps ? ' ' + d.reps + '.' : ''}${d.video ? ` Watch it: ${d.video.url}` : ''}`);
   }
-  if (L.week) { head(L.week.title); out.push(L.week.won, ...L.week.rows.map((r) => `${r.name}: ${r.score}, ${r.say}`), L.week.next); }
   out.push('', 'Your page: ' + SITE, '', '--', 'You get this on Mondays after a week with golf in it, because you ticked the box on the site.', 'Stop these emails: ' + stopAt(o || {}), 'A question? Just reply.');
   return out.join('\n') + '\n';
 }
 
-// The whole of it for one player's week: { subject, html, text }, or null when he played no golf that week.
-function letter(who, monday, today, o) {
-  const D = of(who, monday, today);
+// The whole of it for one golfer's week: { subject, html, text }, or null when he played no golf that week.
+function letter(file, monday, today, o) {
+  const D = of(file, monday, today);
   if (!D) return null;
   const L = says(D);
   return { subject: L.subject, html: html(L, o), text: text(L, o) };

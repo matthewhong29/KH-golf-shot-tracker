@@ -1,67 +1,131 @@
-// A pretend GitHub for the browser checks (photo-check.js, file-check.js, list-check.js, cards-check.js, short-check.js, home-check.js,
-// live-check.js, fold-check.js, account-check.js, friends-check.js, yards-check.js): the players' data files as they are here, their versions, what was
-// saved, and a switch for each way a save can fail. again() makes a day at the range out of a real one, for a check of the week's challenge (ui-check.js too).
-// ours() signs a browser in as one of the family, for every check of their pages, and asking() knows what such a page asks Google as
-// it opens. firebase() puts the pretend Firebase (tests/cloud.js) behind a page, and person(), stranger() and together() make the
-// people who play together on it.
+// The pretend world the browser checks run in: three made-up golfers (tests/people.js), each with an account on the pretend Firebase
+// (tests/cloud.js), what was read and saved there, and a switch for each way a save can fail. ours() signs a browser in as one of them,
+// for a check of anybody's own pages, and asking() knows what such a page asks Google as it opens. person(), stranger() and together()
+// make somebody else, and people who play together. again() makes a day at the range out of a real one, for a check of the week's
+// challenge.
 'use strict';
-const fs = require('fs');
-const path = require('path');
-const ROOT = path.join(__dirname, '..');
-const FILES = { dad: 'data/dad_golf_data.json', brother: 'data/brother_golf_data.json', matthew: 'data/matthew_golf_data.json' };
-// h.files: each file's text and version; h.puts: the saves ({ file, message }); h.reads: each time a whole file's read
-// from GitHub; h.change(pid, fn): another phone's save, fn given the file to change; h.down: no signal;
-// h.conflicts: how many saves another phone gets in before (h.meanwhile(f) is what it changed).
-function hub() {
-  const h = { files: {}, puts: [], reads: [], down: false, conflicts: 0 };
-  Object.values(FILES).forEach((f) => { h.files[f] = { text: fs.readFileSync(path.join(ROOT, f), 'utf8'), sha: 's0' }; });
-  h.file = (pid) => JSON.parse(h.files[FILES[pid]].text);
-  h.change = (pid, fn) => { const f = h.files[FILES[pid]], j = JSON.parse(f.text); fn(j); f.text = JSON.stringify(j, null, 2) + '\n'; f.sha += '+'; };
-  h.route = async (r) => {
-    const q = r.request(), m = /contents\/(data\/[\w.]+)/.exec(q.url());
-    if (h.down) return r.abort('internetdisconnected');
-    if (!m) return r.fulfill({ json: /contents\/data\?/.test(q.url()) ? Object.keys(h.files).map((f) => ({ path: f, name: path.basename(f), sha: h.files[f].sha })) : {} });
-    const f = h.files[m[1]];
-    if (!f) return r.fulfill({ status: 404, json: {} });
-    if (q.method() !== 'PUT') h.reads.push(m[1]);
-    if (q.method() !== 'PUT') return r.fulfill({ json: { content: Buffer.from(f.text).toString('base64'), encoding: 'base64', sha: f.sha } });
-    const body = q.postDataJSON();
-    if (h.conflicts) { h.conflicts--; h.meanwhile(f); f.sha = 'other' + h.conflicts; return r.fulfill({ status: 409, json: { message: 'does not match' } }); }
-    if (body.sha !== f.sha) return r.fulfill({ status: 409, json: { message: 'does not match' } });
-    f.text = Buffer.from(body.content, 'base64').toString('utf8'); f.sha = 's' + (h.puts.length + 1);
-    h.puts.push({ file: m[1], message: body.message });
-    return r.fulfill({ json: { content: { sha: f.sha } } });
+const PEOPLE = require('../tests/people.js'), { cloud, already } = require('../tests/cloud.js');
+const GOOGLE = /\/\/(identitytoolkit|securetoken|firestore)\.googleapis\.com\//;
+const CONFIG = { apiKey: 'a-key-not-real', projectId: 'demo-golf' };   // (put on the page as window.GOLF_ACCOUNTS)
+const PASSWORD = 'not-a-real-one', mailOf = (id) => `${id}@example.com`, NAMES = Object.fromEntries(PEOPLE.LIST.map((p) => [p.id, p.name]));
+const FILE0 = /\/people\/(\w+)\/file\/0$/;
+// h.g: the pretend Firebase. The three are in it, and their uids are gus, nate and leo (so their pages' ids are u-gus, u-nate and u-leo).
+// h.file(id): somebody's data as they're saved there; h.change(id, fn): another phone's save, fn given the file to change; h.put(id, file):
+// a whole new one; h.share(whose, who, can): whose page who can see now, to 'look' at or to 'change'; h.puts: the saves ({ id, whose they
+// were, by: who saved them }); h.reads: whose data were read, each time a whole file was; h.down: no signal; h.conflicts: how many saves
+// another phone gets in before (h.meanwhile(file) is what it changes); h.runs(id): who runs the site, and can let somebody new in. share: all three
+// have shared their pages with each other. now: what time it is there. config: another project's settings than the made-up one's.
+function hub({ share = '', now, config = CONFIG } = {}) {
+  const g = cloud({ now, project: config.projectId }), h = { g, config, puts: [], reads: [], down: false, conflicts: 0, meanwhile: () => {} };
+  const at = (id, i) => `projects/${config.projectId}/databases/(default)/documents/people/${id}/file/${i}`, field = (d, k) => Object.values(d.fields[k])[0];
+  let saves = 0;
+  h.text = (id) => { const first = g.docs.get(at(id, 0)); return first ? Array.from({ length: +field(first, 'n') }, (x, i) => field(g.docs.get(at(id, i)), 'text')).join('') : null; };
+  h.file = (id) => JSON.parse(h.text(id));
+  h.put = (id, j) => { const list = JSON.stringify(j).match(/[^]{1,250000}/g), stamp = 'check-' + ++saves; list.forEach((text, i) => g.put(`people/${id}/file/${i}`, Object.assign({ stamp, text }, i ? {} : { n: list.length }))); };
+  h.change = (id, fn) => { const j = h.file(id); fn(j); h.put(id, j); };
+  h.share = (whose, who, can) => { const made = '2026-12-30T20:00:00.000Z', name = (id) => g.users.get(id).name; g.put(`people/${whose}/viewers/${who}`, { v: 1, name: name(who), can, made, code: 'K7QM4XTP' }); g.put(`people/${who}/sees/${whose}`, { v: 1, name: name(whose), can, made }); };
+  h.runs = (id) => { g.put('people/' + id, { family: 'matthew' }); g.put('site/owner', { uid: id, made: '2026-12-31T00:00:00.000Z' }); };
+  PEOPLE.LIST.forEach(({ id, name }) => {
+    g.users.set(id, { uid: id, email: mailOf(id), password: PASSWORD, name, sure: true, since: 0 });
+    g.put('people/' + id, { v: 1, name, email: mailOf(id), sure: true, weekly: false, family: null, made: '2026-12-28T20:00:00.000Z' });
+    h.put(id, PEOPLE.file(id));
+  });
+  if (share) PEOPLE.IDS.forEach((a) => PEOPLE.IDS.forEach((b) => { if (a !== b) h.share(a, b, share); }));
+  // what a phone asks, on its way to it: { status, text }
+  h.ask = async (url, headers, body) => {
+    const what = url.split('?')[0].split(':').pop(), j = /^(commit|batchGet)$/.test(what) ? JSON.parse(body) : null, ids = (names) => [...new Set(names.map((n) => (FILE0.exec(n || '') || [])[1]).filter(Boolean))];
+    const saved = what === 'commit' ? ids(j.writes.map((w) => w.update && w.update.name)) : [], read = what === 'batchGet' && !j.mask ? ids(j.documents) : [];
+    if (saved.length && h.conflicts) { h.conflicts--; saved.forEach((id) => h.change(id, h.meanwhile)); }
+    const a = await g.fetch(url, { headers, body }), text = await a.text();
+    if (a.status === 200) {
+      const by = saved.length && JSON.parse(Buffer.from((headers.authorization || headers.Authorization).split('.')[1], 'base64url').toString()).user_id;
+      saved.forEach((id) => h.puts.push({ id, by })); h.reads.push(...read);
+    }
+    return { status: a.status, text };
   };
-  // the site's own copy of a data file, as it stands there
-  h.site = (r) => (h.down ? r.abort() : r.fulfill({ contentType: 'application/json', body: h.files['data/' + /(\w+_golf_data\.json)/.exec(r.request().url())[1]].text }));
   return h;
 }
-// A day at the range: a player's latest day of `n` balls or more, again on this date (its first n; every one, by default).
-function again(file, date, n) {
-  const s = file.sessions.filter((x) => (x.shots || []).length >= (n || 40)).sort((a, b) => (a.date < b.date ? -1 : 1)).pop(), id = date + '-toptracer';
-  return { id, date, device: 'Toptracer Range', shot_level_data: true, shots: s.shots.slice(0, n).map((x, i) => ({ ...x, id: `${id}-${String(i + 1).padStart(3, '0')}` })) };
+// Google's addresses, answered by a pretend world h (none: nothing answers). on: { offline (this phone has no signal), lost (a request the
+// signal goes for, given its body), sent (what it was asked, [method, address, body] each) }.
+async function firebase(ctx, h, on = {}) {
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+  await ctx.route(GOOGLE, async (r) => {
+    const q = r.request();
+    if (!h || h.down || on.offline || (on.lost && on.lost(q.postData() || ''))) return r.abort('internetdisconnected');
+    if (q.method() === 'OPTIONS') return r.fulfill({ status: 200, headers: cors });
+    if (on.sent) on.sent.push([q.method(), q.url(), q.postData() || '']);
+    try { const a = await h.ask(q.url(), q.headers(), q.postData()); await r.fulfill({ status: a.status, headers: { 'content-type': 'application/json', ...cors }, body: a.text }); } catch (e) { await r.abort('internetdisconnected').catch(() => {}); }
+  });
 }
-// One of the family's phones, signed in as one of them (README, "Whose page opens"): the one the address names (?player=brother; the
-// site itself takes no notice of it), or whoever was before, or Dad. (A browser with nothing on it opens on the sign-in page.) The
-// accounts are the pretend Firebase's, because the real one has theirs. open: nothing's put in the way of its requests here.
-const GOOGLE = /\/\/(identitytoolkit|securetoken|firestore)\.googleapis\.com\//;
-async function ours(ctx, open) {
-  const g = require('../tests/cloud.js').cloud(), boxes = {};
-  for (const [id, name] of [['dad', 'Dad'], ['matthew', 'M2'], ['brother', 'M3']]) boxes[id] = (await person(g, { name, email: `${id}@example.com`, password: 'not-a-real-one', family: id })).box;
-  if (!open) await firebase(ctx, g, {});
+// The same with nothing put between the page and the network, because a route() there turns off the browser's own cache: whatever
+// the page's fetch has for Google is handed to the pretend world instead.
+async function quietly(ctx, h, on = {}) {
+  await ctx.exposeBinding('askPretendGoogle', async (from, url, headers, body) => {
+    if (h.down || on.offline || (on.lost && on.lost(body))) return null;
+    if (on.sent) on.sent.push(['POST', url, body]);
+    return h.ask(url, headers, body).catch(() => null);
+  });
+  await ctx.addInitScript((google) => {
+    const real = window.fetch.bind(window), his = new RegExp(google);
+    window.fetch = (url, o = {}) => (!his.test(url) ? real(url, o) : window.askPretendGoogle(String(url), o.headers || {}, o.body || '').then((a) => { if (!a) throw new TypeError('Failed to fetch'); return new Response(a.text, { status: a.status }); }));
+  }, GOOGLE.source);
+}
+// Somebody signed in: what a phone keeps for them (box), and the engine (acc), to do things as them from another one. who: one of the
+// three (their id), or somebody new ({ name, email, password, uid }), with their data (file) if they've any.
+async function person(h, who, file) {
+  const x = { box: null }, one = typeof who === 'string', d = one ? { name: NAMES[who], email: mailOf(who), password: PASSWORD } : who;
+  x.acc = require('../js/account.js').make({ config: h.config, fetch: h.g.fetch, keep: { get: () => x.box, set: (v) => { x.box = v; } } });
+  if (!one) await already(h.g, who);
+  await x.acc.signIn(d.email, d.password);
+  if (file) await x.acc.putFile(JSON.stringify(file), null);
+  return Object.assign(x, { who: d, uid: x.box.uid, id: 'u-' + x.box.uid });
+}
+// A code somebody new can make an account with: Nate runs the site, and makes one.
+async function letIn(h) { h.runs('nate'); return (await (await person(h, 'nate')).acc.makeCode('join')).code; }
+// A browser signed in as one of the three: the one the address names (?player=leo; the site itself takes no notice of it), or whoever was
+// before, or Gus. (A browser with nothing on it opens on the sign-in page.) as: somebody else (a person). cache: the browser keeps its
+// own cache (quietly).
+async function ours(ctx, h = hub(), { as, cache, on } = {}) {
+  const boxes = {};
+  for (const id of as ? [] : PEOPLE.IDS) boxes[id] = (await person(h, id)).box;
+  if (as) boxes.gus = as.box;
+  await (cache ? quietly : firebase)(ctx, h, on);
   await ctx.addInitScript(([all, config]) => {
     const at = 'golfTracker.v3.account', who = new URLSearchParams(window.location.search).get('player');
     window.GOLF_ACCOUNTS = config;
-    localStorage.setItem('golfTracker.v3.family', '1');
-    if (who || !localStorage.getItem(at)) localStorage.setItem(at, JSON.stringify(all[who || 'dad']));
-  }, [boxes, CONFIG]);
+    if (who || !localStorage.getItem(at)) localStorage.setItem(at, JSON.stringify(all[who] || all.gus));
+  }, [boxes, h.config]);
+  return h;
 }
-// All that such a page asks Google as it opens: that his sign-in's still good, and for his own record (it says who he plays with).
-// Neither has anything else in it, so a check that nothing's sent anywhere lets these two by, and only these.
+// All that such a page asks Google as it opens: that the sign-in's still good, for their own record and their own data, and whose pages
+// have been shared with them. None of those has anything else in it, so a check that nothing's sent anywhere lets them by, and only them.
 function asking(q) {
-  const u = q.url(), body = q.postData() || '';
+  const u = q.url(), body = q.postData() || '', mine = '"projects/[\\w-]+/databases/\\(default\\)/documents/people/\\w+(/file/\\d+)?"';
   return /^https:\/\/securetoken\.googleapis\.com\/v1\/token\?key=[\w-]+$/.test(u) ? /^grant_type=refresh_token&refresh_token=[\w-]+$/.test(body)
-    : /^https:\/\/firestore\.googleapis\.com\/v1\/projects\/[\w-]+\/databases\/\(default\)\/documents:batchGet$/.test(u) && /^\{"documents":\["projects\/[\w-]+\/databases\/\(default\)\/documents\/people\/\w+"\]\}$/.test(body);
+    : /^https:\/\/firestore\.googleapis\.com\/v1\/projects\/[\w-]+\/databases\/\(default\)\/documents:batchGet$/.test(u) ? new RegExp(`^\\{"documents":\\[${mine}(,${mine})*\\](,"mask":\\{"fieldPaths":\\["n"\\]\\})?\\}$`).test(body)
+      : /^https:\/\/firestore\.googleapis\.com\/v1\/projects\/[\w-]+\/databases\/\(default\)\/documents\/people\/\w+:runQuery$/.test(u) && /^\{"structuredQuery":\{"from":\[\{"collectionId":"sees"\}\],"limit":\d+\}\}$/.test(body);
+}
+// Data for somebody else: a day's shots of Gus's moved ten yards, with a goal and a note that nobody else should see.
+function stranger(name) {
+  const s = again(PEOPLE.file('gus'), '2026-12-19', 30), clubs = {}, more = (y) => (y == null ? null : y + 10);
+  s.shots = s.shots.map((x) => ({ ...x, carry_yds: more(x.carry_yds), total_yds: more(x.total_yds) }));
+  s.shots.forEach((x) => { clubs[x.club] = require('../js/core.js').clubName(x.club); });
+  return { player: { name }, clubs, baseline_session_id: null, sessions: [s], personal_goals: [{ id: 'goal-2026-12-19-1', text: 'A secret goal', source: 'me', added: '2026-12-19', done: false }], coaching_notes: ['A secret note'] };
+}
+// These people (one of the three's id, or [who, file], each) in one group, made by the first of them: { gid, people }.
+async function together(h, list) {
+  const GROUP = require('../js/group.js'), people = [];
+  for (const one of list) people.push(await (typeof one === 'string' ? person(h, one) : person(h, one[0], one[1])));
+  const say = (x) => { const file = h.file(x.uid), text = GROUP.copyOf({ clubs: file.clubs, hand: 'R', equipment: file.equipment || null, chart: file.yardage_chart || null, index: null, sessions: file.sessions }); return { name: x.who.name, stamp: GROUP.stampOf(text), text }; };
+  const gid = await people[0].acc.makeGroup(say(people[0]));
+  for (let i = 1; i < people.length; i++) await people[i].acc.joinGroup(gid, say(people[i]));
+  h.puts.length = 0;
+  return { gid, people };
+}
+// A day at the range: somebody's latest day of `n` balls or more, again on this date (its first n; every one, by default).
+function again(file, date, n) {
+  const s = file.sessions.filter((x) => (x.shots || []).length >= (n || 40)).sort((a, b) => (a.date < b.date ? -1 : 1)).pop(), id = date + '-toptracer';
+  return { id, date, device: 'Toptracer Range', shot_level_data: true, shots: s.shots.slice(0, n).map((x, i) => ({ ...x, id: `${id}-${String(i + 1).padStart(3, '0')}` })) };
 }
 // A picture as a phone would send it: a JPEG with the time it was taken in it. png: its bytes; wide: how much of it, from the left,
 // is in the picture. For setInputFiles.
@@ -78,43 +142,8 @@ async function jpeg(p, png, name, taken, wide = 1) {
   const seg = Buffer.concat([Buffer.from([0xff, 0xe1, 0, x.length + 8]), Buffer.from('Exif\0\0', 'latin1'), x]);
   return { name: name + '.jpg', mimeType: 'image/jpeg', buffer: Buffer.concat([j.subarray(0, 2), seg, j.subarray(2)]) };
 }
+// Google signs this phone out (his password was changed on another one, say), as the site notes it down; and he signs in again.
+async function signedOut(p) { await p.evaluate(() => { const at = 'golfTracker.v3.account'; localStorage.setItem(at, JSON.stringify({ ...JSON.parse(localStorage.getItem(at)), refresh: '' })); }); await p.reload(); }
+async function signIn(p, id) { if (!(await p.locator('#acPass').isVisible())) await p.click('#acBtn'); if (await p.locator('#acEmail').isVisible()) await p.fill('#acEmail', mailOf(id)); await p.fill('#acPass', PASSWORD); await Promise.all([p.waitForEvent('load'), p.click('#acGo')]); }
 async function until(fn, ms = 6000) { for (const t0 = Date.now(); Date.now() - t0 < ms; await new Promise((r) => setTimeout(r, 50))) if (await fn()) return true; return false; }
-// Google's addresses, answered by the pretend Firebase g (none: nothing answers). on: { offline (this phone has no signal), sent (what
-// it was asked, [method, address, body] each) }.
-const CONFIG = { apiKey: 'a-key-not-real', projectId: 'demo-golf' };
-async function firebase(ctx, g, on) {
-  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
-  await ctx.route(GOOGLE, async (r) => {
-    const q = r.request();
-    if (!g || on.offline) return r.abort('internetdisconnected');
-    if (q.method() === 'OPTIONS') return r.fulfill({ status: 200, headers: cors });
-    if (on.sent) on.sent.push([q.method(), q.url(), q.postData() || '']);
-    try { const a = await g.fetch(q.url(), { headers: q.headers(), body: q.postData() }); await r.fulfill({ status: a.status, headers: { 'content-type': 'application/json', ...cors }, body: await a.text() }); } catch (e) { await r.abort('internetdisconnected').catch(() => {}); }
-  });
-}
-// Somebody with an account made without the page: what a phone he's signed in on keeps (box), and the engine (acc), to do things as him
-// from another one. who: { name, email, password, family }; file: his data, for somebody outside the family.
-async function person(g, who, file) {
-  const x = { box: null };
-  x.acc = require('../js/account.js').make({ config: CONFIG, fetch: g.fetch, keep: { get: () => x.box, set: (v) => { x.box = v; } } });
-  await x.acc.create(who);
-  if (file) await x.acc.putFile(JSON.stringify(file), null);
-  return Object.assign(x, { who, uid: x.box.uid });
-}
-// Data for somebody who isn't in the family: a day's shots of Dad's moved ten yards, with a goal and a note that nobody else should see.
-function stranger(h, name) {
-  const s = again(h.file('dad'), '2026-12-19', 30), clubs = {}, more = (y) => (y == null ? null : y + 10);
-  s.shots = s.shots.map((x) => ({ ...x, carry_yds: more(x.carry_yds), total_yds: more(x.total_yds) }));
-  s.shots.forEach((x) => { clubs[x.club] = require('../js/core.js').clubName(x.club); });
-  return { player: { name }, clubs, baseline_session_id: null, sessions: [s], personal_goals: [{ id: 'goal-2026-12-19-1', text: 'A secret goal', source: 'me', added: '2026-12-19', done: false }], coaching_notes: ['A secret note'] };
-}
-// These people ([who, file] each) in one group, made by the first of them: { gid, people }.
-async function together(g, h, list) {
-  const GROUP = require('../js/group.js'), people = [];
-  for (const [who, file] of list) people.push(await person(g, who, file));
-  const say = (x, file) => { const text = GROUP.copyOf({ clubs: file.clubs, hand: 'R', equipment: file.equipment || null, chart: file.yardage_chart || null, index: null, sessions: file.sessions }); return { name: x.who.name, family: x.who.family, stamp: GROUP.stampOf(text), text }; };
-  const files = list.map(([who, file]) => file || h.file(who.family)), gid = await people[0].acc.makeGroup(say(people[0], files[0]));
-  for (let i = 1; i < people.length; i++) await people[i].acc.joinGroup(gid, say(people[i], files[i]));
-  return { gid, people };
-}
-module.exports = { hub, until, jpeg, again, ours, asking, firebase, person, stranger, together, FILES, GOOGLE, CONFIG };
+module.exports = { hub, until, jpeg, again, ours, signedOut, signIn, asking, firebase, person, letIn, stranger, together, GOOGLE, CONFIG, NAMES, IDS: PEOPLE.IDS };

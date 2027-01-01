@@ -2,6 +2,7 @@
 // the range says, the courses he plays, and Home's first steps. scripts/account-check.js does it all in a
 // browser. Loaded by tests/core.test.js, which runs them all: node tests/core.test.js
 'use strict';
+const PEOPLE = require('./people.js');
 const fs = require('fs');
 const path = require('path');
 const { eq, ok, section, C } = global.T;
@@ -10,7 +11,7 @@ const GG = require('../js/game.js');
 const COURSES = require('../js/courses.js');
 const root = path.join(__dirname, '..');
 const app = fs.readFileSync(path.join(root, 'js', 'app.js'), 'utf8');
-const files = Object.fromEntries(['dad', 'matthew', 'brother'].map((id) => [id, JSON.parse(fs.readFileSync(path.join(root, 'data', id + '_golf_data.json'), 'utf8'))]));
+const files = Object.fromEntries(['gus', 'nate', 'leo'].map((id) => [id, PEOPLE.file(id)]));
 const copy = (o) => JSON.parse(JSON.stringify(o));
 // what the page hands it: each club's typical carry at the range
 const ranges = (f) => Object.fromEntries(Object.entries(GG.clubPools(f.sessions, f.equipment)).map(([c, p]) => [c, p.typCarry]).filter((x) => C.isNum(x[1])));
@@ -35,9 +36,9 @@ section('Your clubs: the guesses');
   eq([S.guess(['5hy'], { '7i': 140, Driver: 230 }), S.guess(['8i'], { '7i': 135, '9i': 130 }), S.guess(['8i'], { '7i': 131, '9i': 130 })], [{ '5hy': 165 }, { '8i': 133 }, { '8i': 131 }], 'between the two either side, by the yard where they’re close');
   eq([S.guess(['Driver', 'SW'], { PW: 100, '7i': 140 })], [{ Driver: 210, SW: 75 }], 'past them, from the nearest');
   eq(S.guess(['LW', 'Driver'], { PW: 5, '3w': 390 }), {}, 'none that couldn’t be a carry');
-  // set against what Dad and M3 really hit, from their 7 irons alone (M2's few sessions are the ones his swing notes are about)
-  const off = ['dad', 'brother'].flatMap((id) => { const r = ranges(files[id]), g = S.guess(Object.keys(r), { '7i': r['7i'] }); return Object.keys(g).map((c) => [id, c, Math.abs(g[c] - r[c])]); });
-  ok(off.length >= 14 && off.every((x) => x[2] <= 20) && off.filter((x) => x[2] <= 10).length >= off.length * 0.8, 'and near what Dad and M3 really hit, from their 7 irons alone', off);
+  // set against what Gus and Leo really hit, from their 7 irons alone (Nate's few sessions are the ones his swing notes are about)
+  const off = ['gus', 'leo'].flatMap((id) => { const r = ranges(files[id]), g = S.guess(Object.keys(r), { '7i': r['7i'] }); return Object.keys(g).map((c) => [id, c, Math.abs(g[c] - r[c])]); });
+  ok(off.length >= 14 && off.every((x) => x[2] <= 20) && off.filter((x) => x[2] <= 10).length >= off.length * 0.8, 'and near what Gus and Leo really hit, from their 7 irons alone', off);
 }
 
 section('Your clubs: the bag as the page shows it');
@@ -45,12 +46,12 @@ section('Your clubs: the bag as the page shows it');
   const b = S.bagOf(null, null, null);
   eq([b.hand, b.clubs, b.guess, b.list.length], ['R', C.sortClubs(S.USUAL.slice()), true, S.CLUBS.length], 'someone new: right-handed, the usual clubs, and guesses on');
   eq(b.rows['7i'], { model: '', loft: null, typed: null, range: null }, 'with nothing filled in');
-  const few = S.bagOf(null, null, { '4hy': 135, '7i': 119 }), many = S.bagOf(null, null, ranges(files.brother));
+  const few = S.bagOf(null, null, { '4hy': 135, '7i': 119 }), many = S.bagOf(null, null, ranges(files.leo));
   ok(few.clubs.indexOf('4hy') >= 0 && few.clubs.indexOf('Driver') >= 0, 'only a couple hit at the range: those, and the usual ones');
-  eq(many.clubs, C.sortClubs(Object.keys(ranges(files.brother))), 'most of a bag hit at the range: just those');
-  const dad = S.bagOf(files.dad.equipment, null, ranges(files.dad));
-  eq([dad.clubs, dad.rows.PW.model, dad.rows['5hy'].loft, dad.guess], [C.sortClubs(Object.keys(files.dad.equipment.bag)), files.dad.equipment.bag.PW.model, files.dad.equipment.bag['5hy'].loft_deg, false], 'one set up already: his clubs with their models and lofts, and no guesses until he asks');
-  ok(dad.list.indexOf('SW') >= 0 && dad.clubs.indexOf('SW') < 0 && dad.rows.SW.range > 0, 'a club he’s hit that isn’t in the bag is there to add');
+  eq(many.clubs, C.sortClubs(Object.keys(ranges(files.leo))), 'most of a bag hit at the range: just those');
+  const gus = S.bagOf(files.gus.equipment, null, ranges(files.gus));
+  eq([gus.clubs, gus.rows.PW.model, gus.rows['5hy'].loft, gus.guess], [C.sortClubs(Object.keys(files.gus.equipment.bag)), files.gus.equipment.bag.PW.model, files.gus.equipment.bag['5hy'].loft_deg, false], 'one set up already: his clubs with their models and lofts, and no guesses until he asks');
+  ok(gus.list.indexOf('SW') >= 0 && gus.clubs.indexOf('SW') < 0 && gus.rows.SW.range > 0, 'a club he’s hit that isn’t in the bag is there to add');
   const guessed = S.bagOf({ bag: { '7i': {}, '8i': {} } }, { typed: true, date: '2026-12-29', clubs: { '7i': { carry_yds: 140 }, '8i': { carry_yds: 130, guess: true } } }, {});
   eq([guessed.rows['7i'].typed, guessed.rows['8i'].typed, guessed.guess, S.guesses(guessed)], [140, null, true, { '8i': 130 }], 'a guess isn’t put in the box as if he’d typed it');
   eq(S.known(S.bagOf(null, { typed: true, date: '2026-12-29', clubs: { '7i': { carry_yds: 140 } } }, { '7i': 151 }))['7i'], 151, 'his range shots count before what he typed');
@@ -59,7 +60,7 @@ section('Your clubs: the bag as the page shows it');
 section('Your clubs: what’s saved');
 {
   const today = '2026-12-29', bag = (o) => Object.assign(S.bagOf(null, null, null), o);
-  // opening the page and saving changes nothing, for anyone in the family
+  // opening the page and saving changes nothing, for any of the three
   Object.entries(files).forEach(([id, f]) => {
     const b = S.bagOf(f.equipment, C.yardageChart(f.yardage_chart) ? f.yardage_chart : null, ranges(f)), out = S.toFile(b, f.equipment, f.yardage_chart || null, today);
     if (f.equipment && Object.keys(f.equipment.bag || {}).length) eq(out, {}, `${id}: opened and saved with nothing changed, nothing is written`);
@@ -77,11 +78,11 @@ section('Your clubs: what’s saved');
   const off = S.bagOf(out.equipment, out.yardage_chart, null); off.clubs = off.clubs.filter((c) => c !== '3w');
   const cut = S.toFile(off, out.equipment, out.yardage_chart, today);
   ok(!('3w' in cut.equipment.bag) && !('3w' in cut.yardage_chart.clubs) && cut.yardage_chart.clubs['7i'].carry_yds === 140, 'a club taken out of the bag comes off the chart too');
-  const left = S.bagOf(files.dad.equipment, null, ranges(files.dad)); left.hand = 'L'; left.rows['5hy'].loft = 25; left.rows['5hy'].model = '  Edge  ';
-  const eq2 = S.toFile(left, files.dad.equipment, null, today);
-  eq([Object.keys(eq2), eq2.equipment.hand, eq2.equipment.bag['5hy'], eq2.equipment.note === files.dad.equipment.note, Object.keys(eq2.equipment.bag)], [['equipment'], 'L', { model: 'Edge', loft_deg: 25 }, true, Object.keys(files.dad.equipment.bag)], 'a loft, a model and his hand: the rest of what the file says stays, in its order');
-  // a chart that came from somewhere else (M2's, from a chat) keeps what it says
-  const m = files.matthew, mb = S.bagOf(m.equipment, m.yardage_chart, ranges(m)), was = m.yardage_chart.clubs['8i'];
+  const left = S.bagOf(files.gus.equipment, null, ranges(files.gus)); left.hand = 'L'; left.rows['5hy'].loft = 25; left.rows['5hy'].model = '  Edge  ';
+  const eq2 = S.toFile(left, files.gus.equipment, null, today);
+  eq([Object.keys(eq2), eq2.equipment.hand, eq2.equipment.bag['5hy'], eq2.equipment.note === files.gus.equipment.note, Object.keys(eq2.equipment.bag)], [['equipment'], 'L', { model: 'Edge', loft_deg: 25 }, true, Object.keys(files.gus.equipment.bag)], 'a loft, a model and his hand: the rest of what the file says stays, in its order');
+  // a chart that came from somewhere else (Nate's, from a chat) keeps what it says
+  const m = files.nate, mb = S.bagOf(m.equipment, m.yardage_chart, ranges(m)), was = m.yardage_chart.clubs['8i'];
   mb.rows['8i'].typed = S.carry(C.chartMid(was.carry_yds)) + 6;
   const mo = S.toFile(mb, m.equipment, m.yardage_chart, today);
   eq([Object.keys(mo), mo.yardage_chart.date, mo.yardage_chart.source, mo.yardage_chart.typed, mo.yardage_chart.clubs['7i']], [['yardage_chart'], m.yardage_chart.date, m.yardage_chart.source, undefined, m.yardage_chart.clubs['7i']], 'its day, its source and every number he didn’t change');
@@ -101,7 +102,7 @@ section('Your clubs: in the game, until the range says');
 {
   const chart = C.yardageChart({ date: '2026-12-29', typed: true, source: 'x', clubs: { '7i': { carry_yds: 140 }, '8i': { carry_yds: 130, guess: true }, junk: { carry_yds: 1 } } });
   eq([chart.typed, chart.clubs['8i'].guess, 'guess' in chart.clubs['7i'], Object.keys(chart.clubs)], [true, true, false, ['7i', '8i']], 'the site reads which were typed, and which are guesses');
-  eq([C.chartFrom(chart), C.chartFrom(C.yardageChart(files.matthew.yardage_chart))], ['', files.matthew.yardage_chart.date], 'any range session takes over from one he typed; from another, the ones since');
+  eq([C.chartFrom(chart), C.chartFrom(C.yardageChart(files.nate.yardage_chart))], ['', files.nate.yardage_chart.date], 'any range session takes over from one he typed; from another, the ones since');
   const shot = (n, club, carry) => ({ id: 's-' + n, time: '10:0' + n, club, carry_yds: carry, total_yds: carry + 8, ball_speed_mph: 95, launch_deg: 20, apex_ft: 60, landing_deg: 42, hang_time_s: null, curve_ft: 2, offline_ft: 4 });
   const old = [{ id: '2026-06-01-toptracer', date: '2026-06-01', device: 'Toptracer', shots: [0, 1, 2, 3, 4, 5].map((n) => shot(n, '7i', 120 + n)) }];
   const p = GG.playPools(old, null, chart);
@@ -143,5 +144,5 @@ section('The first steps');
   ok(t.every((s) => s.title.length <= 30 && s.text.length <= 60), 'short enough to read at a glance');
   const go = (app.match(/'hm-setup'\(b\) \{.*\n/) || [''])[0];
   ok(/bagOpen\('home'\)/.test(go) && /crsGo\(\)/.test(go) && /tab: 'sessions'/.test(go), 'and each has somewhere to send him');
-  ok(/function hmSetup\(\) \{ return !!SETUP && isAcct\(\) && !!bundle && !data\.sessions\.length && !hmSeen\(\)\.setup; \}/.test(app), 'only for someone new, on a page of his own, until he’s been or he puts it away');
+  ok(/function hmSetup\(\) \{ return !!SETUP && ownPage\(\) && !!bundle && !data\.sessions\.length && !hmSeen\(\)\.setup; \}/.test(app), 'only for someone new, on a page of his own, until he’s been or he puts it away');
 }

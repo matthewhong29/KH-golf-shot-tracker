@@ -28,14 +28,11 @@
   function median(a) { var s = a.slice().sort(function (x, y) { return x - y; }), m = s.length >> 1; return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : null; }
 
   // ----- Building it -----
-  // How the drills that can come up are hit (C.focusDrills). half: easy half swings. clubs: the ones
-  // its steps name. A drill that's not here is full swings with the club he's working on; `skip`
-  // ones are what the plan does anyway (the wedge ladder is the wedge swings, and the carry-zone
-  // test is the full swings).
+  // How the drills that can come up are hit (C.focusDrill). half: easy half swings. clubs: the ones
+  // its steps name. A drill that's not here is full swings with the club he's working on. wedges: what
+  // the plan's own wedge swings are.
   var DRILLS = {
-    'contact:0': { half: true, clubs: ['9i', 'PW'] }, 'strike:0': { half: true, clubs: ['9i', 'PW'] },
-    'contact:2': { half: true, clubs: ['9i'] }, 'hands:0': { half: true, clubs: ['7i'] }, 'strike:2': { half: true, clubs: ['7i'] },
-    'speed:2': { skip: 'wedges' }, 'plan:2': { skip: true }, 'speed:1': { skip: true }
+    'contact:0': { half: true, clubs: ['9i', 'PW'] }, 'contact:2': { half: true, clubs: ['9i'] }, 'hands:0': { half: true, clubs: ['7i'] }, 'speed:2': { wedges: true }
   };
   // What the page knows about him, for build:
   //   clubs: { club: { entry, typical, last } }: Practice's clubs (entry: C.clubData's, from its latest
@@ -111,9 +108,9 @@
     // a club to work on: its drill, then full swings, each ball counting
     function work(id, need, drillBalls, full) {
       var key = need.focus && need.focus.kind && me.drill ? me.drill(need.focus, need.club) : null, d = key ? DRILLS[key] || {} : null, steps = [];
-      if (d && d.skip === 'wedges') wedge = wedge || need.club;
-      if (d && !d.skip) steps.push(Object.assign({ kind: 'drill', drill: key, club: drillClub(d.clubs, need.club, me.have), balls: drillBalls }, d.half ? { partial: true } : {}));
-      steps.push({ kind: 'full', club: need.club, balls: d && !d.skip ? full : Math.max(full, 10) });
+      if (d && d.wedges) wedge = wedge || need.club;
+      if (d && !d.wedges) steps.push(Object.assign({ kind: 'drill', drill: key, club: drillClub(d.clubs, need.club, me.have), balls: drillBalls }, d.half ? { partial: true } : {}));
+      steps.push({ kind: 'full', club: need.club, balls: d && !d.wedges ? full : Math.max(full, 10) });
       if (put(id, steps, { club: need.club, need: need })) busy[need.club] = true;
     }
     function fresh(most) {

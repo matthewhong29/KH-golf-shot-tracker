@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Checks adding shots from pictures of any launch monitor's screen (README, "Shots from photos") end to end in a browser, with
-// made-up lists (tests/screens.js), a pretend GitHub (hub.js) and a pretend Firebase (tests/cloud.js): a list saved for every phone,
-// and the same one again; one scrolled down, and one scrolled across, added a screenshot at a time and all at once; numbers it isn't
-// sure of, answered every way there is; a photo off a camera; photos and a file together; one shot, none, and a column whose name
-// can't be read; the same from the command line (list-read.js, then file-read.js); the reader that doesn't come, and one stopped
-// halfway; somebody new with an account; and every page of it at three sizes, against ui-check.js's rules. Needs Playwright
+// made-up lists (tests/screens.js), made-up golfers and a pretend Firebase (hub.js): a list saved to his account, and the same one
+// again; one scrolled down, and one scrolled across, added a screenshot at a time and all at once; numbers it isn't sure of, answered
+// every way there is; a photo off a camera; photos and a file together; one shot, none, and a column whose name can't be read; the
+// same from the command line (list-read.js, then file-read.js), for a file to add on the page; the reader that doesn't come, and one
+// stopped halfway; somebody new; and every page of it at three sizes, against ui-check.js's rules. Needs Playwright
 // (preinstalled in Claude's cloud sessions). Usage: node scripts/list-check.js [dir for screenshots]
 //        (PORT=8877 to choose the port, ONLY=part of a check's name for just those)
 'use strict';
@@ -15,17 +15,16 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const C = require('../js/core.js'), LIST = require('../js/list.js');
-const { SHOTS, png, pngOf, photo, wiped } = require('../tests/screens.js'), { LAY } = require('../tests/shotfiles.js'), { cloud } = require('../tests/cloud.js'), { audit } = require('./ui-check.js');
-const { hub, until, jpeg, ours, firebase, person, CONFIG } = require('./hub.js');
+const { SHOTS, png, pngOf, photo, wiped } = require('../tests/screens.js'), { LAY } = require('../tests/shotfiles.js'), { audit } = require('./ui-check.js');
+const { hub, until, jpeg, ours, person } = require('./hub.js');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
-const BASE = `http://localhost:${PORT}/`, OUT = process.argv[2] || '', LS = 'golfTracker.v3';
+const BASE = `http://localhost:${PORT}/`, OUT = process.argv[2] || '';
 const DAY = '2026-12-20';   // the day on the made-up screens
 let bad = 0, good = 0;
 function ok(cond, msg, more) { if (cond) good++; else { bad++; console.error(`  ✗ ${msg}${more === undefined ? '' : `: ${JSON.stringify(more).slice(0, 700)}`}`); } }
 
-// A phone: its own storage, looking at this pretend GitHub. x: somebody with an account (person), on the pretend Firebase g;
-// without one it's Dad's.
-async function phone(browser, h, { width = 390, height = 844, g = null, x = null, tab = '#sessions' } = {}) {
+// A phone with its own storage, in this pretend world: Gus's, or somebody else's (x, a person).
+async function phone(browser, h, { width = 390, height = 844, x = null, tab = '#sessions' } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: OUT ? 2 : 1, serviceWorkers: 'block', isMobile: width < 1024, hasTouch: width < 1024, reducedMotion: 'reduce' });
   const p = await ctx.newPage(), errors = [], sent = [];
   p.setDefaultTimeout(8000);
@@ -34,13 +33,7 @@ async function phone(browser, h, { width = 390, height = 844, g = null, x = null
   p.on('dialog', (d) => d.accept());
   ctx.on('request', (r) => { if (r.method() !== 'GET') sent.push(`${r.url()} ${r.postData() || ''}`); });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|ytimg/, (r) => r.abort());
-  await ctx.route(/api\.github\.com/, h.route);
-  await ctx.route(new RegExp(`localhost:${PORT}/data/\\w+_golf_data\\.json`), h.site);
-  if (x) {
-    await firebase(ctx, g, p);
-    await ctx.addInitScript(([c, k, v]) => { window.GOLF_ACCOUNTS = c; if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, [CONFIG, LS + '.account', JSON.stringify(x.box)]);
-  } else await ours(ctx);
-  if (!x) await ctx.addInitScript((k) => localStorage.setItem(k, 'test-key-not-real'), LS + '.githubToken'); // (not a key: the pretend GitHub takes anything)
+  await ours(ctx, h, { as: x });
   await p.goto(`${BASE}${tab}`);
   await p.waitForFunction(() => document.querySelector('main') && document.body.innerText.length > 40);
   if (tab === '#sessions') await p.waitForSelector('.pic-start');
@@ -68,7 +61,7 @@ const more = async (p, q, ...files) => {
 const set = async (p, q, v) => { await p.fill(q, v); await p.dispatchEvent(q, 'change'); };
 const choose = (p, q, v) => p.selectOption(q, v);
 const save = async (p) => { await p.click(A('fil-save')); await p.waitForFunction(() => !document.querySelector('[data-action="fil-save"]')); };
-const session = (h, id, pid = 'dad') => h.file(pid).sessions.find((s) => s.id === id) || { shots: [], notes: [] };
+const session = (h, id, pid = 'gus') => h.file(pid).sessions.find((s) => s.id === id) || { shots: [], notes: [] };
 const picture = async (p, name) => { if (OUT) { await p.waitForTimeout(60); await p.screenshot({ path: path.join(OUT, `list-${name}.png`), fullPage: true }); } };
 // a session's numbers, and what the made-up ones come to (a side in feet, as the tracker keeps it)
 const nums = (s, keys) => s.shots.map((x) => [x.club].concat(keys.map((k) => x[k])).join(' '));
@@ -84,7 +77,7 @@ function where(i, k) {
 }
 
 const CHECKS = {
-  async 'a list, to every phone'(b) {
+  async 'a list, to his account'(b) {
     const h = hub(), p = await phone(b, h);
     ok((await all(p, '.pic-start .set-title')).join() === 'Add shots from photos,Add shots from a file', 'Sessions has a row for photos and one for a file', await all(p, '.pic-start .set-title'));
     await pick(p, shot('shot-list-1'));
@@ -92,16 +85,16 @@ const CHECKS = {
     ok(!(await p.locator('#filAsks').count()) && await button(p) === 'Pick the day first' && /The photo doesn’t say which day, so pick it\./.test(await view(p)) && await p.inputValue('#filDev') === 'Rapsodo MLM2PRO', 'nothing to ask but the day, which isn’t on it; the launch monitor’s the one he had last', [await button(p), await p.inputValue('#filDev')]);
     await picture(p, 'read');
     await set(p, '#filDate', DAY); await set(p, '#filBay', 'Bay 12'); await set(p, '#filTemp', '58');
-    ok(await button(p) === 'Add 12 shots to Dad’s', 'and it’s ready', await button(p));
+    ok(await button(p) === 'Add 12 shots', 'and it’s ready', await button(p));
     await p.click(A('fil-more')).catch(() => {});
     ok(/Shot 7 · 7i ?61\.2 carry · 88\.5 total/.test((await all(p, '.pic-row'))[6] || ''), 'in the order they were hit, from the first', await all(p, '.pic-row'));
     await save(p);
-    ok(await until(() => h.puts.length === 1) && h.puts[0].message === `Add 12 shots for Dad from ${DAY} (9i, 7i, 5hy) from the tracker`, 'one save to GitHub, with a clear message', h.puts);
+    ok(await until(() => h.puts.length === 1) && h.puts[0].id === 'gus', 'one save, to his account', h.puts);
     const s = session(h, `${DAY}-rapsodo`);
     ok(same(nums(s, K1), W1), 'every number as the screen has it, the dash left empty', nums(s, K1));
     ok(s.device === 'Rapsodo MLM2PRO' && s.bay === 12 && s.temp_f === 58 && s.shot_level_data === true && !C.fileTrouble(s) && s.shots.every((x, i) => x.id === `${DAY}-rapsodo-${String(i + 1).padStart(3, '0')}` && x.time === null), 'a session like the others', { ...s, shots: s.shots[0] });
     ok(s.notes[0] === 'From a photo of the launch monitor’s screen, read by the tracker.' && s.date_note === 'Date picked on the phone.', 'it says where it came from', [s.notes, s.date_note]);
-    ok(p.sent.every((q) => /^https:\/\/(api\.github\.com|(identitytoolkit|securetoken|firestore)\.googleapis\.com)\//.test(q)) && !/data:image|shot-list/.test(p.sent.join(' ') + h.files['data/dad_golf_data.json'].text), 'and the photo itself went nowhere', p.sent.map((q) => q.slice(0, 90)));
+    ok(p.sent.every((q) => /^https:\/\/(identitytoolkit|securetoken|firestore)\.googleapis\.com\//.test(q)) && !/data:image|shot-list/.test(p.sent.join(' ') + h.text('gus')), 'and the photo itself went nowhere', p.sent.map((q) => q.slice(0, 90)));
     // the same one again, and After the range, which asks for a photo as before
     await p.click(A('close-session'));
     await pick(p, shot('shot-list-1'));
@@ -140,7 +133,7 @@ const CHECKS = {
     await p.click(A('fil-close'));
     // both at once, to every phone
     await pick(p, shot('shot-list-2b'), shot('shot-list-2a'));
-    ok(await title(p) === '12 shots read' && /10:02 AM to 10:15 AM/.test(await view(p)) && await button(p) === 'Add 12 shots to Dad’s', 'both at once, in either order', [await title(p), await button(p)]);
+    ok(await title(p) === '12 shots read' && /10:02 AM to 10:15 AM/.test(await view(p)) && await button(p) === 'Add 12 shots', 'both at once, in either order', [await title(p), await button(p)]);
     await save(p);
     ok(await until(() => h.puts.length === 1), 'saved', h.puts);
     const s = session(h, `${DAY}-rapsodo`);
@@ -161,14 +154,14 @@ const CHECKS = {
     await picture(p, 'no-carry');
     await more(p, A('fil-photos'), shot('shot-list-3a'));
     await set(p, '#filDate', DAY);
-    ok(await title(p) === '5 shots read' && await button(p) === 'Add 5 shots to Dad’s', 'until the near side’s there', [await title(p), await button(p)]);
+    ok(await title(p) === '5 shots read' && await button(p) === 'Add 5 shots', 'until the near side’s there', [await title(p), await button(p)]);
     ok(await p.inputValue('#filDev') === 'Toptracer Range', 'a list with a flat carry is Toptracer’s own app, whatever he had last', await p.inputValue('#filDev'));
     await save(p);
     ok(await until(() => h.puts.length === 1) && same(nums(session(h, `${DAY}-toptracer`), K3), W3), 'saved, every number', nums(session(h, `${DAY}-toptracer`), K3));
     await p.close();
     // the same shots, there already from photos of the bay's own screen: the app rounds them, and gives no times
     const g = hub();
-    g.change('dad', (f) => f.sessions.push({ id: `${DAY}-toptracer`, date: DAY, device: 'Toptracer Range', shot_level_data: true, metrics_not_available: [], notes: [], shots: SHOTS.slice(3, 8).map((x, i) => ({ id: `${DAY}-toptracer-00${i + 1}`, time: x[1], club: x[0], carry_yds: x[2], total_yds: x[3], ball_speed_mph: x[4], launch_deg: x[6], apex_ft: x[9], landing_deg: null, hang_time_s: null, curve_ft: null, offline_ft: C.roundHalfEven(3 * x[8], 1) })) }));
+    g.change('gus', (f) => f.sessions.push({ id: `${DAY}-toptracer`, date: DAY, device: 'Toptracer Range', shot_level_data: true, metrics_not_available: [], notes: [], shots: SHOTS.slice(3, 8).map((x, i) => ({ id: `${DAY}-toptracer-00${i + 1}`, time: x[1], club: x[0], carry_yds: x[2], total_yds: x[3], ball_speed_mph: x[4], launch_deg: x[6], apex_ft: x[9], landing_deg: null, hang_time_s: null, curve_ft: null, offline_ft: C.roundHalfEven(3 * x[8], 1) })) }));
     const q = await phone(b, g);
     await pick(q, shot('shot-list-3a'), shot('shot-list-3b'));
     await set(q, '#filDate', DAY);
@@ -185,7 +178,7 @@ const CHECKS = {
     ok(await p.locator('#filAsks canvas').count() >= 7 && await p.evaluate(() => Array.from(document.querySelectorAll('#filAsks canvas')).every((c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let lo = 255, hi = 0; for (let i = 0; i < d.length; i += 4) { lo = Math.min(lo, d[i]); hi = Math.max(hi, d[i]); } return hi - lo > 90; })), 'each with the bit of the photo it’s about', await p.locator('#filAsks canvas').count());
     await picture(p, 'asks');
     // every way to answer: a number put right, one typed in, one left blank, a shot left out, one that's as the photo has it
-    const ask = (n) => `#filAsks .pic-ask:has(h4:text-matches("^Shot ${n} "))`, left = async (n, msg) => ok(await button(p) === (n ? `Check ${n} thing${n > 1 ? 's' : ''} first` : 'Add 11 shots to Dad’s'), msg, [await button(p), await asks()]);
+    const ask = (n) => `#filAsks .pic-ask:has(h4:text-matches("^Shot ${n} "))`, left = async (n, msg) => ok(await button(p) === (n ? `Check ${n} thing${n > 1 ? 's' : ''} first` : 'Add 11 shots'), msg, [await button(p), await asks()]);
     ok(/don’t usually go together/.test(await text(p, ask(12))) && await p.locator(`${ask(12)} .pic-tile.odd`).count() > 1 && /Carry \(yards\) ?20\.2/.test(await text(p, ask(12))), 'a carry its ball speed and its total can’t have: the shot’s numbers, with the ones that don’t go together marked', await text(p, ask(12)));
     await p.click(`${ask(12)} ${A('lst-fix')}`);
     await set(p, `${ask(12)} .pic-tile:has-text("Carry") input`, '120.2');
@@ -276,7 +269,7 @@ const CHECKS = {
       await p.locator(q).first().locator('.pic-other input').fill(say.replace(/ .*/, ''));
       await p.locator(q).first().locator(A('lst-typed')).click();
     }
-    ok(asked < 8 && await button(p) === 'Add 12 shots to Dad’s', `${asked} things to check, and then it’s ready`, [await button(p), await all(p, '#filAsks .pic-ask')]);
+    ok(asked < 8 && await button(p) === 'Add 12 shots', `${asked} things to check, and then it’s ready`, [await button(p), await all(p, '#filAsks .pic-ask')]);
     await picture(p, 'camera');
     await save(p);
     await until(() => h.puts.length === 1);
@@ -287,7 +280,7 @@ const CHECKS = {
     await pick(p, await jpeg(p, shot('shot-list-3a').buffer, 'IMG_0500', '2026:12:23 19:04:00'));
     ok(await p.inputValue('#filDate') === '' && /Dec 23, when the screenshot was taken/.test(await text(p, A('fil-saved'))), 'a screenshot’s own day is one to tap', [await p.inputValue('#filDate'), await text(p, A('fil-saved'))]);
     await p.click(A('fil-saved'));
-    ok(await p.inputValue('#filDate') === '2026-12-23' && await button(p) === 'Add 5 shots to Dad’s', 'and tapped', await p.inputValue('#filDate'));
+    ok(await p.inputValue('#filDate') === '2026-12-23' && await button(p) === 'Add 5 shots', 'and tapped', await p.inputValue('#filDate'));
     await p.close();
   },
   async 'photos and a file together'(b) {
@@ -300,7 +293,7 @@ const CHECKS = {
     ok((await all(p, '.fil-day strong')).join() === 'Dec 20, 2026,Nov 15, 2026' && /The photos don’t say, so make sure it’s right\./.test(await view(p)), 'a day each, both ticked, and only the photos don’t say which launch monitor it was', [await all(p, '.fil-day'), await view(p)]);
     await picture(p, 'with-a-file');
     await save(p);
-    ok(await until(() => h.puts.length === 1) && h.puts[0].message === 'Add 22 shots for Dad from 2 sessions (2026-11-15 to 2026-12-20) from the tracker', 'both in one save', h.puts);
+    ok(await until(() => h.puts.length === 1) && h.puts[0].id === 'gus', 'both in one save', h.puts);
     ok(session(h, '2026-11-15-garmin').shots.length === 10 && same(nums(session(h, `${DAY}-rapsodo`), K2), W2) && /From a file/.test(session(h, '2026-11-15-garmin').notes[0]) && /From 2 photos/.test(session(h, `${DAY}-rapsodo`).notes[0]), 'a session each, and each says where it came from', [session(h, '2026-11-15-garmin').notes, session(h, `${DAY}-rapsodo`).notes]);
     await p.close();
   },
@@ -329,23 +322,28 @@ const CHECKS = {
     ok(!/no telling what/.test(await view(p)) && /4125 rpm/.test(await text(p, '.pic-row')), 'he says what it is, and its numbers are there', await text(p, '.pic-row'));
     await p.close();
   },
-  async 'from the command line'() {
-    // on a copy of the site, because adding them writes to a player's file
-    const at = fs.mkdtempSync(path.join(os.tmpdir(), 'list-read-')), run = (...a) => spawnSync('node', a, { cwd: at, encoding: 'utf8', env: Object.assign({}, process.env, { NODE_PATH: process.env.NODE_PATH || '' }) });
-    ['js', 'scripts', 'data', 'package.json'].filter((f) => fs.existsSync(path.join(ROOT, f))).forEach((f) => fs.cpSync(path.join(ROOT, f), path.join(at, f), { recursive: true }));
-    const one = png('shot-list-1.png'), file = path.join(at, 'out', 'shots.csv');
+  async 'from the command line'(b) {
+    // a picture sent to Claude comes back as a file to add on the page
+    const at = fs.mkdtempSync(path.join(os.tmpdir(), 'list-read-')), run = (...a) => spawnSync('node', a, { cwd: ROOT, encoding: 'utf8', env: Object.assign({}, process.env, { NODE_PATH: process.env.NODE_PATH || '' }) });
+    const one = png('shot-list-1.png'), file = path.join(at, 'out', 'shots.csv'), look = ['scripts/file-read.js', '--date', DAY, '--device', 'Rapsodo MLM2PRO', file];
     fs.writeFileSync(path.join(at, 'one.png'), pngOf(wiped(one, [[0, 2], [3, 2]].map(([i, k]) => where(i, k)))));
-    let r = run('scripts/list-read.js', '--player', 'dad', '--out', 'out', 'one.png');
-    const csv = r.status === 0 ? fs.readFileSync(file, 'utf8') : '', add = ['scripts/file-read.js', '--player', 'dad', '--add', '--photos', '1', '--date', DAY, '--device', 'Rapsodo MLM2PRO', file];
+    let r = run('scripts/list-read.js', '--out', path.join(at, 'out'), path.join(at, 'one.png'));
+    const csv = r.status === 0 ? fs.readFileSync(file, 'utf8') : '';
     ok(/12 shots in a screenshot/.test(r.stdout) && /Not sure of:/.test(r.stdout) && fs.existsSync(path.join(at, 'out', 'ask.png')) && csv.split('\n').filter((l) => /\?/.test(l)).length === 2, 'list-read.js reads a screenshot sent to Claude, with a ? after what it isn’t sure of', [r.stdout.slice(-900), r.stderr.slice(0, 300)]);
-    r = run(...add);
-    ok(r.status === 1 && /Still to check against the pictures/.test(r.stderr), 'and nothing’s added while one’s left', [r.stdout.slice(-300), r.stderr.slice(0, 300)]);
+    r = run(...look);
+    ok(r.status === 1 && /Still to check against the pictures/.test(r.stderr), 'and it won’t do as a file while one’s left', [r.stdout.slice(-300), r.stderr.slice(0, 300)]);
     // put right by hand: the first digits that are gone, and the ?s out
     const right = SHOTS.slice().map((x) => x[2]), lines = csv.split('\n').map((l) => { const c = l.split(','), n = +c[0]; if (n && /\?/.test(l)) c[2] = String(right[n - 1]); return c.join(',').replace(/\?/g, ''); });
     fs.writeFileSync(file, lines.join('\n'));
-    r = run(...add);
-    const s = JSON.parse(fs.readFileSync(path.join(at, 'data', 'dad_golf_data.json'), 'utf8')).sessions.find((x) => x.id === `${DAY}-rapsodo`) || { shots: [], notes: [] };
-    ok(r.status === 0 && same(nums(s, K1), W1) && s.notes[0] === 'From a photo of the launch monitor’s screen, read by the tracker.', 'then file-read.js adds them as the page would', [nums(s, K1), s.notes, r.stderr.slice(0, 400)]);
+    r = run(...look);
+    ok(r.status === 0 && /12 shots\./.test(r.stdout) && /Nothing for the page to ask\./.test(r.stdout), 'then file-read.js shows what the page will make of it', [r.stdout.slice(-400), r.stderr.slice(0, 400)]);
+    const h = hub(), p = await phone(b, h);
+    await p.setInputFiles('#filFile', [file]);
+    await p.waitForSelector('#filDate');
+    await set(p, '#filDate', DAY); await choose(p, '#filDev', 'Rapsodo MLM2PRO');
+    await save(p);
+    ok(await until(() => h.puts.length === 1) && same(nums(session(h, `${DAY}-rapsodo`), K1), W1), 'and added there, it’s every number', nums(session(h, `${DAY}-rapsodo`), K1));
+    await p.close();
     fs.rmSync(at, { recursive: true, force: true });
   },
   async 'a reader that doesn’t come'(b) {
@@ -359,23 +357,23 @@ const CHECKS = {
     ok(await title(p) === '12 shots read', 'and “Try again” reads them', await title(p));
     await p.close();
   },
-  async 'somebody new, with an account'(b) {
-    const h = hub(), g = cloud(), x = await person(g, { name: 'Uncle Ray', email: 'ray@example.com', password: 'fairway-nine', family: null }), p = await phone(b, h, { g, x, tab: '' });
+  async 'somebody new'(b) {
+    const h = hub(), x = await person(h, { name: 'Ray Park', email: 'ray@example.com', password: 'fairway-nine' }), p = await phone(b, h, { x, tab: '' });
     await p.waitForSelector(A('hm-after'));
     await p.click(A('hm-after'));
     ok((await all(p, '.pic-start .set-title')).join() === 'Add shots from photos,Add shots from a file' && !/only Toptracer|Toptracer’s list/.test(await view(p)), 'After the range shows him both ways', await view(p));
     await pick(p, shot('shot-list-2a'), shot('shot-list-2b'));
     ok(await title(p) === '12 shots read' && await p.inputValue('#filDate') === DAY && await p.inputValue('#filDev') === '' && await button(p) === 'Pick the launch monitor first', 'his photos, with only the launch monitor to say', [await title(p), await button(p)]);
     await choose(p, '#filDev', 'Inrange');
-    ok(/They go in your account/.test(await text(p, '.pic-save')) && !/\bDad\b|\bM[23]\b|GitHub|Matthew|data file/.test(await view(p)), 'in his own words', await view(p));
+    ok(/They go in your account/.test(await text(p, '.pic-save')) && !/\b(Gus|Nate|Leo|Ray)\b|GitHub|data file/.test(await view(p)), 'in words for anybody', await view(p));
     await save(p);
-    const his = () => x.acc.getFile().then((f) => JSON.parse(f.text) || {}, () => ({}));   // (nothing there until his first save lands)
-    ok(await until(async () => ((await his()).sessions || []).length === 1), 'they’re in his account');
-    const s = ((await his()).sessions || [])[0] || { shots: [] };
+    const his = () => (h.text(x.uid) ? h.file(x.uid).sessions : []);   // (nothing there until his first save lands)
+    ok(await until(() => his().length === 1), 'they’re in his account');
+    const s = his()[0] || { shots: [] };
     ok(s.id === `${DAY}-inrange` && same(nums(s, K2), W2), 'every number', nums(s, K2));
     await p.click('nav.tabs [data-tab="home"]');
     ok(/After the range ?Add your photos/.test(await text(p, A('hm-after'))), 'and After the range asks for photos from now on', await text(p, A('hm-after')));
-    ok(!h.puts.length, 'nothing went to the family’s files');
+    ok(h.puts.length > 0 && h.puts.every((w) => w.id === x.uid && w.by === x.uid), 'and nowhere else', h.puts);
     await p.close();
   },
   async 'every page of it, at three sizes'(b) {

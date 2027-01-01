@@ -522,7 +522,7 @@
   // ----- Do a shot's numbers go together? -----
   // Each of the six numbers follows from the other five closely (carry to within a yard or two,
   // launch and landing to within a degree), so a misread digit stands out. FIT holds a least
-  // squares fit on the logs of the others, from the family's Toptracer shots.
+  // squares fit on the logs of the others, from real Toptracer shots.
   var SIX = ['carry_yds', 'total_yds', 'ball_speed_mph', 'launch_deg', 'apex_ft', 'landing_deg'];
   function expected(vals, i) {
     var f = NET.fit && NET.fit[i], z = [], s, n = 1, a, b;

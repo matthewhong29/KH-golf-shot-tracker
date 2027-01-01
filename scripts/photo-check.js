@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Checks adding shots from photos end to end in a browser, with the made-up photos in
-// tests/fixtures and a pretend GitHub: picking photos, the questions, the day from the photo, saving
-// for every phone, and what happens with no key, no signal, a second phone, the same photos again,
-// another player's photos and photos with no list; and a range plan hit at the range (a pretend
+// Checks adding shots from photos end to end in a browser, with the made-up photos in tests/fixtures,
+// made-up golfers and a pretend Firebase (hub.js): picking photos, the questions, the day from the photo,
+// saving to his account, and what happens signed out, with no signal, with a second phone, the same photos
+// again, somebody else's photos and photos with no list; and a range plan hit at the range (a pretend
 // clock), saved, and used to mark the balls in its photos. Needs Playwright (preinstalled in Claude's cloud
 // sessions). Usage: node scripts/photo-check.js [dir for screenshots]   (PORT=8815 to choose the port)
 'use strict';
@@ -12,7 +12,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const C = require('../js/core.js');
-const HUB = require('./hub.js'), { until, ours, FILES } = HUB;
+const HUB = require('./hub.js'), { until, ours, signedOut, signIn } = HUB;
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`;
 const OUT = process.argv[2] || '';
@@ -25,23 +25,19 @@ let bad = 0, good = 0;
 function ok(cond, msg, more) { if (cond) good++; else { bad++; console.error(`  ✗ ${msg}${more === undefined ? '' : `: ${JSON.stringify(more).slice(0, 400)}`}`); } }
 const line = (s) => KEYS.map((k) => s[k]).join(' ');
 
-// The pretend GitHub (hub.js), and the session these photos are for.
-function hub() { const h = HUB.hub(); h.session = (pid) => h.file(pid).sessions.find((s) => s.id === ID); return h; }
-// A phone: its own storage, looking at this pretend GitHub (and the site's files as they stand there).
-// at: what its clock says; trip: the range plan he's in the middle of.
-async function phone(browser, h, { player = 'dad', key = true, width = 390, at = '', trip = null } = {}) {
+// The pretend world (hub.js), and the session these photos are for.
+function hub(o) { const h = HUB.hub(o); h.session = (pid) => h.file(pid).sessions.find((s) => s.id === ID); return h; }
+// A phone with its own storage, in this pretend world. at: what its clock says; trip: the range plan he's in the middle of.
+async function phone(browser, h, { player = 'gus', width = 390, at = '', trip = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: 1, serviceWorkers: 'block', isMobile: width < 1024, hasTouch: width < 1024 });
   const p = await ctx.newPage(), errors = [];
   p.setDefaultTimeout(8000);
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('dialog', (d) => d.accept());
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|ytimg/, (r) => r.abort());
-  await ctx.route(/api\.github\.com/, h.route);
-  await ctx.route(new RegExp(`localhost:${PORT}/data/\\w+_golf_data\\.json`), h.site);
-  await ours(ctx);
-  if (key) await ctx.addInitScript(() => localStorage.setItem('golfTracker.v3.githubToken', 'test-key-not-real')); // not a key: the pretend GitHub takes anything
+  await ours(ctx, h);
   if (at) await p.clock.install({ time: new Date(at) });
-  if (trip) await ctx.addInitScript(([k, v]) => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem(k, v); } }, [`golfTracker.v3.${player}.trip`, JSON.stringify(trip)]);
+  if (trip) await ctx.addInitScript(([k, v]) => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem(k, v); } }, [`golfTracker.v3.u-${player}.trip`, JSON.stringify(trip)]);
   await p.goto(`${BASE}?player=${player}#sessions`);
   await p.waitForSelector('.session-card');
   return Object.assign(p, { errors, close: async () => { ok(!errors.length, 'no errors on the page', errors); await ctx.close(); } });
@@ -61,7 +57,7 @@ async function answer(p) {
 const jpeg = (p, file, taken, wide) => HUB.jpeg(p, fs.readFileSync(file), path.basename(file, '.png'), taken, wide);
 
 const CHECKS = {
-  async 'photos to every phone'(b) {
+  async 'photos to his account'(b) {
     const h = hub(), p = await phone(b, h), two = [await jpeg(p, PHOTOS[0], '2026:12:20 12:12:40'), await jpeg(p, PHOTOS[1], '2026:12:20 12:13:02')];
     await pick(p, two);
     ok(/15 shots read/.test(await text(p, '#view-sessions h3')), 'two photos: 15 shots, the three they share counted once', await text(p, '#view-sessions h3'));
@@ -70,15 +66,14 @@ const CHECKS = {
     ok(await p.locator('.pic-ask').count() === 2 && await p.locator('[data-action="pic-save"]').isDisabled(), 'two questions, and no saving until they’re answered');
     if (OUT) await p.screenshot({ path: path.join(OUT, 'photo-questions.png'), fullPage: true });
     await answer(p);
-    ok(/Add 15 shots to Dad/.test(await text(p, '[data-action="pic-save"]')), 'then it’s ready', await text(p, '.pic-save'));
+    ok(await text(p, '[data-action="pic-save"]') === 'Add 15 shots', 'then it’s ready', await text(p, '.pic-save'));
     await p.click('[data-action="pic-save"]');
-    ok(await until(() => h.puts.length === 1), 'one save to GitHub', h.puts);
-    ok(h.puts[0] && h.puts[0].message === `Add 15 shots for Dad from ${DAY} (SW, 7i, 5hy) from the tracker`, 'with a clear message', h.puts);
-    const s = h.session('dad') || { shots: [] };
+    ok(await until(() => h.puts.length === 1) && h.puts[0].id === 'gus', 'one save, to his account', h.puts);
+    const s = h.session('gus') || { shots: [] };
     ok(JSON.stringify(s.shots.map(line)) === JSON.stringify(SHOTS), 'every number as the photos show it, oldest first', s.shots.map(line));
-    ok(s.device === 'Toptracer Range' && s.shot_level_data === true && /From 2 “All shots” photos/.test((s.notes || [])[0]) && !C.fileTrouble(s), 'a session like the others in the file', Object.assign({}, s, { shots: 0 }));
-    ok(await until(() => p.evaluate(() => { const l = JSON.parse(localStorage.getItem('golfTracker.v3.dad.local') || '{}'); return !(l.sessions || []).length && !Object.keys(l.outbox || {}).length; })), 'nothing left waiting on the phone');
-    ok(!/Not on other phones|Saving/.test(await text(p, '#view-sessions') + await text(p, '#goalsBar, .goals, #goals')), 'and nothing on the page says otherwise');
+    ok(s.device === 'Toptracer Range' && s.shot_level_data === true && /From 2 “All shots” photos/.test((s.notes || [])[0]) && !C.fileTrouble(s), 'a session like the others', Object.assign({}, s, { shots: 0 }));
+    ok(await until(() => p.evaluate(() => { const l = JSON.parse(localStorage.getItem('golfTracker.v3.u-gus.local') || '{}'); return !(l.sessions || []).length && !Object.keys(l.outbox || {}).length; })), 'nothing left waiting on the phone');
+    ok(!/Not in your account|Saving/.test(await text(p, '#view-sessions') + await text(p, '#goalsBar, .goals, #goals')), 'and nothing on the page says otherwise');
     if (OUT) await p.screenshot({ path: path.join(OUT, 'photo-saved.png') });
     const other = await phone(b, h);
     ok(/15 shots/.test(await text(other, '.session-card')), 'another phone shows it', await text(other, '.session-card'));
@@ -96,10 +91,10 @@ const CHECKS = {
     await p.fill('#picDate', DAY); await p.dispatchEvent('#picDate', 'change');
     await answer(p);
     h.conflicts = 1;
-    h.meanwhile = (f) => { const o = JSON.parse(f.text); o.personal_goals.push({ id: 'goal-2026-12-20-9', text: 'From another phone', source: 'me', added: DAY, done: false }); f.text = JSON.stringify(o, null, 2) + '\n'; };
+    h.meanwhile = (f) => { f.personal_goals.push({ id: 'goal-2026-12-20-9', text: 'From another phone', source: 'me', added: DAY, done: false }); };
     await p.click('[data-action="pic-save"]');
     ok(await until(() => h.puts.length === 1), 'another phone saved first: it tries again', h.puts);
-    ok((h.session('dad') || { shots: [] }).shots.length === 15 && h.file('dad').personal_goals.some((g) => g.text === 'From another phone'), 'and both changes are in the file');
+    ok((h.session('gus') || { shots: [] }).shots.length === 15 && h.file('gus').personal_goals.some((g) => g.text === 'From another phone'), 'and both changes are in his account');
     await p.close();
   },
   async 'no signal, then some'(b) {
@@ -111,51 +106,50 @@ const CHECKS = {
     await answer(p);
     h.down = true;
     await p.click('[data-action="pic-save"]');
-    ok(await until(async () => /Not on other phones yet/.test(await text(p, '#seSync'))), 'no signal: it’s on this phone, and says the others don’t have it yet', await text(p, '#seSync'));
+    ok(await until(async () => /^Not in your account yet\./.test(await text(p, '#seSync'))), 'no signal: it’s on this phone, and says it isn’t in his account yet', await text(p, '#seSync'));
     ok(/9 shots/.test(await text(p, '#view-sessions')) && !h.puts.length, 'the shots are there to look at meanwhile');
     h.down = false;
     await p.click('[data-action="session-sync"]');
-    ok(await until(() => h.puts.length === 1) && (h.session('dad') || { shots: [] }).shots.length === 9, '“Try again” saves them', h.puts);
+    ok(await until(() => h.puts.length === 1) && (h.session('gus') || { shots: [] }).shots.length === 9, '“Try again” saves them', h.puts);
     // the other photo, later: only its new shots go into the same session
     await p.click('[data-action="close-session"]');
     await pick(p, [PHOTOS[1]]);
     await p.fill('#picDate', DAY); await p.dispatchEvent('#picDate', 'change');
-    ok(/Add 6 shots/.test(await text(p, '[data-action="pic-save"]')) && /has a session that day already/.test(await text(p, '#view-sessions')), 'another photo of the day adds only the shots it doesn’t have', await text(p, '.pic-save'));
+    ok(/Add 6 shots/.test(await text(p, '[data-action="pic-save"]')) && /You have a session that day already/.test(await text(p, '#view-sessions')), 'another photo of the day adds only the shots it doesn’t have', await text(p, '.pic-save'));
     await p.click('[data-action="pic-save"]');
     ok(await until(() => h.puts.length === 2), 'saved as well', h.puts);
-    const s = h.session('dad') || { shots: [] };
+    const s = h.session('gus') || { shots: [] };
     ok(JSON.stringify(s.shots.map(line)) === JSON.stringify(SHOTS) && new Set(s.shots.map((x) => x.id)).size === 15, 'one session, in time order, each shot once', s.shots.map(line));
     await p.close();
   },
-  async 'a phone without the key'(b) {
-    const h = hub(), p = await phone(b, h, { key: false });
+  async 'a phone that’s been signed out'(b) {
+    const h = hub(), p = await phone(b, h);
+    await signedOut(p); await p.waitForSelector('.session-card');
     await pick(p, PHOTOS);
     await p.fill('#picDate', DAY); await p.dispatchEvent('#picDate', 'change');
     await answer(p);
-    ok(/saved on this phone only/.test(await text(p, '.pic-save')), 'it says so first');
+    ok(/You’ve been signed out, so they’re kept on this phone until you sign in again/.test(await text(p, '.pic-save')), 'it says so first', await text(p, '.pic-save'));
     await p.click('[data-action="pic-save"]');
-    ok(/Saved on this phone only/.test(await text(p, '#seSync')) && !h.puts.length, 'and after');
-    await p.evaluate(() => localStorage.setItem('golfTracker.v3.githubToken', 'test-key-not-real'));
+    ok(/it’s saved on this phone only\. Sign in again$/.test(await text(p, '#seSync')) && !h.puts.length, 'and after', await text(p, '#seSync'));
     await p.reload(); await p.waitForSelector('.session-card');
     ok(/15 shots/.test(await text(p, '.session-card')), 'it’s still there after a reload');
-    await p.click('.session-card');
-    await p.click('[data-action="session-share"]');
-    ok(await until(() => h.puts.length === 1) && (h.session('dad') || { shots: [] }).shots.length === 15, 'with a key later, “Save for every phone” sends it', h.puts);
+    await signIn(p, 'gus');
+    ok(await until(() => h.puts.length === 1) && (h.session('gus') || { shots: [] }).shots.length === 15, 'signed in again, it goes up by itself', h.puts);
     await p.close();
   },
   async 'someone else’s photos'(b) {
-    const h = hub(), p = await phone(b, h, { player: 'brother' });
+    const h = hub({ share: 'change' }), p = await phone(b, h, { player: 'leo' });
     await pick(p, PHOTOS);
     await answer(p);
     ok(await p.locator('[data-action="pic-who"]').count() === 0, 'whoever’s signed in, the photos are his: it doesn’t ask');
     await p.fill('#picDate', DAY); await p.dispatchEvent('#picDate', 'change');
     await p.click('[data-action="pic-save"]');
-    ok(await until(() => h.puts.length === 1) && h.puts[0].file === FILES.brother && !h.session('dad') && !!h.session('brother'), 'and they’re saved as M3’s', h.puts);
+    ok(await until(() => h.puts.length === 1) && h.puts[0].id === 'leo' && !h.session('gus') && !!h.session('leo'), 'and they’re saved as Leo’s', h.puts);
     await p.close();
-    // the same photos on Dad's page: it notices whose they were
+    // the same photos on Gus's page, and Leo shares his with him: it notices whose they were
     const q = await phone(b, h);
     await pick(q, PHOTOS);
-    ok(await until(async () => /M3’s Dec 20 session already has 1[45] of these 15 shots/.test(await text(q, '#view-sessions'))), 'the same photos added on Dad’s page: it says M3 has them', (await text(q, '#view-sessions')).slice(0, 400));
+    ok(await until(async () => /Leo’s Dec 20 session already has 1[45] of these 15 shots/.test(await text(q, '#view-sessions'))), 'the same photos added on Gus’s page: it says Leo has them', (await text(q, '#view-sessions')).slice(0, 400));
     await q.close();
   },
   // A range plan that fits the made-up photos, hit a step at a time by a pretend clock; then the photos.
@@ -164,7 +158,7 @@ const CHECKS = {
     const steps = [step('full', '5hy', 4), step('drill', '7i', 3, { drill: 'hands:0', partial: true }), step('target', '7i', 3, { target_yds: 145 }), wedge(2, '7:30'), wedge(1, '9:00'), wedge(2, '10:30')];
     steps[0].from = '11:53:30';
     const h = hub(), p = await phone(b, h, { at: `${DAY}T11:53:40`, trip: { now: { id: `plan-${DAY}-115330`, date: DAY, steps, at: 0, tapped: +new Date(`${DAY}T11:53:30`) } } });
-    await p.goto(`${BASE}?player=dad`); // no tab in the address
+    await p.goto(`${BASE}?player=gus`); // no tab in the address
     await p.waitForSelector('#plTitle');
     ok(/Step 1 of 6/.test(await text(p, '.pl-top')) && /Full swings/.test(await text(p, '#plTitle')), 'in the middle of a plan, the site opens on it', await text(p, '#view-tips'));
     // Done after the last ball of each step, on the times the made-up shots were hit
@@ -178,15 +172,15 @@ const CHECKS = {
       if (i === 0) { await p.click('[data-action="pl-next"]'); ok(/Step 2 of 6/.test(await text(p, '.pl-top')), 'a second tap at once changes nothing'); }
     }
     ok(/Plan finished/.test(await text(p, '#plTitle')), 'the last one finishes it', await text(p, '#view-tips'));
-    ok(await until(() => h.puts.length === 1) && h.puts[0].message === `Add Dad’s range plan from ${DAY} from the tracker`, 'its times are saved for every phone', h.puts);
+    ok(await until(() => h.puts.length === 1) && h.puts[0].id === 'gus', 'its times are saved to his account', h.puts);
     put = h.puts.length;
-    const got = (h.file('dad').range_plans || [])[0] || { steps: [] };
+    const got = (h.file('gus').range_plans || [])[0] || { steps: [] };
     ok(got.steps.map((s) => s.to).join() === taps.join() && got.steps.map((s) => s.from).join() === ['11:53:30'].concat(taps.slice(0, 5)).join(), 'each step’s times are the taps', got);
-    ok(await until(async () => /saved for every phone/.test(await text(p, '#plSync'))), 'and the page says so', await text(p, '#plSync'));
+    ok(await until(async () => await text(p, '#plSync') === '✓ Its times are saved in your account.'), 'and the page says so', await text(p, '#plSync'));
     if (OUT) await p.screenshot({ path: path.join(OUT, 'plan-done.png'), fullPage: true });
     await p.click('[data-action="pl-close"]');
     ok(/Add your shots from Dec 20/.test(await text(p, '#view-tips .pl-row')), 'Practice asks for its photos', await text(p, '#view-tips .pl-row'));
-    // another phone, with the key, adds the photos: the plan comes from the file
+    // another phone adds the photos: the plan comes from his account
     const q = await phone(b, h);
     await pick(q, PHOTOS);
     await q.fill('#picDate', DAY); await q.dispatchEvent('#picDate', 'change');
@@ -204,7 +198,7 @@ const CHECKS = {
     ok(/5full swings/.test(await text(q, '#picPlan')), 'and the counts follow', await text(q, '#picPlan'));
     await q.click('[data-action="pic-save"]');
     ok(await until(() => h.puts.length === put + 1), 'saved', h.puts);
-    const s = h.session('dad') || { shots: [] };
+    const s = h.session('gus') || { shots: [] };
     ok(JSON.stringify(s.shots.map(line)) === JSON.stringify(SHOTS), 'every number as the photos show it');
     const marks = s.shots.map((x) => (x.swing ? x.swing : x.target_yds ? 't' + x.target_yds : x.partial ? 'half' : '-') + (x.swing && !x.partial ? '!' : ''));
     ok(marks.join(' ') === '- - - - half half half t145 t145 t145 7:30 - 9:00 10:30 10:30', 'and every ball’s mark is its step’s', marks);

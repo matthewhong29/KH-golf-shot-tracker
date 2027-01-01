@@ -1,9 +1,10 @@
 // Tests for shots from a file a launch monitor's app saved (js/files.js): what kind of file it is, its rows, when they
 // were hit, which club, which launch monitor, units nobody said, eight apps' layouts, files with something wrong or
 // missing, several at once, what he puts right, and Excel's own files. Every shot in them is made up (tests/shotfiles.js),
-// apart from the family's own, which show that units nobody said are worked out right.
+// apart from the real ones in tests/people, which show that units nobody said are worked out right.
 // Loaded by tests/core.test.js, which runs them all: node tests/core.test.js
 'use strict';
+const PEOPLE = require('./people.js');
 const fs = require('fs');
 const path = require('path');
 const { eq, ok, section, C } = global.T;
@@ -39,7 +40,7 @@ eq([F.dayFirst(['07/12/2026'], '2026-07-20'), F.dayFirst(['12/07/2026'], '2026-0
 section('shots from a file: which club, and which launch monitor');
 eq(['7 Iron', 'I7', '7i', 'Iron 7', 'iron-7', '7-Iron', 'PitchingWedge', 'PW', 'Pitching Wedge', 'P', 'H5', '5h', 'Hybrid 5', '5 Hybrid', 'Rescue 4', 'W3', '3 Wood', '3W', 'Fairway Wood 5', 'DR', 'D', 'Driver', '1W', 'A Wedge', 'AW', '56°', '56', '52 deg', '60 Wedge', '56.0'].map((t) => F.clubOf(t, BAG)),
   ['7i', '7i', '7i', '7i', '7i', '7i', 'PW', 'PW', 'PW', 'PW', '5hy', '5hy', '5hy', '5hy', '4hy', '3w', '3w', '3w', '5w', 'Driver', 'Driver', 'Driver', 'Driver', 'GW', 'GW', 'SW', 'SW', 'GW', 'LW', 'SW'], 'any app’s names for them');
-eq(['Callaway Edge 7-Iron', 'Titleist TSR2 Driver', 'Ping G425 7 iron', 'Vokey SM9 56.10', 'Vokey 52', 'SW56', 'Kirkland Signature Sand Wedge (56°)', 'Edge 5 Hybrid 24'].map((t) => F.clubOf(t, BAG)), ['7i', 'Driver', '7i', 'SW', 'GW', 'SW', 'SW', '5hy'], 'with a make, a model or a loft');
+eq(['Mizuno JPX 7-Iron', 'Titleist TSR2 Driver', 'Ping G425 7 iron', 'Vokey SM9 56.10', 'Vokey 52', 'SW56', 'Cleveland CBX Sand Wedge (56°)', 'Apex 5 Hybrid 24'].map((t) => F.clubOf(t, BAG)), ['7i', 'Driver', '7i', 'SW', 'GW', 'SW', 'SW', '5hy'], 'with a make, a model or a loft');
 eq([F.clubOf('50°', {}), F.clubOf('50°', { SW: { loft_deg: 50 } }), F.clubOf('46°', { '9i': { loft_deg: 46 } })], ['GW', 'SW', 'PW'], 'a loft is the wedge in his bag that has it');
 eq(['Putter', 'PT', 'Odyssey Putter', '', null, 'Unknown', '-', 'My Blade', '7', 'Iron', '1 Iron', '9 Hybrid', 'Iron 7 / Iron 8', 'P790', 'Range 100'].map((t) => F.clubOf(t, BAG)), ['putter', 'putter', 'putter', null, null, null, null, null, null, null, null, null, null, null, null], 'a putter; and what doesn’t say, or isn’t a club the tracker has, is asked');
 eq([F.clubOf('range 7i Nov 15', BAG, true), F.clubOf('Range 52 balls', BAG, true), F.clubOf('session d', BAG, true)], ['7i', null, null], 'a file’s name has to name one');
@@ -69,8 +70,8 @@ section('shots from a file: units nobody said');
     'yards, with the side in yards and the height in feet': { carry_yds: ['yd', 1], ball_speed_mph: ['mph', 1], offline_ft: ['yd', 1 / 3], apex_ft: ['ft', 1] },
     'metres and km/h': { carry_yds: ['m', 0.9144], ball_speed_mph: ['km/h', 1.609344], offline_ft: ['m', 0.3048], apex_ft: ['m', 0.3048] }
   };
-  const real = ['dad', 'matthew', 'brother'].flatMap((p) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', p + '_golf_data.json'), 'utf8')).sessions.map((s) => C.sessionShots(s).filter((x) => C.isNum(x.carry_yds) && C.isNum(x.ball_speed_mph) && C.isNum(x.offline_ft)))).filter((l) => l.length >= 12);
-  ok(real.length >= 8, 'the family’s sessions with enough numbers to go by');
+  const real = ['gus', 'nate', 'leo'].flatMap((p) => PEOPLE.file(p).sessions.map((s) => C.sessionShots(s).filter((x) => C.isNum(x.carry_yds) && C.isNum(x.ball_speed_mph) && C.isNum(x.offline_ft)))).filter((l) => l.length >= 12);
+  ok(real.length >= 8, 'the real sessions with enough numbers to go by');
   // the way a ball started, as most launch monitors say it: where it finished without its curve
   const dir = (x) => (C.isNum(x.curve_ft) ? Math.round(Math.atan((x.offline_ft - x.curve_ft) / 3 / x.carry_yds) * 1800 / Math.PI) / 10 : '');
   Object.keys(WAYS).forEach((name) => {
@@ -82,7 +83,7 @@ section('shots from a file: units nobody said');
       keys.forEach((k) => { const c = R.cols.find((q) => q.field === k), asked = R.asks.indexOf(k) >= 0; if (c.said || (c.unit !== W[k][0] && !asked)) out.wrong++; if (asked && k !== 'carry_yds' && k !== 'offline_ft') out.wrong++; if (asked && k === 'offline_ft') out.asked++; });
       if ((R.asks.indexOf('carry_yds') >= 0) !== (name === 'metres and km/h')) out.wrong++;
     }));
-    eq(out.wrong, 0, `${name}: never wrong, in any of the family’s sessions`);
+    eq(out.wrong, 0, `${name}: never wrong, in any of the real sessions`);
     ok(out.asked <= out.all * 0.45, `${name}: and he’s asked about the side only when it’s close (${out.asked} of ${out.all})`);
   });
 }
@@ -90,11 +91,11 @@ eq(['Club,Carry,Ball Speed\n7i,140,104\n7i,138,103', 'Club,Carry (m),Ball Speed\
   ['yd? mph?', 'm km/h?', 'm?? m/s?', 'm m? km/h?', 'm? m', 'yd?', 'yd? yd??'], 'what one says, the rest go by; one that could be either is asked');
 eq((() => { const t = 'Club,Carry,Side\n7i,140,-9\n7i,141,12', R = read(t, 'x.csv', { units: { offline_ft: 'ft' } }); return [read(t).asks, R.asks, R.shots.map((x) => x.offline_ft)]; })(), [['offline_ft'], [], [-9, 12]], 'and once he’s said, it isn’t');
 // (3.31 × carry^0.7: if a club of his ever strays from it, the thresholds need another look)
-ok(['dad', 'matthew', 'brother'].every((p) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', p + '_golf_data.json'), 'utf8')).sessions.every((s) => {
+ok(['gus', 'nate', 'leo'].every((p) => PEOPLE.file(p).sessions.every((s) => {
   const by = {};
   C.sessionShots(s).forEach((x) => { if (x.carry_yds >= 30 && C.isNum(x.ball_speed_mph)) (by[x.club] = by[x.club] || []).push(x.ball_speed_mph / (3.31 * Math.pow(x.carry_yds, 0.697))); });
   return Object.keys(by).every((c) => { const r = C.quantile(by[c], 0.25); return by[c].length < 5 || (r > 0.8 && r < 1.15); });
-})), 'how fast each club’s balls leave goes with how far they carry, for all of the family');
+})), 'how fast each club’s balls leave goes with how far they carry, for all three of them');
 eq(only(read('Club,Carry,Ball Speed\n7i,140 yds,104 mph\n7i,128 m,46.5 m/s').shots[1], ['carry_yds', 'ball_speed_mph']), [140, 104], 'a unit in the cell itself goes for that cell');
 
 section('shots from a file: something wrong or missing');

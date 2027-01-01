@@ -447,7 +447,7 @@
   function dayShare(s, kind) { var r = rateOf(s, { kind: kind, ft: C.GOALS.lineFt }); return r && r.of >= BEST_DAY ? { v: 100 * r.n / r.of, n: r.n, of: r.of, session: s } : null; }
   // His records over these sessions: { clubs: { club: { carry, speed (each { v, session }), n } },
   // run, line, solid, combine } (each { v, session, … } or null). A session that kept only ranges
-  // (Dad's August one) counts by the top of each.
+  // counts by the top of each.
   function bests(sessions) {
     var out = { clubs: {}, run: null, line: null, solid: null, combine: null };
     (sessions || []).filter(recorded).sort(C.compareSessions).forEach(function (s) {

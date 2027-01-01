@@ -1,9 +1,10 @@
 // Tests for his swings and the balls they hit (js/pairs.js): which swing hit which ball, by the times of both; a swing's
 // numbers kept small and put back; what the swings behind his good ones have in common, and nothing said when there's
-// nothing in it; and his swing day by day. The swings are made up (tests/swings.js) behind the family's real shots, so
+// nothing in it; and his swing day by day. The swings are made up (tests/swings.js) behind real shots (tests/people), so
 // which ball each one hit is known.
 // Loaded by tests/core.test.js, which runs them all: node tests/core.test.js
 'use strict';
+const PEOPLE = require('./people.js');
 const fs = require('fs');
 const path = require('path');
 const { eq, ok, section } = global.T;
@@ -14,8 +15,8 @@ const G = require('./golfer.js');
 const TIPS = require('../js/tips.js');
 const { behind } = require('./swings.js');
 
-const FILE = (id) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', id + '_golf_data.json'), 'utf8')).sessions.filter((s) => C.sessionShots(s).some((x) => x.time));
-const DAD = FILE('dad').filter((s) => s.date <= '2026-12-06'), M3 = FILE('brother').filter((s) => s.date <= '2026-12-06');
+const FILE = (id) => PEOPLE.file(id).sessions.filter((s) => C.sessionShots(s).some((x) => x.time));
+const GUS = FILE('gus').filter((s) => s.date <= '2026-12-06'), Leo = FILE('leo').filter((s) => s.date <= '2026-12-06');
 const min = (m) => ({ from: 60 * m, to: 60 * m + 60 }), sure = (r) => r.pairs.filter((p) => p.p >= P.SURE).map((p) => [p.s, p.b]);
 
 section('swings and balls: which swing hit which');
@@ -44,7 +45,7 @@ section('swings and balls: which swing hit which');
 {
   // days at the range as they really go, with practice swings, some the camera missed, and clocks that don't agree
   let n = 0, right = 0, seen = 0, wrong = [];
-  [[1, 3], [2, -20], [3, 45], [4, 100]].forEach(([seed, off]) => [DAD, M3].forEach((l) => {
+  [[1, 3], [2, -20], [3, 45], [4, 100]].forEach(([seed, off]) => [GUS, Leo].forEach((l) => {
     const b = behind(l.slice(-2), { seed: 100 * seed, off });
     b.runs.forEach((run, i) => {
       const day = l.filter((s) => s.date === run.date), balls = P.ballsOf(day), d = P.day([run], day);
@@ -53,9 +54,9 @@ section('swings and balls: which swing hit which');
     });
   }));
   ok(n > 0.6 * seen && right >= 0.97 * n, `real days, 16 of them: sure of ${n} of ${seen}, and ${right} of those right`, wrong);
-  const part = behind(DAD.slice(-1), {}), all = part.runs[0].list, mid = [Math.round(0.3 * all.length), Math.round(0.7 * all.length)], cut = P.day([Object.assign({}, part.runs[0], { list: all.slice(mid[0], mid[1]) })], DAD.slice(-1)), day = P.ballsOf(DAD.slice(-1));
+  const part = behind(GUS.slice(-1), {}), all = part.runs[0].list, mid = [Math.round(0.3 * all.length), Math.round(0.7 * all.length)], cut = P.day([Object.assign({}, part.runs[0], { list: all.slice(mid[0], mid[1]) })], GUS.slice(-1)), day = P.ballsOf(GUS.slice(-1));
   ok(cut.sure > 20 && cut.swings.every((x, j) => !x.ball || day[part.of[0][mid[0] + j]].shot === x.ball.shot), 'the camera on for only the middle of a real day: those balls and no others, all of them right: ' + cut.sure);
-  const blind = behind(DAD.slice(-1), { goes: null, practice: 1 }), d = P.day(blind.runs, DAD.slice(-1));
+  const blind = behind(GUS.slice(-1), { goes: null, practice: 1 }), d = P.day(blind.runs, GUS.slice(-1));
   ok(d.sure < 0.35 * d.n && d.swings.some((x) => x.maybe), 'when it can’t see the ball go and he practises every one, it’s sure of few, and says so for the rest: ' + d.sure + ' of ' + d.n);
 }
 
@@ -98,7 +99,7 @@ section('swings and balls: his balls, and a day');
 
 section('swings and balls: what his good ones share');
 {
-  const view = (d) => (d === 1 ? 'face' : 'line'), days = (o) => { const b = behind(DAD.slice(-3), Object.assign({ view }, o)); return b.runs.map((r) => P.day([r], DAD.filter((s) => s.date === r.date))); };
+  const view = (d) => (d === 1 ? 'face' : 'line'), days = (o) => { const b = behind(GUS.slice(-3), Object.assign({ view }, o)); return b.runs.map((r) => P.day([r], GUS.filter((s) => s.date === r.date))); };
   const told = P.found(days({ more: { right: { over: 4.6, feet: 2.2 }, miss: { up: 2.2 } } })), [face, line] = told.views, says = (v, kind) => (v.finds.find((g) => g.kind === kind) || { lines: [] }).lines.map((l) => l.id + (l.up ? '+' : '-'));
   eq([face.view, line.view, says(face, 'right'), says(line, 'right')], ['face', 'line', ['finish+'], ['plane+']], 'balls going right with the club over the top, and a finish that falls short: that’s what it finds');
   ok(says(line, 'miss').join() === 'up+' && line.finds[0].kind === 'right', 'and his head up on the mis-hits, after the one it’s surest of', line.finds.map((g) => [g.kind, g.p]));
@@ -116,7 +117,7 @@ section('swings and balls: what his good ones share');
   const shift = days({ practice: 0, goes: 1 });
   shift.forEach((d, i) => d.swings.forEach((x) => { x.m.head.up += 3 * i; }));
   ok(!P.found(shift).views.some((v) => v.finds.some((g) => g.lines.some((x) => x.id === 'up'))), 'nor for days that all read a few inches higher');
-  const start = behind(DAD.slice(-1), { practice: 0, more: { right: { over: 9 } } }).runs[0], few = P.found([P.day([Object.assign({}, start, { list: start.list.slice(0, 12) })], DAD.slice(-1))]).views;
+  const start = behind(GUS.slice(-1), { practice: 0, more: { right: { over: 9 } } }).runs[0], few = P.found([P.day([Object.assign({}, start, { list: start.list.slice(0, 12) })], GUS.slice(-1))]).views;
   ok(few.length === 1 && few[0].few && !few[0].finds.length && few[0].typical === '', 'and with only a few of them, it says there aren’t enough yet', few);
   // half swings, ones it couldn't size up, and balls that aren't judged stay out of it
   const odd = days({}), n0 = P.found(odd).n.good, good = odd[0].swings.filter((x) => x.ball && x.ball.kind === 'good');
@@ -126,7 +127,7 @@ section('swings and balls: what his good ones share');
 }
 {
   // every number it looks at, both ways: words for the page, advice that's in js/track.js and drills that are there
-  const names = new Set(Object.values(TIPS).flatMap((x) => (x.focus || []).flatMap((f) => (f.drills || []).map((d) => d.name)))), bad = [];
+  const names = new Set(TIPS.focus.flatMap((f) => f.drills.map((d) => d.name))), bad = [];
   Object.keys(P.LOOKS).forEach((view) => P.LOOKS[view].forEach((t) => {
     ['+', '-'].forEach((w) => { if (!/^[a-z ]{8,24}$/.test(P.LINES[t.id + w] || '')) bad.push(['line', t.id + w]); });
     [t.more, t.less].filter(Boolean).forEach((k) => { if (!K.WHY[k] || !K.WHY[k][3].every((d) => names.has(d))) bad.push(['why', k]); });

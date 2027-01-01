@@ -76,7 +76,7 @@ global.T.wait.push(async () => {
   // the page opened first, through the old worker: what it fetched is used
   const C = site({ core: 'core 1', app: 'app 3', 'big-photo': 'photo 1' });
   ph.on = C;
-  eq([(await b.open('?player=dad')) === C.page, await b.open(rel(C, 'app'))], [true, 'app 3'], 'the new page and its new script come through the old worker');
+  eq([(await b.open('?player=gus')) === C.page, await b.open(rel(C, 'app'))], [true, 'app 3'], 'the new page and its new script come through the old worker');
   await b.settle();
   ph.asked = [];
   const c = ph.worker(C);
@@ -108,7 +108,7 @@ global.T.wait.push(async () => {
   const a = ph.worker(A, true);
   await a.install(); await a.activate();
   ph.on = null;
-  eq(await a.open('?player=dad'), A.page, 'no signal: the copy it keeps');
+  eq(await a.open('?player=gus'), A.page, 'no signal: the copy it keeps');
   // the new page came, and the signal went before its new script did
   ph.on = B;
   await a.open(''); await a.settle();

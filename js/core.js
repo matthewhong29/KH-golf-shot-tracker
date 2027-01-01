@@ -303,14 +303,14 @@
 
   // Practice swings: balls that weren't full swings, so they're left out of every number,
   // the mis-hits and the hit rates (they're still listed and replayed). A shot marked
-  // `partial: true` in the data file (Matthew says it was a drill ball or a half swing) is
+  // `partial: true` in the data file (he's said it was a drill ball or a half swing) is
   // one, and so is the warm-up: what would count as a fat mis-hit (a short carry at a
   // normal height, like a soft half swing) with a wedge or a short iron, among the first
   // 10 balls of a range session (20 or more, with times) and within 5 minutes of its first
   // shot. A thin or topped one there is still a mis-hit, and so is any fat shot later on.
   // Fat is judged against the full swings, as the mis-hits are: taking the warm-up out makes
-  // its club's usual carry a little longer, which can show another early ball as fat (M3's
-  // first ball on Dec 6), so it looks again until nothing changes.
+  // its club's usual carry a little longer, which can show another early ball as fat,
+  // so it looks again until nothing changes.
   // shots: one session's shots. → Map(shot → 'partial' | 'warm-up').
   var WARMUP = { balls: 10, minutes: 5, minSession: 20, clubs: /^(LW|SW|GW|AW|PW|[89]i|\d{2}°)$/ };
   // ----- The wedge matrix: each wedge's carry at three swing lengths, beside its full swing -----
@@ -372,7 +372,7 @@
   // left or right (carry, and offline in yds). A drive's target is a carry to reach: falling
   // short of it is a miss, flying past it isn't. With no left or right number, carry alone.
   // (A quarter, not a fifth: scored against their own typical carries, a fifth left a quarter of
-  // Dad's hybrid shots with nothing, so a session told him little.)
+  // one golfer's hybrid shots with nothing, so a session told him little.)
   var COMBINE = { balls: 3, targets: 5, zeroAt: 0.25, round: 5 };
   function combinePoints(shot, target, driver) {
     if (!shot || !isNum(shot.carry_yds) || !isNum(target) || target <= 0) return null;
@@ -773,43 +773,6 @@
     return out;
   }
 
-  // Setting up another phone or computer with the GitHub key: the setup link carries the key in
-  // the address's # part (#ghkey=…), which a browser never sends to the site. A GitHub key is
-  // letters, digits and underscores (github_pat_… or ghp_…).
-  var SETUP_KEY = /^[A-Za-z0-9_]{20,255}$/;
-  function setupLink(base, token) {
-    return String(base).replace(/#.*$/, '') + '#ghkey=' + encodeURIComponent(token);
-  }
-  // The key in an address's # part: null when there's none, else { key, rest }: key is '' when
-  // it isn't a GitHub key (a link cut short, say), and rest is what's left of the # part.
-  function setupKeyFrom(hash) {
-    var key = null;
-    var rest = String(hash || '').replace(/^#/, '').split('&').filter(function (p) {
-      var m = /^ghkey=(.*)$/.exec(p);
-      if (!m) return true;
-      var k = '';
-      try { k = decodeURIComponent(m[1]).trim(); } catch (e) { k = ''; }
-      key = SETUP_KEY.test(k) ? k : '';
-      return false;
-    }).filter(Boolean).join('&');
-    return key === null ? null : { key: key, rest: rest };
-  }
-  // A QR code's dark modules as one SVG path, a run of them along a row at a time, with a quiet
-  // margin of `margin` modules round it: isDark(row, col) and n modules a side, from the QR library.
-  function qrPath(isDark, n, margin) {
-    var d = [];
-    for (var r = 0; r < n; r++) {
-      for (var c = 0; c < n; c++) {
-        if (!isDark(r, c)) continue;
-        var run = 1;
-        while (c + run < n && isDark(r, c + run)) run++;
-        d.push('M' + (c + margin) + ' ' + (r + margin) + 'h' + run + 'v1h-' + run + 'z');
-        c += run - 1;
-      }
-    }
-    return d.join('');
-  }
-
   // ---------------------------------------------------------------------------
   // This device's changes to the sessions in the data file
   // ---------------------------------------------------------------------------
@@ -963,7 +926,7 @@
   }
   // The same shot in two places that round its numbers their own way (a bay's screen and its phone app, a file and a photo of
   // the list), one of which doesn't say when it was hit: at least five numbers in both, and none further apart than rounding
-  // puts them. (No two shots the family has hit in a session are that close.)
+  // puts them. (No two shots in a session of anybody's in the tests are that close.)
   var ROUNDED = { carry_yds: 0.51, total_yds: 0.51, ball_speed_mph: 0.51, launch_deg: 0.51, landing_deg: 0.51, apex_ft: 1.51, curve_ft: 1.51, offline_ft: 1.51 };
   function nearRow(a, b) {
     if (!a || !b || (normTime(a.time) && normTime(b.time)) || (a.date && b.date && a.date !== b.date)) return false;
@@ -1339,25 +1302,21 @@
     return out;
   }
 
-  // The drill that trains each kind of focus, best first, as 'section:drill' keys into js/tips.js:
-  // the page takes the first one the player has. Long clubs get the long-club drills: sweeping it
-  // off a low tee for contact, and for the start line a fairway game off the tee, else the gate. The
-  // same distance every time is trained before it's tested: wedges by the wedge ladder's swing
-  // lengths, full swings by a smooth, centred strike (feet-together half swings, else the towel
-  // drill), then the carry-zone test. An iron launching low brushes the ground after the ball (the
-  // line drill, else the towel).
-  function focusDrills(focus, club) {
-    var kind = clubKind(club), long = kind !== 'iron', tee = kind === 'driver' || kind === 'wood';
-    var wedge = /^(PW|GW|AW|SW|LW|\d{2}°)$/.test(String(club));
+  // The drill that trains each kind of focus: its key in js/tips.js ('section:drill'), or null. Long clubs get the
+  // long-club drills: sweeping it off a low tee for contact, and for the start line a fairway game off the tee, else the
+  // gate. The same distance every time is trained by the wedge ladder's swing lengths, or by a smooth, centred strike
+  // (feet-together half swings). An iron launching low brushes the ground after the ball (the line drill).
+  function focusDrill(focus, club) {
+    var kind = clubKind(club), long = kind !== 'iron', wedge = /^(PW|GW|AW|SW|LW|\d{2}°)$/.test(String(club));
     switch (focus && focus.kind) {
-      case 'contact': return long ? ['contact:3', 'strike:0'] : ['contact:0', 'strike:0'];
-      case 'direction': return tee ? ['games:2', 'straight:2', 'strike:1'] : ['straight:2', 'strike:1'];
+      case 'contact': return long ? 'contact:3' : 'contact:0';
+      case 'direction': return kind === 'driver' || kind === 'wood' ? 'games:2' : 'straight:2';
       // Stats' shot shape: the line it starts on (the gate), and how much it curves (the face)
-      case 'start': return ['straight:2', 'strike:1'];
-      case 'curve': return ['straight:1', 'strike:1'];
-      case 'launch': return focus.status === 'low' ? (long ? ['contact:3'] : ['contact:1', 'strike:0']) : ['hands:0', 'strike:2'];
-      case 'distance': return (wedge ? ['speed:2', 'contact:2', 'strike:0'] : ['contact:2', 'strike:0']).concat(['plan:2', 'speed:1']);
-      default: return [];
+      case 'start': return 'straight:2';
+      case 'curve': return 'straight:1';
+      case 'launch': return focus.status !== 'low' ? 'hands:0' : long ? 'contact:3' : 'contact:1';
+      case 'distance': return wedge ? 'speed:2' : 'contact:2';
+      default: return null;
     }
   }
 
@@ -1965,13 +1924,6 @@
     }
     return text ? { sessionId: s.id, title: 'From your last session (' + fmtDate(s.date) + ')', text: text } : null;
   }
-  // Which player to show: the ?player= value, else the last one used, else the first.
-  function resolvePlayer(players, requested, last) {
-    var ids = (players || []).map(function (p) { return p && p.id; }).filter(Boolean);
-    if (requested && ids.indexOf(requested) >= 0) return requested;
-    if (last && ids.indexOf(last) >= 0) return last;
-    return ids[0] || null;
-  }
   function fmtHeight(inches) {
     if (!isNum(inches) || inches <= 0) return '';
     var ft = Math.floor(inches / 12), inch = Math.round(inches - ft * 12);
@@ -2475,13 +2427,13 @@
     sessionMishits: sessionMishits, outliers: outliers, sessionOutliers: sessionOutliers, OUTLIER: OUTLIER,
     practiceSwings: practiceSwings, fullSwings: fullSwings, SWING_LENGTHS: SWING_LENGTHS, WEDGES: WEDGES, wedgeMatrix: wedgeMatrix, swingFor: swingFor, COMBINE: COMBINE, combinePoints: combinePoints, combineScore: combineScore, combines: combines, combinePlan: combinePlan, combineText: combineText, combineChange: combineChange, combineShared: combineShared, TEMP: TEMP, tempEffect: tempEffect, tempText: tempText, tempGap: tempGap, bestRun: bestRun, runText: runText, RUN_MIN: RUN_MIN, weekStreak: weekStreak, dateApprox: dateApprox, sessionPractice: sessionPractice, practiceText: practiceText, WARMUP: WARMUP,
     solidCount: solidCount, solidPct: solidPct, judgeable: judgeable, judged: judged, SOLID_METRIC: SOLID_METRIC, latestShotSession: latestShotSession, mainSession: mainSession, sessionNumbers: sessionNumbers,
-    needsWork: needsWork, NEEDS_WORK: NEEDS_WORK, clubGoals: clubGoals, clubsLately: clubsLately, LATELY: LATELY, focusDrills: focusDrills, GOALS: GOALS, LAUNCH_WINDOWS: LAUNCH_WINDOWS,
-    mergeGoals: mergeGoals, applyGoals: applyGoals, setupLink: setupLink, setupKeyFrom: setupKeyFrom, qrPath: qrPath, SETUP_KEY: SETUP_KEY,
+    needsWork: needsWork, NEEDS_WORK: NEEDS_WORK, clubGoals: clubGoals, clubsLately: clubsLately, LATELY: LATELY, focusDrill: focusDrill, GOALS: GOALS, LAUNCH_WINDOWS: LAUNCH_WINDOWS,
+    mergeGoals: mergeGoals, applyGoals: applyGoals,
     sameShot: sameShot, nextShotId: nextShotId, applyEdits: applyEdits, sessionDiff: sessionDiff, emptyEdit: emptyEdit, reconcileLocal: reconcileLocal, mergeLocalSessions: mergeLocalSessions,
     clockTime: clockTime, sameRow: sameRow, newRows: newRows, inTimeOrder: inTimeOrder, fileTrouble: fileTrouble, putSessions: putSessions, putParts: putParts, twinSessions: twinSessions,
     bestStrikes: bestStrikes, strikeReference: strikeReference, pureSpeed: pureSpeed, slowSpeed: slowSpeed, pinFor: pinFor, pinBasis: pinBasis, bestShots: bestShots, checkShot: checkShot,
     launchWindow: launchWindow, launchFocus: launchFocus, clubLoft: clubLoft, clubSpec: clubSpec, clubKind: clubKind, LAUNCH_PER_LOFT: LAUNCH_PER_LOFT,
-    sessionCallout: sessionCallout, resolvePlayer: resolvePlayer, fmtHeight: fmtHeight, youtubeSearchUrl: youtubeSearchUrl,
+    sessionCallout: sessionCallout, fmtHeight: fmtHeight, youtubeSearchUrl: youtubeSearchUrl,
     buildHighlights: buildHighlights, progressFor: progressFor, PROGRESS_MIN: PROGRESS_MIN, compareStats: compareStats, trend: trend, TREND: TREND, trendOver: trendOver, TREND_SPAN: TREND_SPAN, dayOf: dayOf, landingArea: landingArea, landingChange: landingChange, LANDING_K: LANDING_K, LANDING_MIN: LANDING_MIN,
     ALIASES: ALIAS_TABLE, columnsOf: columnsOf, unitsRow: unitsRow, withUnits: withUnits, parsePaste: parsePaste, parsedFromRows: parsedFromRows, buildShots: buildShots, normTime: normTime, quantile: quantile, parseCell: parseCell, defaultColumns: defaultColumns, unitOf: unitOf
   };
