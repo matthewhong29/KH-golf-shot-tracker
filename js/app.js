@@ -566,6 +566,7 @@
     mirror: '<path d="M12 3.5v17" stroke-dasharray="2.2 3.2"/><path d="M9 7 3.5 17H9zM15 7l5.5 10H15z"/>',
     pair: '<rect x="3" y="4" width="7.6" height="16" rx="2"/><rect x="13.4" y="4" width="7.6" height="16" rx="2"/>',
     flip: '<path d="M4 10.5a8 8 0 0 1 14.4-3.3"/><path d="M19 3.2v4.3h-4.3"/><path d="M20 13.5a8 8 0 0 1-14.4 3.3"/><path d="M5 20.8v-4.3h4.3"/>',
+    beat: '<path d="M8.4 3.5h7.2L19 20.5H5z"/><path d="M6 15.5h12"/><path d="M12 15.5 17.4 6"/>',
     sound: '<path d="M4 9.5v5h3.4l4.6 4v-13l-4.6 4z"/><path d="M15.4 9.2a4.2 4.2 0 0 1 0 5.6"/><path d="M18 6.6a7.8 7.8 0 0 1 0 10.8"/>',
     mute: '<path d="M4 9.5v5h3.4l4.6 4v-13l-4.6 4z"/><path d="M16 9.7l4.6 4.6M20.6 9.7 16 14.3"/>'
   };
@@ -6555,7 +6556,7 @@
         <p class="fv-wait" id="ltWait" role="status">Starting the camera…</p></div>
       <div class="fv-panel lt-panel" id="ltPanel" aria-live="polite"></div>`);
     el.classList.add('lt', 'setup', 'ready');
-    lt = { el, back, id: Date.now(), player: playerId, sheet: null, pic: null, gone: false, next: null, v: $('#ltVideo'), who, tall: mvTall(who), film: null, making: null, all: null, sound: LT_SOUNDS.some((x) => x[0] === saved.sound) ? saved.sound : 'beeps', cam: saved.cam === 'environment' ? 'environment' : 'user',
+    lt = { el, back, id: Date.now(), player: playerId, sheet: null, pic: null, gone: false, next: null, v: $('#ltVideo'), who, tall: mvTall(who), film: null, making: null, all: null, sound: LT_SOUNDS.some((x) => x[0] === saved.sound) ? saved.sound : 'beeps', beat: saved.beat === true, pace: saved.pace || '', own: TRACK.paceOf([].concat(...sbSaved().map((r) => r.list))), go: null, heard: '', cam: saved.cam === 'environment' ? 'environment' : 'user',
       on: false, turn: 0, stream: null, flip: true, camBad: '', eng: null, club: null, got: 0, bad: '', ring: [], pool: [], live: [], vw: 0, vh: 0, w: 0, h: 0, px: null, hold: false, asking: false, asked: 0, after: 0,
       words: null, nextIs: '', nextAt: 0, set: null, offAt: 0, beeped: -9, to: 0, swings: [], count: 0, show: null, shownAt: 0, rep: null, ac: null, lock: null, turned: 0, up: 0, left: 0, still: null, talk: 0 };
     lt.v.muted = true;
@@ -6576,9 +6577,25 @@
         <div class="field"><label for="ltTall" id="ltTallL">${esc(mvTallAsk(lt.who))}</label><select id="ltTall" data-change="lt-tall">${ltTalls(lt.tall)}</select></div></div>
       <p class="hint" id="ltWhoH">${esc(mvWhoSay(lt.who))}</p>
       <div class="field"><span class="label" id="ltSoundL">Sound</span><div class="seg fv-views" role="group" aria-labelledby="ltSoundL">${LT_SOUNDS.map((x) => `<button type="button" data-action="lt-sound" data-v="${x[0]}" aria-pressed="${lt.sound === x[0]}">${x[1]}</button>`).join('')}</div><p class="hint" id="ltSoundH">${esc(ltSoundSay())}</p></div>
+      <div class="field" id="ltBeatF">${ltBeatHtml()}</div>
       <p class="hint">Your numbers stay up for about 10 seconds after each swing. Then the camera’s back by itself, ready for the next one, so you can stay where you are. To look at a swing for longer, tap it.</p>
       <p class="hint">Every swing counts, practice ones too. It all happens on this phone: nothing is sent, and the pictures are gone when you close it${mvCan() ? ', but for the videos you keep' : ''}. The first time, it fetches the body tracker (${mb(BODY.SIZE)}).</p>
       <div class="lt-go"><button type="button" class="btn block" data-action="lt-go">Start the camera</button></div></div>`;
+  }
+  // The beat: off or on, and when it's on what its notes mean and how long a swing it's for.
+  function ltBeatHtml() {
+    const on = ltBeats(), now = ltPace(), seg = (of, name, l) => `<div class="seg fv-views" role="group" aria-labelledby="${of}">${l.map(([v, words, is]) => `<button type="button" data-action="${name}" data-v="${v}" aria-pressed="${is}">${words}</button>`).join('')}</div>`;
+    return `<span class="label" id="ltBeatL">A beat to swing to</span>${seg('ltBeatL', 'lt-beat', [['off', 'Off', !on], ['on', 'On', on]])}${on ? `
+      ${ltNotesPic()}
+      <p class="hint">It starts once you’re set, and goes round until you swing.</p>
+      <span class="label lt-pace" id="ltPaceL">From start to hit</span>${seg('ltPaceL', 'lt-pace', TRACK.PACES.map((p) => [p.id, p.all.toFixed(1) + ' s', p.id === now.id]))}
+      <p class="hint">All four are 3 to 1, back to down.${!lt.who && lt.own ? ` Your own swings mostly take about ${lt.own.mid.toFixed(1)} s.` : ' Pick the one that feels most like your swing.'}</p>` : '<p class="hint">Notes that say when to start back, when to be at the top and when to hit it.</p>'}`;
+  }
+  // Its notes as a picture, low to high and as far apart as they're heard; each jumps as it plays.
+  function ltNotesPic() {
+    const x = (n) => (6 + 7.8 * n).toFixed(1) + '%', dot = (n, y, r, k) => `<circle cx="${x(n)}" cy="${y}" r="${r}" class="${k}" style="--n:${n}"/>`;
+    return `<svg class="lt-notes" id="ltNotes" role="img" aria-label="Two ticks, then a low note to start back, a middle one at the top and a high one at the ball"><line x1="${x(6)}" y1="58" x2="${x(9)}" y2="38"/><line x1="${x(9)}" y1="38" x2="${x(10)}" y2="18"/>${dot(0, 58, 5, 't')}${dot(3, 58, 5, 't')}${dot(6, 58, 8, '')}${dot(9, 38, 8, '')}${dot(10, 18, 8, '')}
+      <text x="${x(1.5)}" y="84" text-anchor="middle">Two ticks</text><text x="${x(6)}" y="84" text-anchor="middle">Start back</text><text x="${x(8.8)}" y="27" text-anchor="end">Top</text><text x="${x(10)}" dx="14" y="24">Hit</text></svg>`;
   }
   function ltGo() {
     lt.el.classList.remove('setup');
@@ -6625,6 +6642,7 @@
   }
   function ltCamOff() {
     lt.on = false;
+    ltHush();
     if (lt.v.cancelVideoFrameCallback && lt.vf) lt.v.cancelVideoFrameCallback(lt.vf);
     cancelAnimationFrame(lt.raf);
     if (lt.stream) lt.stream.getTracks().forEach((t) => t.stop());
@@ -6683,6 +6701,7 @@
     if (!wait.hidden) wait.hidden = true;
     if (!lt.hold && !(lt.making && lt.sheet)) ltKeep(t, !meta ? null : meta.captureTime != null ? meta.captureTime / 1000 : meta.mediaTime);
     ltTurn(t);
+    ltBeat(t);
     ltLook();
   }
   // The picture's size, at the start and when the phone's turned on its side: what came before doesn't fit it.
@@ -6733,7 +6752,7 @@
     if (now - me.here > LT_IDLE) { ltCamBad('idle'); return; }
     const rough = TRACK.swung(me.live, now, { height: me.tall, after: me.after });
     if (rough) { ltRead(rough); return; }
-    ltCue(TRACK.cue(me.live, Object.assign(o, { now, w: me.w, h: me.h })), now);
+    ltCue(TRACK.cue(me.live, Object.assign(o, { now, w: me.w, h: me.h, beat: ltBeats() })), now);
     ltInk(e.p ? e : null);
   }
 
@@ -6742,7 +6761,7 @@
   function ltCue(c, now) {
     const me = lt, a = c.k === 'ready' ? TRACK.stance(c.still, me.tall, me.to) : null;
     if (a) {
-      if (!me.set) { me.set = { a, at: now, since: now, st: {}, small: c.small }; if (now - me.beeped > 3) { me.beeped = now; ltBeep(1); } }
+      if (!me.set) { me.set = { a, at: now, since: now, st: {}, small: c.small }; me.heard = ''; if (now - me.beeped > 3) { me.beeped = now; ltBeep(1); } }
       else if (!me.set.st.up || me.set.st.past) Object.assign(me.set, { a, at: now, st: {} }); // (he may have shuffled his feet)
       me.offAt = 0;
     } else if (me.set) {
@@ -6803,8 +6822,9 @@
 
   // ----- A swing: back over the camera's pictures of it -----
   async function ltRead(rough) {
-    const me = lt;
-    Object.assign(me, { hold: true, set: null, words: null });
+    const me = lt, beat = me.heard;
+    Object.assign(me, { hold: true, set: null, words: null, heard: '' });
+    ltHush();
     ltInk(null);
     ltShow(null);
     const all = Array.from(new Set(me.live.concat(me.ring))).filter((e) => e.t > rough.start - 1.2).sort((a, b) => a.t - b.t);
@@ -6838,7 +6858,7 @@
     Object.assign(me, { ring: [], live: [], hold: false, after: last });
     if (bad > 3) { ltEngBad(); return; }
     if (!r) { ltPaint(); return; } // it wasn't one after all: on to the next
-    const w = r.swing, s = { n: ++me.count, m: r.m, checks: r.checks, fixes: r.fixes, sw: ltTimes(w), day: ltDay(), whole: w, frames: w.frames.map((f) => ({ t: f.t, p: f.p })), w: me.w, h: me.h, clip: null, at: Date.now(), date: todayISO(), kept: null, keep: null };
+    const w = r.swing, s = { n: ++me.count, m: r.m, checks: r.checks, fixes: r.fixes, sw: ltTimes(w), day: ltDay(), whole: w, frames: w.frames.map((f) => ({ t: f.t, p: f.p })), w: me.w, h: me.h, clip: null, at: Date.now(), date: todayISO(), beat, kept: null, keep: null };
     const pics = clip.map((x) => ({ t: ts[all.indexOf(x.e)], blob: x.blob })).sort((a, b) => a.t - b.t), list = pics.filter((x) => x.t > w.start - 0.7 && x.t < w.end + 0.25);
     if (list.length > 5) s.clip = list;
     if (r.m.view === 'face' && r.m.address) me.to = r.m.address.to;
@@ -6848,7 +6868,7 @@
     ltNumbers();
     ltShow(s);
     ltBeep(2);
-    if (!s.wait) ltVoice(TRACK.speak(s));
+    if (!s.wait) ltVoice(TRACK.speak(s, ltOnBeat(s)));
   }
   function ltTimes(w) { return { start: w.start, top: w.top, hit: w.hit, end: w.end, ppi: w.ppi }; }
   // What the page's own clock is behind the time of day, in seconds. (Looked at for each swing: some phones stop the page's
@@ -6899,7 +6919,7 @@
     if (me.show !== s) return;
     Object.assign(me, { shownAt: ltNow(), up: 0, left: 0 }); // (what's new gets its own few seconds before the camera's back)
     ltTop();
-    if (!said) ltVoice(TRACK.speak(s));
+    if (!said) ltVoice(TRACK.speak(s, ltOnBeat(s)));
     const box = me.sheet === 'ltswing' && $('.fv-sheet', me.el);
     if (box) { const spot = focusSpot(document.activeElement); box.innerHTML = ltSwingSheet(); keepFocus(spot); ltStills(s); }
   }
@@ -7116,20 +7136,25 @@
   // last one by name, for whoever's come to look at it.
   function ltStrip() {
     if (!lt.swings.length) return '';
-    const all = lt.swings.slice().reverse(), one = (s, last) => `<button type="button" class="lt-tab ${last ? 'last ' : ''}${ltTone(s)}" data-action="lt-swing" data-n="${s.n}" aria-pressed="${lt.show === s}" aria-label="${esc(`${last ? 'Last swing, number' : 'Swing'} ${s.n}: ${s.wait ? 'still being timed' : `${ltTempo(s)}, ${ltVerdict(s)}`}`)}">${last ? `${icon('play')}Last swing: ${s.wait ? 'timing it' : esc(ltTempo(s))}` : s.n}<i aria-hidden="true"></i></button>`;
+    const all = lt.swings.slice().reverse(), one = (s, last) => `<button type="button" class="lt-tab ${last ? 'last ' : ''}${ltTone(s)}" data-action="lt-swing" data-n="${s.n}" aria-pressed="${lt.show === s}" aria-label="${esc(`${last ? 'Last swing, number' : 'Swing'} ${s.n}: ${s.wait ? 'still being timed' : `${ltTempo(s)}, ${ltVerdict(s)}`}`)}">${last ? `${icon('play')}<span>Last<span class="lt-sw"> swing</span>: ${s.wait ? 'timing it' : esc(ltTempo(s))}</span>` : s.n}<i aria-hidden="true"></i></button>`;
     return `<div class="lt-strip" role="group" aria-label="Your swings">${lt.show ? '<button type="button" class="lt-tab" data-action="lt-live">Live</button>' : one(all.shift(), true)}${all.map((s) => one(s)).join('')}</div>`;
   }
   function ltBand(k, big, small, more) { return `<div class="lt-cue ${k}"><strong>${esc(big)}</strong><span>${esc(small)}</span>${more || ''}</div>`; }
   function ltResult(s) {
-    const m = s.m, row = (c, tone, short) => `<li class="${tone}">${icon(LT_ICO[tone])}<span>${esc(c.name)}</span><strong>${short}</strong></li>`;
+    const m = s.m, beat = ltOnBeat(s), row = (c, tone, short) => `<li class="${tone}">${icon(LT_ICO[tone])}<span>${esc(c.name)}</span><strong>${short}</strong></li>`;
     if (s.wait) return `<div class="lt-res"><div class="lt-num"><strong class="w">Timing it…</strong><small>by your<br>club head</small></div>
       <p class="lt-verdict wait">${icon('clock')}<span>One second</span></p>
       <ul class="lt-chks">${s.checks.concat(m.view === 'line' ? { name: 'Swing plane' } : []).map((c) => row(c, 'wait', '…')).join('')}</ul>
       <div class="lt-acts">${ltStrip()}</div></div>`;
-    return `<div class="lt-res"><div class="lt-num">${m.slow ? '<strong class="w">Slow swing</strong>' : `<strong>${m.tempo.ratio.toFixed(1)}</strong><span>to 1</span>`}<small>${m.slow ? 'Its tempo<br>doesn’t count' : esc(TRACK.tempoTimes(m)).replace(', ', '<br>')}</small></div>
+    return `<div class="lt-res"><div class="lt-num">${m.slow ? '<strong class="w">Slow swing</strong>' : `<strong>${m.tempo.ratio.toFixed(1)}</strong><span>to 1</span>`}<small>${m.slow ? 'Its tempo<br>doesn’t count' : esc(TRACK.tempoTimes(m)).replace(', ', '<br>')}${beat ? `<br><b${beat.on ? ' class="good"' : ''}>${esc(beat.short)}</b>` : ''}</small></div>
       <p class="lt-verdict ${ltTone(s)}">${icon(LT_ICO[ltTone(s)])}<span>${esc(ltVerdict(s))}</span></p>
       ${s.checks.length ? `<ul class="lt-chks">${s.checks.map((c) => row(c, c.tone, esc(cap(c.short)))).join('')}${ltPlane(s)}</ul>` : '<p class="lt-why">Turn the phone to look straight at your chest, or straight down your target line, and it can check your body and your club too.</p>'}
       <div class="lt-acts"><button type="button" class="btn small" data-action="lt-more">${s.fixes.length ? 'What to do' : 'See it all'}</button>${ltStrip()}</div></div>`;
+  }
+  // Under the camera: the beat's switch, and the swings so far.
+  function ltRow() {
+    const on = ltBeats();
+    return `<div class="lt-acts"><button type="button" class="lt-tab lt-beat" data-action="lt-beat" aria-pressed="${on}">${icon('beat')}Beat ${on ? 'on' : 'off'}</button>${ltStrip()}</div>`;
   }
   function ltPanel() {
     const again = (what) => `<button type="button" class="btn" data-action="lt-again" data-v="${what}">${lt.camBad === 'idle' ? 'Start again' : 'Try again'}</button>`, w = lt.words;
@@ -7137,8 +7162,8 @@
     if (lt.bad) return ltBand('bad', lt.bad === 'net' ? 'No signal' : 'It stopped', lt.bad === 'net' ? 'The body tracker didn’t come in. Check your signal, then try again.' : 'This phone couldn’t run the body tracker. Closing other apps and tabs can help.', again('eng'));
     if (lt.hold) return ltBand('busy', 'One second', 'Reading your swing.');
     if (lt.show) return ltResult(lt.show);
-    if (!lt.eng) { const n = Math.floor(lt.got * 100); return ltBand('', 'Getting ready', n >= 100 ? 'Nearly there. Stand the phone up where it can see all of you.' : `Stand the phone up where it can see all of you. The body tracker’s ${n}% in.`, `<i class="lt-bar" aria-hidden="true" style="--at:${n}%"></i>`); }
-    return (w ? ltBand(w.k, w.big, w.small) : ltBand('', 'One second', 'Looking for you.')) + ltStrip();
+    if (!lt.eng) { const n = Math.floor(lt.got * 100); return ltBand('', 'Getting ready', n >= 100 ? 'Nearly there. Stand the phone up where it can see all of you.' : `Stand the phone up where it can see all of you. The body tracker’s ${n}% in.`, `<i class="lt-bar" aria-hidden="true" style="--at:${n}%"></i>`) + ltRow(); }
+    return (w ? ltBand(w.k, w.big, w.small) : ltBand('', 'One second', 'Looking for you.')) + ltRow();
   }
   function ltPaint() {
     if (!lt || lt.el.classList.contains('setup')) return;
@@ -7161,17 +7186,66 @@
       if (lt.ac.state !== 'running') lt.ac.resume().catch(() => {});
     } catch (e) { lt.ac = null; }
   }
+  // One note, `long` seconds of it from `t` on the sound's own clock. → what to let go of to stop it
+  function ltNote(hz, t, long, loud, kind) {
+    const c = lt.ac, o = c.createOscillator(), g = c.createGain();
+    o.type = kind || 'sine';
+    o.frequency.value = hz;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(loud, t + Math.min(0.015, long / 4));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + long);
+    o.connect(g); g.connect(c.destination);
+    o.start(t); o.stop(t + long + 0.02);
+    return g;
+  }
   function ltBeep(n) {
     if (lt.sound === 'off' || !lt.ac) return;
-    for (let i = 0; i < n; i++) {
-      const c = lt.ac, t = c.currentTime + 0.02 + i * 0.16, o = c.createOscillator(), g = c.createGain();
-      o.frequency.value = n > 1 && !i ? 660 : 880;
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.3, t + 0.015);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
-      o.connect(g); g.connect(c.destination);
-      o.start(t); o.stop(t + 0.16);
-    }
+    for (let i = 0; i < n; i++) ltNote(n > 1 && !i ? 660 : 880, lt.ac.currentTime + 0.02 + i * 0.16, 0.14, 0.3);
+  }
+  // ----- A beat to swing to -----
+  // Once he's set and still, two ticks and then a note each to start back, for the top and for the ball (js/track.js's notes),
+  // round and round until he swings. It's off until he turns it on, and there's none with the sound off. The notes are put on
+  // the sound's own clock ahead of time, because a beat that's late now and then is no use to anybody.
+  const LT_NOTES = { tick: [1400, 0.05, 0.22], start: [523, 0.24, 0.55, 'triangle'], top: [784, 0.18, 0.55, 'triangle'], hit: [1175, 0.3, 0.55, 'triangle'] }, LT_SETTLE = 0.9; // (seconds he's set before it starts)
+  function ltBeats() { return lt.beat && lt.sound !== 'off'; }
+  // The pace he's picked, or else the one nearest to his own swings.
+  function ltPace() { return TRACK.pace(lt.pace || (!lt.who && lt.own ? lt.own.id : '')); }
+  // Once through, from `at` on the sound's clock. look: only so he can hear what it's like.
+  function ltPlay(at, look) {
+    const p = ltPace(), l = TRACK.notes(p), n = l.length - 1;
+    lt.go = { p, at, look, start: at + l[2].at, end: at + l[n].at + 0.4, on: l.map((x) => { const [hz, long, loud, kind] = LT_NOTES[x.k]; return ltNote(hz, at + x.at, long, loud, kind); }) };
+  }
+  function ltHush() { const g = lt.go; lt.go = null; if (g) g.on.forEach((x) => x.disconnect()); }
+  // With every picture from the camera. His last swing can still be on the screen, once he's been told its numbers: he's set up
+  // for the next one, and that's what it's for. Once his hands have gone up he's on his way: a time through that hadn't got to his
+  // start goes quiet, one he's swinging to plays out, and nothing comes after it until he's set again.
+  function ltBeat(now) {
+    const me = lt, set = me.set, t = me.ac ? me.ac.currentTime : 0;
+    if (me.go && me.go.look) { if (t < me.go.end) return; ltHush(); }
+    const g = me.go;
+    if (!ltBeats() || !set || me.hold || me.sheet || me.show && me.show.wait || me.talk > 0 || !me.ac || me.ac.state !== 'running') { ltHush(); return; }
+    if (g && t >= g.start) me.heard = g.p.id;
+    if (set.st.up) { if (g && t < g.start) ltHush(); return; }
+    if (now - set.since > LT_SETTLE && (!g || t > g.at + g.p.again - 0.25)) ltPlay(Math.max(t + 0.04, g ? g.at + g.p.again : 0));
+  }
+  // What it's like, on the first page and when it's turned on.
+  function ltTry() {
+    ltHush();
+    if (!ltBeats() || !lt.ac) return;
+    ltPlay(lt.ac.currentTime + 0.15, true);
+    const pic = $('#ltNotes');
+    if (pic && lt.el.classList.contains('setup')) { pic.style.setProperty('--b', lt.go.p.down.toFixed(3) + 's'); pic.classList.add('on'); }
+  }
+  // How a swing went against it, when he'd heard it since he set up.
+  function ltOnBeat(s) { return s.beat ? TRACK.onBeat(s.m, TRACK.pace(s.beat)) : null; }
+  // The sound and the beat as they are now, wherever he's picking them.
+  function ltSounds() {
+    if (!lt.el.classList.contains('setup')) { ltSndPaint(); ltPaint(); return; }
+    const spot = focusSpot(document.activeElement);
+    $$('#ltSetup [data-action="lt-sound"]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === lt.sound)));
+    $('#ltSoundH').textContent = ltSoundSay();
+    $('#ltBeatF').innerHTML = ltBeatHtml();
+    keepFocus(spot);
   }
   function ltVoice(words) {
     if (lt.sound !== 'voice' || !window.speechSynthesis || !words) return;
@@ -7201,10 +7275,10 @@
   }
   function ltDrillBtns(names) { return ltDrills(names).map((d) => `<button type="button" class="btn small ghost" data-action="lt-drill" data-goto="${esc(d.go)}" data-drill="${esc(d.drill)}">Drill: ${esc(d.name)}&nbsp;→</button>`).join(''); }
   function ltSwingSheet() {
-    const s = lt.show, m = s.m, moments = [['start', 'Address'], ['top', 'Top'], ['hit', 'Impact'], ['end', 'Finish']], b = ltBox(s, 0.6);
+    const s = lt.show, m = s.m, beat = ltOnBeat(s), moments = [['start', 'Address'], ['top', 'Top'], ['hit', 'Impact'], ['end', 'Finish']], b = ltBox(s, 0.6);
     return `${fvSheetTop('Swing ' + s.n)}
       ${s.clip ? `<div class="lt-stills">${moments.map(([k, name]) => `<figure><canvas data-k="${k}" width="${Math.round(b.w * 1.2)}" height="${Math.round(b.h * 1.2)}" role="img" aria-label="You at ${name.toLowerCase()}"></canvas><figcaption>${name}</figcaption></figure>`).join('')}</div>${ltHas(s) ? `<p class="lt-key">${LT_KEY.map(([ink, words]) => `<span><i style="--k:${ink}" aria-hidden="true"></i>${words}</span>`).join('')}</p>` : ''}` : ''}
-      <p class="fv-big">${m.slow ? 'Slow swing' : esc(TRACK.ratio(m))}</p><p class="note">${m.slow ? esc(TRACK.tempoSay(m)) : `${esc(TRACK.tempoTimes(m))}. ${esc(TRACK.tempoTrust(m))}`}</p>${m.slow ? '' : `<p class="note">${esc(TRACK.tempoSay(m))}</p>`}
+      <p class="fv-big">${m.slow ? 'Slow swing' : esc(TRACK.ratio(m))}</p><p class="note">${m.slow ? esc(TRACK.tempoSay(m)) : `${esc(TRACK.tempoTimes(m))}. ${esc(TRACK.tempoTrust(m))}`}</p>${beat ? `<p class="note">${esc(beat.text)}</p>` : ''}${m.slow ? '' : `<p class="note">${esc(TRACK.tempoSay(m))}</p>`}
       ${ltWords(s)}
       <div class="row-actions">${s.clip && mvCan() ? `<button type="button" class="btn" data-action="mv-keep">${icon('play')}${s.kept ? 'Watch the video' : 'Keep the video'}</button>` : ''}${s.clip ? `<button type="button" class="btn${mvCan() ? ' ghost' : ''}" data-action="lt-pic">Make a picture of it</button>` : ''}<button type="button" class="btn ghost" data-action="lt-drop">Leave this one out</button></div>`;
   }
@@ -7234,10 +7308,10 @@
     return createImageBitmap(x.blob).then((pic) => Object.assign(ltOn(s, x.t), { pic }));
   }
   function ltDoneSheet() {
-    const s = TRACK.session(lt.swings), f = s.most && TRACK.WHY[s.most.k], who = lt.who, free = mvFree();
+    const s = TRACK.session(lt.swings), f = s.most && TRACK.WHY[s.most.k], who = lt.who, free = mvFree(), beat = lt.swings.map(ltOnBeat).filter(Boolean), rows = s.rows.concat(beat.length ? { name: 'On the beat', good: beat.filter((b) => b.on).length, of: beat.length } : []);
     return `${fvSheetTop(who && who !== MV_OTHER ? `${who}’s session` : who ? 'This session' : 'Your session')}
       <p class="fv-big">${s.tempo ? esc(s.tempo.mean.toFixed(1)) + ' to 1' : s.n + (s.n === 1 ? ' swing' : ' swings')}</p><p class="note">${s.tempo ? `${s.n === 1 ? 'One swing' : `${who ? 'The' : 'Your'} average over ${s.timed === s.n ? s.n : s.timed + ' of ' + s.n} swings`}. ${s.timed > 1 ? esc(s.say) : ''}` : 'All slow ones, so there’s no tempo.'}</p>
-      ${s.rows.length ? `<ul class="lt-rows">${s.rows.map((r) => `<li><span>${esc(r.name)}</span><i aria-hidden="true"><b style="width:${Math.round(100 * r.good / r.of)}%"></b></i><strong>${r.good} of ${r.of}</strong></li>`).join('')}</ul>` : ''}
+      ${rows.length ? `<ul class="lt-rows">${rows.map((r) => `<li><span>${esc(r.name)}</span><i aria-hidden="true"><b style="width:${Math.round(100 * r.good / r.of)}%"></b></i><strong>${r.good} of ${r.of}</strong></li>`).join('')}</ul>` : ''}
       ${f ? `<div class="lt-fix"><h3>${esc(f[0])}: ${s.most.n} of ${s.most.of}</h3><p>${esc(f[1])}</p><p><strong>${esc(f[2])}</strong></p>${ltDrillBtns(f[3])}</div>` : s.rows.length ? '<p class="note">Nothing came up more than once.</p>' : ''}
       ${who || sbShots(todayISO()).length ? '' : '<p class="note">Add today’s shots to the site, and it matches each swing to the ball it hit.</p>'}
       <p class="hint">${who ? `These are ${who === MV_OTHER ? 'somebody else’s' : esc(who) + '’s'}, so they aren’t added to yours.` : 'These numbers stay on this phone, on Practice’s Swing page.'}<span id="ltGo">${mvGoes()}</span></p>
@@ -17591,13 +17665,25 @@
       const all = LT_SOUNDS.map((x) => x[0]);
       lt.sound = b.dataset.v || all[(all.indexOf(lt.sound) + 1) % all.length];
       ltSave({ sound: lt.sound });
+      ltHush();
       ltAudio();
-      if (b.dataset.v) {
-        $$('#ltSetup [data-action="lt-sound"]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === lt.sound)));
-        $('#ltSoundH').textContent = ltSoundSay();
-      } else ltSndPaint();
+      ltSounds();
       if (lt.sound === 'voice') ltVoice('Like this.'); else ltBeep(1);
     },
+    // off or on, on the first page; the switch under the picture on the camera's
+    'lt-beat'(b) {
+      lt.beat = b.dataset.v ? b.dataset.v === 'on' : !ltBeats();
+      if (lt.beat && lt.sound === 'off') lt.sound = 'beeps';
+      ltSave({ beat: lt.beat, sound: lt.sound });
+      Object.assign(lt, { set: null, heard: '' });
+      ltAudio();
+      ltSounds();
+      // the picture of its notes, up where he can see it as they play: a short screen has it behind the button at the foot
+      const pic = $('#ltNotes'), foot = $('.lt-go');
+      if (pic && foot && pic.getBoundingClientRect().bottom > foot.getBoundingClientRect().top) $('#ltBeatF').scrollIntoView({ block: 'start', behavior: REDUCED ? 'auto' : 'smooth' });
+      ltTry();
+    },
+    'lt-pace'(b) { lt.pace = b.dataset.v; ltSave({ pace: lt.pace }); ltAudio(); ltSounds(); ltTry(); },
     'lt-flip'() { lt.cam = lt.cam === 'user' ? 'environment' : 'user'; ltSave({ cam: lt.cam }); return ltCamera(); },
     'lt-again'(b) { return b.dataset.v === 'cam' ? ltCamera() : ltEngine(); },
     'lt-live'() { ltShow(null); },
@@ -18235,6 +18321,7 @@
       $('#ltTallL').textContent = mvTallAsk(lt.who);
       $('#ltTall').innerHTML = ltTalls(lt.tall);
       $('#ltWhoH').textContent = mvWhoSay(lt.who);
+      ltSounds(); // (the beat starts from his own pace, not theirs)
     },
     'fv-tall'(el) {
       const who = fvWho(), tall = +el.value || null;

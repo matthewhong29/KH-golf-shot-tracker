@@ -306,3 +306,40 @@ global.T.wait.push(async () => {
     ok(near2.length > 10 && near2.length < 40 && near2.every((t) => t > 48 && t < 53), `then round where his hands were up (${near2.length} pictures, from ${near2[0]} to ${near2[near2.length - 1]} s)`);
   }
 });
+
+section('live swing tracker: a beat to swing to');
+{
+  const was = seed; // (put back at the end: the ones above that are still to run go on from it)
+  eq(K.PACES.map((p) => [p.id, +(p.back / p.down).toFixed(6), +p.all.toFixed(2)]), [['18/6', 3, 0.8], ['21/7', 3, 0.93], ['24/8', 3, 1.07], ['27/9', 3, 1.2]], 'four paces, every one of them three to one');
+  eq(['21/7', '', '9/3', undefined].map((id) => K.pace(id).id), ['21/7', '24/8', '24/8', '24/8'], 'the one he picked, or the third when he hasn’t');
+  K.PACES.forEach((p) => {
+    const n = K.notes(p);
+    eq(n.map((x) => x.k), ['tick', 'tick', 'start', 'top', 'hit'], `${p.id}: two ticks, then the start, the top and the ball`);
+    [p.back, p.back, p.back, p.down].forEach((gap, i) => near(n[i + 1].at - n[i].at, gap, 1e-9, `${p.id}: the gap after note ${i + 1}`));
+    near(p.again / p.back, 6, 1e-9, `${p.id}: the next time through comes in on the beat`);
+    ok(p.again - n[4].at > 1.5, `${p.id}: with time to breathe before it`);
+  });
+  // his own pace, from the numbers kept of his swings
+  const k = (b, d, more) => Object.assign({ b, d }, more), mine = (l) => { const r = K.paceOf(l); return r && [r.id, +r.mid.toFixed(2)]; };
+  eq([mine([]), mine([k(0.9, 0.3), k(0.9, 0.3)])], [null, null], 'his own pace takes three swings to know');
+  eq(mine([k(0.62, 0.22), k(2, 0.9, { slow: 1 }), k(0.66, 0.22), k(0.4, 0.2, { short: 1 }), k(0.9, 0.3)]), ['21/7', 0.88], 'the middle one of them, slow ones and half swings left out');
+  eq(mine(Array(40).fill(k(0.6, 0.2)).concat(Array(30).fill(k(0.9, 0.3)))), ['27/9', 1.2], 'and it’s how he swings lately');
+  // how a swing went against it: the time from start to hit
+  const m = (all, more) => Object.assign({ view: 'face', club: true, slow: false, tempo: { back: all * 0.75, down: all * 0.25, ratio: 3 } }, more), p = K.pace('24/8'), on = (all, more) => { const r = K.onBeat(m(all, more), p); return r && r.short; };
+  eq(K.onBeat(m(1.05), p), { on: true, short: 'On the beat', text: 'On the beat: 1.05 s from start to hit, and it’s 1.07.', say: 'on the beat' }, 'on it');
+  eq(K.onBeat(m(0.84), p), { on: false, short: 'Beat: 0.2 s quick', text: '0.2 s quicker than the beat: 0.84 s from start to hit, and it’s 1.07.', say: 'quicker than the beat' }, 'quicker');
+  eq([on(1.37), K.onBeat(m(1.37), p).say], ['Beat: 0.3 s slow', 'slower than the beat'], 'slower');
+  eq([0.98, 0.96, 1.15, 1.18].map((t) => on(t)), ['On the beat', 'Beat: 0.1 s quick', 'On the beat', 'Beat: 0.1 s slow'], 'timed by his club head, within a tenth of a second is on it');
+  eq([0.93, 0.9, 1.2, 1.23].map((t) => on(t, { club: false })), ['On the beat', 'Beat: 0.2 s quick', 'On the beat', 'Beat: 0.2 s slow'], 'by his hands there’s a little more room, because they’re a little less sure');
+  eq([on(1.07, { slow: true }), on(1.07, { club: false, view: 'line' }), on(1.07, { club: false, view: '' }), on(1.07, { view: 'line' })], [null, null, null, 'On the beat'], 'nothing said of a slow one, or when his start couldn’t be seen');
+  eq([K.speak({ m: m(1.05), fixes: [], checks: [] }, K.onBeat(m(1.05), p)), K.speak({ m: m(0.8), fixes: [], checks: [] }, K.onBeat(m(0.8), p)), K.speak({ m: m(0.8, { slow: true }), fixes: [], checks: [] }, null)], ['3.0 to 1, on the beat.', '3.0 to 1, quicker than the beat.', ''], 'out loud, with his tempo');
+  // swings drawn on each beat and two paces off it, read from the pictures
+  [30, 60].forEach((fps) => K.PACES.forEach((q, i) => {
+    const r = swing({ back: q.back, down: q.down }, 'face', { fps }).r, other = K.PACES[(i + 2) % 4], w = K.onBeat(r.m, other);
+    ok(K.onBeat(r.m, q).on && !w.on && /quick/.test(w.short) === i < 2, `${fps} pictures a second: one swung to ${q.id} is on it, and ${i < 2 ? 'quicker' : 'slower'} than ${other.id}`);
+    ok(r.m.club === false && r.checks.every((c) => c.id !== 'beat'), 'it’s not one of the checks');
+  }));
+  const fr = (c) => still(he, c, 1), cue = (c, more) => K.cue(fr(c), Object.assign({ now: 0.99, w: 360, h: 640 }, H(he), more)).small;
+  eq([cue(front, { beat: true }), cue(front, {}), cue(front, { beat: false })], ['Start back on the low note.', 'Whenever you’re ready.', 'Whenever you’re ready.'], 'set up, he’s told what to go on');
+  seed = was;
+}

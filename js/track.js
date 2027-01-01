@@ -429,7 +429,7 @@
   }
 
   // What a swing measures: find()'s answer and the height. → { view, address, tempo: { back, down, ratio },
-  // slow (a rehearsal: its tempo doesn't count), short (less than a full swing), head: { top, hit, up },
+  // slow (a rehearsal: its tempo doesn't count), short (less than a full swing), club (his club's head timed it), head: { top, hit, up },
   // hips: { back, hit, end, feet }, lean: { top, hit }, seat }, all from where he was at address, or null
   // when the phone was looking from neither side. (plane, from down the line, comes later, from js/shaft.js.)
   function measure(s, o) {
@@ -438,7 +438,7 @@
     // (from down the line his hands go back straight at the phone, so the first of it can't be seen: about this much, unless
     // his club's head said when he started: s.club, from js/shaft.js)
     var unseen = view === 'line' && !s.club ? 0.2 : 0, back = s.top - s.start + unseen, down = s.hit - s.top, tempo = { back: back, down: down, ratio: back / down };
-    var m = { view: view, tempo: tempo, slow: down > 0.5, short: s.high < 0.3 * H, address: null };
+    var m = { view: view, tempo: tempo, slow: down > 0.5, short: s.high < 0.3 * H, club: !!s.club, address: null };
     if (!view) return m;
     // his hands go back away from the target; at address they hang on the ball's side of him
     var to = view === 'line' ? (med(still.map(function (f) { return Math.pow(f.p[15][2], 2) * (f.p[15][0] - mid(f.p, HIPS)[0]) + Math.pow(f.p[16][2], 2) * (f.p[16][0] - mid(f.p, HIPS)[0]); })) >= 0 ? 1 : -1)
@@ -567,7 +567,7 @@
     return { over: true, still: move < 0.075 * tall, frames: re };
   }
   // The words on the screen, big enough to read from where he stands. fs: the latest pictures of him; o:
-  // { now, w, h (the picture's size), height }. → { k, big, small, still (when he's ready): the pictures of
+  // { now, w, h (the picture's size), height, beat (he's swinging to one) }. → { k, big, small, still (when he's ready): the pictures of
   // him standing there }
   function cue(fs, o) {
     var last = fs[fs.length - 1], say = function (k, big, small, more) { var r = more || {}; r.k = k; r.big = big; r.small = small; return r; };
@@ -585,7 +585,7 @@
     if (!s.still) return say('still', 'Hold still', 'Just for a second, so it can see where you start.');
     var view = viewOf(s.frames);
     if (!view) return say('turn', 'Turn the phone', 'It should look straight at your chest, or straight down your target line.');
-    return say('ready', 'Swing', view === 'line' && tight(s.frames, tall, o) || 'Whenever you’re ready.', { still: s.frames });
+    return say('ready', 'Swing', view === 'line' && tight(s.frames, tall, o) || (o.beat ? 'Start back on the low note.' : 'Whenever you’re ready.'), { still: s.frames });
   }
   // From down the line his club goes about as far behind him as it is long, and as far over his head. With less room than most
   // swings need, its lines just stop at the picture's edge: he's told, but it's his to put right or not. → words or ''
@@ -627,6 +627,32 @@
     return r;
   }
 
+  // ----- A beat to swing to -----
+  // Notes that say when to start back, when to be at the top and when to hit it. It's off until he turns it on. The paces are
+  // Tour Tempo's (README, "A beat to swing to"), in thirtieths of a second back and down, each of them 3 to 1.
+  var PACES = [[18, 6], [21, 7], [24, 8], [27, 9]].map(function (f) { return { id: f.join('/'), back: f[0] / 30, down: f[1] / 30, all: (f[0] + f[1]) / 30, again: 6 * f[0] / 30 }; });
+  function pace(id) { return PACES.filter(function (p) { return p.id === id; })[0] || PACES[2]; }
+  // Once through: two ticks, a low note to start back, a middle one at the top and a high one at the ball. The ticks, the start
+  // and the top are all as far apart, so he can hear the start coming; the next time through (p.again) begins on the beat too.
+  // → [{ k: 'tick', 'start', 'top' or 'hit', at (seconds) }]
+  function notes(p) { return ['tick', 'tick', 'start', 'top'].map(function (k, i) { return { k: k, at: i * p.back }; }).concat({ k: 'hit', at: 3 * p.back + p.down }); }
+  // The one nearest to his own swings, from the numbers kept of them (js/pairs.js's keep), the last 30: → { id, mid (how long
+  // his take from start to hit, seconds) }, or null with fewer than three full ones to go by.
+  function paceOf(list) {
+    var l = list.filter(function (k) { return k.b > 0 && k.d > 0 && !k.slow && !k.short; }).slice(-30).map(function (k) { return k.b + k.d; }), m = med(l);
+    return l.length < 3 ? null : { id: PACES.slice().sort(function (a, b) { return Math.abs(a.all - m) - Math.abs(b.all - m); })[0].id, mid: m };
+  }
+  // How a swing went against it: how long he took from start to hit, and nothing finer, because what he heard was late by
+  // however long the sound takes to reach him, and wireless earbuds are later still. m: measure()'s. His club's head
+  // times it to a few hundredths; his hands, face-on, nearly as well; from down the line they can't say when he started.
+  // → { on (true when he was on it), short, text, say (for the voice) }, or null when there's nothing to go by. Off it is never a
+  // fault.
+  function onBeat(m, p) {
+    if (m.slow || !m.club && m.view !== 'face') return null;
+    var took = m.tempo.back + m.tempo.down, off = took - p.all, on = Math.abs(off) <= (m.club ? 0.1 : 0.15), way = off < 0 ? 'quick' : 'slow', by = Math.abs(off).toFixed(1) + ' s ';
+    return { on: on, short: on ? 'On the beat' : 'Beat: ' + by + way, text: (on ? 'On the beat' : by + way + 'er than the beat') + ': ' + took.toFixed(2) + ' s from start to hit, and it’s ' + p.all.toFixed(2) + '.', say: on ? 'on the beat' : way + 'er than the beat' };
+  }
+
   // ----- After it: the words out loud, and the whole session -----
   // Everything about one swing, from find()'s answer: { swing, m, checks, fixes }. plane: what js/shaft.js made of his club's
   // way, when there is one.
@@ -639,10 +665,10 @@
   // The same from the pictures, or null when there isn't a swing in them.
   function read(frames, o) { var s = find(frames, o); return s && judge(s, o); }
   function ratio(m) { return m.tempo.ratio.toFixed(1) + ' to 1'; }
-  // A sentence or two for the voice: his tempo, and the one thing to work on.
-  function speak(r) {
+  // A sentence or two for the voice: his tempo, how he did against the beat (onBeat()'s, or null), and the one thing to work on.
+  function speak(r, beat) {
     var out = [], f = r.fixes[0], n = f && f.k !== 'hang' && /(\d+)([″°])/.exec(f.short);
-    if (!r.m.slow) out.push(ratio(r.m) + '.');
+    if (!r.m.slow) out.push(ratio(r.m) + (beat ? ', ' + beat.say : '') + '.');
     if (f) out.push(f.title + (n ? ', about ' + n[1] + (n[2] === '°' ? ' degrees' : n[1] === '1' ? ' inch' : ' inches') : '') + '.');
     else if (r.checks.length) out.push(r.checks.some(function (c) { return c.tone === 'ok'; }) ? 'Body looks fine.' : 'Body looks good.');
     return out.join(' ');
@@ -702,5 +728,5 @@
     return l.map(function (x) { return x.cam + off; });
   }
 
-  return { BONES: BONES, scale: scale, fit: fit, run0: run0, med: med, mid: mid, find: find, swung: swung, wanted: wanted, skim: skim, closer: closer, spot: spot, film: film, marked: marked, pack: pack, later: later, unpack: unpack, viewOf: viewOf, address: address, moved: moved, measure: measure, checks: checks, toFix: toFix, tempoSay: tempoSay, tempoTrust: tempoTrust, tempoTimes: tempoTimes, WHY: WHY, setUp: setUp, cue: cue, stance: stance, live: live, judge: judge, read: read, ratio: ratio, speak: speak, session: session, reel: reel, moment: moment, between: between, clock: clock };
+  return { BONES: BONES, scale: scale, fit: fit, run0: run0, med: med, mid: mid, find: find, swung: swung, wanted: wanted, skim: skim, closer: closer, spot: spot, film: film, marked: marked, pack: pack, later: later, unpack: unpack, viewOf: viewOf, address: address, moved: moved, measure: measure, checks: checks, toFix: toFix, tempoSay: tempoSay, tempoTrust: tempoTrust, tempoTimes: tempoTimes, WHY: WHY, setUp: setUp, cue: cue, stance: stance, live: live, PACES: PACES, pace: pace, notes: notes, paceOf: paceOf, onBeat: onBeat, judge: judge, read: read, ratio: ratio, speak: speak, session: session, reel: reel, moment: moment, between: between, clock: clock };
 });

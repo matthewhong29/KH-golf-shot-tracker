@@ -8,7 +8,8 @@
 // picture and what's kept, every swing's numbers and when he hit it among them, for matching with his shots (js/pairs.js;
 // fold-check.js has the rest of that); swings kept as videos, his own and somebody else's (js/movie.js), each with its lines on its
 // own pictures; that ten seconds after he's been told a swing it's back to the camera with nobody touching it,
-// and that somebody who has come to look at one can; a camera that's refused, taken away or left running with nobody there; no signal; a
+// and that somebody who has come to look at one can; the beat to swing to, off until he turns it on, each note when it should
+// be and quiet once he's gone; a camera that's refused, taken away or left running with nobody there; no signal; a
 // phone whose workers can't draw; every screen at four sizes, for errors, text under 16px, small tap targets,
 // contrast and anything off the edge; and that no picture ever leaves the phone.
 // The film plays in real time and the tracker runs on this computer's CPU, so times are looser here than in
@@ -32,16 +33,20 @@ const MEN = {
   // down the line, with a ball: one good, then one who stands up, moves in to the ball and comes over the top
   line: [{ h: 1.85, wait: 2.4, back: 0.9, down: 0.3, thru: 0.6, hold: 1.7 }, { h: 1.85, wait: 2.4, back: 0.9, down: 0.3, thru: 0.6, hold: 1.7, rise: 17, thrustHit: 6, over: 8 }],
   // a computer's camera, which sees wide instead of tall: a left-hander, face-on
-  wide: [{ h: 1.6, left: true, wait: 2.4, back: 0.9, down: 0.3, thru: 0.6, hold: 1.7 }]
+  wide: [{ h: 1.6, left: true, wait: 2.4, back: 0.9, down: 0.3, thru: 0.6, hold: 1.7 }],
+  // face-on, to the slowest beat: one that's on it, one that's quick, and one who goes before it says to. (The second stands there
+  // longer, and the third's a while coming: a slow computer takes several seconds to read out the swing before, and the beat
+  // waits for that.)
+  beat: [{ h: 1.85, wait: 4.8, back: 0.9, down: 0.3, thru: 0.6, hold: 1.5 }, { h: 1.85, wait: 10, back: 0.6, down: 0.26, thru: 0.6, hold: 1.5 }, { h: 1.85, gap: 6, wait: 1.8, back: 0.9, down: 0.3, thru: 0.6, hold: 1.5 }]
 };
-const GAP = 1; // seconds with nobody there before each
-const CAMS = { face: () => G.faceOn({ away: 2.9, long: 64, w: 360, h: 640 }), line: () => G.downLine({ away: 3.1, long: 64, w: 360, h: 640 }), wide: () => G.faceOn({ away: 3, long: 72, w: 640, h: 360 }) };
+const GAP = 1; // seconds with nobody there before each, unless it says
+const CAMS = { face: () => G.faceOn({ away: 2.9, long: 64, w: 360, h: 640 }), beat: () => G.faceOn({ away: 2.9, long: 64, w: 360, h: 640 }), line: () => G.downLine({ away: 3.1, long: 64, w: 360, h: 640 }), wide: () => G.faceOn({ away: 3, long: 72, w: 640, h: 360 }) };
 // Every picture of a film: { g: which swing (or -1), t: the moment of it }.
 function reel(view) {
   const out = [];
   MEN[view].forEach((o, g) => {
     const dur = G.make(o).dur;
-    for (let i = 0; i < Math.round(GAP * FPS); i++) out.push({ g: -1, t: 0 });
+    for (let i = 0; i < Math.round((o.gap || GAP) * FPS); i++) out.push({ g: -1, t: 0 });
     for (let i = 0; i < Math.round(dur * FPS); i++) out.push({ g, t: i / FPS });
   });
   return out;
@@ -116,10 +121,17 @@ const snap = async (p, name) => { if (OUT) await p.screenshot({ path: path.join(
 // refused; the page can be put out of sight; and its clock can jump.
 function spy(o) {
   if (o.iphone) Object.defineProperty(navigator, 'standalone', { value: o.iphone === 'home', configurable: true }); // (only Safari has it)
-  const w = window, h = w.spy = { beeps: [], said: [], heard: [], tags: [], tops: [], streams: [], asks: [], no: o.no || [], skip: 0, rate: 1, talk: o.talk || 0, hidden: false, awake: 0 };
+  const w = window, h = w.spy = { beeps: [], notes: [], said: [], heard: [], tags: [], tops: [], streams: [], asks: [], no: o.no || [], skip: 0, rate: 1, talk: o.talk || 0, hidden: false, awake: 0 };
   const now = () => performance.now() / 1000;
   const osc = AudioContext.prototype.createOscillator;
-  AudioContext.prototype.createOscillator = function () { h.beeps.push(now()); return osc.call(this); };
+  // (each note: when it starts, by the page's clock (at) and the sound's own (on), how high, and when it was cut off, if it was)
+  AudioContext.prototype.createOscillator = function () {
+    const c = this, o = osc.call(c), start = o.start, join = o.connect, n = { at: 0, on: 0, hz: 0, cut: 0 };
+    h.beeps.push(now());
+    o.connect = (g) => { const off = g.disconnect; g.disconnect = () => { n.cut = now(); off.call(g); }; return join.call(o, g); };
+    o.start = (t) => { Object.assign(n, { at: now() + t - c.currentTime, on: t, hz: o.frequency.value }); h.notes.push(n); start.call(o, t); };
+    return o;
+  };
   if (w.speechSynthesis) w.speechSynthesis.speak = (u) => { h.said.push(u.text); if (h.talk) setTimeout(() => u.onend && u.onend(), h.talk); };
   const md = navigator.mediaDevices, get = md.getUserMedia.bind(md);
   md.getUserMedia = (c) => {
@@ -602,6 +614,91 @@ const CHECKS = {
     await until(async () => !(await p.locator('#fv').count()));
     await p.done();
   },
+  async 'a beat to swing to, once he turns it on'() {
+    const p = await phone({ film: 'beat', talk: 300 }), on = (name) => p.getAttribute(`#ltSetup [data-action="${name}"][aria-pressed="true"]`, 'data-v');
+    // the beat's own notes, a time through at a time: when it began, how many of its five were heard, and the gaps between them
+    const goes = async () => { const l = (await p.spy('notes')).filter((n) => ![660, 880].includes(n.hz)), out = []; for (let i = 0; i < l.length; i += 5) { const g = l.slice(i, i + 5); out.push({ at: g[0].at, on: g[0].on, hz: g.map((n) => n.hz), heard: g.filter((n) => !n.cut || n.cut > n.at).length, gaps: g.slice(1).map((n, k) => n.on - g[k].on) }); } return out; };
+    const like = (g, back, down) => g && g.hz.length === 5 && g.hz[0] === g.hz[1] && g.hz[2] < g.hz[3] && g.hz[3] < g.hz[4] && [back, back, back, down].every((x, i) => near(g.gaps[i], x, 0.001));
+    const times = () => text(p, '.lt-num small'), said = () => p.spy('said').then((l) => l.filter((x) => / to 1/.test(x)));
+    ok(await on('lt-beat') === 'off' && /Notes that say when to start back, when to be at the top and when to hit it\./.test(await text(p, '#ltBeatF')) && !(await p.locator('#ltNotes').count()), 'it’s off until he turns it on', await text(p, '#ltBeatF'));
+    await act(p, 'lt-beat', 'on');
+    let g = await goes();
+    ok(g.length === 1 && like(g[0], 0.8, 8 / 30) && await on('lt-pace') === '24/8', 'turned on, it plays once: two ticks, then low, middle and high, three to one', g);
+    ok(/It starts once you’re set, and goes round until you swing\./.test(await text(p, '#ltBeatF')) && (await p.locator('#ltNotes text').allTextContents()).join() === 'Two ticks,Start back,Top,Hit' && (await p.locator('[data-action="lt-pace"]').allTextContents()).join() === '0.8 s,0.9 s,1.1 s,1.2 s', 'with what each note’s for, and how long a swing it’s for', await text(p, '#ltBeatF'));
+    await act(p, 'lt-pace', '27/9');
+    g = await goes();
+    ok(g.length === 2 && g[0].heard < 5 && like(g[1], 0.9, 0.3), 'a slower one plays in its place', g);
+    await p.locator('#ltNotes').scrollIntoViewIfNeeded();
+    await sizes(p, 'the beat turned on');
+    await act(p, 'lt-sound', 'off');
+    ok(await on('lt-beat') === 'off' && !(await p.locator('#ltNotes').count()), 'with the sound off there’s none');
+    await act(p, 'lt-beat', 'on');
+    ok(await on('lt-sound') === 'beeps' && await on('lt-pace') === '27/9' && (await goes()).length === 3, 'and turning it on turns the sound on too, at the pace he picked', await goes());
+    await act(p, 'lt-sound', 'voice');
+    ok((await goes())[2].heard < 5 && await on('lt-beat') === 'on', 'the voice and the beat together');
+    // on a small phone, what each note's for is up where he can see it as they play
+    await p.setViewportSize({ width: 320, height: 568 });
+    await act(p, 'lt-beat', 'off');
+    await p.evaluate(() => { const box = document.querySelector('#ltSetup'), b = document.querySelector('[data-action="lt-beat"]'); box.scrollTop += b.getBoundingClientRect().bottom - document.querySelector('.lt-go').getBoundingClientRect().top + 4; });
+    await act(p, 'lt-beat', 'on');
+    ok(await until(() => p.evaluate(() => { const at = (s) => document.querySelector(s).getBoundingClientRect(); return at('#ltBeatL').top >= at('#ltSetup').top - 1 && at('#ltNotes').bottom <= at('.lt-go').top; }), 3000), 'with the picture of its notes in view, above the button', await p.evaluate(() => ['#ltSetup', '#ltBeatL', '#ltNotes', '.lt-go'].map((s) => [s, document.querySelector(s).getBoundingClientRect().top, document.querySelector(s).getBoundingClientRect().bottom])));
+    await p.setViewportSize({ width: 390, height: 844 });
+    const before = (await goes()).length;
+    await act(p, 'lt-go');
+    // his first: it's been round once before he goes
+    ok(await until(async () => /^Swing ?Start back on the low note\.$/.test(await text(p, '.lt-cue')), 15000), 'once he’s set, it says what to go on', await text(p, '#ltPanel'));
+    const set = await p.evaluate(() => performance.now() / 1000);
+    await take(p);
+    ok(await text(p, '.lt-beat') === 'Beat on' && await p.getAttribute('.lt-beat', 'aria-pressed') === 'true', 'with its switch under the picture');
+    await snap(p, 'beat-ready');
+    ok(await swing(p, 1, 30000), 'his first swing is seen', await p.spy('heard'));
+    let r = await timed(p);
+    g = (await goes()).slice(before);
+    ok(g.length === 1 && g[0].heard === 5 && like(g[0], 0.9, 0.3) && near(g[0].at - set, 0.95, 0.45), 'it went round once, a second after he was set, and not again once he’d gone', [set, g]);
+    ok(/ downOn the beat$/.test(await times()) && r.says === 'All good' && (await said()).join() === `${r.ratio.toFixed(1)} to 1, on the beat. Body looks good.`, 'he’s told he was on it, and out loud', [r, await times(), await said()]);
+    // his second is quick
+    ok(await swing(p, 2, 30000), 'his second swing is seen', await p.spy('heard'));
+    r = await timed(p);
+    ok(/ downBeat: 0\.[2-5] s quick$/.test(await times()) && r.says === 'All good' && / to 1, quicker than the beat\. Body looks good\.$/.test((await said())[1]), 'he was quicker than it, which is never a fault', [r, await times(), await said()]);
+    // his third doesn't wait for it
+    let many = (await goes()).length;
+    ok(await swing(p, 3, 30000), 'his third swing is seen', await p.spy('heard'));
+    await show(p, 'nobody');
+    r = await timed(p);
+    g = (await goes()).slice(many);
+    ok(g.every((x) => x.heard < 3) && / down$/.test(await times()) && / to 1\. Body looks good\.$/.test((await said())[2]), 'he went before the low note, so it stopped, and nothing’s said of it', [await times(), await said(), g.map((x) => x.heard), set, g]);
+    await p.click('.lt-strip [data-n="2"]');
+    await sizes(p, 'a swing to the beat');
+    await act(p, 'lt-more');
+    ok(/0\.[2-5] s quicker than the beat: 0\.[789]\d s from start to hit, and it’s 1\.20\./.test(await text(p, '.fv-sheet')), 'and how long he took', await text(p, '.fv-sheet'));
+    await p.goBack();
+    await act(p, 'lt-live');
+    // round and round while he stands there, then off and on again with the switch under the picture
+    many = (await goes()).length;
+    await show(p, 'him');
+    ok(await until(async () => (await goes()).length === many + 2, 14000), 'while he’s set it goes round', [many, await goes()]);
+    g = (await goes()).slice(many);
+    ok(near(g[1].on - g[0].on, 5.4, 0.001) && g[0].heard === 5, 'each time through on the beat of the one before', g);
+    await p.click('.lt-beat');
+    ok(await text(p, '.lt-beat') === 'Beat off' && (await goes())[many + 1].heard < 5 && (await saved(p)).beat === false, 'the switch stops it there and then', [await goes(), await saved(p)]);
+    ok(await until(async () => /Whenever you’re ready\.$/.test(await text(p, '.lt-cue')), 5000), 'then it’s as it ever was', await text(p, '#ltPanel'));
+    await p.waitForTimeout(1300);
+    ok((await goes()).length === many + 2, 'with no beat', await goes());
+    await sizes(p, 'the beat turned off');
+    await p.click('.lt-beat');
+    ok((await goes()).length === many + 3 && await text(p, '.lt-beat') === 'Beat on', 'and on again, to hear');
+    // what the session came to, and what's kept
+    await act(p, 'fv-close');
+    await p.waitForSelector('.fv-sheet');
+    ok(/On the beat ?1 of 2/.test(await text(p, '.fv-sheet')), 'how many were on it, at the end', await text(p, '.fv-sheet'));
+    await act(p, 'lt-done');
+    await until(async () => !(await p.locator('#fv').count()));
+    const k = await saved(p), list = await p.evaluate(() => JSON.parse(localStorage.getItem('golfTracker.v3.u-gus.swings')).runs[0].list);
+    ok(k.beat === true && k.pace === '27/9' && k.sessions[0].n === 3 && !/beat/i.test(JSON.stringify([k.sessions, list])), 'only that it’s on and its pace are kept, and nothing of it with his swings', [k, list]);
+    await p.click('[data-action="lt-open"]');
+    ok(await on('lt-beat') === 'on' && await on('lt-pace') === '27/9' && /Your own swings mostly take about 1\.[12] s\./.test(await text(p, '#ltBeatF')), 'the next time it’s as he left it, and knows how long his own take', await text(p, '#ltBeatF'));
+    await p.done();
+  },
   async 'a computer’s camera, a left-hander, on a phone whose workers can’t draw'() {
     // (an iPhone before iOS 17: the tracker runs in the page. And with less motion asked for, and no way to make a video)
     const p = await phone({ film: 'wide', player: 'leo', width: 1280, height: 800, noDraw: true, noFilm: true, motion: 'reduce' }), him = MEN.wide[0];
@@ -701,7 +798,7 @@ const films = {}, LONG = 'back to the camera by itself, and a look at the last s
     // the films, one after another, each with every CPU; what needs none starts meanwhile
     const run = async (n) => { const t0 = Date.now(), was = bad; try { await CHECKS[n](); } catch (e) { ok(false, `${n}: ${e.message.split('\n').slice(0, 3).join(' ')} ${(/track-check\.js:\d+/.exec(e.stack.split('\n').filter((l) => /CHECKS|Object\./.test(l)).join()) || [''])[0]}`); } took[n] = Date.now() - t0; console.log(`${bad > was ? '✗' : '✓'} ${n} (${(took[n] / 1000).toFixed(1)} s)`); };
     let last = Promise.resolve();
-    ['face', 'line', 'wide'].forEach((v) => { films[v] = last = last.then(() => film(v, dir)); });
+    ['face', 'line', 'wide', 'beat'].forEach((v) => { films[v] = last = last.then(() => film(v, dir)); });
     await last;
     const queue = names.filter((n) => n === LONG).concat(names.filter((n) => n !== LONG));
     // two phones at a time: each keeps a CPU and a half busy following him (with three, finding his club takes too long)
