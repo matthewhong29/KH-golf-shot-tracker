@@ -57,7 +57,7 @@
   // not to be Toptracer's). (sw.js keeps them all, so after a visit with signal they're here without any.)
   // Until a part's in, its names here are null.
   // ---------------------------------------------------------------------------
-  let SC = null, GC = null, PHOTO = null, FILES = null, LIVE = null, LIST = null, SWING = null, TRACK = null, SHAFT = null, BODY = null, PAIRS = null, MOVIE = null, BALLS = null, COACH = null, DAY = null, CD = null;
+  let SC = null, GC = null, PHOTO = null, FILES = null, LIVE = null, LIST = null, SWING = null, TRACK = null, SHAFT = null, BODY = null, PAIRS = null, MOVIE = null, BALLS = null, COACH = null, DAY = null, CD = null, TR = null;
   const PARTS = {
     scene: [['scene'], () => { SC = window.GolfScene; return SC; }],
     club: [['club'], () => { GC = window.GolfClub; return GC; }],
@@ -67,6 +67,7 @@
     screen: [['photo-net', 'photo', 'live-net', 'live', 'balls', 'coach'], () => { LIVE = window.GolfLive; BALLS = window.GolfBalls; COACH = window.GolfCoach; return LIVE && BALLS && COACH; }],
     day: [['day'], () => { DAY = window.GolfDay; return DAY; }],
     caddie: [['caddie'], () => { CD = window.GolfCaddie; return CD; }],
+    targets: [['targets'], () => { TR = window.GolfTargets; return TR; }],
     swing: [['swing', 'track', 'shaft', 'tracker', 'pairs', 'movie', 'balls'], () => { SWING = window.GolfSwing; TRACK = window.GolfTrack; SHAFT = window.GolfShaft; BODY = window.GolfTracker; PAIRS = window.GolfPairs; MOVIE = window.GolfMovie; BALLS = window.GolfBalls; return SWING && TRACK && SHAFT && BODY && PAIRS && MOVIE && BALLS; }]
   };
   const partFiles = new Map(), partsIn = new Map();
@@ -231,6 +232,7 @@
     saveJSON(JOIN, Object.assign(j, { seen: 1 }));
     ui.tab = 'game';
     ui.game.setup = true;
+    if (trOn()) trWhere(false);
     return true;
   }
   // Come from the link that stops the weekly email (or just signed in, with one waiting): the Account page, with the
@@ -253,7 +255,7 @@
     return Object.assign({
       tab: tabFor(going && !hashTab() ? 'tips' : savedTab()), scope: null, dispClub: 'All', progClub: null, progCmp: 'auto', gapView: 'map', lzCmp: '', lzClub: 'All', statClub: null, shapeClub: 'All',
       rp: { club: 'All', idx: 0, speed: 1, view: 'follow', best: false },
-      game: { setup: false, card: false, dir: null, tg: null },
+      game: { setup: false, card: false, dir: null, tg: null, tr: null },
       plan: { hole: 1, club: null, off: 0 }, bag: null, crs: crsShut(),
       trip: { open: going === 'tap', done: null, ending: false }, net: going === 'live', npClub: '', co: null, coWedge: '',
       book: { setup: false, open: null, set: null, home: false, kept: null, gps: false, yards: false, cp: null, fix: false, as: null, fam: null, from: null, who: false },
@@ -1368,6 +1370,9 @@
     mark($$('nav.tabs button'), inStats ? 'stats' : ui.tab);
     mark($$('#subTabs button'), ui.tab);
     $('#subTabs').hidden = !inStats;
+    const targets = ui.tab === 'game' && trOn();
+    $$('#gameTabs button').forEach((b) => { if ((b.dataset.v === 'targets') === targets) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    $('#gameTabs').hidden = ui.tab !== 'game';
     $$('section.view').forEach((v) => { v.hidden = v.dataset.view !== ui.tab; });
     pageHead();
     ({ home: renderHome, stats: renderStats, progress: renderProgress, tips: renderTips, rounds: renderRounds, game: renderGame, sessions: renderSessions, account: renderAccount })[ui.tab]();
@@ -1392,7 +1397,7 @@
     if (!h || !k || !t || !sub) return;
     k.textContent = playerName();
     t.textContent = h[0];
-    sub.textContent = h[1];
+    sub.textContent = ui.tab === 'game' && trOn() ? 'Hit at targets, with your own range shots or real balls.' : h[1];
   }
   // Five tabs, each with its name. When one won't fit (a very narrow phone, or a wide font), only the
   // tab you're on shows its name; the others keep their icons, and their names for screen readers.
@@ -2235,7 +2240,7 @@
     return { putt: test('putt'), chip: test('chip'), tracker: !!ltCan() || ltSaved().sessions.length > 0, wind: !!s.wind || (!data.sessions.length && !data.yardageChart), plan: !!s.plan || !GM || (!data.sessions.length && !data.yardageChart),
       game: !GM || !!g.round || (g.history || []).length > 0, video: !!s.video, combine: !data.sessions.length || C.combines(data.sessions).length > 0, year: !yrNow() || !!s.year, cards: !BK || !tgCan() || bkState().rounds.some((r) => r.group),
       // for somebody who's hit on a launch monitor of his own, or had one read in the Game
-      net: !!s.net || !lvCan() || !(lvShots().length || data.sessions.some((x) => x.device && C.shortDevice(x.device) !== 'Toptracer')),
+      targets: !GM || !!trState().game || trPast(trState()).length > 0, net: !!s.net || !lvCan() || !(lvShots().length || data.sessions.some((x) => x.device && C.shortDevice(x.device) !== 'Toptracer')),
       // every club he carries has its loft, and every one he hits is in the bag; and his courses are picked
       clubs: !SETUP || fresh || (bagListed() && Object.keys(bag).every((c) => C.isNum(bag[c].loft_deg)) && Object.keys(practiceClubs()).every((c) => bag[c])), courses: !SETUP || fresh || data.myCourses.length > 0 };
   }
@@ -5266,7 +5271,7 @@
   }
   function coQuiet() { if (coSaid && window.speechSynthesis) window.speechSynthesis.cancel(); coSaid = null; }
   // It's been a while since it could see the screen: he's over on the mat, waiting to hear about a ball.
-  function coLost() { if (COACH && coNow() && coHow() !== 'off') coSpeak('I can’t see the launch monitor’s numbers.'); }
+  function coLost() { if (((COACH && coNow()) || trReads()) && coHow() !== 'off') coSpeak('I can’t see the launch monitor’s numbers.'); }
   // What to hit now.
   function coSayStep(now, next) { if (coHow() !== 'off') coSpeak(COACH.stepSay(now.steps, now.at, coNames(), next, COACH.left(lvShots(), now))); }
 
@@ -5393,11 +5398,16 @@
     return `<div class="card np-ball co-ball" aria-live="polite">${npBallHtml(x.r, `Last ball${was ? ': ' + was : ''}`, COACH.points(x))}
       <button type="button" class="link-btn" data-action="co-undo">Take that one back</button></div>`;
   }
+  // How much it says out loud, in practice and at the targets.
+  function coSayHtml() {
+    const how = coHow();
+    return window.speechSynthesis ? `<div class="field co-sayf"><span class="label" id="coSayL">Out loud</span><div class="seg co-say" role="group" aria-labelledby="coSayL">${CO_SAYS.map(([v, l]) => `<button type="button" data-action="co-say" data-v="${v}" aria-pressed="${v === how}">${l}</button>`).join('')}</div></div>` : '';
+  }
   function coCtlHtml(now, list, c) {
     const s = now.steps[now.at], how = coHow(), clubs = C.sortClubs(Array.from(new Set(npClubs().concat(c)))).filter((k) => s.kind !== 'target' || k !== 'Driver');
     return `<div class="card co-ctl">
       ${COACH.drive(s) ? '' : `<div class="field"><label for="coClub">What you’re hitting</label><select id="coClub" data-change="co-club">${clubs.map((k) => `<option value="${esc(k)}"${k === c ? ' selected' : ''}>${esc(C.clubName(k, data.clubs))}</option>`).join('')}</select></div>`}
-      ${window.speechSynthesis ? `<div class="field co-sayf"><span class="label" id="coSayL">Out loud</span><div class="seg co-say" role="group" aria-labelledby="coSayL">${CO_SAYS.map(([v, l]) => `<button type="button" data-action="co-say" data-v="${v}" aria-pressed="${v === how}">${l}</button>`).join('')}</div></div>` : ''}
+      ${coSayHtml()}
       <div class="co-go">${COACH.canBack(list, now) ? '<button type="button" class="btn small ghost" data-action="co-back">Back a step</button>' : ''}<button type="button" class="btn small ghost" data-action="co-next">${now.at === now.steps.length - 1 ? 'Finish' : 'Next step'}</button></div>
       ${window.speechSynthesis && how === 'all' ? '<p class="hint">If your phone’s filming and says each ball’s numbers too, pick What’s next.</p>' : ''}</div>`;
   }
@@ -8470,10 +8480,10 @@
   function gmClamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function gmState() { const st = loadJSON(key('game')); return st && typeof st === 'object' ? st : {}; }
   function gmStore(st) {
-    if (!saveJSON(st && st.tg === 2 ? key('online') : st && st.tg ? TG_KEY : key('game'), st)) toast('Couldn’t save the round on this phone');
+    if (!saveJSON(st && st.tr ? mineKey('targets') : st && st.tg === 2 ? key('online') : st && st.tg ? TG_KEY : key('game'), st)) toast('Couldn’t save the round on this phone');
     if (st && st.tg === 2) ogLater();   // (what he's done goes to the others' phones)
   }
-  function gmCourse(id) { return COURSES ? COURSES.get(id) || COURSES.list[0] : null; }
+  function gmCourse(id) { return TR && id === TR_ID ? TR.course() : COURSES ? COURSES.get(id) || COURSES.list[0] : null; }
   // The settings for the next round. The real swing is the way to play now: settings
   // saved before it existed (v < 2) move from the swing meter to it.
   function gmSettings(st, pools) {
@@ -8524,7 +8534,15 @@
       if (sm && !$('.card.game.sim')) smDrop();   // (no hole on the page now: the round's result, or a course that isn't in yet)
     } catch (e) {
       const st = gmState(), t = tgState();
-      if (tgShowing) {
+      if (trOn() && ui.game.tr !== 'setup') {
+        gmStop();
+        const s = trState();
+        delete s.game;
+        gmStore(s);
+        ui.game.tr = 'setup';
+        toast('The target game couldn’t be read, so it was set aside');
+        try { renderGameNow(); return; } catch (e2) { /* fall through */ }
+      } else if (tgShowing) {
         gmStop();
         if (tgShowing === 2) { if (ogState().cur) ogPut(ogState().cur); ogKeep(); } else { t.match = null; tgStore(t); }
         toast('The game together couldn’t be read, so it was set aside');
@@ -8541,6 +8559,7 @@
   function renderGameNow() {
     const el = $('#view-game');
     if (!GM || !COURSES || !FL) { el.innerHTML = '<div class="card"><p class="empty">The game didn’t load. Reload the page to try again.</p></div>'; return; }
+    if (trOn()) { tgShowing = 0; renderTargets(el); return; }
     // the swing clip and the 3D course come while he's setting up (a round goes without the clip until it's in)
     if (!GC) part('club').then(gmClipWarm, () => {});
     if (!SC && s3On()) part('scene').catch(() => {});
@@ -8638,7 +8657,7 @@
   function s3Prepare(course) {
     if (!s3Waiting(course.id)) return Promise.resolve(s3On());
     if (!s3.making.has(course.id)) {
-      const hills = COURSES.sky(course.id).catch(() => null);   // (they're only for looks)
+      const hills = course.made ? Promise.resolve(null) : COURSES.sky(course.id).catch(() => null);   // (they're only for looks)
       s3.making.set(course.id, part('scene').then(() => { s3Mark('start'); return hills; }).then((c) => c && SC.skyLand(c.sky)).catch((e) => { if (!SC) throw e; })
         .then(() => Promise.all([SC.make(course, GM.groundOf(course), GM.madeBoxes(course)), SC.ready()]))
         .then(([W, S]) => {
@@ -9080,17 +9099,17 @@
         <div class="row-actions"><button class="btn block" data-action="${m ? 'tg-again' : 'gm-new'}">${icon('flag')}<span>Play again</span></button></div></div>`;
   }
 
-  function gmMount(st, round, pools, who) {
+  function gmMount(st, round, pools, who, tr) {
     gmStop();
     const box = $('#game'), canvas = $('.gm-canvas', box), ctx = canvas && canvas.getContext ? canvas.getContext('2d') : null;
     if (!ctx) { $('.gm-controls', box).innerHTML = '<p class="empty">This phone can’t draw the hole.</p>'; return; }
     const course = gmCourse(round.course), card = round.cards[round.idx];
-    const H = GM.buildHole(course, card.n, round.tee), pin = GM.pinFor(H, round.seed);
+    const H = GM.buildHole(course, card.n, round.tee), pin = tr ? { x: tr.t.x, z: tr.t.z } : GM.pinFor(H, round.seed);
     // A round started with the swing meter before the real swing existed moves to it once.
     if (round.mode === 'meter' && !(round.v2 >= 2)) round.mode = 'swing';
     round.v2 = 2;
     if (!GM_MODE_OK[round.mode] || (round.mode !== 'live' && !Object.keys(pools).length)) round.mode = 'live';
-    gm = { st, round, card, course, H, pin, pools, who: who || null, box, canvas, ctx, phase: 'aim', aim: null, club: null, busy: false, raf: 0, meter: null, meterEl: null, pad: null, lastSwing: null, bgs: new Map(), g3: s3Hole(H, course) };
+    gm = { st, round, card, course, H, pin, pools, who: who || null, box, canvas, ctx, phase: 'aim', aim: null, club: null, busy: false, raf: 0, meter: null, meterEl: null, pad: null, lastSwing: null, bgs: new Map(), g3: s3Hole(H, course), tr: tr || null };
     if (!card.done && !round.ball) round.ball = { x: H.start.x, z: H.start.z, lie: 'tee' };
     gm.ball = round.ball || { x: pin.x, z: pin.z, lie: 'green' };
     if (card.done) { gm.phase = 'holed'; gm.ballHidden = true; }
@@ -9166,6 +9185,7 @@
   function gmClubs() {
     const withShots = GM.clubList(gm.pools).map((p) => p.club);
     if (gm.round.mode !== 'live') return withShots;
+    if (gm.tr) return trBag(gm.who);
     const all = new Set(withShots);
     Object.keys(gmD().clubs || {}).forEach((c) => all.add(c));
     const bag = gmD().equipment && gmD().equipment.bag;
@@ -9183,6 +9203,7 @@
   // in the thin air of a course up a mountain, shorter by as much as the ball carries farther.
   function gmPlays(at, club) {
     const c = club || gm.club, pool = gm.pools[c];
+    if (gm.tr) return GM.dist(gm.ball, at) * (pool ? GM.planYds(pool) / GM.planCarry(pool) : 1);   // (at a target, where it lands is what counts)
     return GM.playsLike(GM.dist(gm.ball, at), gmRise(at), pool ? GM.typeLanding(pool, club || gmPutting() ? 'normal' : gmShotType()) : GM.landingOf(c)) / (gm.H.air || 1);
   }
   // The slope of his stance toward `at`. A tee box is level (the 6-yd heights only see the hill
@@ -9190,6 +9211,7 @@
   function gmSlopeTo(at) { return gmLie() === 'tee' ? null : GM.slopeAt(gm.H.ground, gm.ball.x, gm.ball.z, GM.headingTo(gm.ball, at)); }
   function gmLieSlope(at) { return GM.lieSlope(gmSlopeTo(at || gmAimPoint()), gm.club, gmHand(), gmD().equipment); }
   function gmSuggest() {
+    if (gm.tr) return trClubFor(gm.who, gm.tr.t.yds, gm.round.mode === 'live');
     const list = gmClubs(), d = GM.playsLike(GM.dist(gm.ball, gm.pin), gmRise(gm.pin), 46) / (gm.H.air || 1);
     const withShots = {};
     list.forEach((c) => { if (gm.pools[c]) withShots[c] = gm.pools[c]; });
@@ -9203,7 +9225,7 @@
   // type: worked out once for each club and spot.
   function gmTarget() {
     const k = gm.club + '@' + gm.ball.x.toFixed(2) + ',' + gm.ball.z.toFixed(2);
-    if (gm.targetKey !== k) Object.assign(gm, { targetKey: k, target: GM.aimFor(gm.H, gm.ball, gm.pin, gmReach(gm.club), gm.pools[gm.club] ? gm.pools[gm.club].landing : GM.landingOf(gm.club)) });
+    if (gm.targetKey !== k) Object.assign(gm, { targetKey: k, target: gm.tr ? { x: gm.pin.x, z: gm.pin.z } : GM.aimFor(gm.H, gm.ball, gm.pin, gmReach(gm.club), gm.pools[gm.club] ? gm.pools[gm.club].landing : GM.landingOf(gm.club)) });
     return gm.target;
   }
   // What the shots on offer depend on: the lie, how far it is to the pin and to the green's
@@ -9216,6 +9238,7 @@
   }
   // The shots on offer from here (GolfGame.shotTypes), worked out once for each club and spot.
   function gmShotOptions() {
+    if (gm.tr) return [];
     const k = gm.club + '@' + gm.ball.x.toFixed(2) + ',' + gm.ball.z.toFixed(2);
     if (gm.optKey !== k) {
       const ctx = gmShotCtx();
@@ -9312,7 +9335,7 @@
   let gmWarmT = 0;
   function gmClipWarm() {
     clearTimeout(gmWarmT);
-    if (!GC || gmClipOff || REDUCED || !gm || gm.big || gm.club === 'Putter' || gm.next) return;
+    if (!GC || gmClipOff || REDUCED || !gm || gm.big || gm.club === 'Putter' || gm.next || gm.tr) return;
     const club = gm.club;
     gmWarmT = setTimeout(() => { try { if (gm && gm.club === club) GC.prepare(club, gmLoft(club)); } catch (e) { /* the clip just won't play */ } }, 400);
   }
@@ -9320,10 +9343,11 @@
   // In 3D he stands behind the ball facing his aim, the way he'd play it (or sees the hole from above,
   // if he'd rather: gm-look), putts from behind the ball too, and sees all of it from above once the
   // hole is over. The flat drawing shows it from above throughout.
-  function gmEye() { return !!gm.g3 && (gm.phase === 'putt' || gm.phase === 'roll' || (gm.phase === 'aim' && gm.st.look !== 'map')); }
+  function gmEye() { return !!gm.g3 && (gm.phase === 'putt' || gm.phase === 'roll' || (gm.phase === 'aim' && gm.st.look !== 'map') || (!!gm.tr && gm.phase === 'holed')); }
   // Straight down on the hole, from a spot to the green, the green at the top (`top` px down, clear of
   // what's written there).
   function gmTopCam(b, w, h, top, bottom) {
+    if (gm.tr) { const hd = GM.headingTo(b, gm.pin); return FL.fitTop([FL.offsetPoint(b.x, b.z, hd, -Math.max(4, gm.tr.t.yds * 0.05), 0)].concat(trEdge(1.25)), w, h, hd, 0.03, top, bottom); }
     const H = gm.H, green = { x: H.green.x, z: H.green.z }, hd = GM.dist(b, green) > 3 ? GM.headingTo(b, green) : H.green.rot, s0 = GM.toHole(H, b.x, b.z).s;
     const pts = [b, gm.pin, green, FL.offsetPoint(b.x, b.z, hd, -10, 0)];
     H.path.forEach((q) => { if (q.s >= s0 - 8 && q.s <= H.L + 24) pts.push(FL.offsetPoint(q.x, q.z, q.h, 0, -30), FL.offsetPoint(q.x, q.z, q.h, 0, 30)); });
@@ -9358,12 +9382,12 @@
   function gmFaceOff() { const b = gm.ball, at = gmAimPoint(); return { turn: gm.face ? gmTurn(GM.headingTo(b, at) - gm.face.hd) : 0, d: GM.dist(b, at), hd: GM.headingTo(b, at) }; }
   function gmEyeCam(dt) {
     const g = gm.g3, b = gm.ball;
-    if (gm.phase !== 'aim') gm.cam = SC.puttCam(g.yAt, b, gm.pin, gm.w, gm.h, gm.rolled || 0, gmLow());
+    if (gm.phase !== 'aim' && !gm.tr) gm.cam = SC.puttCam(g.yAt, b, gm.pin, gm.w, gm.h, gm.rolled || 0, gmLow());
     else {
       const to = gmFaceOff();
       if (!gm.face || s3.still || REDUCED) gm.face = { hd: to.hd, d: to.d };
       else if (dt) { const k = 1 - Math.exp(-dt * 11); gm.face = { hd: gm.face.hd + to.turn * k, d: gm.face.d + (to.d - gm.face.d) * k }; }
-      gm.cam = SC.behindCam(g.yAt, b, FL.offsetPoint(b.x, b.z, gm.face.hd, Math.max(2, gm.face.d), 0), gm.w, gm.h, gmLow());
+      gm.cam = (gm.tr ? SC.bayCam : SC.behindCam)(g.yAt, b, FL.offsetPoint(b.x, b.z, gm.face.hd, Math.max(2, gm.face.d), 0), gm.w, gm.h, gmLow());
     }
     gm.cam.gy = g.yAt;
   }
@@ -9390,7 +9414,7 @@
   function gmEyeBg() {
     const cam = gm.cam, key = [cam.x, cam.y, cam.z, cam.yaw, cam.pitch].map((v) => v.toFixed(3)).join();
     if (s3.still && gm.eyeBg && gm.eyeBg.key === key) return gm.eyeBg.bg;
-    const p = s3Pace(), quick = gm.phase === 'roll' || gm.fast, img = s3Draw(gm.g3, cam, { k: s3.still ? gm.dpr : quick ? p.k : Math.min(gm.dpr, p.k * 1.5), fine: quick ? p.fine : 1, pin: gm.pin, hole: GM.dist(cam, gm.pin) < 60, skip: SC.inTheWay(cam, gm.ball, 3), t: performance.now() / 1000 });
+    const p = s3Pace(), quick = gm.phase === 'roll' || gm.fast, img = s3Draw(gm.g3, cam, { k: s3.still ? gm.dpr : quick ? p.k : Math.min(gm.dpr, p.k * 1.5), fine: quick ? p.fine : 1, pin: gm.pin, hole: !gm.tr && GM.dist(cam, gm.pin) < 60, skip: SC.inTheWay(cam, gm.ball, 3), t: performance.now() / 1000 });
     if (!img || !s3.still) return img;
     const bg = document.createElement('canvas');
     bg.width = gm.canvas.width;
@@ -9459,8 +9483,9 @@
     const key = [gm.club, gmShotType(), gm.round.mode, !!gm.round.easy, gmHand(), aim.x.toFixed(2), aim.z.toFixed(2), b.x.toFixed(2), b.z.toFixed(2)].join('|');
     if (!gm.zone || gm.zone.key !== key) {
       const hd = GM.headingTo(b, aim), lie = gmLie(), f = GM.lieFactor(gm.club, lie), p = GM.powerFor(pool, gmPlays(aim), lie, gmShotType()), k = p * f.dist, sp = pool.spread;
-      const shape = gmShapeAt(aim), c = FL.offsetPoint(aim.x, aim.z, hd, 0, shape ? shape.side : sp.off * k * f.spray);
-      const rx = Math.max(2, 1.5 * sp.offSd * k * f.spray), rz = Math.max(2, 1.5 * sp.lenSd * k), pts = [];
+      const shape = gmShapeAt(aim), fly = gm.tr ? GM.planCarry(pool) / GM.planYds(pool) : 1;   // (at a target it's where they land)
+      const c = FL.offsetPoint(aim.x, aim.z, hd, 0, (shape ? shape.side : sp.off * k * f.spray) * fly);
+      const rx = Math.max(2, 1.5 * sp.offSd * k * f.spray * fly), rz = Math.max(2, 1.5 * sp.lenSd * k), pts = [];
       for (let i = 0; i < 40; i++) { const a = 2 * Math.PI * i / 40; pts.push(FL.offsetPoint(c.x, c.z, hd, rz * Math.sin(a), rx * Math.cos(a))); }
       gm.zone = { key, pts };
     }
@@ -9485,6 +9510,7 @@
   // Over the hole from above.
   function gmAbove(ctx, cam) {
     const b = gm.rollPos || gm.ball, on = [];   // on: what's written over it so far
+    if (gm.tr) trRings(ctx, cam);
     gm.card.shots.forEach((s) => {
       const pts = s.track && s.track.length > 1 ? s.track : s.from && s.to ? [s.from, s.to] : null;
       if (!pts) return;
@@ -9503,8 +9529,8 @@
         ctx.beginPath(); ctx.arc(q.x, q.y, 9, 0, 2 * Math.PI); ctx.stroke();
         ctx.beginPath(); ctx.moveTo(q.x - 14, q.y); ctx.lineTo(q.x - 5, q.y); ctx.moveTo(q.x + 5, q.y); ctx.lineTo(q.x + 14, q.y);
         ctx.moveTo(q.x, q.y - 14); ctx.lineTo(q.x, q.y - 5); ctx.moveTo(q.x, q.y + 5); ctx.lineTo(q.x, q.y + 14); ctx.stroke();
-        const balls = gmOthers().map((o) => gmAt(cam, o.x, o.z)).filter(Boolean).map((o) => ({ x: o.x - 7, y: o.y - 7, w: 14, h: 14 }));
-        on.push(FL.pill(ctx, cam, q.x, q.y - 12, gmYds(d), balls) || FL.pill(ctx, cam, q.x, q.y + 54, gmYds(d), balls) || FL.pill(ctx, cam, q.x, q.y - 12, gmYds(d)));
+        const mid = !!gm.tr && GM.dist(aim, gm.pin) < 0.5, balls = gmOthers().map((o) => gmAt(cam, o.x, o.z)).filter(Boolean).map((o) => ({ x: o.x - 7, y: o.y - 7, w: 14, h: 14 }));
+        if (!mid) on.push(FL.pill(ctx, cam, q.x, q.y - 12, gmYds(d), balls) || FL.pill(ctx, cam, q.x, q.y + 54, gmYds(d), balls) || FL.pill(ctx, cam, q.x, q.y - 12, gmYds(d)));
       }
     }
     if (gm.phase === 'putt' && GM.dist(b, gm.pin) > 0.2) {
@@ -9565,6 +9591,7 @@
   // standing on it with its distance (so it shows behind a rise too), the putt's line, and the ball.
   function gmAhead(ctx, cam) {
     const b = gm.rollPos || gm.ball, pin = gm.pin, on = [];   // on: what's written over it so far
+    if (gm.tr) trRings(ctx, cam);
     // the others' balls, where the ground doesn't hide them
     const theirs = gmOthers().map((o) => {
       const q = SC.sees(cam, cam.gy, o.x, o.z) && SC.drawBall(ctx, cam, o.x, cam.gy(o.x, o.z) + 0.0233, o.z, { gy: cam.gy, sun: gm.g3.hv.sun, min: 3 });
@@ -9596,6 +9623,7 @@
     }
     if (!gm.ballHidden) on.push(SC.drawBall(ctx, cam, b.x, cam.gy(b.x, b.z) + 0.0233, b.z, { gy: cam.gy, sun: gm.g3.hv.sun, min: 4, deep: gm.phase === 'aim' && /^(rough|trees)$/.test(gmLie()) ? 1 : 0 }));
     if (theirs.length) gmNames(ctx, cam, theirs, on);
+    if (gm.tr) trFar(ctx, cam, on);
   }
   // One picture of the stage. False when 3D has stopped working (gmDraw then draws it flat).
   function gmPaint() {
@@ -9706,7 +9734,7 @@
     canvas.addEventListener('pointerdown', (e) => {
       if (!gm) return;
       gm.dragged = false;
-      from = e.isPrimary && gm.phase === 'aim' && !gm.busy && gmEye() && !s3.still && !gmSwinging() ? { id: e.pointerId, x: e.clientX, aim: gmAimPoint(), F: gm.cam.F, on: false } : null;
+      from = e.isPrimary && gm.phase === 'aim' && !gm.busy && gmEye() && !s3.still && !gmSwinging() && gmAims() ? { id: e.pointerId, x: e.clientX, aim: gmAimPoint(), F: gm.cam.F, on: false } : null;
     });
     canvas.addEventListener('pointermove', (e) => {
       if (!from || e.pointerId !== from.id || !gm || gm.busy || gm.phase !== 'aim') return;
@@ -9821,11 +9849,12 @@
     const eye = gmEye();
     let s = gm.phase === 'pass' ? `Hole ${gm.card.n} from above, with everybody’s balls. ${gm.who.name}’s is ${where || 'in play'}, ${gmYds(d)} from the pin. It’s ${gm.next.name}’s turn.` : `Hole ${gm.card.n} from ${eye ? 'behind the ball' : 'above'}. The ball is ${where || 'in play'}, ${gmPutting() ? gmFtText(d * 3) + ' from the hole' : gmYds(d) + ' from the pin'}.`;
     if (gm.phase === 'aim') s += ` Aiming ${gmYds(GM.dist(b, gmAimPoint()))} with the ${C.clubName(gm.club, gmD().clubs).toLowerCase()}.`;
-    gm.canvas.setAttribute('aria-label', s);
-    gm.canvas.classList.toggle('aim', gm.phase === 'aim' && !eye);
-    gm.canvas.classList.toggle('eye', gm.phase === 'aim' && eye);
+    gm.canvas.setAttribute('aria-label', gm.tr ? trLabel() : s);
+    gm.canvas.classList.toggle('aim', gm.phase === 'aim' && !eye && gmAims());
+    gm.canvas.classList.toggle('eye', gm.phase === 'aim' && eye && gmAims());
   }
   function gmStatusText() {
+    if (gm.tr) return trStatus().filter(Boolean).join(' · ');
     const card = gm.card, b = gm.ball, d = GM.dist(b, gm.pin);
     if (card.done) return `Hole ${card.n}: ${card.picked ? 'picked up' : plural(card.score, 'stroke')}`;
     const where = GM_WHERE[b.lie] || GM.LIE_WORDS[b.lie] || '';
@@ -9838,7 +9867,9 @@
   function gmStatus() {
     const el = $('.gm-status', gm.box), card = gm.card, b = gm.ball;
     gm.covers = null;
+    el.classList.toggle('sr', !!gm.tr && !gm.g3 && !gm.big);   // (the title over a flat target says it all already)
     if (!gm.g3 && !gm.big) { el.textContent = gmStatusText(); return; }
+    if (gm.tr) { const [who, far, pts] = trStatus(); el.innerHTML = `<span class="hk">${esc(who)}</span>${far ? ` <span class="hd"><b>${parseInt(far, 10)}</b> yds</span>` : ''} <span class="hs">${esc(pts)}</span>`; return; }
     const green = gmPutting() || b.lie === 'green', d = GM.dist(b, gm.pin), n = Math.max(1, Math.round(green ? d * 3 : d)), where = GM_WHERE[b.lie] || GM.LIE_WORDS[b.lie] || '';
     const slope = green || gm.phase === 'pass' ? '' : GM.slopeWords(GM.lieSlope(gmSlopeTo(gm.pin), gm.club || '7i', gmHand(), gmD().equipment));
     const top = `<span class="hk">${gm.who && !gm.who.own ? esc(gm.who.name) + ' · ' : ''}Hole ${card.n} · Par ${card.par}</span> `;
@@ -9849,12 +9880,13 @@
   // ----- Controls under the map -----
   // Each club with how far it usually goes here (GolfGame.planYds, the number the game plans
   // with): up a mountain, farther in the thin air.
+  function gmGoes(pool) { return Math.round(gm.tr ? GM.planCarry(pool) : GM.planYds(pool) * (gm.H.air || 1)); }   // (at the targets, how far it carries)
   function gmClubChips() {
     const clubs = gmClubs().slice(), air = gm.H.air || 1;
     if (gmLie() === 'fringe' || gmLie() === 'green') clubs.unshift('Putter');
     return `<div class="chips gm-clubs" role="group" aria-label="Club">${clubs.map((c) => {
       const p = gm.pools[c];
-      return `<button type="button" class="chip" data-action="gm-club" data-club="${esc(c)}" aria-pressed="${c === gm.club}">${esc(c)}${p ? `<span class="cd">${Math.round(GM.planYds(p) * air)}</span>` : ''}</button>`;
+      return `<button type="button" class="chip" data-action="gm-club" data-club="${esc(c)}" aria-pressed="${c === gm.club}">${esc(c)}${p ? `<span class="cd">${gmGoes(p)}</span>` : ''}</button>`;
     }).join('')}</div>${air > 1.005 ? `<p class="hint gm-air">Thin air up here: the ball carries about ${Math.round((air - 1) * 100)}% farther, and these numbers allow for it.</p>` : ''}`;
   }
   // The shot to hit: the ones that make sense from here, and what the one picked does. It
@@ -9868,11 +9900,11 @@
   }
   // On the picture, the club in his hands, to change without leaving it.
   function gmClubSel() {
-    const air = gm.H.air || 1, clubs = gmClubs().slice();
+    const clubs = gmClubs().slice();
     if (gmLie() === 'fringe') clubs.unshift('Putter');
     return `<label class="gm-clubsel"><span class="sr">Club</span><select data-change="gm-club">${clubs.map((c) => {
       const p = gm.pools[c];
-      return `<option value="${esc(c)}"${c === gm.club ? ' selected' : ''}>${esc(c)}${p ? ` · ${Math.round(GM.planYds(p) * air)}` : ''}</option>`;
+      return `<option value="${esc(c)}"${c === gm.club ? ' selected' : ''}>${esc(c)}${p ? ` · ${gmGoes(p)}` : ''}</option>`;
     }).join('')}</select></label>`;
   }
   function gmMeterHtml(kind) {
@@ -9911,12 +9943,26 @@
     gmControlsNow(hit, box);
     if (fresh) { gmDraw(); if (turned && gm.g3) gmScrollTop(); }   // (a new size starts blank)
   }
+  // How he hits it, to change at any time.
+  function gmModesHtml() {
+    const none = !Object.keys(gm.pools).length;
+    return `<div class="seg gm-modes" role="group" aria-label="How to play the shot">${GM_MODES.map(([v, l]) =>
+      `<button type="button" data-action="gm-mode" data-v="${v}" aria-pressed="${gm.round.mode === v}"${v !== 'live' && none ? ' disabled' : ''}>${l}</button>`).join('')}</div>`;
+  }
+  function gmAimHtml() {
+    return `<div class="gm-aimrow">
+        <button type="button" class="btn small ghost" data-action="gm-nudge" data-d="-1" aria-label="Aim a little left">◀</button>
+        <p class="gm-aimtext" aria-live="polite"></p>
+        <button type="button" class="btn small ghost" data-action="gm-nudge" data-d="1" aria-label="Aim a little right">▶</button>
+      </div>`;
+  }
   function gmControlsNow(hit, box) {
     if (gm.pad && gm.pad.raf) cancelAnimationFrame(gm.pad.raf);
     gm.meter = null;
     gm.meterEl = null;
     gm.pad = null;
     if (gm.big) { smControls(hit, box); return; }
+    if (gm.tr) { trControls(hit, box); return; }
     if (gm.phase === 'holed') {
       const card = gm.card, r = gm.round, t = GM.totals(r), nxt = r.cards[r.idx + 1];
       const name = card.picked ? 'Picked up' : GM.scoreName(card.score, card.par);
@@ -9938,9 +9984,7 @@
       lvAfterControls();
       return;
     }
-    const real = gm.round.mode === 'swing', noPools = !Object.keys(gm.pools).length;
-    const modes = `<div class="seg gm-modes" role="group" aria-label="How to play the shot">${GM_MODES.map(([v, l]) =>
-      `<button type="button" data-action="gm-mode" data-v="${v}" aria-pressed="${gm.round.mode === v}"${v !== 'live' && noPools ? ' disabled' : ''}>${l}</button>`).join('')}</div>`;
+    const real = gm.round.mode === 'swing', modes = gmModesHtml();
     if (gm.phase === 'putt') {
       const ft = GM.dist(gm.ball, gm.pin) * 3;
       const chips = gmLie() === 'fringe' ? `<div class="gm-label"><span>Club</span><span class="sg">Putt it, or chip with a club</span></div>${gmClubChips()}` : '';
@@ -9962,11 +10006,7 @@
     box.innerHTML = `<div class="gm-label"><span>Club</span>${sugg ? `<span class="sg">Suggested: ${esc(C.clubName(sugg, gmD().clubs).toLowerCase())}</span>` : ''}</div>
       ${gmClubChips()}
       ${gmShotChips()}
-      <div class="gm-aimrow">
-        <button type="button" class="btn small ghost" data-action="gm-nudge" data-d="-1" aria-label="Aim a little left">◀</button>
-        <p class="gm-aimtext" aria-live="polite"></p>
-        <button type="button" class="btn small ghost" data-action="gm-nudge" data-d="1" aria-label="Aim a little right">▶</button>
-      </div>
+      ${gmAimHtml()}
       ${modes}${gmTurnHtml()}`;
     if (onMap) { /* no pad */ } else if (real) gmPadSetup('swing'); else if (gm.round.mode !== 'live') gmMeterSetup('swing');
     gmAimText();
@@ -9978,6 +10018,7 @@
   function gmAimText() {
     const el = $('.gm-aimtext', gm.box);
     if (!el) return;
+    if (gm.tr) { el.innerHTML = trAimHtml(); gmAimed(); return; }
     const aim = gmAimPoint(), d = GM.dist(gm.ball, aim), pool = gm.pools[gm.club];
     const atPin = GM.dist(aim, gm.pin) < 1.5, rise = gmRise(aim), plays = gmPlays(aim);
     // The climb to the spot, when it's worth a club's thought: "plays 163, 21 ft uphill". Every
@@ -9993,10 +10034,15 @@
       // Out of reach only when it's the pin or a spot he picked: the spot the game picks is
       // within a normal full swing, and a shot that goes shorter (a fade, a high one) just
       // comes up a little short of it. 3 yds short is still in reach, as for the suggested club.
-      sub = plays > full + 3 && (gm.aim || atPin) ? `Out of reach: a full ${what} goes about ${Math.round(full * air)}` : p >= 0.97 ? `A full ${what}` : `About ${/^(8\d?|11|18)$/.test(String(Math.round(p * 100))) ? 'an' : 'a'} ${Math.round(p * 100)}% ${what}`;
+      sub = plays > full + 3 && (gm.aim || atPin) ? `Out of reach: a full ${what} goes about ${Math.round(full * air)}` : p >= 0.97 ? `A full ${what}` : gmAbout(p, what);
     }
     if (gm.big) { el.innerHTML = `Aiming ${atPin ? 'at the pin' : gmYds(d)}${climb ? `<span class="s">${esc(climb)}</span>` : ''}`; return; }
     el.innerHTML = `Aiming ${gmYds(d)}${atPin ? ' at the pin' : ''}${climb ? `<span class="s">${esc(climb)}</span>` : ''}<span class="s">${esc(sub)}</span>`;
+    gmAimed();
+  }
+  function gmAbout(p, what) { const n = Math.round(p * 100); return `About ${/^(8\d?|11|18)$/.test(String(n)) ? 'an' : 'a'} ${n}% ${what}`; }
+  // How far he has to swing goes with the aim.
+  function gmAimed() {
     if (gm.meter && gm.meter.kind === 'swing' && gm.meter.phase === 'ready') gmMeterSetup('swing');
     if (gm.pad && gm.pad.kind === 'swing' && gm.pad.phase !== 'swing') { gm.pad.target = gmPadTarget('swing'); gmPadDraw(); }
   }
@@ -10984,15 +11030,15 @@
       'Choose <strong>Share the launch monitor’s window</strong> here and pick that app’s window.',
       'Keep that window open, but behind this one: not minimized, and not covering this page, which can go to sleep when it’s covered.'
     ])}`;
-    const cam = share ? `<p class="gm-lv-k">With a phone instead</p><p class="hint">Open the tracker on a phone${net ? ', on this same page' : ' and start a round there From the range'}. The phone’s camera watches the iPad, so there’s nothing to plug in.</p>`
+    const cam = share ? `<p class="gm-lv-k">With a phone instead</p><p class="hint">Open the tracker on a phone${net ? ', on this same page' : gm && gm.tr ? ' and play the targets there, From the range' : ' and start a round there From the range'}. The phone’s camera watches the iPad, so there’s nothing to plug in.</p>`
       : `<ol><li>On the iPad, open the launch monitor’s app on the page that shows each shot’s numbers, and turn the brightness up.</li>
         <li>Stand this phone in front of it, the same way up as the iPad, so the iPad’s screen fills the picture, straight on. Keep lamps and windows from shining off the glass.</li>
-        <li>Tap <strong>Watch the screen with the camera</strong>. Once it finds the numbers, ${net ? 'each ball you hit comes up here' : 'the hole fills this phone, and each ball you hit plays on it'}.</li>
+        <li>Tap <strong>Watch the screen with the camera</strong>. Once it finds the numbers, ${net ? 'each ball you hit comes up here' : gm && gm.tr ? 'the range fills this phone, and each ball you hit counts' : 'the hole fills this phone, and each ball you hit plays on it'}.</li>
         <li>For a bigger picture, mirror this phone to a TV.</li></ol>`;
     return `<details class="more gm-lv-how"${lvHow ? ' open' : ''}><summary>How to set it up</summary>${(share ? mirror : '') + cam}
       <p class="gm-lv-k">Which numbers to show</p>
       <p class="hint">The more of these it can see, the more ${net ? 'there is to go on in your stats' : 'each ball plays like yours did'}:</p>
-      <ol>${LV_USE.map(([, name, does, here]) => `<li><strong>${name}</strong>: ${(net && here) || does}</li>`).join('')}</ol>
+      <ol>${LV_USE.map(([, name, does, here]) => `<li><strong>${name}</strong>: ${((net || (gm && gm.tr)) && here) || does}</li>`).join('')}</ol>
       <p class="hint"><strong>In Rapsodo’s app,</strong> keep the iPad upright: on its side there’s no room for them all. If its four big numbers can be picked by themselves, have side carry, apex and descent angle there, because its list shows the rest. If not, put all six first, in this order, then ball speed, launch angle and club speed for your sessions. Pick your club there as you go: this goes by it.</p>
       <p class="hint">${net ? 'Nothing else says how far left or right a ball went, so have side carry on above all' : 'It works out what isn’t there from the rest, all but left and right: without side carry, each ball plays straight the way it started'}.</p>
       <p class="hint">It reads any launch monitor that shows its numbers with their names: Rapsodo, a Toptracer bay’s screen, Garmin and others. What it sees stays on this ${share ? 'computer' : 'phone'}.</p></details>`;
@@ -11003,8 +11049,10 @@
     const got = lv.reader.byHand() ? null : lv.reader.found();
     return got && got.length ? LV_USE.filter(([id]) => got.indexOf(id) < 0 && !(id === 'sidecarry' && got.indexOf('side') >= 0)) : [];
   }
+  // The ones to ask for: at the targets it's only where a ball lands that counts, and the carry it has to have.
+  function lvAsk() { return lvMissing().filter(([id]) => !(gm && gm.tr) || id === 'sidecarry'); }
   function lvWant() {
-    const l = lvMissing(), gone = (id) => l.some((x) => x[0] === id);
+    const l = lvAsk(), off = lvMissing(), gone = (id) => off.some((x) => x[0] === id);
     if (!l.length) return '';
     if (npOn()) return gone('sidecarry') ? 'Have side carry on the screen too, if the app can show it. Without it, there’s no left or right.' : '';
     // (with its spin axis there, a ball bends as far as that says)
@@ -11014,7 +11062,7 @@
   // The same, said once for the same ones on each phone, when a ball's down (lv.tip): with the big screen up, his
   // card's out of sight.
   function lvTip() {
-    const l = lvMissing(), k = l.map((x) => x[0]).join(' ');
+    const l = lvAsk(), k = l.map((x) => x[0]).join(' ');
     if (!k || lvSettings().told === k) return;
     lvKeep({ told: k });
     toast(`For truer shots, have ${andList(l.map((x) => x[1].toLowerCase()))} on the launch monitor’s screen too, if it can show ${l.length > 1 ? 'them' : 'it'}.`, 9000);
@@ -11027,7 +11075,7 @@
     return `${want ? `<p class="hint gm-lv-want">${esc(want)}</p>` : ''}<details class="more gm-lv-seen"${lv.seen ? ' open' : ''}><summary>What it’s reading</summary><ul class="plain">${ids.map((id) => {
       const f = LIVE.FIELD[id], u = lvUnit(id), v = got && C.isNum(got[id]) ? lvValText(id, got[id], u) : '';
       return `<li><span class="n">${esc(f.name)}</span><span class="v">${v ? esc(v) : t[id] ? '<span class="q">can’t tell</span>' : '–'}</span>${f.units.length > 1 && f.units[0] ? `<select data-change="lv-unit-of" data-id="${id}" aria-label="${esc(f.name)}: the unit on the screen">${f.units.map((x) => `<option${x === u ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>` : ''}</li>`;
-    }).join('')}</ul>${want || lv.reader.byHand() || npOn() ? '' : '<p class="hint">That’s everything the hole needs.</p>'}</details>`;
+    }).join('')}</ul>${want || lv.reader.byHand() || npOn() ? '' : `<p class="hint">That’s everything the ${gm && gm.tr ? 'game' : 'hole'} needs.</p>`}</details>`;
   }
   // What to do when the numbers are too small to read.
   function lvBigger() { return lv.by === 'camera' ? 'move the phone closer, or turn it the same way up as the screen' : 'make its window bigger'; }
@@ -11048,6 +11096,7 @@
     const now = COACH && npOn() && coNow(), aim = now && now.steps[now.at].kind === 'target' ? now.steps[now.at] : null;
     if (npOn()) return { t: aim ? `Ready: ${aim.target_yds} yds` : `Ready: hit your ${plClub(npClub())}`, s: r.small() ? `The words are small, so it could miss some: ${lvBigger()}.` : 'Its numbers come up here as soon as the screen has them.', k: 'read' };
     const ready = gm && gm.phase === 'aim' && !gm.busy;
+    if (gm && gm.tr) return { t: gm.phase === 'holed' ? 'The game’s over' : ready ? `Ready: ${gm.who.own ? '' : `${gm.who.name}, `}${gm.tr.t.yds} yds` : 'Reading the screen', s: r.small() ? `The words are small, so it could miss some: ${lvBigger()}.` : gm.phase === 'holed' ? 'Balls you hit now are still kept, to add to your sessions.' : ready ? 'It counts as soon as its numbers show.' : 'Watching for the next ball.', k: 'read' };
     if (gm && gm.phase === 'pass') return { t: `Ready: ${gm.next.name}’s next`, s: 'The next ball it reads is theirs.', k: 'read' };
     return { t: ready ? `Ready: hit your ${C.clubName(gm.club, gmD().clubs).toLowerCase()}` : 'Reading the screen', s: r.small() ? `The words are small, so it could miss some: ${lvBigger()}.` : ready ? 'It plays as soon as its numbers show.' : 'Watching for your next shot.', k: 'read' };
   }
@@ -11059,7 +11108,7 @@
     if (!lv || !lv.by) {
       const film = lvCanFilm(), share = lvCanShare();
       if (!LIVE) part('screen').catch(() => { /* asked for again when he starts it */ });
-      return `<div class="gm-lv" id="gmLv"><p class="gm-lv-t">${net ? 'Read each ball off your launch monitor' : 'Hit real balls on this hole'}</p>
+      return `<div class="gm-lv" id="gmLv"><p class="gm-lv-t">${net ? 'Read each ball off your launch monitor' : gm && gm.tr ? 'Hit real balls at the targets' : 'Hit real balls on this hole'}</p>
         <p class="hint">${net ? `It watches the screen with your numbers on it, and they come up here after each ball.${PLAN && !coNow() ? ' It can run your range plan, the combine or wedge swings too: it says what to hit next, counts each ball, and saves them all at the end.' : ''}` : 'It reads each shot off your launch monitor’s screen and plays it here by itself.'}</p>${note}
         ${share ? '<button type="button" class="btn block" data-action="lv-start" data-by="screen">Share the launch monitor’s window</button>' : ''}
         ${film ? `<button type="button" class="btn block${share ? ' ghost' : ''}" data-action="lv-start" data-by="camera">Watch the screen with ${share ? 'this computer’s camera' : 'the camera'}</button>` : ''}
@@ -11200,7 +11249,7 @@
   // It's found the numbers, or lost them.
   function lvState(state, info) {
     if (!lv || (state === 'look' && info && info.again)) return;   // (a second look at them: nothing to say unless they've gone)
-    const was = lv.state, back = state !== 'look' && was === 'look' && (lv.lost || !lv.found) ? coNow() : null;
+    const was = lv.state, seen = state !== 'look' && was === 'look' && (lv.lost || !lv.found), back = seen ? coNow() : null;
     if (state !== was) Object.assign(lv, { since: Date.now(), slow: false, told: false, lost: false });
     lv.state = state;
     lv.info = info || {};
@@ -11209,7 +11258,7 @@
     // found for the first time: the hole fills the screen, unless he's closed that before
     if (state !== 'look' && !lv.found) { lv.found = true; btTell(); const me = lv; setTimeout(() => { if (lv === me && lvOn() && lv.state !== 'look' && !sm && !me.small && !lv.mark && gm && gm.round.mode === 'live' && ui.tab === 'game') smOpen(); }, 1400); }
     if (state !== was || lv.info.small !== lv.small2) { lv.small2 = lv.info.small; lvRender(); npRedraw(); }
-    if (back && COACH) coSayStep(back, false);
+    if (seen && trReads()) trSayCall(); else if (back && COACH) coSayStep(back, false);
   }
   // Every reading: the last shot on the screen, and why nothing played when it can't read one.
   function lvRead(rd, info) {
@@ -11244,16 +11293,16 @@
   // One that can't be played from here: it's in his shots all the same, and he's told why.
   function lvMiss(rd) {
     lvLog(rd, null);
-    lvSay(gm && gm.phase === 'holed' ? 'That shot didn’t play: the hole is over. Go on to the next one first.' : 'That shot didn’t play: you’re on the green, so putt with the meter.');
+    lvSay(gm && gm.tr ? 'That one didn’t count: the game’s over.' : gm && gm.phase === 'holed' ? 'That shot didn’t play: the hole is over. Go on to the next one first.' : 'That shot didn’t play: you’re on the green, so putt with the meter.');
   }
   function lvSay(msg) { if (!lv) return; lv.note = msg; if ($('#gmLv') && !sm) lvRender(); else { smPill(); toast(msg); } }
   function lvPlay(rd) {
     if (lv.pick && lv.pickAt < rd.at) lvPick();   // (picked before he hit it)
-    const id = lvLog(rd, gm.club), shot = LIVE.toShot(rd, gm.club);
+    const id = lvLog(rd, gm.club), shot = LIVE.toShot(gm.tr ? trLands(rd) : rd, gm.club);
     Object.assign(lv, { queued: null, first: null, whose: lvLogId(), tip: true, note: rd.left && rd.left.length ? lv.note : '' });
     ui.game.dir = null;
-    smKeep(id);
-    gmPlay(GM.slopeShot(GM.adjustShot(shot, 1, gmLie()), gmLieSlope(), gmHand()), { kind: 'live', screen: true, rnd: gmRnd(), lie: gmLie(), hit: shot });
+    if (gm.tr) trPart(id, rd.carry); else smKeep(id);
+    gmPlay(GM.slopeShot(GM.adjustShot(shot, 1, gmLie()), gmLieSlope(), gmHand()), { kind: 'live', screen: true, rnd: gmRnd(), lie: gmLie(), hit: shot, id });
   }
   // After the controls are drawn: a shot read while the last one flew plays now, unless that one finished
   // on the green or holed out (then the next stroke is a putt, or a new hole).
@@ -11612,6 +11661,7 @@
     if (!sm) return;
     smDrop();
     if (lv) lv.small = true;   // (it won't open by itself again)
+    if (gm && gm.tr && gm.tr.g.over && !gm.busy) { trShow(); return; }
     if (gm && !gm.busy) { gmControls(); gmDraw(); }
     gmScrollTop();
     const b = $('[data-action="sm-open"]');
@@ -11654,7 +11704,7 @@
   }
   // Whether a ball hit now is for what's next: somebody else's turn on this hole (on the big screen or not), or, on
   // the big screen, the next hole.
-  function smAheadOn() { return !!gmOnward() || (!!sm && (gm.phase === 'holed' || gm.phase === 'putt')); }
+  function smAheadOn() { return !gm.tr && (!!gmOnward() || (!!sm && (gm.phase === 'holed' || gm.phase === 'putt'))); }
   // A ball hit when the hole's over, or while his putts are being counted: they're counted at once, and
   // it's the first ball of the next hole. Taking turns, one hit before the next player's up is theirs. False
   // when he's putting this green himself.
@@ -11687,8 +11737,9 @@
     const u = lv && lv.undo, m = u && gm && gmTurns(), p = m && m.players.find((q) => q.id === u.who), r = p ? p.round : u && gm && u.who === lvLogId() ? gm.round : null;
     return r && r.seed === u.seed && r.cards[r.idx].n === u.n && gm.card.n === u.n && !r.finished && !gm.busy ? { r, p } : null;
   }
-  function smCanBack() { return !!smBackTo(); }
+  function smCanBack() { return gm && gm.tr ? !gm.busy && trCanBack(gm.tr.g) : !!smBackTo(); }
   function smBack() {
+    if (gm && gm.tr) { trBack(); return; }
     const to = smBackTo();
     if (!to) return;
     const u = lv.undo, card = to.r.cards[to.r.idx], own = to.r === gm.round, m = gmTurns();
@@ -11730,8 +11781,10 @@
     if (lv.state === 'look') return lv.info.small ? `The words are too small to read: ${lvBigger()}.` : lv.by === 'camera' ? 'It can’t see the numbers. Point the phone at the screen so it fills the picture.' : 'It can’t see the numbers. Put the app back on the page that shows each shot.';
     if (lv.note) return lv.note;
     if (lv.first) return `${lvValText('carry', lv.first.carry, lvUnit('carry'))} was already on the screen. Hit your next ball, or:`;
+    const look = lv.reader.small() ? ` The screen’s words look small: ${lvBigger()}.` : '';
+    if (gm.tr) return `${gm.who.own ? 'Hit' : `${gm.who.name}, hit`} your ${trClubName(gm.club, gm.who)} at the ${gm.tr.t.yds}.${look}`;
     const lie = gmLie(), f = GM.LIE[lie], short = f && f.dist < 1 ? ` From the ${lie === 'trees' ? 'trees it’s a low punch, about 40%' : lie === 'bunker' ? 'sand it goes about 20%' : 'rough it goes about 10%'} shorter.` : '';
-    return `Hit your ${C.clubName(gm.club, gmD().clubs).toLowerCase()}.${short}${lv.reader.small() ? ` The screen’s words look small: ${lvBigger()}.` : ''}`;
+    return `Hit your ${C.clubName(gm.club, gmD().clubs).toLowerCase()}.${short}${look}`;
   }
   // The last shot's numbers, big enough to read from where he's standing.
   const SM_NAMES = { carry: 'Carry', total: 'Total', side: 'Side', sidecarry: 'Side carry', speed: 'Ball speed', launch: 'Launch', club: 'Club speed', apex: 'Height', smash: 'Smash', spin: 'Spin', descent: 'Descent', start: 'Start line', hang: 'Hang time' };
@@ -11745,7 +11798,7 @@
   function smAimHtml() {
     return `<p class="sm-hint" aria-live="polite"><span id="smHint">${esc(smHint())}</span>${lv && lv.first && lv.state !== 'look' ? ' <button type="button" class="btn small" data-action="lv-first">Play that one</button>' : ''}</p>
       <div class="sm-row"><div class="sm-club"><button type="button" class="sm-b" data-action="sm-club" data-d="-1" aria-label="A shorter club">−</button>${gmClubSel()}<button type="button" class="sm-b" data-action="sm-club" data-d="1" aria-label="A longer club">+</button></div>
-        <div class="gm-aimrow"><button type="button" class="sm-b" data-action="gm-nudge" data-d="-1" aria-label="Aim a little left">◀</button><p class="gm-aimtext" aria-live="polite"></p><button type="button" class="sm-b" data-action="gm-nudge" data-d="1" aria-label="Aim a little right">▶</button></div>
+        ${gmAims() ? '<div class="gm-aimrow"><button type="button" class="sm-b" data-action="gm-nudge" data-d="-1" aria-label="Aim a little left">◀</button><p class="gm-aimtext" aria-live="polite"></p><button type="button" class="sm-b" data-action="gm-nudge" data-d="1" aria-label="Aim a little right">▶</button></div>' : ''}
         ${smCanBack() ? `<button type="button" class="btn small ghost sm-back" data-action="sm-back">${icon('undo')}<span>Take it back</span></button>` : ''}</div>`;
   }
   function smPuttHtml() {
@@ -11783,8 +11836,8 @@
     const full = !document.fullscreenElement && document.documentElement.requestFullscreen, m = gm.who ? tgMatch(gm.st) : null;
     return `<div class="sm-panel" id="smPanel"${sm.panel ? '' : ' hidden'}>${sm.panel ? `${lvHtml()}
       <div class="row-actions">${full ? '<button type="button" class="btn small ghost" data-action="sm-full">Full screen</button>' : ''}<button type="button" class="btn small ghost" data-action="sm-panel">Done</button></div>
-      <h3 class="sm-h">Scorecard</h3>${m ? tgCardHtml(tgLive(m), tgSum(tgLive(m))) : gmScorecardHtml(gm.round)}
-      <p class="hint sm-keys">On a keyboard: ← and → aim, ↑ and ↓ change the club, Space goes on, Esc closes the big screen.</p>` : ''}</div>`;
+      ${gm.tr ? trPanelHtml() : `<h3 class="sm-h">Scorecard</h3>${m ? tgCardHtml(tgLive(m), tgSum(tgLive(m))) : gmScorecardHtml(gm.round)}
+      <p class="hint sm-keys">On a keyboard: ← and → aim, ↑ and ↓ change the club, Space goes on, Esc closes the big screen.</p>`}` : ''}</div>`;
   }
   // Everything over the picture. The foot has the last shot's numbers and what's next.
   function smControls(hit, box) {
@@ -11792,13 +11845,13 @@
     if (ph === 'aim') Object.assign(sm, { putts: null, mine: false, stay: false });
     // what it does by itself from here
     if (ph === 'putt' && !sm.mine && !(lv && lv.queued)) smLater('putt', sm.putts != null ? SM_WAIT.putt : SM_WAIT.green * (gmLie() === 'fringe' ? 2 : 1), () => smPutt(false));
-    else if ((ph === 'holed' || ph === 'pass') && !sm.stay) { const m = gmTurns(); smLater('next', m && tgCurrent(m) ? SM_WAIT.pass : SM_WAIT.next, smGo); }
+    else if ((ph === 'holed' || ph === 'pass') && !sm.stay && !gm.tr) { const m = gmTurns(); smLater('next', m && tgCurrent(m) ? SM_WAIT.pass : SM_WAIT.next, smGo); }
     else smHold();
     hit.innerHTML = !own ? '' : ft <= GM.TAP_IN ? '<div class="gm-tap"><button type="button" class="btn block" data-action="gm-tapin">Tap it in</button></div>' : gmMeterHtml('putt');
-    box.innerHTML = `<div class="sm-top"><button type="button" class="sm-pill" data-action="sm-panel" aria-expanded="${!!sm.panel}" aria-controls="smPanel"><canvas id="smPic" width="176" height="110" aria-hidden="true"></canvas><span id="smSay"></span><span class="sr">What it’s reading, and the scorecard</span></button>
+    box.innerHTML = `<div class="sm-top"><button type="button" class="sm-pill" data-action="sm-panel" aria-expanded="${!!sm.panel}" aria-controls="smPanel"><canvas id="smPic" width="176" height="110" aria-hidden="true"></canvas><span id="smSay"></span><span class="sr">What it’s reading, and ${gm.tr ? 'the points' : 'the scorecard'}</span></button>
         <button type="button" class="sm-x" data-action="sm-close" aria-label="Close the big screen">${icon('close')}</button></div>
       ${smPanelHtml()}
-      <div class="sm-foot">${smNumsHtml() || (ph === 'aim' && gmTurns() ? smWhoHtml(gmTurns()) : '')}${ph === 'holed' ? smHoledHtml() : ph === 'pass' ? smPassHtml() : ph === 'putt' ? smPuttHtml() : smAimHtml()}</div>`;
+      <div class="sm-foot">${gm.tr ? trFootHtml() : `${smNumsHtml() || (ph === 'aim' && gmTurns() ? smWhoHtml(gmTurns()) : '')}${ph === 'holed' ? smHoledHtml() : ph === 'pass' ? smPassHtml() : ph === 'putt' ? smPuttHtml() : smAimHtml()}`}</div>`;
     if (own && ft > GM.TAP_IN) gmMeterSetup('putt');
     gmAimText();
     smPill();
@@ -11839,7 +11892,7 @@
     if (/^Arrow(Left|Right)$/.test(k)) { actions['gm-nudge']({ dataset: { d: k === 'ArrowLeft' ? '-1' : '1' } }); return true; }
     if (/^Arrow(Up|Down)$/.test(k)) { smClub(k === 'ArrowUp' ? 1 : -1); return true; }
     if ((k === ' ' || k === 'Enter') && !on) {
-      if (gm.intro || gm.clip || gm.fl) actions['gm-skip'](); else if (gm.phase === 'holed' || gm.phase === 'pass') smGo(); else if (gm.phase === 'putt' && !sm.mine && !gm.busy) { smHold(); smPutt(false); }
+      if (gm.intro || gm.clip || gm.fl) actions['gm-skip'](); else if (gm.tr) { if (gm.phase === 'holed') trAgain(); } else if (gm.phase === 'holed' || gm.phase === 'pass') smGo(); else if (gm.phase === 'putt' && !sm.mine && !gm.busy) { smHold(); smPutt(false); }
       return true;
     }
     return false;
@@ -11873,8 +11926,9 @@
   }
   function gmPlay(shot, info) {
     const from = gm.ball, aim = gmAimPoint();
-    const res = GM.playShot(gm.H, from, aim, shot, { pin: gm.pin, equip: gmD().equipment, rnd: info.rnd });
+    const res = GM.playShot(gm.H, from, aim, shot, { pin: gm.tr ? null : gm.pin, equip: gmD().equipment, rnd: info.rnd });
     if (!res) { toast('That shot needs a carry'); gmMeterReset(); return; }
+    if (gm.tr) { trPlay(res, info, shot); return; }
     const pick = info.pick, rep = info.rep, real = pick ? pick.shot : rep ? rep.real : null;
     const stroke = {
       kind: info.kind, club: shot.club, from: [r1(from.x), r1(from.z)], to: [r1(res.rest.x), r1(res.rest.z)], lie0: from.lie, lie: res.lie, result: res.result,
@@ -12031,22 +12085,23 @@
     const g = gm.g3, live = !!g && !s3.still, tr = g ? SC.onGround(res.traj, g.yAt, g.hv.sun) : res.traj, o = tr.origin, aim = gmAimPoint(), made = [];
     const p = live ? s3Pace().begin() : null;
     let cut = Infinity, frame;   // when it cuts to the landing, and each moment's camera and picture
+    if (gm.tr && g) tr.big = gmClamp(gm.w / 220, 3.4, 7);   // (a ball to watch from the mat)
     if (live) {
-      const cams = SC.shotCams(tr, gm.w, gm.h, { pin: gm.pin, aim, low: gmLow() }), clear = SC.inTheWay(cams.at(0), o, 3);
+      const cams = gm.tr ? SC.targetCams(tr, gm.w, gm.h, { pin: gm.pin, r: gm.tr.t.out, aim, low: gmLow() }) : SC.shotCams(tr, gm.w, gm.h, { pin: gm.pin, aim, low: gmLow() }), clear = SC.inTheWay(cams.at(0), o, 3);
       cut = cams.cut;
       frame = (t, ts) => {
-        const cam = cams.at(t), bg = s3Draw(g, cam, { k: p.k, fine: p.fine, pin: gm.pin, hole: GM.dist(cam, gm.pin) < 60, skip: t < cut ? clear : null, t: ts / 1000 });
+        const cam = cams.at(t), bg = s3Draw(g, cam, { k: p.k, fine: p.fine, pin: gm.pin, hole: !gm.tr && GM.dist(cam, gm.pin) < 60, skip: t < cut ? clear : null, t: ts / 1000 });
         return bg ? { cam, bg } : null;
       };
     } else {
-      const y0 = g ? o.y : 0, low = (s) => ({ x: s.x, y: s.y - y0, z: s.z }), o3 = (c, near, at) => ({ near, o3: g ? { hole: true, skip: SC.inTheWay(c, at, 4) } : null });
-      const pts = [o, tr.apexPoint, tr.land, tr.rest, { x: aim.x, y: g ? g.yAt(aim.x, aim.z) : 0, z: aim.z }].concat(tr.samples.filter((s, i) => i % 6 === 4)).map(low);
+      const y0 = g ? o.y : 0, low = (s) => ({ x: s.x, y: s.y - y0, z: s.z }), o3 = (c, near, at) => ({ near, o3: g ? { hole: !gm.tr, skip: SC.inTheWay(c, at, 4) } : null });
+      const pts = [o, tr.apexPoint, tr.land, tr.rest, { x: aim.x, y: g ? g.yAt(aim.x, aim.z) : 0, z: aim.z }].concat(tr.samples.filter((s, i) => i % 6 === 4)).map(low).concat(gm.tr ? trEdge(1) : []);
       const cam = s3Lift(FL.fitBehind(pts, gm.w, gm.h, o.x, o.z, res.heading), g, y0), bg = gmBg(cam, o3(cam, 12, o));
       made.push(cam);
       let camL = null, bgL = null;
       if (tr.duration - FL.landCut(res.traj) > 0.8) {
         cut = FL.landCut(res.traj);
-        camL = s3Lift(FL.fitLanding(res.traj, gm.w, gm.h, res.heading, GM.dist(tr.rest, gm.pin) < 30 ? [{ x: gm.pin.x, y: 0, z: gm.pin.z }] : []), g, tr.land.y);
+        camL = s3Lift(FL.fitLanding(res.traj, gm.w, gm.h, res.heading, gm.tr ? trEdge(1) : GM.dist(tr.rest, gm.pin) < 30 ? [{ x: gm.pin.x, y: 0, z: gm.pin.z }] : []), g, tr.land.y);
         bgL = gmBg(camL, o3(camL, 25, null));
         made.push(camL);
       }
@@ -12080,8 +12135,9 @@
       const t = Math.min(fl.t, tr.duration), f = frame(t, ts);
       if (!f) { gmFlat(); end(); return; }
       gm.ctx.clearRect(0, 0, gm.w, gm.h);
-      FL.drawFrame(gm.ctx, { cam: f.cam, view: 'game', bg: f.bg, past: [], cur: tr, t, hud: true, shot: g ? SC.drawShot : null });
-      if (fl.t >= tr.duration + GM_HOLD) { end(); return; }
+      FL.drawFrame(gm.ctx, { cam: f.cam, view: 'game', bg: f.bg, past: [], cur: tr, t, hud: true, shot: g ? SC.drawShot : null, under: gm.tr ? trRings : null });
+      if (gm.tr) { trPop(f.cam, tr, fl.t); if (fl.t >= tr.hang) trSay(); }   // (what it's worth, as it lands)
+      if (fl.t >= (gm.tr ? trUntil(tr) : tr.duration + GM_HOLD)) { end(); return; }
       gm.raf = requestAnimationFrame(tick);
     };
     gm.raf = requestAnimationFrame(tick);
@@ -12220,7 +12276,7 @@
     if (gm.phase === 'flight' && gm.fl) { gm.fl.end(); return; }
     if (gm.phase === 'intro' && gm.intro) { gm.intro.end(); return; }
     if (gm.phase === 'clip' && gm.clip) { gm.clip.end(); return; }
-    if (gm.phase !== 'aim' || gm.busy || gmSwinging()) return;
+    if (gm.phase !== 'aim' || gm.busy || gmSwinging() || !gmAims()) return;
     if (gm.dragged) { gm.dragged = false; return; }   // the end of a turn, not a tap
     const r = gm.canvas.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
     if (gmEye()) { gmTurnTo(sx, sy); return; }
@@ -12293,6 +12349,446 @@
     if (gm.big || gm.over !== over || gm.tall !== tall || gm.side !== side) gmControls(); else if (gm.pad) gmPadSetup(gm.pad.kind);
     gmDraw();
     if (gm.side !== side && r.bottom > 0 && r.top < window.innerHeight) gmScrollTop();   // (turned while he's looking at it)
+  }
+
+  // ----- The target game (js/targets.js; README, "The target game") -----
+  // A range with nine targets on it instead of a course: the page says which one to hit at, and the nearer its middle a ball
+  // lands the more points it's worth, with up to four of them taking turns, a ball each. It's played on the Game's own page,
+  // by a swipe, the meter or real balls (on the big screen, too), each of them with their own clubs. gm.tr is what makes a
+  // hole one of these: { g (the game, as js/targets.js has it), i (whose turn), t (the target), and once it's hit, ball (what it
+  // came to) and said (it's been said out loud) }. Every ball's hit from the same spot, so from one to the next only the
+  // target and the player change, in place, and the picture dissolves (trNext).
+  // It's all on this phone: mineKey('targets') = { v: 1, tr: 1, on (the Game tab's on this, not on a course), day (the game's),
+  // set: { balls, mode, easy }, game, history (the last TR_KEEP, as TR.small has them), best (his own: TR.newBest) }. ui.game.tr:
+  // 'setup', 'play', or null to go by the game itself.
+  const TR_ID = 'target-range', TR_KEEP = 12;
+  const TR_POP = [['#16271e', '#fff'], ['#1e5cc4', '#fff'], ['#fff', '#16271e'], ['#e0362c', '#fff']];   // (what a ball's worth, over where it landed, by ring)
+  let trWhos = {};   // (everybody's clubs as the game plays them, while it's on the page)
+  function trState() { const t = loadJSON(mineKey('targets')); return Object.assign(t && typeof t === 'object' && !Array.isArray(t) ? t : {}, { v: 1, tr: 1 }); }
+  function trOn() { return trState().on === true; }
+  function trWhere(on) { const st = trState(); st.on = !!on; saveJSON(mineKey('targets'), st); ui.game.tr = null; }
+  function trPts(p) { return p.hit.reduce((n, b) => n + b.pts, 0); }
+  function trPast(st) { return (Array.isArray(st.history) ? st.history : []).filter((x) => x && C.isNum(x.at) && C.isNum(x.balls) && Array.isArray(x.players) && x.players.length && x.players.every((p) => p && typeof p.name === 'string' && C.isNum(p.pts))); }
+  // Somebody's clubs and hand, as in a game together. With none of their shots on this phone they hit real balls, and the
+  // usual distances pick the club.
+  function trWho(p) {
+    if (!trWhos[p.id]) trWhos[p.id] = tgWho(p) || { id: p.id, name: p.name, hand: p.hand === 'L' ? 'L' : 'R', data: { clubs: {}, equipment: null, yardageChart: null, sessions: [] }, pools: {} };
+    return trWhos[p.id];
+  }
+  function trHas(p) { return Object.keys(trWho({ id: p.id, name: p.name, hand: tgHand(p.id) }).pools).length > 0; }
+  function trClubs(pools) { return GM.clubList(pools).map((p) => ({ club: p.club, carry: GM.planCarry(p), sure: GM.surely(p) })); }
+  // What he can hit with real balls: everything he has shots with, and the rest of his bag.
+  function trBag(who) {
+    const bag = who.data.equipment && who.data.equipment.bag, all = new Set(Object.keys(who.pools).concat(Object.keys(who.data.clubs || {}), bag && typeof bag === 'object' && !Array.isArray(bag) ? Object.keys(bag) : []));
+    const list = Array.from(all).filter((c) => GM_CLUB_RE.test(c));
+    return C.sortClubs(list.length ? list : Object.keys(GM_GUESS));
+  }
+  function trClubFor(who, yds, real) {
+    const own = trClubs(who.pools);
+    return TR.clubFor(own.length ? own : trBag(who).map((c) => ({ club: c, carry: GM_GUESS[c] || 120, sure: true })), yds, real);
+  }
+  function trClubName(club, who) { return club ? C.clubName(club, who.data.clubs).toLowerCase() : ''; }
+  // Whose ball is next and what it's at, as a hole for the page to play: one ball, at one target.
+  function trDeal(g) {
+    const i = TR.turn(g), p = g.players[i < 0 ? 0 : i], who = trWho(p), t = TR.call(g, i) || TR.TARGETS[p.calls[g.balls - 1]];
+    who.own = g.players.length < 2 && p.id === playerId;
+    return { tr: { g, i, t }, who, round: { v: 1, v2: 2, course: TR_ID, tee: 'mat', mode: Object.keys(who.pools).length ? g.mode : 'live', easy: g.easy, seed: g.seed, idx: 0,
+      cards: [{ n: t.i + 1, par: 3, yds: t.yds, shots: [], strokes: 0, penalties: 0, intro: true }] } };
+  }
+
+  // ----- Before it -----
+  // Who's picked, in the order they were tapped (the same picks as for a course), of the ones whose clubs are on this phone.
+  function trPicked() {
+    const all = tgPeople();
+    return tgWant(tgState()).map((id) => all.find((p) => p.id === id)).filter((p, i, l) => p && l.indexOf(p) === i && (p.id === playerId || !!tgData(p.id))).slice(0, TG_MAX);
+  }
+  function trSet(st, who) {
+    const s = st.set && typeof st.set === 'object' ? st.set : {};
+    return { balls: TR.BALLS.indexOf(s.balls) >= 0 ? s.balls : 10, mode: !who.some(trHas) ? 'live' : GM_MODE_OK[s.mode] ? s.mode : 'swing', easy: s.easy === true };
+  }
+  function trSays(who) {
+    const nm = who.map((p) => p.name);
+    if (!who.length) return 'Tap who’s playing.';
+    if (who.length < 2) return who[0].id !== playerId ? `Just ${nm[0]}, with ${nm[0]}’s own clubs and shots.` : tgPeople().length < 2 ? 'Just you. To play with somebody, tap Someone else and text them a link.' : 'Just you. Tap anyone who’s playing with you.';
+    return `${who.some((p) => p.id === playerId) ? 'You' : 'They'} take turns on this screen, a ball each: ${nm.join(', then ')}. Everyone has their own clubs, and targets they can reach.`;
+  }
+  function trWhoHtml(who) {
+    const people = tgPeople(), can = !!(GROUP && signedIn), missing = people.filter((p) => p.id !== playerId && !tgData(p.id)).map((p) => p.name);
+    return `<div class="card" id="tgBox"><div class="tg-setup">
+        <div class="card-head"><span class="head-ico">${icon('people')}</span><h3 class="card-title" id="tgWhoL">Who’s playing</h3></div>
+        <div class="chips" role="group" aria-labelledby="tgWhoL">${people.map((p) => `<button type="button" class="chip" data-action="tg-who" data-v="${esc(p.id)}" aria-pressed="${who.some((q) => q.id === p.id)}"${p.id !== playerId && !tgData(p.id) ? ' disabled' : ''}>${esc(p.name)}</button>`).join('')}${can ? `<button type="button" class="chip" data-action="fr-add" aria-expanded="${fr.add}">+ Someone else</button>` : ''}</div>
+        ${can && fr.add ? frAddHtml() : ''}
+        <p class="note" aria-live="polite">${esc(trSays(who))}</p>
+        ${missing.length ? `<p class="hint">You can pick ${esc(andList(missing))} once their shots are in. That needs a signal.</p>` : ''}
+      </div></div>`;
+  }
+  function trSetupHtml(st, g) {
+    trWhos = {};
+    const who = trPicked(), set = trSet(st, who), any = who.some(trHas), none = any ? who.filter((p) => !trHas(p)).map((p) => p.name) : [], live = set.mode === 'live', lefty = tgHand(playerId) === 'L', past = trPast(st), me = who.some((p) => p.id === playerId);
+    const chip = (k, v, label) => `<button type="button" class="chip" data-action="tr-set" data-k="${k}" data-v="${v}" aria-pressed="${String(v) === String(set[k])}">${label}</button>`;
+    const going = g && !g.over && TR.count(g) ? `<div class="card">
+        <div class="card-head"><span class="head-ico">${icon('target')}</span><h3 class="card-title">Game in progress</h3></div>
+        <p class="note">${esc(g.players.length < 2 ? `${g.players[0].id === playerId ? '' : `${g.players[0].name}: `}${plural(g.players[0].hit.length, 'ball')} hit of ${g.balls}, ${TR.pointsSay(trPts(g.players[0]))} so far.` : `${g.players.map((p) => `${p.name} ${trPts(p)}`).join(', ')}. ${g.players[TR.turn(g)].name}’s up next.`)}</p>
+        <div class="row-actions"><button type="button" class="btn" data-action="tr-go">Carry on</button></div></div>` : '';
+    return `${going}<h2>${going ? 'Or start a new game' : 'Hit at targets'}</h2>
+      <div class="gm-new">${tgCan() ? trWhoHtml(who) : ''}
+      <div class="card gm-setup">
+        <div class="gm-hero"><div class="card-head"><span class="head-ico">${icon('target')}</span><h3 class="card-title">The target game</h3></div>
+        <div class="tr-how">${trBoard([], 'The rings: 100 points in the middle, 50 in the next, 20 in the outside one', true)}<p class="note">It says which target to hit at, from 50 to 250 yards. The nearer its middle the ball lands, the more points you get.</p></div></div>
+        ${moreHtml('tr-how', 'How it works', `<ul class="gm-how">
+          <li>There are nine targets, one every 25 yards. Each ball is at one your clubs can reach, and everyone gets the same mix of short ones and long ones.</li>
+          <li>It’s where the ball lands that counts, not where it rolls to. The farther away a target is, the bigger: 20 yards across at 50, and 60 at 250.</li>
+          ${any ? '<li>Every shot flies like your real range shots with that club. The number on each club is how far it usually carries.</li>' : ''}
+          <li>Hitting real balls, at a range or into a net? Choose <strong>From the range</strong>${lvCan() ? ': the page reads each one off your launch monitor’s screen, with this phone’s camera or on a Mac, or you type it in. On the big screen it says who’s next and what to hit at, out loud' : ' and type in each one from the screen'}.</li>
+          <li>With more of you, it’s a ball each, in the order you tapped the names. If somebody goes out of turn, tap whoever hit it first.</li>
+        </ul>`)}
+        <div class="field"><span class="label" id="trBallsL">Balls each</span><div class="chips" role="group" aria-labelledby="trBallsL">${TR.BALLS.map((n) => chip('balls', n, String(n))).join('')}</div></div>
+        <div class="field"><span class="label" id="gmModeL">Shots</span><div class="chips" role="group" aria-labelledby="gmModeL">${GM_MODES.filter(([v]) => any || v === 'live').map(([v, l]) => chip('mode', v, l)).join('')}</div>
+          <p class="hint">${live ? `With real balls: ${lvCan() ? 'the page reads each one off your launch monitor’s screen, or you type it in' : 'you type in each one from the screen'}. You can switch during a game.`
+            : set.mode === 'meter' ? `Three taps: start the swing, set the power, then tap on the green line. Early pulls it ${lefty ? 'right' : 'left'}, late pushes it ${lefty ? 'left' : 'right'}.`
+            : 'Drag back, then swipe up through the ball. Your tempo sets the clubface, and your swipe the path.'}</p>
+          ${none.length && !live ? `<p class="hint">${esc(andList(none))} ${none.length > 1 ? 'have' : 'has'} no range shots yet, so ${none.length > 1 ? 'theirs have' : 'theirs has'} to be real balls.</p>` : ''}
+          ${any || !me || !SETUP ? '' : `<p class="hint">To play it here with a swipe or the swing meter, say how far your clubs go first.</p><div class="row-actions"><button type="button" class="btn small ghost" data-action="bag-open">Pick your clubs</button></div>`}</div>
+        ${live ? '' : `<label class="gm-check"><input type="checkbox" data-change="tr-easy"${set.easy ? ' checked' : ''}> Easy: more room for error</label>
+        ${!me || (data.equipment && data.equipment.hand) ? '' : `<label class="gm-check"><input type="checkbox" data-change="gm-hand"${lefty ? ' checked' : ''}> I play left-handed</label>`}`}
+        ${s3Can() ? `<label class="gm-check"><input type="checkbox" data-change="gm-simple"${s3Simple() ? ' checked' : ''}> Simple graphics: for a phone that’s slow or gets hot</label>` : ''}
+      </div>
+      <div class="gm-go" id="tgGo">${who.length ? '' : '<p class="hint">Tap who’s playing first.</p>'}<button type="button" class="btn block primary" data-action="tr-start"${who.length ? '' : ' disabled'}>${icon('target')}<span>${who.length === 1 && !me ? `Play as ${esc(who[0].name)}` : 'Start the game'}</span></button></div></div>
+      ${foldsHtml([past.length && { id: 'tr-past', ico: 'calendar', title: 'Games before', say: trPastSay(past[0]), html: () => trPastHtml(st) }].filter(Boolean), 3)}`;
+  }
+  // The set-up again, with the page where it was.
+  function trRedraw() {
+    const at = focusSpot(document.activeElement), st = trState();
+    $('#view-game').innerHTML = trSetupHtml(st, TR.readGame(st.game));
+    keepFocus(at);
+  }
+  // The games before: who won, or what he scored.
+  function trWon(x) { const top = Math.max(...x.players.map((p) => p.pts)), w = x.players.filter((p) => p.pts === top).map((p) => p.name); return x.players.length < 2 ? TR.pointsSay(x.players[0].pts) : `${andList(w)} ${w.length > 1 ? 'tied' : x.early ? 'was ahead' : 'won'}`; }
+  function trDay(at) { const d = new Date(at); return C.fmtDate(`${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`, { short: true }); }
+  function trPastSay(x) { return `${trWon(x)}, ${trDay(x.at)}`; }
+  function trPastHtml(st) {
+    const best = st.best && typeof st.best === 'object' ? st.best : {}, list = ['phone', 'real'].map((k) => TR.BALLS.filter((n) => best[`${k}-${n}`] && C.isNum(best[`${k}-${n}`].pts)).map((n) => `${best[`${k}-${n}`].pts} with ${n}${k === 'real' ? ' real' : ''} balls`)).reduce((a, b) => a.concat(b), []);
+    return `<ul class="plain gm-rounds">${trPast(st).map((x) => `<li><span>${esc(trDay(x.at))} · ${x.balls} balls${x.players.length > 1 ? ' each' : ''}${x.real ? ' · real balls' : ''}${x.early ? ' · stopped early' : ''}${x.players.length < 2 && x.players[0].id !== playerId ? ` · ${esc(x.players[0].name)}` : ''}</span>
+      <span class="sc">${esc(trWon(x))}</span>${x.players.length > 1 ? `<span class="tg-ps">${esc(x.players.map((p) => `${p.name} ${p.pts}`).join(' · '))}</span>` : ''}</li>`).join('')}</ul>
+      ${list.length ? `<p class="hint">Your best: ${esc(andList(list))}.</p>` : ''}
+      <div class="row-actions"><button type="button" class="btn ghost small" data-action="tr-erase">Erase them</button></div>`;
+  }
+
+  // ----- The page -----
+  function renderTargets(el) {
+    gmStop();
+    if (!TR) {
+      el.innerHTML = '<div class="card"><p class="note">Getting the targets ready…</p></div>';
+      part('targets').then(() => { if (ui.tab === 'game' && trOn() && !gm) renderGame(); }, () => {
+        if (ui.tab === 'game' && trOn() && !TR) el.innerHTML = `<div class="card"><p class="empty">${esc(partGone('the target game'))}</p><div class="row-actions"><button type="button" class="btn" data-action="tr-go">Try again</button></div></div>`;
+      });
+      return;
+    }
+    const st = trState(), g = TR.readGame(st.game), show = !!g && (ui.game.tr === 'play' || (ui.game.tr !== 'setup' && !g.over && st.day === todayISO()));
+    if (!show) { el.innerHTML = trSetupHtml(st, g); tgFetchAll(); frLook(); return; }
+    trWhos = {};
+    if (g.over) {
+      if (!g.kept) { trKeep(st, g); gmStore(st); }   // (he left while the last one was in the air)
+      el.innerHTML = trOverHtml(st, g);
+      return;
+    }
+    if (s3Waiting(TR_ID)) { trLoading(el); return; }
+    const d = trDeal(g);
+    el.innerHTML = trPlayHtml(g, d.tr);
+    gmMount(st, d.round, d.who.pools, d.who, d.tr);
+    trSayCall();
+  }
+  // The range is put together once a visit, as a course is (s3Prepare; without 3D there's nothing to wait for).
+  function trLoading(el) {
+    const tok = ++gmLoadTok;
+    el.innerHTML = '<div class="card"><p class="note">Getting the range ready…</p><div class="row-actions"><button type="button" class="btn ghost" data-action="tr-setup">Back</button></div></div>';
+    s3Prepare(TR.course()).then(() => {
+      if (tok !== gmLoadTok || ui.tab !== 'game' || gm || !trOn() || ui.game.tr === 'setup') return;
+      renderGame();
+      if (gmScrollOnLoad && gm) gmScrollTop();
+      gmScrollOnLoad = false;
+    });
+  }
+  function trTopHtml(g, me) {
+    const p = g.players[me.i];
+    return `<div class="gm-title"><h2>${g.players.length < 2 && p.id === playerId ? '' : `<span class="gm-who">${esc(p.name)}</span>`}${me.t.yds} yards</h2>
+      <span class="gm-total">Ball ${p.hit.length + 1} of ${g.balls} · ${TR.pointsSay(trPts(p))}</span></div>`;
+  }
+  function trPlayHtml(g, me) {
+    return `<div class="gm-top" id="trTop">${trTopHtml(g, me)}</div>
+      <div class="card game tgt" id="game">
+        <div class="gm-stage"><canvas class="gm-canvas" role="img" aria-label="The targets"></canvas>
+          <button type="button" class="gm-skip" data-action="gm-skip" hidden>Skip ▸▸</button></div>
+        <p class="gm-status" aria-live="polite"></p>
+        <div class="gm-hit"></div>
+        <div class="gm-msg" aria-live="polite" hidden></div>
+        <div class="gm-controls"></div>
+        <div class="row-actions gm-actions two" id="trActs"></div>
+      </div>`;
+  }
+  // The next ball: whose it is and its target, in place, with the last one's result still up.
+  function trNext() {
+    const was = gm.tr, d = trDeal(was.g), H = GM.buildHole(gm.course, d.tr.t.i + 1, 'mat');
+    // (every ball's from the same spot, so what was worked out for the last one is under the same names)
+    ['targetKey', 'target', 'optKey', 'shotTypes', 'autoKey', 'autoAim', 'shapes', 'zone', 'mini', 'viewKey', 'mapBg', 'eyeBg', 'covers', 'theirs'].forEach((k) => { gm[k] = null; });
+    gm.bgs.clear();
+    if (d.tr.i !== was.i) gm.lastSwing = null;
+    Object.assign(gm, { tr: d.tr, who: d.who, pools: d.who.pools, round: d.round, card: d.round.cards[0], H, pin: { x: d.tr.t.x, z: d.tr.t.z }, ball: { x: H.start.x, z: H.start.z, lie: 'tee' }, g3: gm.g3 ? s3Hole(H, gm.course) : null });
+    const top = $('#trTop');
+    if (top) top.innerHTML = trTopHtml(was.g, d.tr);
+    gmNewSpot();
+  }
+  // A ball hit: scored by where it lands on the target it was at, kept before it's shown, then flown.
+  function trPlay(res, info, shot) {
+    const me = gm.tr, b = TR.add(me.g, me.i, res.land.x, res.land.z, { club: shot.club, carry: info.hit ? info.hit.carry_yds : res.carry, kind: info.kind, id: info.id });
+    if (!b) return;
+    Object.assign(me, { ball: b, said: false });
+    gmStore(gm.st);
+    gm.busy = true;
+    gmMeterText();
+    gmPadText();
+    if (gm.g3 && !s3.flown) s3Mark('shot');
+    gmFly(res, () => {
+      s3.flown = true;
+      s3Mark(null);
+      if (!gm || gm.tr !== me) return;
+      gm.busy = false;
+      trSay();
+      trMsg(me, b, info);
+      if (me.g.over) trOver(); else trNext();
+    });
+  }
+  function trMsg(me, b, info) {
+    const el = $('.gm-msg', gm.box), p = me.g.players[me.i], [t, line] = TR.ballSay(b), word = info.kind === 'meter' ? `${GM.timingWord(info.e)} · ` : info.kind === 'real' ? `${info.rep.shape} · ` : '';
+    if (!el) return;
+    el.className = 'gm-msg' + (b.ring === 3 ? ' great' : '');
+    el.innerHTML = `<div class="tr-res">${trBoard([b])}<div><span class="t">${gm.who.own ? '' : `${esc(p.name)} · `}${esc(t)}</span><span>${esc(line)}</span><span class="s">${esc(`${word}${C.clubName(b.club, gm.who.data.clubs)}, ${Math.round(b.carry)} carry at the ${me.t.yds}`)}</span></div></div>${info.kind === 'real' && !gm.big ? moreHtml('tr-swing', 'That swing', gmSwingReportHtml(info.rep)) : ''}`;
+    el.hidden = false;
+  }
+  // All of them hit, or they've had enough: on the big screen the result goes up where they are, and off it it's a page.
+  function trOver() {
+    const st = gm.st, g = gm.tr.g, q = lv && lv.queued;
+    if (q) { lv.queued = null; lvLog(q, null); }   // (one more ball while the last was in the air: it's still his shot)
+    trKeep(st, g);
+    gmStore(st);
+    ui.game.tr = 'play';
+    if (sm && gm.big) { gm.phase = 'holed'; gm.ballHidden = true; gmView(); gmControls(); gmDraw(); return; }
+    trShow();
+  }
+  function trShow() { gmStop(); ui.game.tr = 'play'; renderGame(); window.scrollTo(0, 0); }
+  // It goes with the games before, and his own score's set against his best with as many balls.
+  function trKeep(st, g) {
+    if (g.kept || !TR.count(g)) return;
+    if (!st.best || typeof st.best !== 'object' || Array.isArray(st.best)) st.best = {};
+    Object.assign(g, { kept: true, best: TR.newBest(st.best, g, playerId) });
+    st.history = [TR.small(g)].concat(trPast(st)).slice(0, TR_KEEP);
+  }
+  // It isn't over after all: the last ball's taken back.
+  function trUnkeep(st, g) {
+    const me = g.players.find((p) => p.id === playerId), k = me && TR.bestKey(me, g.balls);
+    if (!g.kept) return;
+    if (me && g.best && st.best) { if (g.best === 'first') delete st.best[k]; else st.best[k] = g.best; }
+    st.history = trPast(st).filter((x) => x.at !== g.at);
+    delete g.kept;
+    delete g.best;
+  }
+  // A real ball read (or typed in) wrong can be taken back; a swing on the phone counts.
+  function trCanBack(g) { const l = TR.last(g); return !!l && l.ball.kind === 'live'; }
+  function trBack() {
+    if (gm && (!gm.tr || gm.busy || gmSwinging())) return;
+    const st = gm ? gm.st : trState(), g = gm ? gm.tr.g : TR.readGame(st.game);
+    if (!g || !trCanBack(g)) return;
+    trUnkeep(st, g);
+    const l = TR.back(g), p = g.players[l.i];
+    if (l.ball.id) lvLogSet(p.id, l.ball.id, { back: true });
+    gmStore(st);
+    ui.game.tr = 'play';
+    if (gm) trNext(); else { renderGame(); gmScrollTop(); }
+    if (gm) { gmMsg('Taken back', `${g.players.length > 1 ? `${p.name}, hit` : 'Hit'} it again.${l.ball.id ? ' It’s still in your shots, so leave it out there if it was read wrong.' : ''}`); trSayCall(); }
+  }
+  function trStart() {
+    const st = trState(), who = trPicked(), old = TR.readGame(st.game);
+    if (!who.length) { tgRefresh(); toast('Tap who’s playing first'); return; }   // (yesterday's picks, on a page left open)
+    if (old && !old.over && TR.count(old)) {
+      if (!window.confirm('Start a new game? The one you’re playing ends.')) return;
+      TR.stop(old);
+      trKeep(st, old);
+    }
+    trNew(st, who, trSet(st, who));
+  }
+  function trNew(st, who, set) {
+    trWhos = {};
+    st.game = TR.newGame({ players: who.map((p) => { const hand = tgHand(p.id); return { id: p.id, name: p.name, hand, clubs: trClubs(trWho({ id: p.id, name: p.name, hand }).pools) }; }), balls: set.balls, mode: set.mode, easy: set.easy, at: Date.now() });
+    st.day = todayISO();
+    gmStore(st);
+    Object.assign(ui.game, { tr: 'play', dir: null });
+    if (gm && gm.tr && gm.big) {   // the big screen stays up
+      gm.st = st;
+      gm.tr.g = st.game;
+      const m = $('.gm-msg', gm.box);
+      if (m) m.hidden = true;
+      trNext();
+      trSayCall();
+      return;
+    }
+    gmScrollOnLoad = s3Waiting(TR_ID);
+    renderGame();
+    gmScrollTop();
+  }
+  // The same again: the same players, in the same order.
+  function trAgain() {
+    const st = gm && gm.tr ? gm.st : trState(), g = gm && gm.tr ? gm.tr.g : TR.readGame(st.game);
+    if (!g || !g.over) return;
+    trNew(st, g.players, g);
+  }
+  function trQuit() {
+    if (!gm || !gm.tr || gm.busy) return;
+    const st = gm.st, g = gm.tr.g;
+    if (!window.confirm(TR.count(g) ? 'End the game? It stops as it stands.' : 'End the game?')) return;
+    if (TR.count(g)) { TR.stop(g); trOver(); return; }
+    st.game = null;
+    gmStore(st);
+    gmStop();
+    ui.game.tr = 'setup';
+    renderGame();
+    window.scrollTo(0, 0);
+  }
+
+  // ----- What it looks like -----
+  // A target from above, its far side at the top, with where each ball came down. One that missed by more than there's room
+  // for is at the edge, hollow. say: what it shows, for a screen reader. pts: with each ring's points on it.
+  function trBoard(hit, say, pts) {
+    const R = 46, far = 1.24, rings = TR.RINGS.slice().reverse();
+    const dots = hit.map((b) => {
+      const t = TR.TARGETS[b.t], x = b.right / t.out, y = -b.long / t.out, d = Math.hypot(x, y), k = d > far ? far / d : 1;
+      return `<circle class="${d > far ? 'far' : 'b'}" cx="${r1(64 + x * k * R)}" cy="${r1(64 + y * k * R)}" r="${hit.length > 1 ? 3.6 : 5}"/>`;
+    });
+    return `<svg class="tr-bd" viewBox="${hit.length ? '0 0 128 128' : '16 16 96 96'}" ${say ? `role="img" aria-label="${esc(say)}"` : 'aria-hidden="true"'}>${rings.map((q, i) => `<circle class="r${i}" cx="64" cy="64" r="${r1(q.part * R)}"/>`).join('')}${pts ? rings.map((q, i) => `<text class="t${i}" x="64" y="${[31.7, 47.8, 68.5][i]}">${q.pts}</text>`).join('') : ''}${dots.join('')}</svg>`;
+  }
+  // The targets on the range, over the picture: the one he's hitting at painted, and the rest only their edges.
+  function trRings(ctx, cam) {
+    const up = gm.g3 && gm.g3.yAt, on = gm.phase === 'holed' ? -1 : gm.tr.t.i, rings = TR.RINGS.slice().reverse();
+    TR.TARGETS.slice().reverse().forEach((t) => FL.drawTarget(ctx, cam, { x: t.x, z: t.z, y: up ? up(t.x, t.z) + 0.03 : 0, r: rings.map((q) => q.part * t.out) }, t.i === on));
+  }
+  // How far each of the others is, where there's room for it (on: what's written on the picture already).
+  function trFar(ctx, cam, on) {
+    const over = gmCovers().concat(on.filter(Boolean)), up = gm.g3 && gm.g3.yAt;
+    if (gm.w < 560) return;
+    TR.TARGETS.forEach((t) => {
+      const q = gm.phase !== 'holed' && t.i === gm.tr.t.i ? null : FL.project(cam, t.x, up ? up(t.x, t.z) : 0, t.z), box = q && q.x > 30 && q.x < cam.w - 30 && q.y > 20 && q.y < cam.h - 20 ? FL.pill(ctx, cam, q.x, q.y - 2, String(t.yds), over) : null;
+      if (box) over.push(box);
+    });
+  }
+  // Points round a target's edge, for a picture that has to hold all of it.
+  function trEdge(k) { const t = gm.tr.t, out = []; for (let i = 0; i < 12; i++) { const a = Math.PI * i / 6; out.push({ x: t.x + k * t.out * Math.cos(a), y: 0, z: t.z + k * t.out * Math.sin(a) }); } return out; }
+  // What it's worth, popping up over where it came down (tr: the flight; t: how long since it was hit, s).
+  function trPop(cam, tr, t) { const b = gm.tr.ball; if (b && t >= tr.hang) FL.drawPop(gm.ctx, cam, tr.land, TR.pop(b), TR_POP[b.ring][0], TR_POP[b.ring][1], t - tr.hang); }
+  // How long it's on the screen: long enough to read that, or only just with the next ball already hit.
+  function trUntil(tr) { return lv && lv.queued ? tr.hang + 1.2 : Math.max(tr.hang + 2.6, tr.duration + 0.6); }
+
+  // ----- The controls -----
+  function trControls(hit, box) {
+    const g = gm.tr.g, real = gm.round.mode === 'swing', live = gm.round.mode === 'live', sugg = gm.suggClub, acts = $('#trActs', gm.box);
+    if (acts) acts.innerHTML = `${trCanBack(g) ? '<button type="button" class="btn small ghost" data-action="tr-back">Take that one back</button>' : ''}<button type="button" class="btn small ghost" data-action="tr-quit">End game</button>`;
+    hit.innerHTML = live ? gmLiveHtml() : real ? gmPadHtml('swing') : gmMeterHtml('swing');
+    box.innerHTML = `<div class="gm-label"><span>Club</span>${sugg ? `<span class="sg">Suggested: ${esc(trClubName(sugg, gm.who))}</span>` : ''}</div>
+      ${gmClubChips()}
+      ${gmAims() ? gmAimHtml() : ''}
+      ${gmModesHtml()}${trTurnHtml()}${live && lvOn() ? coSayHtml() : ''}`;
+    if (real) gmPadSetup('swing'); else if (!live) gmMeterSetup('swing');
+    gmAimText();
+    lvThumb();
+    lvAfterControls();
+  }
+  // With real balls everybody aims at the middle: where it went is all there is to go by. On the phone he can aim off it.
+  function gmAims() { return !(gm.tr && gm.round.mode === 'live'); }
+  function trAimHtml() {
+    const at = gmAimPoint(), hd = GM.headingTo(gm.ball, gm.pin), dx = at.x - gm.pin.x, dz = at.z - gm.pin.z, side = Math.round(dx * Math.cos(hd) - dz * Math.sin(hd)), long = Math.round(dx * Math.sin(hd) + dz * Math.cos(hd));
+    const off = [Math.abs(side) >= 1 ? `${gmYds(Math.abs(side))} ${side < 0 ? 'left' : 'right'}` : '', Math.abs(long) >= 2 ? `${gmYds(Math.abs(long))} ${long < 0 ? 'short' : 'past'}` : ''].filter(Boolean), pool = gm.pools[gm.club];
+    const full = pool ? GM.planCarry(pool) : 0, p = pool ? GM.strokeFor(pool, gmPlays(at), gmLie(), 'normal') : 1;
+    return `Aiming ${off.length ? esc(off.join(' and ')) + ' of the middle' : 'at the middle'}${pool ? `<span class="s">${GM.dist(gm.ball, at) > full + 3 ? `A full swing, which carries about ${Math.round(full)}` : p >= 0.97 ? 'A full swing' : gmAbout(p, 'swing')}</span>` : ''}`;
+  }
+  // Everybody's points, and whose turn it is: tap whoever's going out of turn.
+  function trTurnHtml() {
+    const g = gm.tr.g;
+    return g.players.length < 2 ? '' : `<div class="gm-label"><span id="trTurnL">Whose turn, and the points</span></div>
+      <div class="chips gm-turn" role="group" aria-labelledby="trTurnL">${g.players.map((p, i) => `<button type="button" class="chip" data-action="tr-up" data-v="${i}" aria-pressed="${i === gm.tr.i}"${p.hit.length < g.balls ? '' : ' disabled'}>${esc(p.name)}<span class="cd">${trPts(p)}</span></button>`).join('')}</div>`;
+  }
+  function trUp(i) {
+    const me = gm && gm.tr;
+    if (!me || gm.busy || gmSwinging() || me.g.over || i === me.i || !TR.call(me.g, i)) return;
+    me.g.up = i;
+    gmStore(gm.st);
+    trNext();
+    trSayCall();
+  }
+  // Whose ball it is, how far the target is, and the points so far: the line under the picture, or the card on it.
+  function trStatus() {
+    const g = gm.tr.g, p = g.players[gm.tr.i];
+    return gm.phase === 'holed' ? [g.early ? 'Game ended' : 'Game over', '', ''] : [`${gm.who.own ? '' : `${p.name} · `}Ball ${p.hit.length + 1} of ${g.balls}`, `${gm.tr.t.yds} yds`, `${TR.pointsSay(trPts(p))} so far`];
+  }
+  function trLabel() { return gm.phase === 'holed' ? `The range. ${TR.title(gm.tr.g)}.` : `The target at ${gm.tr.t.yds} yards, from ${gmEye() ? 'where you hit' : 'above'}, with the ${trClubName(gm.club, gm.who)}.`; }
+  // The foot of the big screen: everybody's points, or with just him the last ball's numbers; and at the end, how it came out.
+  function trFootHtml() {
+    const g = gm.tr.g, many = g.players.length > 1;
+    if (gm.phase !== 'holed') {
+      return (many ? `<div class="sm-who" role="group" aria-label="Whose turn, and the points">${g.players.map((p, i) => `<button type="button" data-action="tr-up" data-v="${i}" aria-pressed="${i === gm.tr.i}"${p.hit.length < g.balls ? '' : ' disabled'}><span class="n">${esc(p.name)}</span><span class="v">${trPts(p)}</span></button>`).join('')}</div>` : smNumsHtml()) + smAimHtml();
+    }
+    return `<div class="sm-done"><p class="big">${esc(TR.title(g))}</p>
+      <p class="s sm-all">${many ? TR.table(g).map((x) => `<strong>${esc(x.name)}</strong> ${x.pts}`).join(' · ') : esc(TR.sum(g.players[0]))}</p>${trBestSay(g) ? `<p class="s">${esc(trBestSay(g))}</p>` : ''}</div>
+      <div class="sm-row"><button type="button" class="btn" data-action="tr-again">Play again</button><button type="button" class="btn ghost" data-action="sm-close">See where they landed</button>
+        ${smCanBack() ? `<button type="button" class="btn small ghost sm-back" data-action="sm-back">${icon('undo')}<span>Take it back</span></button>` : ''}</div>`;
+  }
+
+  // Behind its small picture, under the reader's card: what's said out loud, the points, and the way out.
+  function trPanelHtml() {
+    return `${coSayHtml()}<h3 class="sm-h">Points</h3>${trTableHtml(gm.tr.g)}
+      ${gm.tr.g.over ? '' : '<div class="row-actions"><button type="button" class="btn small ghost" data-action="tr-quit">End game</button></div>'}
+      <p class="hint sm-keys">On a keyboard: ↑ and ↓ change the club, Space skips the flight, Esc closes the big screen.</p>`;
+  }
+
+  // ----- Real balls -----
+  // As the targets need it: how far to the side it came down, when the screen has that as well as where it finished.
+  function trLands(rd) { return C.isNum(rd.sidecarry) ? Object.assign({}, rd, { side: null }) : rd; }
+  // A part swing at a near target is marked as one in his shots (he sees that on Sessions before he adds them, and can
+  // change it).
+  function trPart(id, carry) { const p = gm.pools[gm.club]; if (p && TR.partSwing(gm.tr.t.yds, carry, GM.planCarry(p))) lvLogSet(lvLogId(), id, { part: true }); }
+
+  // ----- Out loud -----
+  // With a launch monitor being read, whoever's hitting is over on the mat and can't see the screen's small print: what his
+  // ball came to as it lands, and who's next, what at and with which club. (Practice's own setting says how much: coHow.)
+  function trReads() { return !!(gm && gm.tr) && lvOn() && lvFor() === 'game'; }
+  function trCallSay() { const g = gm.tr.g, i = TR.turn(g), t = TR.call(g, i); if (!t) return ''; const who = trWho(g.players[i]); return TR.speakCall(g, i, trClubName(trClubFor(who, t.yds, true), who), !TR.count(g)); }
+  function trSayCall() { if (trReads() && lv.found && lv.state !== 'look' && !gm.tr.g.over && coHow() !== 'off') coSpeak(trCallSay()); }
+  function trSay() {
+    const me = gm.tr, how = coHow();
+    if (me.said || !me.ball) return;
+    me.said = true;
+    if (!trReads() || how === 'off') return;
+    coSpeak([how === 'all' ? TR.speakBall(me.ball) : '', me.g.over ? TR.speakOver(me.g) : trCallSay()].filter(Boolean).join(' '));
+  }
+
+  // ----- How it came out -----
+  function trBestSay(g) {
+    const b = g.best, n = `${g.balls}${g.players.some((p) => p.id === playerId && TR.real(p)) ? ' real' : ''} balls`;
+    return !b ? '' : b === 'first' ? `Your first score with ${n}, to beat next time.` : `Your best yet with ${n}: it was ${b.pts}, on ${trDay(b.at)}.`;
+  }
+  function trTableHtml(g) {
+    return `<table class="gp-cmp tg-tab"><thead><tr><th scope="col">Player</th><th scope="col">Points</th><th scope="col">On target</th></tr></thead>
+      <tbody>${TR.table(g).map((x) => `<tr><th scope="row">${esc(x.name)}</th><td>${x.pts}</td><td>${x.on} of ${x.hit}</td></tr>`).join('')}</tbody></table>`;
+  }
+  function trOverHtml(st, g) {
+    const many = g.players.length > 1, best = trBestSay(g), had = TR.table(g).map((x) => g.players[x.i]).filter((p) => p.hit.length), lone = !many && g.players[0].id === playerId;
+    const rows = (p) => `<table class="gp-cmp tr-balls"><thead><tr><th scope="col">Target</th><th scope="col">Club</th><th scope="col">Landed</th><th scope="col">Points</th></tr></thead><tbody>${p.hit.map((b) => `<tr><th scope="row">${TR.TARGETS[b.t].yds}</th><td>${esc(b.club || '–')}</td><td>${esc(TR.where(b))}</td><td>${b.pts}</td></tr>`).join('')}</tbody></table>`;
+    return `<h2>${g.early ? 'Game ended' : 'Game over'}</h2>
+      <div class="card tr-over"><div class="gm-done"><span class="big">${esc(TR.title(g))}</span>
+        <span class="s">${lone ? '' : many ? '' : `${esc(g.players[0].name)} · `}${g.balls} balls${many ? ' each' : ''}${g.players.every(TR.real) ? ', all real ones' : ''}${g.easy && g.mode !== 'live' ? ', on Easy' : ''}</span>${best ? `<span class="s"><strong>${esc(best)}</strong></span>` : ''}</div>
+        ${many ? trTableHtml(g) : ''}
+        <div class="tr-boards${many ? ' many' : ''}">${had.map((p) => `<div>${many ? `<h3>${esc(p.name)}</h3>` : ''}${trBoard(p.hit, `Where ${lone ? 'your' : p.name + '’s'} balls landed. ${TR.sum(p)}`)}<p class="note">${esc(TR.sum(p))}</p></div>`).join('')}</div>
+        ${moreHtml('tr-balls', 'Every ball', had.map((p) => `${many ? `<h3 class="tr-h">${esc(p.name)}</h3>` : ''}${rows(p)}`).join(''))}
+        ${lvOverLine(lone ? null : g)}
+        <div class="row-actions"><button type="button" class="btn block" data-action="tr-again">${icon('target')}<span>Play again</span></button></div>
+        <div class="row-actions gm-actions two">${trCanBack(g) ? '<button type="button" class="btn small ghost" data-action="tr-back">Take the last one back</button>' : ''}<button type="button" class="btn small ghost" data-action="tr-setup">Change the game</button></div></div>`;
   }
 
   // ----- Playing together: taking turns on one screen -----
@@ -12561,6 +13057,7 @@
   function tgRefresh() {
     const box = $('#tgBox'), go = $('#tgGo');
     if (!box) return;
+    if (trOn()) { trRedraw(); return; }
     const spot = focusSpot(document.activeElement), st = gmState(), set = gmSettings(st, gmPools()), t = tgState();
     box.innerHTML = tgSetupHtml(t, set, gmCourse(set.course));
     if (go) go.innerHTML = tgGoHtml(t);
@@ -17493,7 +17990,7 @@
     'co-undo'() { coUndo(); },
     'co-hit'(b) { coClub(b.dataset.v); },
     // (and it says what to hit now, so he can hear how loud it is)
-    'co-say'(b) { const now = coNow(); lvKeep({ say: b.dataset.v }); coQuiet(); if (now) coSayStep(now, false); npRedraw(); },
+    'co-say'(b) { const now = coNow(); lvKeep({ say: b.dataset.v }); coQuiet(); if (gm && gm.tr) { $$('[data-action="co-say"]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); trSayCall(); return; } if (now) coSayStep(now, false); npRedraw(); },
     'co-keep'() { ui.trip.ending = false; npRedraw(); npTop(); const t = $('#npTitle'); if (t) t.focus({ preventScroll: true }); },
     'co-finish'() { const st = plState(); if (st.now) coOver(st); else npRedraw(); },
     'co-drop'() {
@@ -17550,7 +18047,7 @@
       else if (id === 'tracker') { practiceOn('swing'); at('tips', '#ltCard'); }
       else if (id === 'net') npOpen();
       else if (id === 'wind') wyOpen();
-      else if (id === 'game') tab('game');
+      else if (id === 'game' || id === 'targets') { trWhere(id === 'targets'); tab('game'); }
       else if (id === 'video') { practiceOn('swing'); at('tips', '#fvCard'); }
       else if (id === 'combine') { practiceOn('range'); tab('tips'); foldTo('combine'); }
       else if (id === 'year') { tab('progress'); foldTo('year'); }
@@ -17990,6 +18487,24 @@
       renderGame();
       if (list) crsPicked('game');
     },
+    // the Game tab's two pages: whatever's going on the other one waits there
+    'gm-where'(b) { const on = b.dataset.v === 'targets'; if (on === trOn()) return; trWhere(on); render(); window.scrollTo(0, 0); },
+    'tr-set'(b) { const st = trState(), k = b.dataset.k; st.set = Object.assign({}, trSet(st, trPicked()), { [k]: k === 'balls' ? +b.dataset.v : b.dataset.v }); gmStore(st); trRedraw(); },
+    'tr-start'() { trStart(); },
+    'tr-go'() { ui.game.tr = 'play'; renderGame(); gmScrollTop(); },
+    'tr-again'() { trAgain(); },
+    'tr-setup'() { ui.game.tr = 'setup'; gmStop(); renderGame(); window.scrollTo(0, 0); },
+    'tr-up'(b) { trUp(+b.dataset.v); },
+    'tr-back'() { trBack(); },
+    'tr-quit'() { trQuit(); },
+    'tr-erase'() {
+      if (!window.confirm('Erase the target games on this phone, and your best scores?')) return;
+      const st = trState();
+      delete st.history;
+      delete st.best;
+      gmStore(st);
+      trRedraw();
+    },
     'gm-start'() { gmStartRound(); },
     'gp-hole'(b) { Object.assign(ui.plan, { hole: +b.dataset.v, club: null, off: 0 }); gpRefresh(); },
     'gp-club'(b) { ui.plan.club = b.dataset.v; gpRefresh(); },
@@ -18008,7 +18523,8 @@
     'og-go'(b) {
       ogState().cur = b.dataset.g;
       ogKeep();
-      const there = ui.tab === 'game';
+      const there = ui.tab === 'game' && !trOn();
+      if (trOn()) trWhere(false);
       Object.assign(ui.game, { setup: false, card: false, dir: null, tg: 'on' });
       if (there) renderGame(); else { ui.tab = 'game'; render(); }
       if (gm) gmScrollTop(); else window.scrollTo(0, 0);
@@ -18048,9 +18564,9 @@
       tgSet(t, { here: had.indexOf(id) >= 0 ? had.filter((x) => x !== id) : had.concat(id) });
     },
     'tg-who'(b) {
-      const t = tgState(), cur = tgPicked(t), id = b.dataset.v, p = tgPeople().find((x) => x.id === id);
-      if (!p || !(id === playerId || tgData(id) || (tgOwn(t) && p.uid))) return;
-      if (tgOwn(t) && id === playerId) { toast('You’re always in your own game. For the others only, start it on their phone.', 5000); return; }
+      const t = tgState(), own = !trOn() && tgOwn(t), cur = trOn() ? trPicked().map((x) => x.id) : tgPicked(t), id = b.dataset.v, p = tgPeople().find((x) => x.id === id);   // (the targets are always on one screen)
+      if (!p || !(id === playerId || tgData(id) || (own && p.uid))) return;
+      if (own && id === playerId) { toast('You’re always in your own game. For the others only, start it on their phone.', 5000); return; }
       const next = cur.indexOf(id) >= 0 ? cur.filter((x) => x !== id) : cur.concat(id);
       if (next.length > TG_MAX) { toast(`Up to ${TG_MAX} players`); return; }
       tgSet(t, { players: next });
@@ -18152,13 +18668,15 @@
       gm.round.mode = b.dataset.v;
       // (playing on one screen, they're all at the range, or none of them is)
       if (m && (was === 'live' || b.dataset.v === 'live')) m.players.forEach((p) => { if (p.id === gm.who.id || !tgHere(m, p)) return; const w = b.dataset.v === 'live' ? null : tgWho(p); if (!w ? b.dataset.v === 'live' : Object.keys(w.pools).length) p.round.mode = b.dataset.v; });
+      if (gm.tr) { gm.tr.g.mode = b.dataset.v; gm.aim = null; }
       gmStore(gm.st);
+      if (gm.tr) gm.club = gm.suggClub = gmSuggest();
       if (gm.club !== 'Putter' && gmClubs().indexOf(gm.club) < 0) { gm.club = gmSuggest(); gm.aim = null; }
       gmControls();
       gmDraw();
     },
     'gm-nudge'(b) {
-      if (!gm || gm.phase !== 'aim' || gm.busy || gmSwinging()) return;
+      if (!gm || gm.phase !== 'aim' || gm.busy || gmSwinging() || !gmAims()) return;
       const a = gmAimPoint(), hd = GM.headingTo(gm.ball, a);
       gm.aim = FL.offsetPoint(a.x, a.z, hd, 0, GM_NUDGE * Number(b.dataset.d));
       gmAimText();
@@ -19141,6 +19659,7 @@
     },
     'co-club'(el) { coClub(el.value); },
     'gm-simple'(el) { if (el.checked) saveJSON(GFX_KEY, 'simple'); else { try { localStorage.removeItem(GFX_KEY); } catch (e) { /* no storage */ } } renderGame(); },
+    'tr-easy'(el) { const st = trState(); st.set = Object.assign({}, trSet(st, trPicked()), { easy: el.checked }); gmStore(st); },
     'gm-easy'(el) { const st = gmState(); st.last = Object.assign(gmSettings(st, gmPools()), { easy: el.checked }); gmStore(st); },
     'gm-hand'(el) { const st = gmState(); st.last = Object.assign(gmSettings(st, gmPools()), { hand: el.checked ? 'L' : 'R' }); gmStore(st); renderGame(); },
     'pl-block'(el) { plPick((st) => { st.off = Object.assign({}, st.off, { [el.dataset.id]: !el.checked }); }); },

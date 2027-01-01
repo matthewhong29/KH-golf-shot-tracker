@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Checks the Game tab and the Stats tab's shot replay in 3D (js/scene.js, js/club.js) in a real browser,
 // start to finish: a hole's flyover, the view he aims from, the map, turning, a swing's clip, the shot and
-// the next spot, on a phone upright and sideways and on a computer; real balls on the big screen; the
-// replay's cameras, Play, Best 10 and a graphics card taken away in the middle of either; and a phone kept
+// the next spot, on a phone upright and sideways and on a computer; real balls on the big screen; a ball at
+// the target game's targets; the replay's cameras, Play, Best 10 and a graphics card taken away in the middle of either; and a phone kept
 // on, or put back to, the simple drawing. This machine draws in software, which the page turns down by itself, so window.GOLF_3D =
 // 'software' lets it; and the page's clock only moves when it's told to, so how slowly a picture comes
 // doesn't matter.
 //
-//   node scripts/scene-check.js [phone] [sideways] [computer] [real] [replay] [lost] [simple]     (all of them, side by side, by default)
+//   node scripts/scene-check.js [phone] [sideways] [computer] [real] [targets] [replay] [lost] [simple]     (all of them, side by side, by default)
 //   PORT=8898 ...    a port of its own            SHOTS=DIR ...    keep the pictures there
 //
 // Needs Playwright with Chromium (npm root -g has it here).
@@ -178,6 +178,42 @@ const CHECKS = {
         ok(fits(l) && l.gap > 8 && l.gap < 130, name, `laid out again at ${w} × ${h}`, l);
         await g.shot('next-' + w);
       }
+    } catch (e) { ok(false, name, 'finished', e.message.split('\n')[0]); }
+    await g.close();
+  },
+  // The target game's range: the rings on the target that's up, a swing at it, where it came down, and the next one.
+  targets: async () => {
+    const name = 'targets', g = await open(name, { player: 'gus', width: 390, height: 844 });
+    // How many of the picture's points are the rings' red, and their blue (under the sky, which is a paler one).
+    const rings = () => g.pg.evaluate(() => { const c = document.querySelector('.gm-canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, n = [0, 0]; for (let i = 0; i < d.length; i += 4) { if (d[i] > 165 && d[i + 1] < 120 && d[i + 2] < 120) n[0]++; else if (d[i] < 110 && d[i + 2] > 130 && d[i + 2] > d[i + 1] + 35) n[1]++; } return n; });
+    const aimed = (l) => +((/^The target at (\d+) yards, from where you hit, with the [\w ]+\.$/.exec(l) || [])[1] || 0);
+    try {
+      await g.click('#gameTabs [data-v="targets"]');
+      await g.pg.waitForSelector('[data-action="tr-start"]', { timeout: 60000 });
+      await g.click('[data-action="tr-start"]');
+      await g.pg.waitForSelector('#game.tgt.d3', { timeout: 60000 }); await g.pg.waitForTimeout(80); await g.run(6);
+      let last = aimed(await g.label()), at = await rings(), hits = 0, down = null;
+      const grass = await g.patch(0.3, 0.72, 0.08);
+      ok(last >= 50 && await g.phase() === 'rest', name, 'the first target’s up, seen from where he hits', await g.label());
+      ok(green(grass) && at[0] > 20 && at[1] > 60, name, 'with its rings on the grass', { grass, at });
+      await g.shot('aim');
+      // (A topped one never gets near the target, so it's watched from where he stands and the next one comes up: he has another go.)
+      while (!down && hits++ < 6) {
+        last = aimed(await g.label()); at = await rings();
+        await g.swing(); await g.run(3, 50);
+        if (hits === 1) ok(await g.phase() === 'flight', name, 'a swing on the pad goes straight to the ball in the air: no close-up', await g.label());
+        await g.run(10, 50);
+        if (hits === 1) await g.shot('air');
+        for (let n = 0; n < 90 && await g.phase() === 'flight' && !/^Where the ball/.test(await g.label()); n++) await g.run(2, 50);
+        if (/^Where the ball/.test(await g.label())) { await g.run(6, 50); down = await rings(); } else { await g.pg.waitForTimeout(500); await g.run(6); }
+      }
+      ok(down && down[1] > 2 * at[1] && down[0] > 2 * at[0], name, 'then the rings from close up, as it comes down', [await g.label(), at, down, hits]);
+      await g.shot('down');
+      await g.skip(); await g.run(3); await g.pg.waitForTimeout(500); await g.run(6);
+      const s = (await g.game()).status, next = aimed(await g.label()), msg = await g.pg.evaluate(() => document.querySelector('.gm-msg').textContent);
+      ok(next >= 50 && next !== last && s.includes(`Ball ${hits + 1} of 10`) && /points?|on the target|It landed/.test(msg), name, 'what it came to, and another target', [await g.label(), s, msg, hits]);
+      ok((await rings())[1] > 30, name, 'with the rings on that one', await rings());
+      await g.shot('next');
     } catch (e) { ok(false, name, 'finished', e.message.split('\n')[0]); }
     await g.close();
   },

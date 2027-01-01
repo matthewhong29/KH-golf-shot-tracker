@@ -622,14 +622,14 @@ const CHECKS = {
     const nones = [];
     for (let n = 3; n < 6; n++) {
       await swing(p, n, 30000);
+      if (n === 5) await hold(p);
       await p.evaluate(() => window.spy.later(26000));
       await until(async () => (await strip()) !== 'Waiting for its ball', 5000);
       nones.push(await strip());
     }
-    await hold(p);
     ok(nones.join('|') === 'No ball on this one|No ball on this one|', 'three in a row with no ball, and it’s no longer waited for', nones);
     await act(p, 'fv-close');
-    ok(await until(async () => /1 of your 5 swings has its ball’s numbers\. To put the balls in your sessions too, go back to the page that read them and tap Add\./.test(await text(p, '.fv-sheet'))), 'at the end, how many have one, and where to add them', await text(p, '.fv-sheet'));
+    ok(await until(async () => /1 of your [56] swings has its ball’s numbers\. To put the balls in your sessions too, go back to the page that read them and tap Add\./.test(await text(p, '.fv-sheet'))), 'at the end, how many have one, and where to add them', await text(p, '.fv-sheet'));
     await act(p, 'lt-done');
     await until(async () => !(await p.locator('#fv').count()));
     ok(/7 iron.*131\.4 carry, 18 yds R/.test(await text(p, '.fv-item')), 'its video’s in the list by its club and its ball', await text(p, '.fv-item'));

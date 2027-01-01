@@ -334,14 +334,15 @@
     }
     return out;
   }
-  // Trace a shape lying on the ground (points are [x, z]); false when it's all behind the camera.
-  function groundPath(ctx, cam, pts) {
+  // Trace a shape lying on the ground (points are [x, z]; y: how high that is, 0 with none given);
+  // false when it's all behind the camera.
+  function groundPath(ctx, cam, pts, y) {
     ctx.beginPath();
-    return addGround(ctx, cam, pts);
+    return addGround(ctx, cam, pts, y);
   }
   // The same, added to the path being built (so shapes that overlap fill once).
-  function addGround(ctx, cam, pts) {
-    var v = clipNear(pts.map(function (p) { return toCam(cam, p[0], 0, p[1]); }));
+  function addGround(ctx, cam, pts, y) {
+    var v = clipNear(pts.map(function (p) { return toCam(cam, p[0], y || 0, p[1]); }));
     if (v.length < 3) return false;
     for (var i = 0; i < v.length; i++) { var s = screenOf(cam, v[i]); if (i) ctx.lineTo(s.x, s.y); else ctx.moveTo(s.x, s.y); }
     ctx.closePath();
@@ -715,7 +716,7 @@
   // already drawn for this camera, or null), past: [trajectories], cur: trajectory, t: seconds
   // into it, hud: false to leave out the corner readout, shot: another way of drawing a shot
   // (GolfScene.drawShot, over the 3D course), marks: the yardages down the fairway too, for a bg
-  // without them }
+  // without them, under(ctx, cam): anything on the ground that the shot goes over }
   function drawFrame(ctx, o) {
     var was = pillLook;
     pillLook = o.view === 'game' ? null : REPLAY_PILL;
@@ -726,6 +727,7 @@
     if (o.bg) ctx.drawImage(o.bg, 0, 0, cam.w, cam.h);
     else drawCourse(ctx, cam, o.course);
     if (o.marks) drawMarkerLabels(ctx, drawMarkers(ctx, cam, o.course));
+    if (o.under) o.under(ctx, cam);
     (o.past || []).forEach(function (p) { (o.shot || drawShot)(ctx, cam, p, p.duration, true); });
     if (!tr) return;
     (o.shot || drawShot)(ctx, cam, tr, t, false);
@@ -1075,6 +1077,60 @@
 
 
   // ---------------------------------------------------------------------------
+  // The target game (js/targets.js): a target's rings, and what a ball's worth
+  // ---------------------------------------------------------------------------
+  // A target on the ground, from any camera. t: { x, z, y (how high the ground is), r: how far each ring's
+  // edge is from its middle, the outer one first (yds) }. The one he's hitting at (on) is painted, blue,
+  // white and red to the middle; any other is only its outer edge, faint.
+  var TCOL = { fill: ['rgba(26,84,196,0.66)', 'rgba(255,255,255,0.74)', 'rgba(224,54,44,0.94)'], edge: 'rgba(255,255,255,0.95)', off: 'rgba(255,255,255,0.45)' };
+  function drawTarget(ctx, cam, t, on) {
+    var q = project(cam, t.x, t.y || 0, t.z), rs = on ? t.r : t.r.slice(0, 1), rings = rs.map(function (r) {
+      var p = [];
+      for (var k = 0; k < 72; k++) { var a = 2 * Math.PI * k / 72; p.push([t.x + r * Math.cos(a), t.z + r * Math.sin(a)]); }
+      return p;
+    });
+    ctx.save();
+    ctx.lineJoin = 'round';
+    if (on) rings.forEach(function (p, i) {
+      if (!groundPath(ctx, cam, p, t.y)) return;
+      if (rings[i + 1]) addGround(ctx, cam, rings[i + 1], t.y);   // (each colour stops at the next ring)
+      ctx.fillStyle = TCOL.fill[i];
+      ctx.fill('evenodd');
+    });
+    ctx.strokeStyle = on ? TCOL.edge : TCOL.off;
+    ctx.lineWidth = on ? clamp(q ? 0.34 * q.s : 2, 1.3, 3.5) : 1.5;
+    rings.forEach(function (p) { if (groundPath(ctx, cam, p, t.y)) ctx.stroke(); });
+    ctx.restore();
+  }
+  // What a ball came to, popping up over where it came down. at: { x, y, z }; fill and ink: its colours;
+  // u: how long ago it came down (s; anything from POP on is at rest). Big enough to read across a room on a big picture.
+  var POP = 0.32;
+  function drawPop(ctx, cam, at, text, fill, ink, u) {
+    var q = u > 0 ? project(cam, at.x, at.y || 0, at.z) : null;
+    if (!q) return;
+    var e = clamp(u / POP, 0, 1), k = 1 + 2.2 * Math.pow(e - 1, 3) + 1.2 * Math.pow(e - 1, 2), size = clamp(Math.min(cam.w * 0.085, cam.h * 0.1), 32, 92);   // (it grows a touch past its size, and settles)
+    ctx.save();
+    ctx.font = '800 ' + Math.round(size) + 'px Inter, system-ui, sans-serif';
+    var w = ctx.measureText(text).width + size * 0.8, h = size * 1.32, x = clamp(q.x, w / 2 + 6, cam.w - w / 2 - 6), y = q.y - size * 0.55 - h / 2;
+    if (y < h / 2 + 6) y = q.y + size * 0.55 + h / 2;   // (no room over it: under it)
+    ctx.translate(x, y);
+    ctx.scale(k, k);
+    roundRectPath(ctx, -w / 2, -h / 2, w, h, h / 2);
+    ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 3;
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = Math.max(2, size / 22);
+    ctx.stroke();
+    ctx.fillStyle = ink;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 0, size * 0.04);
+    ctx.restore();
+  }
+
+  // ---------------------------------------------------------------------------
   // Light and air: the sun, shadows, water, grain, haze
   // ---------------------------------------------------------------------------
   // The sun is low over the left shoulder: trees throw their shadows along SUN (hole
@@ -1176,6 +1232,6 @@
     drawCourse: drawCourse, drawShot: drawShot, drawFrame: drawFrame, COL: COL,
     fwd: fwd, offsetPoint: offsetPoint, place: place, unproject: unproject, fitTop: fitTop, fitBehind: fitBehind, fitLanding: fitLanding, landCut: landCut,
     drawHole: drawHole, flagAt: flagAt, pill: pill, labels: labels, HCOL: HCOL, G_YDS: G_YDS,
-    introCams: introCams
+    introCams: introCams, drawTarget: drawTarget, drawPop: drawPop, POP: POP
   };
 });

@@ -157,7 +157,7 @@ const CHECKS = {
   },
 
   async 'something to try'(b) {
-    const h = hub(), where = { putt: '#sg-putt', chip: '#sg-chip', tracker: '#ltCard', net: '#npPage', wind: '.wy-yards', plan: '.cp-for', game: '#view-game .card', video: '#fvCard', combine: '#combineCard', year: '#yrCard', clubs: '#bagTitle', courses: '#fold-courses', cards: '.bk-setup .bk-who' }, seen = {};
+    const h = hub(), where = { putt: '#sg-putt', chip: '#sg-chip', tracker: '#ltCard', net: '#npPage', wind: '.wy-yards', plan: '.cp-for', game: '#gameTabs [data-v="course"][aria-current="page"]', targets: '.tr-how', video: '#fvCard', combine: '#combineCard', year: '#yrCard', clubs: '#bagTitle', courses: '#fold-courses', cards: '.bk-setup .bk-who' }, seen = {};
     // (a ball read off a launch monitor in the Game, so he has one)
     const p = await phone(b, h, { at: '2026-12-20T10:00:00', first: { 'u-gus.live': { v: 1, shots: [{ id: 'b1', date: '2026-12-19', r: { time: '10:00', club: '7i', carry_yds: 131.1, ball_speed_mph: 100.5, offline_ft: 6.3 } }] } } });
     const id = () => p.evaluate(() => { const e = document.querySelector('[data-action="hm-try"]'); return e ? e.dataset.id : null; });

@@ -489,6 +489,39 @@ if (require.main !== module) return;
               }
             }
           }
+          // the target game, whoever's picked and five typed-in balls each: who's playing, one at a target with the last one's
+          // points up, the end with every ball open, and the games before. Then back to the course, which waited
+          if (tab === 'game' && pid === PLAYERS[0]) {
+            const see = async (what) => { await page.evaluate(() => window.scrollTo(0, 0)); await check(page, w, `${pid} game (at targets: ${what}) @${w}`); }, lost = (say) => add('console errors', say, `${pid} game (at targets) @${w}`);
+            await click('#gameTabs [data-v="targets"]');
+            if (await page.waitForSelector('[data-action="tr-start"]', { timeout: 8000 }).then(() => true, () => false)) {
+              for (let k = 0; k < 4 && (await page.$$('#tgBox [data-action="tg-who"][aria-pressed="true"]')).length < 2 && await click('#tgBox [data-action="tg-who"][aria-pressed="false"]:not([disabled])'); k++);
+              for (const v of ['live', '5']) { await click(`[data-action="tr-set"][data-v="${v}"]`); await page.waitForTimeout(150); }
+              await see('who’s playing');
+              await click('[data-action="tr-start"]'); await page.waitForTimeout(200);
+              for (let k = 0; k < 20 && await page.$('#gmCarry'); k++) {
+                await click(`[data-action="gm-dir"][data-dir="${k % 2 ? 'L' : 'R'}"]`);
+                await page.evaluate(([c, o]) => { document.querySelector('#gmCarry').value = c; document.querySelector('#gmOff').value = o; }, [[52, 76, 99, 131, 148][k % 5], 4 * k]);
+                const was = await page.textContent('#trTop');
+                await click('[data-action="gm-live"]'); await page.waitForTimeout(150);
+                await click('.gm-skip:not([hidden])');
+                await page.waitForFunction((t) => { const e = document.querySelector('#trTop'); return !e || e.textContent !== t; }, was, { timeout: 12000 }).catch(() => {});
+                await page.waitForTimeout(100);
+                if (!k) await see('after a ball');
+              }
+              if (await page.waitForSelector('.tr-over', { timeout: 8000 }).then(() => true, () => false)) {
+                await page.evaluate(() => document.querySelectorAll('.tr-over details').forEach((d) => { d.open = true; }));
+                await see('game over');
+                await click('[data-action="tr-setup"]'); await page.waitForTimeout(150);
+                await page.evaluate(() => { const s = document.querySelector('#fold-tr-past:not([open])>summary'); if (s) s.click(); });
+                await page.waitForTimeout(150);
+                await see('the games before');
+                if (!(await page.$('#fold-tr-past[open]'))) lost('a target game isn’t in the games before');
+              } else lost('a target game didn’t end');
+            } else lost('the target game didn’t open');
+            await click('#gameTabs [data-v="course"]'); await page.waitForTimeout(150);
+            if (!(await page.$('[data-action="tg-go"], [data-action="tg-start"], [data-action="gm-start"]'))) lost('the course isn’t there again after it');
+          }
           // shots from photos (the made-up ones): what's asked, then a shot opened and the photos
           if (tab === 'sessions' && pid === PLAYERS[0] && await page.$('#picFile')) {
             await page.setInputFiles('#picFile', [1, 2].map((n) => path.join(ROOT, 'tests', 'fixtures', `range-screen-${n}.png`)));

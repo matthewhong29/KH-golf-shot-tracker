@@ -10,7 +10,8 @@
 // two of them on this screen and somebody at home; practice with no hole (each ball's numbers, for the club that's picked in the
 // launch monitor's app, his own or on a page that's shared with him), with each ball put in his account for the swing that hit it
 // (track-check.js has the phone that looks for it); practice that runs itself (wedge swings and the combine: what to hit next, here
-// and out loud, each ball counted for its step, and all of it saved at the end); the shots on Sessions, saved in a pretend account
+// and out loud, each ball counted for its step, and all of it saved at the end); the target game (a ball each at the
+// targets it calls, what each is worth and who's next out loud, one taken back, one out of turn, to the end and on to another); the shots on Sessions, saved in a pretend account
 // (scripts/hub.js); every screen at four sizes, for errors, text under 16px, small tap targets, contrast and
 // anything off the edge or cut off; and that nothing it sees is sent anywhere.
 // How well it reads is in tests/live.test.js; here it reads in real time, on this computer. Needs Playwright
@@ -22,7 +23,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { AsyncLocalStorage } = require('async_hooks');
 const { audit } = require('./ui-check.js');
-const { hub, until, again, ours, asking, person, stranger, together, GOOGLE } = require('./hub.js'), GROUP = require('../js/group.js'), BALLS = require('../js/balls.js'), COACH = require('../js/coach.js'), C = require('../js/core.js');
+const { hub, until, again, ours, asking, person, stranger, together, GOOGLE } = require('./hub.js'), GROUP = require('../js/group.js'), BALLS = require('../js/balls.js'), COACH = require('../js/coach.js'), C = require('../js/core.js'), TR = require('../js/targets.js');
 const ROOT = path.join(__dirname, '..');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`, OUT = process.argv[2] || '';
@@ -727,6 +728,123 @@ const CHECKS = {
   },
 
   // Nate and Leo hit real balls in front of this screen; Ray plays the same game at home (his phone's part is played by the engine)
+  // the target game (README, "The target game"): a ball each, hands free, to the end and on to another
+  'at targets, a ball each': async (browser) => {
+    const g = await open(browser, { full: false }), me = async () => (await g.kept('u-gus.targets')) || {}, game = async () => TR.readGame((await me()).game), up = (x) => ({ p: x.players[TR.turn(x)], t: TR.call(x, TR.turn(x)) });
+    let asks = 0; g.p.on('dialog', (d) => { asks++; d.accept(); });
+    await g.act('gm-where', '[data-v="targets"]');
+    await g.p.waitForSelector('[data-action="tr-start"]', { timeout: 20000 });
+    await pickHere(g, ['u-leo']);
+    await g.act('tr-set', '[data-v="live"]'); await g.act('tr-set', '[data-k="balls"][data-v="5"]');
+    ok(/a ball each: Gus, then Leo\./.test(await g.text('#tgBox')) && (await g.text('#tgGo')) === 'Start the game', 'picked, it says who goes in what order', [await g.text('#tgBox'), await g.text('#tgGo')]);
+    await g.act('tr-start');
+    await g.p.waitForSelector('#game.tgt');
+    let x = await game(), n = up(x);
+    ok(x.players.map((p) => p.name).join() === 'Gus,Leo' && x.balls === 5 && (await g.text('#trTop')) === `Gus${n.t.yds} yards Ball 1 of 5 · 0 points`, 'the first target’s up, and whose it is', [n, await g.text('#trTop')]);
+    await g.watch('screen');
+    ok(await g.until(() => g.big(), 20000) && await g.until(async () => /^Ready/.test(await g.word())), 'the numbers found, the range fills the screen by itself', [await g.word(), await g.text('#gmLv')]);
+    ok(new RegExp(`^Gus first, ${n.t.yds} yards, [a-z0-9 ]+\\.$`).test(await g.said()), 'and it says what he’s hitting at, and what with', await g.said());
+    // Hits one for whoever's up, this far past their target: what it counted as, and who's next.
+    const go = async (by) => {
+      const was = await game(), i = TR.turn(was), t = TR.call(was, i), p = was.players[i], l = await g.hit(t.yds + by, p.id);
+      if (!l) return null;
+      await g.until(async () => (await game()).players[i].hit.length > p.hit.length, 6000); await g.p.waitForTimeout(150);
+      const now = await game(), b = now.players[i].hit[p.hit.length], s = b && TR.score(t, t.x + (b.long * t.x + b.right * t.z) / t.yds, t.z + (b.long * t.z - b.right * t.x) / t.yds), next = now.over ? null : up(now);
+      ok(b && b.t === t.i && b.kind === 'live' && Math.abs(b.long - (+l.b.carry - t.yds)) < 0.3 && b.right > 0 && b.right < 7 && b.pts === s.pts, `${p.name}’s ball counts once, for where it came down`, { b, s, shown: l.b });
+      ok((await g.text('.gm-msg')).startsWith(`${p.name} · ${TR.ballSay(b)[0]}`) && (await g.said()).startsWith(TR.speakBall(b)), 'it says what it’s worth, there and out loud', [await g.text('.gm-msg'), await g.said()]);
+      if (next) ok(new RegExp(` ${next.p.name}, ${next.t.yds} yards, [a-z0-9 ]+\\.$`).test(await g.said()) && (await g.text('.gm-status')).startsWith(`${next.p.name} · Ball ${next.p.hit.length + 1} of 5`) && new RegExp(`^${next.p.name}, hit your .* at the ${next.t.yds}\\.`).test(await g.text('.sm-hint')), 'and who’s next, what at and what with', [await g.said(), await g.text('.gm-status'), await g.text('.sm-hint')]);
+      return { p, t, b, l, now };
+    };
+    const a = await go(-1), b = await go(-7);
+    ok(a && b && a.p.id === 'u-gus' && b.p.id === 'u-leo' && a.b.ring > 1, 'a ball each, in turn', [a && a.b, b && b.b]);
+    ok((await g.text('.sm-who')) === `Gus${a.b.pts}Leo${b.b.pts}`, 'with everybody’s points along the foot', await g.text('.sm-who'));
+    await sizes(g, 'at targets');
+    // a part swing at a near one is marked as one in his shots
+    const marks = (await g.log('u-gus')).concat(await g.log('u-leo'));
+    ok(marks.every((q, i) => !!q.part === ([a, b][i].t.yds === 50)), 'a part swing at a near target’s marked as one in his shots, and a full one isn’t', marks.map((q) => [q.r.club, q.r.carry_yds, q.part]));
+    // out of turn: whoever's tapped is up, and then it's whoever's hit the fewest
+    await g.act('tr-up', '[data-v="1"]');
+    ok(/^Leo · Ball 2 of 5/.test(await g.text('.gm-status')) && /^Leo, \d+ yards/.test(await g.said()), 'somebody goes out of turn: a tap on his name', [await g.text('.gm-status'), await g.said()]);
+    const c = await go(2);
+    ok(c && c.p.id === 'u-leo' && up(c.now).p.id === 'u-gus', 'his ball, and then it’s back to whoever’s had fewer', c && c.now.players.map((p) => p.hit.length));
+    // one taken back: it's hit again, and stays in his shots
+    await g.act('sm-back'); await g.p.waitForTimeout(150);
+    x = await game();
+    ok(x.players[1].hit.length === 1 && up(x).p.id === 'u-leo' && up(x).t.i === c.t.i && (await g.log('u-leo')).length === 2 && /^Taken back ?Leo, hit it again\./.test(await g.text('.gm-msg')), 'one taken back’s hit again at the same target, and is still in his shots', [x.players.map((p) => p.hit.length), await g.text('.gm-msg')]);
+    // another club, and less said
+    await g.act('sm-panel'); await g.act('co-say', '[data-v="next"]');
+    ok(/Out loud.*Points ?Player ?Points ?On target ?(Gus|Leo)/.test(await g.text('#smPanel')), 'the panel has the points, and how much it says', await g.text('#smPanel'));
+    await g.act('sm-panel');
+    const was = await g.text('.sm-hint');
+    await g.act('sm-club', '[data-d="1"]');
+    ok(await g.text('.sm-hint') !== was, 'another club’s a tap away', [was, await g.text('.sm-hint')]);
+    const said = (await g.p.evaluate(() => window.__said)).length, y = await game(), i = TR.turn(y), d = await g.hit(TR.call(y, i).yds + 3, 'u-leo');
+    await g.until(async () => (await game()).players[1].hit.length === 2, 6000); await g.p.waitForTimeout(150);
+    ok(d && /^Gus, \d+ yards/.test((await g.p.evaluate(() => window.__said)).slice(said).join(' | ')), 'with only what’s next said, that’s all that is', (await g.p.evaluate(() => window.__said)).slice(said));
+    await g.act('sm-panel'); await g.act('co-say', '[data-v="all"]'); await g.act('sm-panel');
+    // to the end
+    for (let k = 0; k < 9 && !(await game()).over; k++) if (!(await go([1, -4, 6, -2][k % 4]))) break;
+    x = await game();
+    const end = TR.title(x);
+    ok(x.over && x.players.every((p) => p.hit.length === 5) && (await g.text('.sm-done .big')) === end && (await g.said()).endsWith(TR.speakOver(x)) && await g.big(), 'five each, and it says how it came out, there and out loud', [end, await g.text('.sm-done'), await g.said()]);
+    await sizes(g, 'the target game is over');
+    const had = (await g.log('u-gus')).length + (await g.log('u-leo')).length, one = x.players[TR.last(x).i].id;
+    await g.hit(88, one); await g.p.waitForTimeout(300);
+    ok((await game()).players.every((p) => p.hit.length === 5) && (await g.log('u-gus')).length + (await g.log('u-leo')).length === had + 1 && /didn’t count: the game’s over/.test(await g.text('.toast')), 'a ball after that counts for nothing, and is kept', await g.text('.toast'));
+    await g.act('tr-again'); await g.p.waitForTimeout(200);
+    x = await game();
+    ok(!x.over && !TR.count(x) && x.players.length === 2 && await g.big() && /^Gus first, \d+ yards/.test(await g.said()), 'the same again’s one tap, with the screen still full', [await g.said(), TR.count(x)]);
+    await go(0);
+    await g.act('sm-close'); await g.p.waitForTimeout(100);
+    ok(free(await g.itself()) && /Whose turn, and the points/.test(await g.text('.gm-controls')), 'closed, the page is itself again', await g.itself());
+    await g.act('tr-quit'); await g.p.waitForTimeout(100);
+    ok(asks === 1 && /^Game ended ?Stopped early: .* (was ahead|were level)/.test(await g.text('#view-game')) && (await me()).history.length === 2, 'ended early, after asking, it says how it stood', [asks, (await g.text('#view-game')).slice(0, 120)]);
+    // the balls wait for his sessions, as in a round; and the course is where he left it
+    await g.act('gm-where', '[data-v="course"]');
+    ok(await g.until(() => g.has('[data-action="tg-start"]')) && !(await g.has('.tr-over')), 'back on a course, its set-up’s there, with the same two picked', (await g.text('#view-game')).slice(0, 200));
+    await g.click('nav.tabs [data-tab="stats"]'); await g.click('#subTabs [data-tab="sessions"]');
+    await g.p.waitForSelector('#lvSave');
+    ok(new RegExp(`${(await g.log('u-gus')).length} shots`).test(await g.text('#lvSave')), 'and every ball he hit waits to go in his sessions', [(await g.log('u-gus')).length, await g.text('#lvSave')]);
+    await g.done();
+  },
+
+  // and by himself on a phone: a swing on the page, a ball typed in, the rest of it another time, and the games before
+  'at targets, on a phone': async (browser) => {
+    const g = await open(browser, { w: 390, h: 844, share: false, step: true }), me = async () => (await g.kept('u-gus.targets')) || {}, game = async () => TR.readGame((await me()).game);
+    let asks = 0; g.p.on('dialog', (d) => { asks++; d.accept(); });
+    await g.act('gm-where', '[data-v="targets"]');
+    await g.p.waitForSelector('[data-action="tr-start"]', { timeout: 20000 });
+    await g.act('tr-set', '[data-v="meter"]');
+    await g.act('tr-start'); await g.run(2);
+    const tap = () => g.p.evaluate(() => document.querySelector('#gmMeter').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true })));
+    await tap(); await g.run(18); await tap(); await g.run(14); await tap(); await g.run(6);
+    ok(/^(The shot from|Where the ball)/.test(await g.p.getAttribute('.gm-canvas', 'aria-label')) && await g.has('.card.game.air') && !(await g.has('.gm-clip:not([hidden])')), 'a swing on the meter sends it straight off, with no close-up', await g.p.getAttribute('.gm-canvas', 'aria-label'));
+    ok(await g.until(async () => /^Where the ball/.test(await g.p.getAttribute('.gm-canvas', 'aria-label')), 20000), 'followed to the target', await g.p.getAttribute('.gm-canvas', 'aria-label'));
+    await g.down();
+    let x = await game();
+    ok(TR.count(x) === 1 && x.players[0].hit[0].kind === 'meter' && (await g.text('#trTop')).endsWith(`Ball 2 of 10 · ${TR.pointsSay(x.players[0].hit[0].pts)}`) && !(await g.log()).length, 'it counts, the next one’s up, and it isn’t one of his shots', [x.players[0].hit, await g.text('#trTop')]);
+    ok((await g.text('.gm-msg')).startsWith(TR.ballSay(x.players[0].hit[0])[0]) && !(await g.has('[data-action="tr-back"]')), 'with what it was worth, and no taking it back', await g.text('.gm-msg'));
+    // real balls from here: one typed in
+    await g.act('gm-mode', '[data-v="live"]'); await g.run(1);
+    const t = TR.call(x, 0);
+    await g.p.fill('#gmCarry', String(t.yds + 2)); await g.act('gm-live'); await g.run(4); await g.down();
+    x = await game();
+    ok(TR.count(x) === 2 && x.players[0].hit[1].kind === 'live' && Math.abs(x.players[0].hit[1].long - 2) < 0.3 && x.players[0].hit[1].pts === 100, 'a ball typed in counts where it came down', x.players[0].hit[1]);
+    await g.act('tr-back'); await g.run(2);
+    ok(TR.count(await game()) === 1, 'and can be taken back, if it was typed wrong', TR.count(await game()));
+    // left, and opened again another time
+    await g.p.reload(); await g.p.waitForSelector('#game.tgt', { timeout: 20000 }); await g.run(2);
+    ok((await g.text('#trTop')).startsWith(`${t.yds} yards Ball 2 of 10`), 'opened again, it’s where he left it', await g.text('#trTop'));
+    await g.act('tr-quit'); await g.p.waitForTimeout(100);
+    ok(asks === 1 && /^Game ended ?\d+ points from 1 ball/.test(await g.text('#view-game')), 'ended early, after asking', (await g.text('#view-game')).slice(0, 90));
+    await g.act('tr-setup'); await g.p.waitForTimeout(100);
+    ok(/Games before/.test(await g.text('#fold-tr-past')) && await g.click('#fold-tr-past:not([open])>summary'), 'it’s in the games before', await g.text('#fold-tr-past'));
+    await g.p.waitForTimeout(100);
+    await g.act('tr-erase'); await g.p.waitForTimeout(100);
+    ok(asks === 2 && !(await g.has('#fold-tr-past')) && !(await me()).history, 'which can be erased, after asking', [asks, await me()]);
+    await g.done();
+  },
+
   'a game online, from the range': async (browser) => {
     const h = hub({ share: 'change' }), { people: [, ray] } = await together(h, ['nate', [RAY, stranger(RAY.name)]]);
     h.change('nate', (d) => d.sessions.push(again(d, '2026-12-27')));   // (a day at the range since he joined, which the others haven't got)

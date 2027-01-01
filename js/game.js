@@ -2146,15 +2146,17 @@
   // ---------------------------------------------------------------------------
   // The club for a shot of `d` yds from this lie: the shortest that usually gets there,
   // or the longest when none does. Clubs he mis-hits more than a third of the time, or has
-  // fewer than 3 solid shots with, are suggested only when there's nothing else; the
-  // driver only on the tee; and from sand or the trees, no woods.
+  // fewer than 3 solid shots with, are suggested only when there's nothing else (a club on his
+  // yardage chart is his own word for it, and counts); the driver only on the tee; and from sand
+  // or the trees, no woods.
   var SURE = { misRate: 0.34, solid: 3 };
+  function surely(p) { return !!p.chart || (p.misRate <= SURE.misRate && p.ranked.length >= SURE.solid); }
   function suggestClub(pools, d, lie) {
     var list = clubList(pools), keep = function (f) { var k = list.filter(f); if (k.length) list = k; };
     if (lie !== 'tee') keep(function (p) { return p.club !== 'Driver'; });
     if (lie === 'bunker' || lie === 'trees') keep(function (p) { return !/^(Driver|\d+w)$/.test(p.club); });
     if (!list.length) return null;
-    var sure = list.filter(function (p) { return p.misRate <= SURE.misRate && p.ranked.length >= SURE.solid; });
+    var sure = list.filter(surely);
     if (!sure.length) sure = list;
     for (var i = 0; i < sure.length; i++) if (planYds(sure[i]) * lieFactor(sure[i].club, lie).dist >= d - 3) return sure[i].club;
     return sure[sure.length - 1].club;
@@ -2374,7 +2376,7 @@
     swingTips: swingTips, ownShapeText: ownShapeText, tempoWord: tempoWord, faceWord: faceWord, pathWord: pathWord, ratioText: ratioText, goalText: goalText,
     DECK: DECK, lieFactor: lieFactor, playShot: playShot, rollOut: rollOut, TRUNK: TRUNK, LEAVES: LEAVES, PINE_LEAVES: PINE_LEAVES, CUP: CUP, flightOpts: flightOpts,
     PUTT: PUTT, puttTarget: puttTarget, puttSweep: puttSweep, putt: putt, TAP_IN: TAP_IN,
-    suggestClub: suggestClub, SURE: SURE, aimFor: aimFor, treesInWay: treesInWay, powerFor: powerFor, headingTo: headingTo, dist: dist,
+    suggestClub: suggestClub, SURE: SURE, surely: surely, aimFor: aimFor, treesInWay: treesInWay, powerFor: powerFor, headingTo: headingTo, dist: dist,
     scoreName: scoreName, toParText: toParText, MAX_OVER: MAX_OVER, newRound: newRound, totals: totals, seedOf: seedOf,
     strokesOn: strokesOn, pinOf: pinOf, driveOf: driveOf, matchOf: matchOf, matchLeaders: matchLeaders, turnOf: turnOf, honourOf: honourOf
   };

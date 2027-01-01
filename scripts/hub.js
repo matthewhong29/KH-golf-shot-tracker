@@ -146,5 +146,11 @@ async function jpeg(p, png, name, taken, wide = 1) {
 // Google signs this phone out (his password was changed on another one, say), as the site notes it down; and he signs in again.
 async function signedOut(p) { await p.evaluate(() => { const at = 'golfTracker.v3.account'; localStorage.setItem(at, JSON.stringify({ ...JSON.parse(localStorage.getItem(at)), refresh: '' })); }); await p.reload(); }
 async function signIn(p, id) { if (!(await p.locator('#acPass').isVisible())) await p.click('#acBtn'); if (await p.locator('#acEmail').isVisible()) await p.fill('#acEmail', mailOf(id)); await p.fill('#acPass', PASSWORD); await Promise.all([p.waitForEvent('load'), p.click('#acGo')]); }
-async function until(fn, ms = 6000) { for (const t0 = Date.now(); Date.now() - t0 < ms; await new Promise((r) => setTimeout(r, 50))) if (await fn()) return true; return false; }
+// (A page on its way to opening again can't answer just then: it's asked once more.)
+async function until(fn, ms = 6000) {
+  for (const t0 = Date.now(); Date.now() - t0 < ms; await new Promise((r) => setTimeout(r, 50))) {
+    try { if (await fn()) return true; } catch (e) { if (!/because of a navigation/.test(e.message)) throw e; }
+  }
+  return false;
+}
 module.exports = { hub, until, jpeg, again, ours, signedOut, signIn, asking, firebase, person, letIn, stranger, together, GOOGLE, CONFIG, NAMES, IDS: PEOPLE.IDS };

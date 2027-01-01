@@ -615,7 +615,8 @@
     'sharp-park': { haze: 0.00022, see: 24000, cloud: 0.50, belt: 0.6, land: { town: 0.6, dry: 0.35 } },
     'lincoln-park': { haze: 0.00019, see: 28000, cloud: 0.47, belt: 0.7, land: { town: 0.85, dry: 0.3 } },
     'poplar-creek': { haze: 0.00017, see: 30000, cloud: 0.36, belt: 0.5, land: { town: 0.9, dry: 0.4 } },
-    'crystal-springs': { haze: 0.00015, see: 34000, cloud: 0.38, belt: 0.9, land: { town: 0.3, dry: 0.45 } }
+    'crystal-springs': { haze: 0.00015, see: 34000, cloud: 0.38, belt: 0.9, land: { town: 0.3, dry: 0.45 } },
+    'target-range': { haze: 0.00016, see: 26000, cloud: 0.42, belt: 1, land: { town: 0, dry: 0.5 } }   // (a made-up place: js/targets.js)
   };
   var B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
   function two(str, i) { return B64.indexOf(str[i * 2]) * 64 + B64.indexOf(str[i * 2 + 1]); }
@@ -693,7 +694,8 @@
     }
     return out;
   }
-  // worldOf(course, G) → a mapped course as Scene.world takes it. G: a hole's `ground`.
+  // worldOf(course, G) → a mapped course as Scene.world takes it. G: a hole's `ground`. (A made-up one, `made`, is the
+  // target game's range: rolling country beyond it, and no trees behind the bay, where its camera stands.)
   function worldOf(course, G) {
     var look = COUNTRY[course.id] || { haze: 0.00016, see: 30000, cloud: 0.42, belt: 1, land: {} }, e = G.elev, sky = course.sky || null, lo = Infinity, i;
     for (i = 0; i < e.h.length; i++) if (e.h[i] < lo) lo = e.h[i];
@@ -702,10 +704,10 @@
     (G.beach || []).forEach(function (p) { box[0] = Math.min(box[0], p[0] - 60); box[2] = Math.max(box[2], p[0] + 60); });
     var maps = groundMaps({ box: box, elev: e, base: lo / 3, greens: G.greens, fairways: G.fairways, tees: G.tees, bunkers: G.bunkers, ponds: G.ponds,
       ranges: G.ranges, paths: G.pathStrips, roads: G.roadStrips, lake: G.lake, boundary: G.boundary, trees: G.trees, lakeY: e.lake == null ? null : e.lake / 3, beach: look.beach || !!G.beach }, (box[2] - box[0]) * (box[3] - box[1]) > 3e6 ? 1.5 : 1);
-    if (sky && sky.wide) maps.wide = wideOf(sky, maps.base, maps.lakeY);
+    if (sky && sky.wide) maps.wide = wideOf(sky, maps.base, maps.lakeY); else if (course.made) maps.wide = madeCountry();
     // (they're kept to the nearest yard, which can put one on a bank in the water)
     real = real.filter(function (t) { var a = Math.round((t.x - maps.x0) / maps.step), b = Math.round((t.z - maps.z0) / maps.step); return a < 0 || b < 0 || a >= maps.nx || b >= maps.nz || maps.m1[(b * maps.nx + a) * 4 + 3] <= 116; });
-    return { key: course.id, maps: maps, kind: G.treeKind || 'cypress', trees: G.trees, more: real.concat(treesBeyond(G, maps, look, real)), sky: sky, land: look.land, pines: !!look.pines, roads: !!(G.roadStrips && G.roadStrips.length),
+    return { key: course.id, maps: maps, kind: G.treeKind || 'cypress', trees: G.trees, more: real.concat(treesBeyond(G, maps, look, real)).filter(function (t) { return !course.made || t.z > 0; }), sky: sky, land: look.land, pines: !!look.pines, roads: !!(G.roadStrips && G.roadStrips.length),
       haze: look.haze, see: look.see, cloud: look.cloud };
   }
   // make(course, G, boxes) → a promise of worldOf(course, G) with `boxes` among its tee boxes (the ones
@@ -716,7 +718,7 @@
     var sky = course.sky || null, ground = {};
     ['bb', 'elev', 'greens', 'fairways', 'tees', 'bunkers', 'ponds', 'ranges', 'pathStrips', 'roadStrips', 'lake', 'beach', 'boundary', 'trees', 'treeKind', 'treeKinds', 'belt'].forEach(function (k) { ground[k] = G[k]; });
     ground.tees = G.tees.concat(boxes || []);
-    return aside({ course: { id: course.id, sky: sky && sky.wide ? { wide: sky.wide } : null }, ground: ground }, G.treeKinds || [G.treeKind || 'cypress'], function () { return worldOf(course, ground); })
+    return aside({ course: { id: course.id, made: !!course.made, sky: sky && sky.wide ? { wide: sky.wide } : null }, ground: ground }, G.treeKinds || [G.treeKind || 'cypress'], function () { return worldOf(course, ground); })
       .then(function (W) { W.sky = sky; return W; });
   }
   // The same for a made-up hole (madeHole, below).
@@ -759,7 +761,8 @@
     return [Math.sin(best.az) * Math.cos(el), Math.sin(el), Math.cos(best.az) * Math.cos(el)];
   }
   // What a hole needs drawn round it: its sun, the ground its shadows are drawn close up on, the
-  // way it plays at the green, its stakes, plates and tee markers.
+  // way it plays at the green, its stakes, plates and tee markers. (A made-up course's holes are all from
+  // one tee, so its sun and its markers stay where they are from one to the next.)
   var TEE_C = { black: [0.02, 0.02, 0.022], blue: [0.02, 0.07, 0.42], white: [0.86, 0.86, 0.84], red: [0.56, 0.03, 0.025], gold: [0.68, 0.42, 0.04], green: [0.02, 0.22, 0.06], silver: [0.36, 0.38, 0.41], yellow: [0.80, 0.62, 0.03] };
   function holeOf(H, course, maps) {
     var G = H.ground, a = H.start, g = H.green, hd = Math.atan2(g.x - a.x, g.z - a.z), first = H.at(Math.min(H.L * 0.5, 200)), hd1 = Math.atan2(first.x - a.x, first.z - a.z), wide = 0, u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity, c = Math.cos(hd), s = Math.sin(hd);
@@ -768,8 +771,8 @@
     var mu = (u0 + u1) / 2, mv = (v0 + v1) / 2, x = a.x + mu * c + mv * s, z = a.z - mu * s + mv * c, back = H.at(Math.max(0, H.L - 60)), lx = g.x - back.x, lz = g.z - back.z, ll = Math.hypot(lx, lz) || 1;
     var name = ((course.tees || []).filter(function (t) { return t.id === H.tee; })[0] || {}).name || H.tee || '', col = TEE_C[String(name).toLowerCase().split(' ')[0]] || TEE_C.white;
     return {
-      tees: [-3.1, 3.1].map(function (d) { var q = FL.offsetPoint(a.x, a.z, hd1, 0.5, d); return { x: q.x, z: q.z, c: col }; }),
-      sun: sunFor(hd1, course.id.length + H.n), area: { x: x, z: z, y: maps.yAt(x, z), heading: hd, long: v1 - v0 + 170, wide: wide }, line: [lx / ll, lz / ll],
+      tees: [-3.1, 3.1].map(function (d) { var q = FL.offsetPoint(a.x, a.z, course.made ? 0 : hd1, 0.5, d); return { x: q.x, z: q.z, c: col }; }),
+      sun: course.made ? sunFor(0, 2) : sunFor(hd1, course.id.length + H.n), area: { x: x, z: z, y: maps.yAt(x, z), heading: hd, long: v1 - v0 + 170, wide: wide }, line: [lx / ll, lz / ll],
       stakes: G.obStakes.map(function (q) { return { x: q[0], z: q[1] }; }).concat(G.lakeStakes.map(function (q) { return { x: q[0], z: q[1], red: true }; })),
       plates: H.markers.map(function (m) { return { x: m.x, z: m.z, c: m.d === 100 ? [0.55, 0.03, 0.03] : m.d === 200 ? [0.03, 0.10, 0.48] : [0.85, 0.85, 0.85] }; })
     };
@@ -959,6 +962,23 @@
     var yb = yAt(b.x, b.z), a = 0.62 * d * (gone || 0), q = FL.offsetPoint(b.x, b.z, hd, a - back, 0), up = clamp(back * Math.tan(at + Math.atan(0.34 * T)), 0.95, clamp(1.05 + d * 0.05, 1.15, 2.4)), y = Math.max(yb + up, yAt(q.x, q.z) + 0.8);
     return FL.camera(q.x, y, q.z, at - Math.atan2(up, back), v, w, h, hd);
   }
+  // c, turned as far as it takes to keep the ball in the picture: within k of the way from its middle to its edge. Turned to
+  // put it on that line, then tilted, and round again, because each of them moves it a little the other way too.
+  function kept(c, b, k) {
+    var Y = k * Math.tan(c.vfov / 2), X = Y * c.w / c.h, half = Math.atan(Y), way = Math.atan2(b.x - c.x, b.z - c.z), el = Math.atan2(b.y - c.y, Math.max(1, apart(c, b))), yaw = c.yaw, pitch = c.pitch, moved = false;
+    for (var i = 0; i < 6; i++) {
+      var a = turned(way - yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), again = false;
+      if (Math.abs(Math.sin(a)) > X * (Math.cos(a) * cp + Math.tan(el) * sp) * 1.0001) {
+        var m = X * Math.tan(el) * sp / Math.sqrt(1 + X * X * cp * cp), to = (a < 0 ? -1 : 1) * (Math.abs(m) < 1 ? Math.max(0, Math.atan(X * cp) + Math.asin(m)) : 0);
+        yaw += a - to; a = to; again = true;
+      }
+      var up = Math.atan2(Math.tan(el), Math.cos(a)) - pitch;
+      if (Math.abs(up) > half * 1.0001) { pitch += up - clamp(up, -half, half); again = true; }
+      if (!again) break;
+      moved = true;
+    }
+    return moved ? FL.camera(c.x, c.y, c.z, pitch, c.vfov, c.w, c.h, yaw) : c;
+  }
   // flyover(H, pin, yAt, w, h) → { T (s), at(t) }: up from behind the tee, down the hole along its
   // line of play, and down to its green and flag.
   function flyover(H, pin, yAt, w, h) {
@@ -1005,12 +1025,6 @@
       var dx = pin ? pin.x - b.x : sh * 20, dz = pin ? pin.z - b.z : ch * 20, k = 0.3 * Math.min(1, 40 / (Math.hypot(dx, dz) || 1)), x = b.x + dx * k, z = b.z + dz * k;
       return { x: x, y: yAt(x, z) + 0.4, z: z };
     }
-    // c, turned as far as it takes to keep the ball in the picture: within k of the way from its middle to its edge
-    function kept(c, b, k) {
-      var across = Math.atan(Math.tan(c.vfov / 2) * w / h), off = turned(Math.atan2(b.x - c.x, b.z - c.z) - c.yaw), up = Math.atan2(b.y - c.y, Math.max(1, apart(c, b))) - c.pitch;
-      off -= clamp(off, -k * across, k * across); up -= clamp(up, -k * c.vfov / 2, k * c.vfov / 2);
-      return off || up ? FL.camera(c.x, c.y, c.z, c.pitch + up, c.vfov, w, h, c.yaw + off) : c;
-    }
     return { cut: cut, at: function (t) {
       if (t >= cut) return kept(landing(t), tr.at(Math.min(t, tr.duration)), 0.9);
       var b = tr.at(t), a = smooth(hold, hold + 1.5, t), q = FL.offsetPoint(at0.x, at0.z, hd, Math.max(-apart(c0, at0), along(b) - gap), side(b) * 0.8), c = { x: lerp(c0.x, q.x, a), z: lerp(c0.z, q.z, a) };
@@ -1023,6 +1037,39 @@
       // (and as it goes up after a wild one, or looks on toward the pin, never so far that the ball's out of the picture)
       return kept(FL.camera(c.x, y, c.z, Math.max(lerp(up, f.pitch, a), el - 0.8 * v / 2), v, w, h, h0 + lerp(pan, turned(f.yaw - h0), a)), b, lerp(0.95, 0.6, down));
     } };
+  }
+  // The target game's (js/targets.js) two cameras.
+  // bayCam(yAt, b, to, w, h, low): over the bay, behind the ball and well above it, so a target lies open on
+  // the ground instead of edge on. How far back and how high goes by how far off it is, so it's the same size
+  // in the picture at 50 yds or 250. `low` is behindCam's; an upright picture, which shows less to each side,
+  // looks down a little more, with the target higher in it.
+  function bayCam(yAt, b, to, w, h, low) {
+    var d = Math.max(20, apart(b, to)), hd = Math.atan2(to.x - b.x, to.z - b.z), v = viewOf(38, 52, w, h), T = Math.tan(v / 2), tall = smooth(0.8, 1.5, h / w), down = lerp(10, 14, tall) * DEG;
+    var up = Math.atan(lerp(0.26, 0.42, tall) * T), at = Math.atan((low == null ? 0.62 : low) * T), A = Math.tan(down), B = Math.tan(down + up + at), back = d * A / (B - A), q = FL.offsetPoint(b.x, b.z, hd, -back, 0);
+    return FL.camera(q.x, Math.max(yAt(b.x, b.z) + back * B, yAt(q.x, q.z) + 3), q.z, -down - up, v, w, h, hd);
+  }
+  // targetCams(tr, w, h, o) → { cut (s, or Infinity), at(t) }: a shot (onGround) at a target. Over the bay, still
+  // but for turning to keep the ball in the picture, until it's on its way down; then over the target, looking
+  // down on its rings, with the spot the ball comes down on in the picture too. One that never got going
+  // stays in the first. o: { pin (the target's middle), r (its outer ring, yds), aim and low (as for shotCams) }
+  function targetCams(tr, w, h, o) {
+    var yAt = tr.gy, b0 = tr.origin, L = tr.land, pin = o.pin, d = apart(b0, pin), hd = Math.atan2(pin.x - b0.x, pin.z - b0.z), sh = Math.sin(hd), ch = Math.cos(hd), v = viewOf(42, 50, w, h), down = 40 * DEG, cut = tr.cut;
+    var c0 = bayCam(yAt, b0, o.aim || pin, w, h, o.low), c1 = null, run = Math.min(1, 24 / (apart(tr.rest, L) || 1)), pts = [[L.x, L.z], [lerp(L.x, tr.rest.x, run), lerp(L.z, tr.rest.z, run)]], x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (var k = 0; k < 24; k++) pts.push([pin.x + o.r * Math.cos(TAU * k / 24), pin.z + o.r * Math.sin(TAU * k / 24)]);
+    pts = pts.map(function (p) { var dx = p[0] - pin.x, dz = p[1] - pin.z, q = { x: dx * ch - dz * sh, y: yAt(p[0], p[1]), z: dx * sh + dz * ch }; x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); z0 = Math.min(z0, q.z); z1 = Math.max(z1, q.z); return q; });
+    // (straight up the line to the target, as near as has it all in the picture)
+    for (var far = 20; far < 1200; far *= 1.03) {
+      var x = (x0 + x1) / 2, z = (z0 + z1) / 2 - far * Math.cos(down), y = far * Math.sin(down), c = FL.camera(x, y, z, -down, v, w, h, 0);
+      if (pts.every(function (p) { return FL.inside(c, p, 0.09); })) { var q = FL.offsetPoint(pin.x, pin.z, hd, z, x); c1 = FL.camera(q.x, Math.max(y, yAt(q.x, q.z) + 3), q.z, -down, v, w, h, hd); break; }
+    }
+    if (!c1 || apart(L, b0) < 0.35 * d || tr.hang - cut < 0.5) cut = Infinity;
+    // it cuts there once the ball's dropped into that picture; or half a second before it lands, if a little turn finds it
+    // (a low one's still under the camera then, so it waits for it to come by)
+    else for (; cut < tr.hang - 0.2; cut += 0.04) {
+      var c2 = kept(c1, tr.at(cut), 0.94), by = Math.hypot(turned(c2.yaw - c1.yaw), c2.pitch - c1.pitch);
+      if (by < (cut < tr.hang - 0.5 ? 0.01 : 0.3)) break;
+    }
+    return { cut: cut, at: function (t) { return kept(t < cut ? c0 : c1, tr.at(Math.min(t, tr.duration)), t < cut ? 0.86 : 0.94); } };
   }
   // The trees a camera shouldn't have in its way: ones it's nearly in, and ones between it and
   // the ball. For Scene.draw's skip.
@@ -1088,7 +1135,8 @@
   }
   // A shot (onGround) at time t, the way television traces one: a thin bright line that draws
   // itself behind the ball, finer the farther off it is, then where it came down and its roll.
-  // past: an earlier shot, only a faint line and a dot where it stopped.
+  // past: an earlier shot, only a faint line and a dot where it stopped. (tr.big: the least its ball is
+  // drawn at, px, where somebody's watching from across a room.)
   function drawShot(ctx, cam, tr, t, past) {
     var end = Math.min(t, tr.hang), pts = [], i, q, was = null, sun = tr.shade ? [-tr.shade[0], 1, -tr.shade[1]] : null;
     if (past) {
@@ -1131,7 +1179,7 @@
       }
     }
     var p = tr.at(t);
-    drawBall(ctx, cam, p.x, p.y + 0.0233, p.z, { gy: tr.gy, sun: sun, min: 2.7 });
+    drawBall(ctx, cam, p.x, p.y + 0.0233, p.z, { gy: tr.gy, sun: sun, min: tr.big || 2.7 });
   }
   // pacer(top) → { k, fine, poor, begin(), took(ms) }: how sharply to draw moving pictures so they stay
   // smooth. Told how long each frame took (from begin, as a run of them starts), it draws with fewer dots (k, up to `top` a pixel) and thinner trees
@@ -2400,7 +2448,7 @@ void main() {
   }
 
   return { REACH: REACH, toByte: toByte, eachNear: eachNear, groundMaps: groundMaps, worldOf: worldOf, holeOf: holeOf, sunFor: sunFor, skyTop: skyTop, skyLand: skyLand, mown: mown, MOW: MOW, seedOf: seedOf,
-    onGround: onGround, facing: facing, behindCam: behindCam, puttCam: puttCam, flyover: flyover, shotCams: shotCams, inTheWay: inTheWay, shadeAt: shadeAt, pick: pick,
+    onGround: onGround, facing: facing, behindCam: behindCam, puttCam: puttCam, flyover: flyover, shotCams: shotCams, bayCam: bayCam, targetCams: targetCams, inTheWay: inTheWay, shadeAt: shadeAt, pick: pick,
     noiseTexture: noiseTexture, grassTile: grassTile, sandTile: sandTile, leafTile: leafTile, cutoutMips: cutoutMips, tree: tree, CARD: CARD, SHAPE: SHAPE, painted: painted, make: make, makeHole: makeHole, madeHole: madeHole, madeCams: madeCams, work: work,
     sees: sees, drawBall: drawBall, drawShot: drawShot, pacer: pacer, renderer: renderer, ready: ready };
 });

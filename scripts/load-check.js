@@ -111,6 +111,9 @@ const CHECKS = {
     await now(['caddie'], 'Rounds’ Game plan brings what works it out');
     await p.click('nav.tabs [data-tab="game"]');
     await now(['club'], 'the Game tab brings the swing clip');
+    await p.click('#gameTabs [data-v="targets"]');
+    await now(['targets'], 'its At targets page brings the target game');
+    await p.click('#gameTabs [data-v="course"]');
     await p.click('[data-action="gm-start"]');
     await p.waitForSelector('#gmLv', { timeout: 20000 });
     await now(['coach', 'live-net', 'live'], 'a round from the range brings the launch monitor’s reader, on top of the photo one it has');

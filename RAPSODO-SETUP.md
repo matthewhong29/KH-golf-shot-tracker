@@ -54,6 +54,8 @@ Start with practice: it's the quickest way to see that the numbers come across.
 2. Share the window the same way, unless it's being read already.
 3. When it finds the numbers, the hole fills the Mac's screen. Once it says **Ready** at the top right, hit.
 
+**To hit at targets:** on the Mac, go to **Game** → **At targets**. Pick who's playing and **From the range**, then **Start the game**, and share the window the same way. It says out loud what to hit at, and what each ball came to. It's a quick one to try with five balls each.
+
 ## 4. Film your swing on your phone
 
 The Mac has to be reading the iPad first (step 3).
@@ -73,6 +75,7 @@ The Mac has to be reading the iPad first (step 3).
 - [ ] Pick another club on the iPad. Does the club on the Mac change too?
 - [ ] On your phone, is each ball under the swing that hit it? About how many seconds after you hit does it come up?
 - [ ] Make a practice swing. Does your phone say **No ball on this one**?
+- [ ] At the targets, does each ball land where the iPad says: as far as its carry, and as far left or right as its side carry?
 - [ ] Start **Wedge swings** on the Mac. Does it count every ball, go on after five, and say so loud enough to hear from the mat?
 
 ## 6. What to send Claude

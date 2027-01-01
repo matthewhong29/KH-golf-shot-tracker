@@ -762,7 +762,9 @@ const CHECKS = {
     says('second'); h.puts.length = 0;
     await p.reload();
     ok(await until(() => h.file('ivy').was === 'second') && ids(h.file('ivy')) === ids(TWO) && h.file('ivy').player.name === 'Ivy', 'once it’s put right, the right one goes in, every shot of it', [h.file('ivy').was, h.file('ivy').player]);
-    ok(await until(async () => { const x = JSON.parse(await got(p, '.u-ivy.bundle') || '{}'); return x.was === 'second' && ids(x) === ids(TWO) && /shots/.test(await text(p, '#view-home')); }), 'and it’s what this phone shows', await text(p, '#view-home'));
+    // (the page opens itself again with it, so it's the last session on Home that says it has)
+    const last = `· ${TWO.sessions.slice().sort((x, y) => (x.date < y.date ? -1 : 1)).pop().shots.length} shots`;
+    ok(await until(async () => { const x = JSON.parse(await got(p, '.u-ivy.bundle') || '{}'); return x.was === 'second' && ids(x) === ids(TWO) && (await text(p, '#view-home')).includes(last); }, 9000), 'and it’s what this phone shows', await text(p, '#view-home'));
     ok(/7i/.test(await got(p, '.u-ivy.practice')) && /9i/.test(await got(p, '.first.practice')) && await got(p, '.second.practice') === null && /"from":"first"/.test(await got(p, '.u-ivy.seen')), 'what it had kept for it comes back, and what was in the way goes back where it came from', await kept(p));
     ok(JSON.stringify(JSON.parse(await got(p, '.together')).over[0].players) === '[{"id":"first"},{"id":"u-ivy"}]', 'with who was who in the games played here', await got(p, '.together'));
     ok(ids(JSON.parse(await got(p, '.u-ivy.before'))) === ids(ONE), 'and a copy of what was there');

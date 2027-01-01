@@ -32,6 +32,12 @@ section('Game: each club plans with how far it usually goes');
   const chart = GG.playPools(gameSess(nate), nate.equipment, C.yardageChart(nate.yardage_chart), (l) => C.recentSessions(l));
   ok(Object.keys(chart).filter((c) => chart[c].chart).every((c) => chart[c].typical === chart[c].full && chart[c].typCarry === chart[c].carry),
     'a yardage chart’s club plans with the chart’s numbers');
+  // (only the 7 iron at the range since the chart: the rest of the bag is still the chart's, and still there to be suggested)
+  const since = JSON.parse(JSON.stringify(gameSess(nate).find((x) => (x.shots || []).filter((q) => q.club === '7i').length >= 6)));
+  since.date = '2026-12-30'; since.shots = since.shots.filter((q) => q.club === '7i');
+  const mixed = GG.playPools([since], nate.equipment, C.yardageChart(nate.yardage_chart), (l) => C.recentSessions(l));
+  eq([!!mixed['7i'].chart, Object.keys(mixed).filter((c) => mixed[c].chart).length, [250, 180, 100].map((d) => GG.suggestClub(mixed, d, 'tee'))], [false, 12, ['3w', '5i', 'GW']],
+    'with a session of one club since his chart, the others on it are still suggested');
   const plain = { club: '7i', full: 130, carry: 124, ranked: [] };
   eq([GG.planYds(plain), GG.planCarry(plain)], [130, 124], 'a pool without a typical number plans with a good swing’s');
 }
@@ -201,7 +207,7 @@ section('Game: playing together (pass the phone, each player with their own club
   const app = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
   const inRound = app.slice(app.indexOf('  function gmClubs() {'), app.indexOf('  // ----- The round -----'));
   ok(!/\bdata\.(clubs|equipment|sessions|yardageChart)\b/.test(inRound) && /gmD\(\)\.equipment/.test(inRound), 'everything a hole does uses the golfer whose turn it is (gmD), never the page’s player');
-  ok(/function gmHand\(\) \{ if \(gm && gm\.who\) return gm\.who\.hand;/.test(app) && /saveJSON\(st && st\.tg === 2 \? key\('online'\) : st && st\.tg \? TG_KEY : key\('game'\), st\)/.test(app), 'his hand is his own, and a game passing the phone round is saved as the phone’s, not one player’s (one on several phones is his)');
+  ok(/function gmHand\(\) \{ if \(gm && gm\.who\) return gm\.who\.hand;/.test(app) && /saveJSON\(st && st\.tr \? mineKey\('targets'\) : st && st\.tg === 2 \? key\('online'\) : st && st\.tg \? TG_KEY : key\('game'\), st\)/.test(app), 'his hand is his own, and a game passing the phone round is saved as the phone’s, not one player’s (one on several phones is his, and so are his target games)');
   const tgData = app.slice(app.indexOf('  function tgData(id) {'), app.indexOf('  function tgHand(id)'));
   ok(tgData.length > 100 && !/saveJSON|saveLocal|setItem/.test(tgData), 'another player’s data is read from this phone, never written');
   ok(/if \(gm\.who && gm\.card\.par === 3 && !gm\.card\.shots\.length\) stroke\.pinFt = /.test(app), 'a par 3’s tee shot keeps how far from the pin it finished, in a game together only');
@@ -271,7 +277,7 @@ section('Game: taking turns on every shot');
   ok(/if \(m\) m\.up = null;/.test(fn('gmCommit')) && /m\.up = p\.id;/.test(act('tg-up')) && /m\.ready = m\.up = null/.test(act('tg-next')), 'somebody told to go has one shot, then it goes on as it was');
   ok(/if \(tgShots\(m\)\) return m\.order;/.test(fn('tgOrder')), 'the order’s the same all game, so everyone knows who they follow');
   ok(/if \(gm\.next\) gm\.phase = 'pass';/.test(fn('gmNewSpot')) && /gm\.phase === 'pass'\) return;/.test(act('gm-pickup')), 'between turns the hole shows with everybody’s ball, and there’s nothing to swing or pick up');
-  ok(/if \(gmOnward\(\)\) \{ smGo\(\); return smTheirs\(rd\); \}/.test(fn('smAhead')) && /return !!gmOnward\(\) \|\|/.test(fn('smAheadOn')), 'a ball hit between turns is the next player’s, on the big screen or off it');
+  ok(/if \(gmOnward\(\)\) \{ smGo\(\); return smTheirs\(rd\); \}/.test(fn('smAhead')) && /return !gm\.tr && \(!!gmOnward\(\) \|\|/.test(fn('smAheadOn')), 'a ball hit between turns is the next player’s, on the big screen or off it (at targets there’s nothing between turns: the next target’s up as soon as a ball’s down)');
   ok(/if \(m\) m\.up = u\.who;/.test(fn('smBack')) && /q\.id === u\.who/.test(fn('smBackTo')), 'and one taken back is whoever hit it’s to hit again, even after the turn’s moved on');
   // the setup: just him until he taps somebody, for the day, and by whoever's signed in
   ok(/l\.day === todayISO\(\) && l\.by === tgBy\(\)/.test(fn('tgToday')) && /players: now \? l\.players : \[playerId\], how: now && l\.how === 'own' \? 'own' : 'one'/.test(fn('tgToday')), 'it’s just him, on this screen, until he taps somebody, and his picks are for the day');

@@ -19,7 +19,7 @@
    (reads use caches.match with its name, which never creates it): an old worker still answering
    during an update writes only to the shared caches, so it can't bring back one that's dropped. */
 'use strict';
-const VERSION = 'b7c0dae3';
+const VERSION = '7b3af3b7';
 const SHELL = [
   'index.html',
   'js/core.js?v=46e6bac6',
@@ -27,22 +27,22 @@ const SHELL = [
   'js/setup.js?v=514f6fe1',
   'js/tips.js?v=43ff3e04',
   'js/plan.js?v=6bf64c5c',
-  'js/home.js?v=fe1cfc05',
+  'js/home.js?v=3ae52182',
   'js/short.js?v=da233d9f',
   'js/week.js?v=e3a5fc45',
   'js/drillart.js?v=ddcc3cab',
   'js/review.js?v=c7bf5c85',
-  'js/flight.js?v=f801968d',
+  'js/flight.js?v=1ad60c76',
   'js/courses.js?v=83189c9d',
-  'js/game.js?v=632db09a',
+  'js/game.js?v=6acdcc2c',
   'js/group.js?v=61867720',
   'js/book.js?v=3ecb9f44',
   'js/goals.js?v=031ce996',
   'js/year.js?v=d0a469e9',
   'js/wind.js?v=afa09bbe',
   'js/shape.js?v=4a685ab7',
-  'js/app.js?v=0f1d0465',
-  'js/scene.js?v=61f87bdd',
+  'js/app.js?v=8785cad1',
+  'js/scene.js?v=b87b3c20',
   'js/club.js?v=8e4a6c81',
   'js/photo-net.js?v=9256c559',
   'js/photo.js?v=800d5322',
@@ -59,7 +59,8 @@ const SHELL = [
   'js/tracker.js?v=90de2881',
   'js/pairs.js?v=862fb2d4',
   'js/movie.js?v=0977ed8c',
-  'js/caddie.js?v=b57923df'
+  'js/caddie.js?v=b57923df',
+  'js/targets.js?v=9ed3714b'
 ];
 
 // This site's caches only (other sites on the same github.io origin share the cache storage).
