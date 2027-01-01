@@ -17,7 +17,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const ACC = require('../js/account.js'), SETUP = require('../js/setup.js'), PEOPLE = require('../tests/people.js');
-const { audit } = require('./ui-check.js'), { hub, until, firebase, person, letIn, GOOGLE, CONFIG } = require('./hub.js');
+const { audit } = require('./ui-check.js'), { hub, until, firebase, person, letIn, stranger, GOOGLE, CONFIG } = require('./hub.js');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`, OUT = process.argv[2] || '', LS = 'golfTracker.v3';
 // (the fonts, and a drill's video: its picture, and the video itself once it's tapped)
@@ -29,7 +29,7 @@ function ok(cond, msg, more) { if (cond) good++; else { bad++; console.error(`  
 // A phone (or a computer) with its own storage, in the pretend world h. as: who's signed in on it (a person). own: the site's real
 // settings (the page as it's put up). store: what's on it already. many: made-up courses beside the real ones, for a long list. still:
 // nothing fades in. old: the files pages were in before accounts, { where: what's there } (js/app.js, bringIn), where a number is
-// what it answers instead. said: what its confirm boxes asked (all answered OK); hosts: everywhere it asked for anything; google:
+// what it answers instead; second: another of them, wherever it's asked for. said: what its confirm boxes asked (all answered OK); hosts: everywhere it asked for anything; google:
 // what it asked Google's accounts.
 async function phone(browser, h, { width = 390, height = 844, go = '', as = null, store = {}, many = 0, still = false, own = false, old = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, serviceWorkers: 'block', isMobile: width < 1024, hasTouch: width < 1024, reducedMotion: still ? 'reduce' : 'no-preference' });
@@ -41,9 +41,9 @@ async function phone(browser, h, { width = 390, height = 844, go = '', as = null
   ctx.on('request', (r) => { if (/^https?:/.test(r.url())) hosts.add(new URL(r.url()).hostname); if (GOOGLE.test(r.url())) google.push(r.url()); });
   await ctx.route((u) => u.hostname !== 'localhost', (r) => r.abort());
   if (old) {
-    const give = (k) => (r) => { asked.push(k); return typeof old[k] === 'number' ? (old[k] ? r.fulfill({ status: old[k], body: '' }) : r.abort()) : r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(old[k]) }); };
+    const give = (where) => (r) => { const k = /second_golf/.test(r.request().url()) ? 'second' : where; asked.push(k); return typeof old[k] === 'number' ? (old[k] ? r.fulfill({ status: old[k], body: '' }) : r.abort()) : r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(old[k]) }); };
     await ctx.route(OLD, give('github'));
-    await ctx.route(new RegExp(`localhost:${PORT}/data/first_golf_data\\.json`), give('site'));
+    await ctx.route(new RegExp(`localhost:${PORT}/data/(first|second)_golf_data\\.json`), give('site'));
   }
   await firebase(ctx, h, p);
   if (!own) await ctx.addInitScript((c) => { window.GOLF_ACCOUNTS = c; }, CONFIG);
@@ -738,6 +738,48 @@ const CHECKS = {
     await until(() => shown(n, '#players')); await n.click(A('player', { id: 'u-pat' }));
     ok(await until(() => h.file('pat').personal_goals.some((x) => x.text === 'Two-putt every green')), 'and what somebody else’s phone was keeping for him goes up from there', h.file('pat').personal_goals.map((x) => x.text));
     await n.close();
+  },
+  // Somebody who picked the wrong one of the old pages as they signed up, put right in the database by whoever runs the site.
+  async 'the wrong page from before accounts, put right'(b) {
+    const h = hub(), g = h.g, ONE = PEOPLE.file('gus'), TWO = PEOPLE.file('leo'), old = { github: ONE, site: ONE, second: TWO }, ids = (x) => x.sessions.map((s) => s.id).join();
+    const IVY = { name: 'Ivy', email: 'ivy@example.com', password: 'from-before-codes', uid: 'ivy', more: { family: 'first', sure: true } }, ivy = await person(h, IVY), says = (was) => g.put('people/ivy', { family: was });
+    const at = (who, club) => ({ [`${LS}.${who}.practice`]: JSON.stringify({ club, view: 'range', check: {}, checkAt: 0 }) }), got = (p, k) => p.evaluate((x) => localStorage.getItem(x), LS + k);
+    const games = JSON.stringify({ tg: 1, over: [{ id: 'g1', players: [{ id: 'first' }, { id: 'second' }] }] });
+    const p = await phone(b, h, { as: ivy, old, still: true, store: Object.assign({ [LS + '.first.seen']: '{"from":"first"}', [LS + '.together']: games }, at('first', '9i'), at('second', '7i')) });
+    ok(await until(() => h.text('ivy') !== null) && ids(h.file('ivy')) === ids(ONE) && h.file('ivy').was === 'first', 'the page that was picked went in', h.text('ivy') && h.file('ivy').was);
+    ok(/9i/.test(await got(p, '.u-ivy.practice')) && /7i/.test(await got(p, '.second.practice')), 'with what this phone kept for it', await kept(p));
+    // (the swings kept here, for either of them)
+    const swings = (list) => p.evaluate((put) => new Promise((yes, no) => {
+      const r = indexedDB.open('golfTracker.swings', 1);
+      r.onupgradeneeded = () => ['swings', 'videos'].forEach((s) => r.result.createObjectStore(s, { keyPath: 'id' }));
+      r.onerror = () => no(r.error);
+      r.onsuccess = () => { const t = r.result.transaction(['swings'], 'readwrite'), s = t.objectStore('swings'); put.forEach((x) => s.put(x)); const all = s.getAll(); t.oncomplete = () => { r.result.close(); yes(all.result.map((x) => x.id + ' ' + x.player).sort().join()); }; };
+    }), list);
+    await swings([{ id: 'a', player: 'first', marks: {} }, { id: 'b', player: 'second', marks: {} }]);
+    const q = await phone(b, h, { as: ivy, old, still: true, width: 1280, height: 800 });
+    ok(await until(async () => /shots/.test(await text(q, '#view-home'))) && ids(JSON.parse(await got(q, '.u-ivy.bundle'))) === ids(ONE), 'on a computer too');
+    // put right: what's in the database is all that changes
+    says('second'); h.puts.length = 0;
+    await p.reload();
+    ok(await until(() => h.file('ivy').was === 'second') && ids(h.file('ivy')) === ids(TWO) && h.file('ivy').player.name === 'Ivy', 'once it’s put right, the right one goes in, every shot of it', [h.file('ivy').was, h.file('ivy').player]);
+    ok(await until(async () => { const x = JSON.parse(await got(p, '.u-ivy.bundle') || '{}'); return x.was === 'second' && ids(x) === ids(TWO) && /shots/.test(await text(p, '#view-home')); }), 'and it’s what this phone shows', await text(p, '#view-home'));
+    ok(/7i/.test(await got(p, '.u-ivy.practice')) && /9i/.test(await got(p, '.first.practice')) && await got(p, '.second.practice') === null && /"from":"first"/.test(await got(p, '.u-ivy.seen')), 'what it had kept for it comes back, and what was in the way goes back where it came from', await kept(p));
+    ok(JSON.stringify(JSON.parse(await got(p, '.together')).over[0].players) === '[{"id":"first"},{"id":"u-ivy"}]', 'with who was who in the games played here', await got(p, '.together'));
+    ok(ids(JSON.parse(await got(p, '.u-ivy.before'))) === ids(ONE), 'and a copy of what was there');
+    await tab(p, 'tips'); await p.click(A('practice-view', { view: 'swing' }));
+    ok(await until(async () => await swings([]) === 'a u-ivy,b u-ivy'), 'the swings kept here are all on their page', await swings([]));
+    ok(h.puts.filter((x) => x.id === 'ivy').length === 1, 'one save, and no more', h.puts);
+    await q.reload();
+    ok(await until(async () => JSON.parse(await got(q, '.u-ivy.bundle') || '{}').was === 'second') && await until(async () => /shots/.test(await text(q, '#view-home'))) && h.puts.filter((x) => x.id === 'ivy').length === 1, 'the computer has it from the account', h.puts);
+    await q.close(); await p.close();
+    // somebody who'd picked none of them, with an empty page; and somebody who has shots of their own there by now
+    const LOU = { name: 'Lou', email: 'lou@example.com', password: 'from-before-codes', uid: 'lou', more: { family: 'second', sure: true } }, MAX = { ...LOU, name: 'Max', email: 'max@example.com', uid: 'max' };
+    const l = await phone(b, h, { as: await person(h, LOU, { player: { name: 'Lou' }, clubs: {}, sessions: [], personal_goals: [] }), old, still: true });
+    ok(await until(() => h.file('lou').was === 'second') && ids(h.file('lou')) === ids(TWO), 'an empty page is filled the same way', h.file('lou').was);
+    await l.close();
+    const own = stranger('Max'), m = await phone(b, h, { as: await person(h, MAX, own), old, still: true });
+    ok(await until(async () => /shots/.test(await text(m, '#view-home'))) && !m.asked.length && ids(h.file('max')) === ids(own) && !h.file('max').was, 'one with shots of their own is left alone', [m.asked, h.file('max').was]);
+    await m.close();
   },
   async 'an account deleted'(b) {
     const h = hub(), g = h.g, p = await phone(b, h);

@@ -1143,6 +1143,8 @@ Account → **Share your page** makes a code for somebody who has an account her
 
 **Pages from before accounts.** The first few pages were files in this repository. The first time each of those people opens the site signed in, the page reads their file and puts it in their account as it stands, with anything their phone was still holding (`bringIn` in `js/app.js`); from then on the account is the only copy. That's the one thing the page still asks GitHub for, and when GitHub won't hand it over (the repository's private, say) it reads the site's own copy. While it can't get at either, nothing goes in the account, and it asks again at its next look. Once they've all been in, the files go, and so does this.
 
+Somebody could pick the wrong one of them as they signed up, back when there was a list to pick from. Only whoever runs the site can put that right: in the Firebase console, Firestore Database → Data → `people`, open their record (`email` says whose it is) and change `family` to what their own page was called (its file's name in `data/`, up to the first `_`). The next time they open the site, theirs goes into their account in place of the wrong one, what each of their phones had kept for it comes back to their page, and the phone that did it keeps a copy of what was there (`oldPage` in `js/app.js`). One with shots of their own in it, and no old page, is left alone.
+
 ### Switching it on
 
 It's been on since Dec 28, 2026. These are the steps at [console.firebase.google.com](https://console.firebase.google.com), as the console had them that day, for looking something up or doing it again:

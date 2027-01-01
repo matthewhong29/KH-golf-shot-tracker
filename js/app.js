@@ -147,18 +147,19 @@
   // own things, by who they are, until it's sent to them.
   function sendUid(id) { return id && id !== playerId && /^u-./.test(id) && !canChange(id) ? id.slice(2) : ''; }
   // What a page was called when the site's data were files in its own folder (js/account.js, `was`), and what this phone
-  // kept under that name, put under the name it has now. Never over anything that's there already.
-  function renameKeys(from, to) {
+  // kept under that name, put under the name it has now. Never over anything that's there already. only: which kinds of
+  // thing (all of them, if it doesn't say).
+  function renameKeys(from, to, only) {
     const a = LS + '.' + from + '.', b = LS + '.' + to + '.';
     try {
-      Object.keys(localStorage).filter((k) => k.indexOf(a) === 0).forEach((k) => {
+      Object.keys(localStorage).filter((k) => k.indexOf(a) === 0 && (!only || only(k.slice(a.length)))).forEach((k) => {
         const v = localStorage.getItem(k), n = b + k.slice(a.length);
         if (localStorage.getItem(n) !== null) return;
         localStorage.removeItem(k);   // (first: a phone that's nearly full can't hold both)
         try { localStorage.setItem(n, v); } catch (e) { localStorage.setItem(k, v); }
       });
       const t = localStorage.getItem(LS + '.together'), old = JSON.stringify(from);   // (who's who in the games on this phone)
-      if (t && t.indexOf(old) >= 0) localStorage.setItem(LS + '.together', t.split(old).join(JSON.stringify(to)));
+      if (t && t.indexOf(old) >= 0 && (!only || only('together'))) localStorage.setItem(LS + '.together', t.split(old).join(JSON.stringify(to)));
     } catch (e) { /* storage blocked */ }
   }
   if (mode === 'mine' && signedIn.was) renameKeys(signedIn.was, MINE);
@@ -1632,7 +1633,7 @@
   function blankFile() { return { player: { name: meNow().name }, clubs: {}, baseline_session_id: null, personal_goals: [], sessions: [] }; }
   async function fileGet(p) {
     const own = p.id === MINE, f = await acct.getFile(own ? null : p.uid).catch((e) => { if (e.code === 'NOT_SHARED') pagesLook(true); throw e; });
-    if (own) return f.text != null ? f : meNow().was ? bringIn(meNow().was) : { text: JSON.stringify(blankFile()), sha: null };
+    if (own) return meNow().was ? oldPage(f, meNow().was) : f.text != null ? f : { text: JSON.stringify(blankFile()), sha: null };
     if (f.text == null) throw Object.assign(new Error('nothing there'), { code: 'NOT_SHARED' });   // (somebody's page has its file before it's shared: shMake)
     return f;
   }
@@ -1671,8 +1672,8 @@
   // The first few pages here were files in the site's own folder. The first time somebody whose page was one opens
   // it signed in, it goes into their account as it stands, and from then on that's the only one there is. It's asked for
   // where it's kept, because the site's own copy can be a minute behind; but that's all there is once the repository's
-  // private. was: what the page was called.
-  async function bringIn(was) {
+  // private. was: what the page was called; over: what's in the account now, when it's the wrong one (oldPage).
+  async function bringIn(was, over) {
     const at = `data/${was}_golf_data.json`, ask = (url, head) => fetch(url, { cache: 'no-store', headers: head }).catch(() => null);
     let r = await ask('https://api.github.com/repos/matthewhong29/KH-golf-shot-tracker/contents/' + at, { Accept: 'application/vnd.github.raw+json' });
     if (!r || !r.ok) r = await ask(at, {});
@@ -1683,10 +1684,34 @@
     if (!Array.isArray(file.sessions)) throw Object.assign(new Error('no file'), { code: 'OFFLINE' });
     delete who.relationship;
     const text = JSON.stringify(Object.assign({}, file, { player: who, was }));
-    try { return { text, sha: await acct.putFile(text, null) }; } catch (e) {
+    try { return { text, sha: await acct.putFile(text, over ? over.sha : null) }; } catch (e) {
       if (e.status !== 409) throw e;
       return acct.getFile();   // (another phone of his got there first)
     }
+  }
+  // His file, when his page was one of those. f: what's in his account.
+  // Whose old page it was used to be picked from a list as somebody signed up, so the wrong one could go in. Only whoever
+  // runs the site can put that right, in the database; then the right one goes in over it (or over the empty page of somebody
+  // who'd picked none), and this phone keeps a copy of what was there. What the phone had kept for him comes back to his page
+  // too. Anything in its way goes back under the name it came from, and the rest of what's on his page stays there, swings too.
+  async function oldPage(f, was) {
+    let now = f, d = null;
+    if (f.text == null) now = await bringIn(was);
+    else {
+      try { d = JSON.parse(f.text); } catch (e) { return f; }
+      if (d.was ? d.was !== was : !(d.sessions || []).length) { now = await bringIn(was, f); saveJSON(mineKey('before'), d); }
+    }
+    const had = (loadJSON(mineKey('bundle')) || {}).was || (d && d.was) || was, file = had === was ? null : JSON.parse(now.text);
+    if (!file || file.was !== was) return now;
+    if (userBusy()) throw Object.assign(new Error('busy'), { code: 'OFFLINE' });   // (the next look does it)
+    await Promise.race([fvWere(had), new Promise((go) => setTimeout(go, 3000))]);
+    const at = (kind) => localStorage.getItem(`${LS}.${was}.${kind}`) !== null, games = (localStorage.getItem(LS + '.together') || '').indexOf(JSON.stringify(was)) >= 0;
+    dropKeys((k) => k === mineKey('bundle'));
+    renameKeys(MINE, had, (kind) => (kind === 'together' ? games : at(kind)));
+    renameKeys(was, MINE);
+    saveJSON(mineKey('bundle'), file);
+    window.location.reload();
+    return new Promise(() => { /* the page is on its way out */ });
   }
   // What the site kept on a phone before accounts, gone once the page is in one: the key it saved with, for one, and its
   // copies of the files.
@@ -5250,6 +5275,14 @@
       }, () => { fvNoStore = true; fvKept = []; })
       .then(() => { fvLoad.p = null; fvCardPaint(); fvShotsPaint(); });
     return fvLoad.p;
+  }
+  // The ones kept under the name a page had before accounts, put on his.
+  function fvWere(was) {
+    return fvLoad().then(() => {
+      const old = (fvKept || []).filter((s) => s.player === was);
+      old.forEach((s) => { s.player = MINE; });
+      return fvTx(['swings'], 'readwrite', (t) => { old.forEach((s) => t.objectStore('swings').put(s)); });   // (with none to put, it waits for fvLoad's)
+    }).catch(() => { /* this browser won't keep them */ });
   }
   // His swings, newest first.
   function fvMine() {
