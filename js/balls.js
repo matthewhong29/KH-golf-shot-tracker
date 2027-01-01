@@ -57,7 +57,7 @@
 
   // ----- Which swing hit it -----
   var FIRST = [1000, 15000], USUAL = 4500;      // ms after the swing that a ball's read, while it isn't known how long this launch monitor takes
-  var ENOUGH = 3, NEAR = 4000, FAR = 20000;     // once it's known from this many, within this of what's usual, and never longer than that
+  var ENOUGH = 3, NEAR = 4000, FAR = 20000;     // once it's known from this many, within this of what's usual, and never longer than that (from fewer: within this of any of them, or of USUAL)
   var UNSEEN = 3000, CLEAR = 1500;              // between two swings: what it costs one that the camera saw no ball go from, and how far ahead one has to be
   // at: when it was read; swings: [{ at (when he hit it), ball (it has one already), gone (the camera saw a ball go: true; it
   // didn't, or couldn't tell: false; it's still being looked for: null) }], oldest first, all in ms by the phone's clock; lags:
@@ -65,9 +65,10 @@
   // one that has its ball. With none at the right time it's none, and with two and no telling which it's none too, because a
   // wrong one's worse: asked again in a moment, what the camera saw may settle it.
   function swingOf(at, swings, lags) {
-    var known = (lags || []).slice(-12), usual = known.length >= ENOUGH ? C.median(known) : 0, l = [], is;
-    var lo = usual ? Math.max(500, usual - NEAR) : FIRST[0], hi = usual ? Math.min(FAR, usual + NEAR) : FIRST[1];
-    var mid = usual || C.median(known.concat([USUAL, USUAL]));   // (one that went wrong early on doesn't move it far)
+    var known = (lags || []).slice(-12), sure = known.length >= ENOUGH, l = [], is;
+    var mid = C.median(sure ? known : known.concat([USUAL, USUAL]));   // (one that went wrong early on doesn't move it far)
+    var took = sure ? [mid] : known.length ? known.concat(USUAL) : FIRST, near = known.length ? NEAR : 0;
+    var lo = Math.max(sure ? 500 : FIRST[0], Math.min.apply(null, took) - near), hi = Math.min(sure ? FAR : FIRST[1], Math.max.apply(null, took) + near);
     for (var i = swings.length - 1; i >= 0 && !swings[i].ball; i--) {
       var s = swings[i], lag = at - s.at, off = Math.abs(lag - mid);
       if (lag >= lo && lag <= hi) l.push({ i: i, best: off + (s.gone === false ? UNSEEN : 0), worst: off + (s.gone === true ? 0 : UNSEEN) });
