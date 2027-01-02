@@ -5061,7 +5061,7 @@
   }
   const BAG_KINDS = [['Woods', /^Driver$|w$/], ['Hybrids', /hy$/], ['Irons', /i$/], ['Wedges', /W$/]];
   function bagHtml() {
-    const B = ui.bag.bag, have = new Set(B.clubs), hit = B.list.filter((c) => B.rows[c].range != null && !have.has(c));
+    const B = ui.bag.bag, have = new Set(B.clubs), hit = B.list.filter((c) => B.rows[c].range != null && !have.has(c)), lofts = B.clubs.filter((c) => C.isNum(B.rows[c].loft)).length;
     const chip = (c) => `<button type="button" class="chip" data-action="bag-club" data-v="${esc(c)}" aria-pressed="${have.has(c)}" aria-label="${esc(C.clubName(c))}"${hit.indexOf(c) >= 0 ? ' data-hit="1"' : ''}>${esc(c)}</button>`;
     return `<button type="button" class="back" data-action="bag-cancel">${icon('chevron')}${PAGE_HEADS[ui.bag.from][0]}</button>
       <h2 class="bag-h" id="bagTitle" tabindex="-1">Your clubs</h2>
@@ -5070,9 +5070,12 @@
         <span class="label" id="bagClubsL">Tap the clubs you carry</span>
         <div class="bag-kinds" role="group" aria-labelledby="bagClubsL">${BAG_KINDS.map(([name, re]) => `<div class="chips" role="group" aria-label="${name}">${B.list.filter((c) => re.test(c)).reverse().map(chip).join('')}</div>`).join('')}</div>
         ${hit.length ? `<p class="hint">Dashed: you’ve hit ${hit.length > 1 ? 'these' : 'this one'} at the range, but ${hit.length > 1 ? 'they aren’t' : 'it isn’t'} in your bag.</p>` : ''}
+        <span class="label bag-sets" id="bagSetsL">Got one of these sets? Tap it to fill in its models and lofts</span>
+        <div class="chips" role="group" aria-labelledby="bagSetsL">${SETUP.SETS.map((s) => `<button type="button" class="chip" data-action="bag-set" data-v="${s.id}" aria-pressed="${SETUP.setIn(B, s).on}">${esc(s.name)}</button>`).join('')}</div>
+        <p class="hint" id="bagSetSay" role="status"></p>
       </div>
       <div class="card"><h3 class="card-title">How far each one carries</h3>${bagCarryHtml(B)}</div>
-      ${foldsHtml([{ id: 'bag-spec', ico: 'launch', title: 'Models and lofts', say: 'If you know them', html: () => bagSpecHtml(B) }], 3)}
+      ${foldsHtml([{ id: 'bag-spec', ico: 'launch', title: 'Models and lofts', say: lofts ? `${lofts} of ${B.clubs.length} lofts` : 'If you know them', html: () => bagSpecHtml(B) }], 3)}
       <div class="row-actions bag-end"><button type="button" class="btn" data-action="bag-save">Save my clubs</button><button type="button" class="btn ghost" data-action="bag-cancel">Cancel</button></div>`;
   }
   // A row for each club: its box, or what the range says.
@@ -18670,6 +18673,14 @@
       const B = ui.bag.bag, c = b.dataset.v, at = B.clubs.indexOf(c);
       B.clubs = B.list.filter((x) => (x === c ? at < 0 : B.clubs.indexOf(x) >= 0));
       renderTips();
+    },
+    'bag-set'(b) {
+      const B = ui.bag.bag, set = SETUP.setOf(b.dataset.v);
+      if (!set) return;
+      const on = SETUP.setIn(B, set).on, was = on ? SETUP.dropSet(B, set) : SETUP.useSet(B, set);
+      renderTips();
+      const say = $('#bagSetSay');
+      if (say) { say.scrollIntoView({ block: 'center', behavior: REDUCED ? 'auto' : 'smooth' }); say.textContent = on ? `Taken out of ${plural(was.has.length, 'club')} again.` : `${SETUP.setSays(was, set, data.clubs)} Then save your clubs, at the bottom.`; }
     },
     'hm-home'() { practiceOn(SG ? 'short' : 'swing'); actions.tab({ dataset: { tab: 'tips' } }); },
     'hm-setup'(b) { if (b.dataset.id === 'clubs') bagOpen('home'); else if (b.dataset.id === 'courses') crsGo(); else actions.tab({ dataset: { tab: 'sessions' } }); },

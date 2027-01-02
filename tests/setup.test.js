@@ -90,6 +90,52 @@ section('Your clubs: what’s saved');
   eq([now.carry_yds, now.total_yds == null || now.total_yds - mid(was.total_yds) === 6, 'ball_speed_mph' in now], [mid(was.carry_yds) + 6, true, false], 'the one he did: its total moves with it, and the old carry’s speeds go');
 }
 
+section('Your clubs: a set filled in at one tap');
+{
+  const edge = S.setOf('callaway-edge'), wedges = S.setOf('kirkland-gen3'), today = '2026-12-29';
+  // what's in the list: clubs the page knows, lofts that run the right way, and a name and a model of its own
+  eq(S.SETS.filter((s) => !/^[a-z0-9-]+$/.test(s.id) || !s.name || !s.model || !Object.keys(s.lofts).length || Object.keys(s.lofts).some((c) => S.CLUBS.indexOf(c) < 0 || !(s.lofts[c] >= 7 && s.lofts[c] <= 64))).map((s) => s.id), [], 'every set has clubs the page knows, with lofts a club can have');
+  eq(S.SETS.filter((s) => { const l = C.sortClubs(Object.keys(s.lofts)).map((c) => s.lofts[c]); return l.some((v, i) => i && v >= l[i - 1]); }).map((s) => s.id), [], 'and the shorter the club, the more loft it has');
+  ok(new Set(S.SETS.map((s) => s.id)).size === S.SETS.length && new Set(S.SETS.map((s) => s.model)).size === S.SETS.length && S.setOf('nope') === null, 'no two sets the same, and none for a name that isn’t one');
+  // somebody new, with the usual bag
+  const b = S.bagOf(null, null, null), had = b.clubs.slice();
+  ok(!S.setIn(b, edge).on && S.setIn(b, edge).fill.length === 9, 'somebody new: nothing’s in yet');
+  const was = S.useSet(b, edge);
+  eq([b.clubs, b.rows['8i'].model, b.rows['8i'].loft, b.rows.Driver.loft, S.setIn(b, edge).on], [had, 'Callaway Edge', 34.5, 10.5, true], 'one tap fills in the set');
+  eq(S.setSays(was, edge), '9 clubs filled in.', 'and says so');
+  const out = S.toFile(b, null, null, today).equipment;
+  eq([out.bag['7i'], C.clubLoft('7i', out), C.launchWindow('7i', out), C.launchWindow('7i', null)], [{ model: 'Callaway Edge', loft_deg: 30 }, 30, [17, 21], [19, 23]], 'saved with his clubs, and the launch to aim for goes by it');
+  // the three wedges after: the sand wedge is theirs, and two more clubs go in the bag
+  const w = S.useSet(b, wedges);
+  eq([C.sortClubs(w.fill), b.rows.SW.model, b.rows.SW.loft, ['GW', 'LW'].every((c) => b.clubs.indexOf(c) >= 0), b.clubs.length], [['LW', 'SW', 'GW'], 'Kirkland Signature Gen 3 Forged', 56, true, 11], 'three wedges he bought by themselves take the sand wedge’s place');
+  eq([S.setIn(b, edge).on, S.setIn(b, edge).kept, S.setIn(b, wedges).on], [true, ['SW'], true], 'and both sets show as in');
+  // the other way round comes to the same bag
+  const o = S.bagOf(null, null, null); S.useSet(o, wedges); S.useSet(o, edge);
+  eq([o.clubs, o.rows], [b.clubs, b.rows], 'whichever he taps first');
+  // a bag set up already, with wedges of his own and nothing said of the rest
+  const n = files.nate, nb = S.bagOf(n.equipment, n.yardage_chart, ranges(n)), got = S.useSet(nb, edge);
+  eq([C.sortClubs(got.fill), got.kept, C.sortClubs(got.rest)], [['PW', '9i', '8i', '7i', '6i', '5hy', '3w', 'Driver'], ['SW'], ['5i', '4i', '5w']], 'only the ones with nothing said of them are filled in');
+  eq([nb.rows.SW.model, nb.rows.SW.loft, nb.rows['4i'].model, nb.clubs.length], [n.equipment.bag.SW.model, 56, '', Object.keys(n.equipment.bag).length], 'his own sand wedge stays his, and a club that isn’t in the set is left alone');
+  eq(S.setSays(got, edge), '8 clubs filled in. Your sand wedge stays as you had it. The 5 wood, 4 iron and 5 iron aren’t in this set, so tap off any you don’t carry.', 'and it says all of that');
+  eq([S.setSays({ fill: ['GW'], kept: ['SW', 'LW'], rest: ['7i'], has: [] }, wedges), S.setSays({ fill: ['7i'], kept: [], rest: ['5w'], has: [] }, edge)], ['1 club filled in. Your sand wedge and lob wedge stay as you had them.', '1 club filled in. The 5 wood isn’t in this set, so tap it off if you don’t carry it.'], 'one or two of them, and nothing about the rest for a few wedges');
+  const saved = S.toFile(nb, n.equipment, n.yardage_chart, today);
+  eq([Object.keys(saved), saved.equipment.note, saved.equipment.bag.LW], [['equipment'], n.equipment.note, n.equipment.bag.LW], 'his note and his chart aren’t touched');
+  // tapped again, it comes out, and only what it put in
+  const gone = S.dropSet(nb, edge);
+  eq([gone.has.length, S.toFile(nb, n.equipment, n.yardage_chart, today), S.setIn(nb, edge).on], [8, {}, false], 'tapped again it’s all as it was');
+  // what he typed himself stays, whatever it is
+  const typed = S.bagOf(null, null, null); Object.assign(typed.rows['7i'], { model: 'Mizuno JPX', loft: 32 }); Object.assign(typed.rows['8i'], { loft: 36 }); Object.assign(typed.rows['9i'], { model: 'callaway edge' }); Object.assign(typed.rows.PW, { model: 'Callaway Edge', loft: 45 }); Object.assign(typed.rows['6i'], { loft: 26 });
+  const kept = S.useSet(typed, edge);
+  eq([typed.rows['7i'].model, typed.rows['7i'].loft, typed.rows['8i'].model, typed.rows['8i'].loft, typed.rows['9i'].loft, typed.rows.PW.loft, typed.rows['6i'].model], ['Mizuno JPX', 32, '', 36, 39, 45, 'Callaway Edge'], 'a model or a loft he typed is never changed, and what’s missing beside it is filled in');
+  eq([kept.kept, S.setIn(typed, edge).on], [['8i', '7i'].sort(), true], 'those count as his own');
+  // a note from before, about the set he's now filled in himself
+  const eq3 = { note: 'Your bag. Irons: Callaway Edge, only sure for 7.5 of them. Wedges are new.', bag: { '7i': { model: null, loft_deg: null } } };
+  const nt = S.bagOf(eq3, null, {}); S.useSet(nt, edge);
+  eq(S.toFile(nt, eq3, null, today).equipment.note, 'Your bag. Wedges are new.', 'an old note loses what it guessed about that set, and nothing else');
+  const only = { note: 'Callaway Edge irons, probably', bag: { '7i': { model: null, loft_deg: null } } }, on = S.bagOf(only, null, {}); S.useSet(on, edge);
+  ok(!('note' in S.toFile(on, only, null, today).equipment) && S.toFile(S.bagOf(only, null, {}), only, null, today).equipment === undefined, 'a note that said nothing else goes, and no set filled in leaves it alone');
+}
+
 section('Your clubs: guesses that keep up with his swing');
 {
   const chart = { date: '2026-12-29', typed: true, source: '', clubs: { '7i': { carry_yds: 140 }, '8i': { carry_yds: 130, guess: true }, PW: { carry_yds: 105, guess: true } } };

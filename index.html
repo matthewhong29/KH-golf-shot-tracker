@@ -23,7 +23,7 @@
 <!-- The page's own scripts: fetched together, and run in this order once the page is in. -->
 <script defer src="js/core.js?v=0cc82eb6"></script>
 <script defer src="js/account.js?v=492d9957"></script>
-<script defer src="js/setup.js?v=514f6fe1"></script>
+<script defer src="js/setup.js?v=725dde91"></script>
 <script defer src="js/tips.js?v=43ff3e04"></script>
 <script defer src="js/plan.js?v=6bf64c5c"></script>
 <script defer src="js/home.js?v=3ae52182"></script>
@@ -40,7 +40,7 @@
 <script defer src="js/goals.js?v=031ce996"></script>
 <script defer src="js/year.js?v=d0a469e9"></script>
 <script defer src="js/shape.js?v=4a685ab7"></script>
-<script defer src="js/app.js?v=a2704606"></script>
+<script defer src="js/app.js?v=4d5d593e"></script>
 <!-- The big ones, which most visits don't use: a browser leaves these alone, and app.js loads each the first time
      it's wanted ("The big parts"). The second hash is of the whole file, so that a page opened before an update
      never runs a newer one. -->
@@ -2834,6 +2834,8 @@ video.fv-made{width:auto;max-width:100%;max-height:56vh;max-height:56dvh;margin:
 .bag-kinds .chips{gap:8px}
 .bag-kinds .chip{min-width:56px;padding:8px 12px}
 .bag-kinds .chip[data-hit]{border-style:dashed;border-color:var(--g600);color:var(--g700)}
+.label.bag-sets{margin-top:22px}
+#bagSetSay:empty{display:none}
 .bag-rows{list-style:none;margin:14px 0 0;padding:0}
 .bag-rows>li{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:64px;border-top:1px solid var(--line);padding:5px 0}
 .bag-n{display:flex;align-items:center;gap:12px;min-width:0;margin:0;font-size:1.05rem;font-weight:650;color:var(--ink)}

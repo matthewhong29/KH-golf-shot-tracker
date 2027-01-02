@@ -203,6 +203,13 @@ const CHECKS = {
     await picture(p, 'home');
     await p.click(A('hm-setup', { id: 'clubs' }));
     await p.click(A('bag-hand', { v: 'L' }));
+    // a set he bought whole, at one tap
+    const set = A('bag-set', { v: 'callaway-edge' });
+    await p.click(set);
+    ok(await pressed(p, set) === 'true' && await p.locator('#bagSetSay').innerText() === '9 clubs filled in. Then save your clubs, at the bottom.' && /9 of 9 lofts/.test(await p.locator('#fold-bag-spec').innerText()), 'a set filled in at one tap, and it says so', [await p.locator('#bagSetSay').innerText(), await p.locator('#fold-bag-spec').innerText()]);
+    await p.click(set);
+    ok(await pressed(p, set) === 'false' && /If you know them/.test(await p.locator('#fold-bag-spec').innerText()), 'tapped again, it’s out', await p.locator('#bagSetSay').innerText());
+    await p.click(set);
     await p.click(A('bag-club', { v: '5hy' })); await p.click(A('bag-club', { v: '4hy' }));
     await p.fill('[data-input="bag-carry"][data-club="7i"]', '150');
     ok(await p.locator('[data-input="bag-carry"][data-club="9i"]').getAttribute('placeholder') === String(SETUP.guess(['9i'], { '7i': 150 })['9i']) && await p.locator('[data-input="bag-carry"][data-club="5hy"]').count() === 0, 'one distance typed, and the others guessed from it', await p.locator('[data-input="bag-carry"]').evaluateAll((l) => l.map((x) => x.dataset.club + ' ' + x.placeholder)));
@@ -213,7 +220,7 @@ const CHECKS = {
     ok(await shown(p, '#fold-courses .crs-list') && await p.locator('#crsQ-mine').count() === 0, 'to the courses, with no search box for a list this short');
     await p.click(A('crs-star', { id: 'crystal-springs' })); await p.click(A('crs-star', { id: 'sharp-park' }));
     ok(await pressed(p, A('crs-star', { id: 'sharp-park' })) === 'true' && await p.locator('.crs-row[aria-pressed="true"]').count() === 2, 'two starred');
-    ok(await has(g, RAY, (f) => (f.my_courses || []).join() === 'crystal-springs,sharp-park' && f.equipment && f.equipment.hand === 'L' && f.equipment.bag['4hy'] && !f.equipment.bag['5hy'] && f.yardage_chart.typed && f.yardage_chart.clubs['7i'].carry_yds === 150 && !f.yardage_chart.clubs['7i'].guess && f.yardage_chart.clubs['9i'].guess), 'all of it in his account a few seconds later', await file(g, RAY));
+    ok(await has(g, RAY, (f) => (f.my_courses || []).join() === 'crystal-springs,sharp-park' && f.equipment && f.equipment.hand === 'L' && f.equipment.bag['4hy'] && !f.equipment.bag['5hy'] && f.equipment.bag['7i'].model === 'Callaway Edge' && f.equipment.bag['8i'].loft_deg === 34.5 && f.equipment.bag['4hy'].loft_deg === null && f.yardage_chart.typed && f.yardage_chart.clubs['7i'].carry_yds === 150 && !f.yardage_chart.clubs['7i'].guess && f.yardage_chart.clubs['9i'].guess), 'all of it in his account a few seconds later', await file(g, RAY));
     await tab(p, 'home');
     ok(await ticks() === '110', 'two done', await ticks());
     await p.click(A('hm-setup', { id: 'session' }));

@@ -100,6 +100,7 @@
         if (x && x.total_yds && !x.guess) clubs[c].total_yds = v + Math.round(C.chartMid(x.total_yds) - C.chartMid(x.carry_yds));
       } else if (fill[c]) clubs[c] = { carry_yds: fill[c], guess: true };
     });
+    if (eq.note) { eq.note = noteLeft(eq.note, bag.sets); if (!eq.note) delete eq.note; }
     // (which hand isn't in every file: without one it's the right)
     if (!equipment || !same(Object.assign({ hand: 'R' }, equipment, { bag: was }), eq)) out.equipment = eq;
     if (!same(had, clubs)) out.yardage_chart = !Object.keys(clubs).length ? null : own ? { date: today, typed: true, source: source(clubs), clubs: clubs } : Object.assign({}, chart, { clubs: clubs });
@@ -112,6 +113,61 @@
     var out = {};
     Object.keys(o).sort().forEach(function (k) { out[k] = sorted(o[k]); });
     return out;
+  }
+
+  // ----- A set he bought whole -----
+  // Each club's published loft in sets lots of people buy (README, "Your clubs", has where each is from). A club whose loft
+  // isn't published for sure stays out of it: a wrong loft is worse than none.
+  var SETS = [
+    { id: 'callaway-edge', name: 'Callaway Edge (men’s)', model: 'Callaway Edge', lofts: { Driver: 10.5, '3w': 15, '5hy': 25, '6i': 26, '7i': 30, '8i': 34.5, '9i': 39, PW: 44, SW: 54 } },
+    { id: 'kirkland-gen3', name: 'Kirkland Gen 3 Forged wedges', model: 'Kirkland Signature Gen 3 Forged', lofts: { GW: 52, SW: 56, LW: 60 } }
+  ];
+  function setOf(id) { return SETS.filter(function (s) { return s.id === id; })[0] || null; }
+  function modelOf(r) { return String((r && r.model) || '').trim(); }
+  function size(set) { return Object.keys(set.lofts).length; }
+  // How a set sits with the bag (bagOf's): { fill: the clubs it can fill in, has: the ones that say they're from it, kept: the
+  // ones he has something else for, rest: clubs in the bag that aren't in it and have nothing said of them, on: whether
+  // everything it can say is in }. What he's typed himself always stays. So does a club from a smaller set: his sand wedge is
+  // the one from the three wedges he bought, not the one that came with the irons, whichever he taps first.
+  function setIn(bag, set) {
+    var out = { fill: [], has: [], kept: [], rest: [] };
+    Object.keys(set.lofts).forEach(function (c) {
+      var r = bag.rows[c] || {}, model = modelOf(r), typed = C.isNum(r.loft) || r.rawLoft != null;
+      var from = SETS.filter(function (s) { return s.model.toLowerCase() === model.toLowerCase(); })[0] || null;
+      if (bag.clubs.indexOf(c) < 0 || (!model && (!typed || r.loft === set.lofts[c])) || (from === set && !typed) || (from && from !== set && size(from) > size(set))) out.fill.push(c);
+      else if (from === set) out.has.push(c);
+      else out.kept.push(c);
+    });
+    bag.clubs.forEach(function (c) { var r = bag.rows[c] || {}; if (!(c in set.lofts) && !modelOf(r) && !C.isNum(r.loft)) out.rest.push(c); });
+    out.on = !out.fill.length && out.has.length > 0;
+    return out;
+  }
+  // Fills a set in, and takes it out again. → what setIn said before.
+  function useSet(bag, set) {
+    var was = setIn(bag, set);
+    was.fill.forEach(function (c) { bag.rows[c] = Object.assign({}, bag.rows[c], { model: set.model, loft: set.lofts[c], rawLoft: null }); });
+    bag.clubs = bag.list.filter(function (c) { return bag.clubs.indexOf(c) >= 0 || was.fill.indexOf(c) >= 0; });
+    bag.sets = (bag.sets || []).concat(set.model);
+    return was;
+  }
+  function dropSet(bag, set) {
+    var was = setIn(bag, set);
+    was.has.forEach(function (c) { var r = bag.rows[c]; bag.rows[c] = Object.assign({}, r, { model: '', loft: r.loft === set.lofts[c] ? null : r.loft }); });
+    bag.sets = (bag.sets || []).filter(function (m) { return m !== set.model; });
+    return was;
+  }
+  // What filling one in did, in words (was: what useSet gave back; names: his own names for clubs).
+  function setSays(was, set, names) {
+    var n = was.fill.length, list = function (a) { a = a.slice().reverse().map(function (c) { var t = C.clubName(c, names); return t.charAt(0).toLowerCase() + t.slice(1); }); return a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0]; };
+    var k = C.sortClubs(was.kept), out = [C.plural(n, 'club') + ' filled in.'];
+    if (k.length) out.push(k.length > 1 ? 'Your ' + list(k) + ' stay as you had them.' : 'Your ' + list(k) + ' stays as you had it.');
+    if (size(set) > 6 && was.rest.length) out.push(was.rest.length > 1 ? 'The ' + list(was.rest) + ' aren’t in this set, so tap off any you don’t carry.' : 'The ' + list(was.rest) + ' isn’t in this set, so tap it off if you don’t carry it.');
+    return out.join(' ');
+  }
+  // A note about his clubs, without what it says of a set he's since filled in himself.
+  function noteLeft(note, sets) {
+    if (!note || !(sets || []).length) return note;
+    return (String(note).match(/[^]*?[.!?](?=\s|$)\s*|[^]+$/g) || []).filter(function (t) { return !sets.some(function (m) { return t.toLowerCase().indexOf(m.toLowerCase()) >= 0; }); }).join('').trim();
   }
 
   // ----- His courses -----
@@ -152,5 +208,5 @@
     ].map(function (s) { return Object.assign({ done: !!(x || {})[s.id] }, s); });
   }
 
-  return { CLUBS: CLUBS, USUAL: USUAL, REACH: REACH, carry: carry, guess: guess, bagOf: bagOf, known: known, guesses: guesses, live: live, toFile: toFile, mine: mine, find: find, areas: areas, steps: steps };
+  return { CLUBS: CLUBS, USUAL: USUAL, REACH: REACH, carry: carry, guess: guess, bagOf: bagOf, known: known, guesses: guesses, live: live, toFile: toFile, SETS: SETS, setOf: setOf, setIn: setIn, useSet: useSet, dropSet: dropSet, setSays: setSays, mine: mine, find: find, areas: areas, steps: steps };
 });
