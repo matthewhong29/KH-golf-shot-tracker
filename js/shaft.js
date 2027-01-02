@@ -11,7 +11,8 @@
    When it can't make out the shaft at address, it says nothing at all.
    It also sees when the club head left the ball (left) and when the ball went (ball), which his hands only tell
    roughly: from down the line they start a third of a second later, and may never come back to where they were.
-   plane() says how the way down lay against the way back and the line. All in the picture's own dots.
+   plane() says how the way down lay against the way back and the line, and sides() how each lay against the line. All in the
+   picture's own dots.
    This same file is its own worker, so the page never waits for it. The rest has no DOM, so the node tests
    load it, with a golfer drawn by a program (tests/golfer.js). */
 (function (root, factory) {
@@ -847,8 +848,20 @@
   // to that line, + for over it (up, and out on the ball's side). r: what read() gives; to: which side of him the
   // ball's on in the picture, +1 right, −1 left. → { back, down (how far off the line it was, in the middle of the
   // swing), over (down against back), n (how many places both were seen at) } or null when too little of it was
-  var FROM_BALL = 0.5, TO_HANDS = 1.4, EVERY = 0.1;
+  var FROM_BALL = 0.5, TO_HANDS = 1.4, EVERY = 0.1, FEW = 5;
   function plane(r, sw, to) {
+    var w = passes(r, sw, to);
+    return w && w.over.length >= FEW ? { back: med(w.back), down: med(w.down), over: med(w.over), n: w.over.length } : null;
+  }
+  // The same for each way by itself, because one can be seen when the other can't: → { back, down }, either of them null when
+  // too little of it was, or null when that's both.
+  function sides(r, sw, to) {
+    var w = passes(r, sw, to), of = function (l) { return l.length < FEW ? null : med(l); }, b = w && of(w.back), d = w && of(w.down);
+    return w && (b != null || d != null) ? { back: b, down: d } : null;
+  }
+  // How far off the line it was at each of those places: going back, coming down, and the one against the other where it was
+  // seen both times.
+  function passes(r, sw, to) {
     var L = r.line, U = sw.ppi / IN; if (!L) return null;
     var bx = L.x + L.c * L.len, by = L.y + L.z * L.len, k = to < 0 ? -1 : 1;
     function run(a, b) { return way(r, sw, a, b).map(function (l) { return l.map(function (p) { return { s: ((bx - p[0]) * L.c + (by - p[1]) * L.z) / U, d: k * ((p[0] - bx) * L.z - (p[1] - by) * L.c) / sw.ppi }; }); }); }
@@ -860,15 +873,15 @@
     }
     var up = run(sw.start - 0.15, sw.top), down = run(sw.top, near(r, sw)[1]), A = [], B = [], D = [];
     for (var s = FROM_BALL; s < TO_HANDS + 0.01; s += EVERY) { var a = pass(up, s), b = pass(down, s, true); if (a != null) A.push(a); if (b != null) B.push(b); if (a != null && b != null) D.push(b - a); }
-    return D.length < 5 ? null : { back: med(A), down: med(B), over: med(D), n: D.length };
+    return { back: A, down: B, over: D };
   }
 
   // ----- For the page: what it draws -----
   // What read() found, small enough to post: { line (at address, or null), left, hit, gone, out, heads: [{ t, x, y (the club
-  // head), a, b (the top of the shaft, by his hands) }, null where it wasn't seen], none (when that was), shake, twins, plane }. All in the first
+  // head), a, b (the top of the shaft, by his hands) }, null where it wasn't seen], none (when that was), shake, twins, plane, sides }. All in the first
   // picture's dots: in a picture that the phone had moved by then, it's shake's that much less (moved()).
   function told(r, sw, to) {
-    return { line: r.line && { x: r.line.x, y: r.line.y, c: r.line.c, z: r.line.z, len: r.line.len }, left: r.left, hit: r.hit, gone: r.gone, out: r.out, shake: r.shake, twins: r.twins, plane: to ? plane(r, timed(r, sw), to) : null,
+    return { line: r.line && { x: r.line.x, y: r.line.y, c: r.line.c, z: r.line.z, len: r.line.len }, left: r.left, hit: r.hit, gone: r.gone, out: r.out, shake: r.shake, twins: r.twins, plane: to ? plane(r, timed(r, sw), to) : null, sides: to ? sides(r, timed(r, sw), to) : null,
       heads: r.heads.map(function (v, i) { var q = r.list[i], l = r.path[i], g = l ? [l.ox, l.oy] : q.O; return v && { t: v.t, x: v.x, y: v.y, a: g[0] + q.s[0], b: g[1] + q.s[1] }; }), none: r.list.filter(function (q, i) { return !r.heads[i]; }).map(function (q) { return q.t; }) };
   }
   // The same with its times moved on by d seconds (GolfTrack.later).
@@ -960,7 +973,7 @@
       now: now && { head: [now.x - off[0], now.y - off[1]], grip: [now.a - off[0], now.b - off[1]] } };
   }
 
-  var api = { hands: hands, body: body, clear: clear, shakes: shakes, still: still, finder: finder, chain: chain, settle: settle, trail: trail, whole: whole, hand: hand, side: side, quiet: quiet, rest: rest, left: left, ball: ball, passed: passed, timed: timed, wanted: wanted, spread: spread, besides: besides, twins: twins, film: film, read: read, plane: plane, told: told, later: later, moved: moved, way: way, clubAt: clubAt, near: near, drawn: drawn, IN: IN };
+  var api = { hands: hands, body: body, clear: clear, shakes: shakes, still: still, finder: finder, chain: chain, settle: settle, trail: trail, whole: whole, hand: hand, side: side, quiet: quiet, rest: rest, left: left, ball: ball, passed: passed, timed: timed, wanted: wanted, spread: spread, besides: besides, twins: twins, film: film, read: read, plane: plane, sides: sides, told: told, later: later, moved: moved, way: way, clubAt: clubAt, near: near, drawn: drawn, IN: IN };
 
   // ----- As its own worker -----
   // In: { id, pics: [{ t, blob (a JPEG), p: his points }] in time order, sw, to }. Out: { id, out: told(), ms }, or

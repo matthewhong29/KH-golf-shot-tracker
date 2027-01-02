@@ -32,8 +32,9 @@ const FPS = 30;
 const MEN = {
   // face-on: a good swing, then one with his hips left behind him
   face: [{ h: 1.85, wait: 2.4, back: 0.93, down: 0.3, thru: 0.6, hold: 1.7 }, { h: 1.85, wait: 2.4, back: 0.75, down: 0.3, thru: 0.6, hold: 1.7, hipTop: -3, hipHit: -1.5, hipEnd: 1 }],
-  // down the line, with a ball: one good, then one who stands up, moves in to the ball and comes over the top
-  line: [{ h: 1.85, wait: 2.4, back: 0.9, down: 0.3, thru: 0.6, hold: 1.7 }, { h: 1.85, wait: 2.4, back: 0.9, down: 0.3, thru: 0.6, hold: 1.7, rise: 17, thrustHit: 6, over: 8 }],
+  // down the line, with a ball: one good, whose club’s above the white line both ways (20 inches and 18½), then one who stands up,
+  // moves in to the ball and comes over the top, from under it going back (5 inches) to above it coming down (15)
+  line: [{ h: 1.85, wait: 2.4, back: 0.9, down: 0.3, thru: 0.6, hold: 1.7 }, { h: 1.85, wait: 2.4, back: 0.9, down: 0.3, thru: 0.6, hold: 1.7, rise: 17, thrustHit: 6, out: -16, over: 12 }],
   // a computer's camera, which sees wide instead of tall: a left-hander, face-on
   wide: [{ h: 1.6, left: true, wait: 2.4, back: 0.9, down: 0.3, thru: 0.6, hold: 1.7 }],
   // face-on, to the slowest beat: one that's on it, one that's quick, and one who goes before it says to. (The second stands there
@@ -442,11 +443,13 @@ const CHECKS = {
     const waited = Date.now() - up, is = him[0].back / him[0].down;
     ok(near(waited, 6000, 900) && near(r.ratio, is, 0.36 * is) && r.says === 'Body looks fine' && ['Back angle', 'Hips to the ball', 'Head height'].every((k) => r.of[k] && r.of[k][0] === 'good') && r.of['Swing plane'].join() === 'wait,Finding it…', 'after six seconds they go up as his body has them: a good one, with his back, hips and head all where they should be', [waited, r]);
     said = await p.spy('said');
-    ok(said.length === 3 && said[2] === `${r.ratio.toFixed(1)} to 1. Body looks good.`, 'and it says so out loud', said);
+    ok(said.length === 3 && said[2] === 'Body looks good.', 'and it says so out loud, with nothing of his tempo', said);
     ok(await until(() => club(p).evaluate(() => self.has() === 1), 20000) && await club(p).evaluate(() => self.give()), 'then his club comes');
     r = await planeIn(p);
     ok(r.of['Swing plane'][0] === 'good' && /^(Same way down|Dropped under)$/.test(r.of['Swing plane'][1]) && r.says === 'All good' && near(r.ratio, is, 0.36 * is), 'and that’s good too: he came down much the way he went back', r);
-    ok((await p.spy('said')).length === 3, 'with nothing said twice', await p.spy('said'));
+    said = await p.spy('said');
+    ok(said.length === 4 && said[3] === 'Backswing above the line, downswing above the line.', 'then it says which side of the line his club went, back and down, and nothing twice', said);
+    ok(/^Back: above the line ?Down: above the line$/.test(await text(p, '.lt-sides')), 'as it does on the screen', await text(p, '.lt-sides'));
     ok(await until(async () => { const k = await inks(p, '#ltShow'); return k.back > 150 && k.down > 80; }, 12000), 'the replay draws his club’s way back and his way down', await inks(p, '#ltShow'));
     await snap(p, 'down the line on its side'.replace(/ /g, '-'));
     await letGo(p, 'line', up);
@@ -467,8 +470,9 @@ const CHECKS = {
     if (late) { console.log('  (his club took over six seconds to find here, so its numbers came after the rest)'); r = await planeIn(p); }
     ok((r.of['Back angle'] || [])[0] === 'fix' && /^Up 1\d°$/.test(r.of['Back angle'][1]) && (r.of['Hips to the ball'] || [])[0] === 'fix', 'he stood up, about 15°, and moved in', r);
     ok(r.of['Swing plane'].join() === 'fix,Over the top' && r.says === 'Came over the top', 'and came over the top, which is the worst of it', r);
-    said = (await p.spy('said')).filter((x) => / to 1\. /.test(x));
-    ok(said.length === second && (late ? /^\d\.\d to 1\. Stood up/.test(said[second - 1]) : said[second - 1] === `${r.ratio.toFixed(1)} to 1. Came over the top.`), 'so that’s what it says out loud, once', said);
+    said = (await p.spy('said')).slice(4);
+    ok((late ? /^Stood up/.test(said[0]) && said.length === second : said.length === second - 1) && said[said.length - 1] === 'Backswing below the line, downswing above the line. Came over the top.', 'so that’s what it says out loud, once: where his club was each way, and the thing to work on', said);
+    ok(!(await p.spy('said')).some((x) => / to 1|tempo/.test(x)), 'and never his tempo, because he hasn’t a usual one yet', await p.spy('said'));
     await sizes(p, 'his swing plane');
     const tags = (await p.spy('tags')).map((x) => x.tag);
     ok(!tags.some((t) => /^(Head|Hips|Standing)/.test(t)) || (await p.spy('tags')).filter((x) => /^(Head|Hips|Standing)/.test(x.tag)).length < 4, 'no warning hangs about once the ball’s gone', tags);
@@ -591,7 +595,7 @@ const CHECKS = {
     ok((await strip()) === 'Waiting for its ball' && !(await kept())[0], 'there’s a place for its ball, and the one he hit before he started isn’t it', [await strip(), await kept()]);
     await read(true, 'one', 131.4, 54.6);
     ok(await until(async () => (await strip()) === '7 iron 131 yds 18 right', 9000), 'then its ball’s there, over its tempo', await strip());
-    ok((await spoken()).join('|') === `${r.ratio.toFixed(1)} to 1. Body looks good.|131 yards, 18 right.`, 'and said, after the swing', await p.spy('said'));
+    ok((await spoken()).join('|') === 'Body looks good.|131 yards, 18 right.', 'and said, after the swing', await p.spy('said'));
     await sizes(p, 'a swing and its ball');
     await act(p, 'lt-more');
     ok(/^7 iron 131 yds 18 right Total 139 yds Ball speed 98\.6 mph Launch angle 17\.1° Height 71 ft Not this swing’s ball$/.test(await seen('.fv-sheet .lt-hit')), 'its sheet has the rest of its numbers', await seen('.fv-sheet .lt-hit'));
@@ -667,7 +671,7 @@ const CHECKS = {
     const sides = async () => [await seen('#ltTwoP figure:nth-child(1) figcaption'), await seen('#ltTwoP figure:nth-child(2) figcaption')].join(' | '), two = (q) => p.locator('#ltTwo ' + q);
     ok((await seen('#ltTwo h3')) === 'Best and worst: 7 iron' && (await sides()) === 'Best 131 yds 1 left Swing 1 | Worst 84 yds 24 right Swing 2', 'when he finishes: his best and his worst, each with its ball', [await seen('#ltTwo h3'), await sides()]);
     const why = await two('.lt-two-d li').allInnerTexts();
-    ok(why.length && why.length < 4 && /hips were about \d inches farther from the target/.test(why[0]), 'and what was different on the worst: his hips, which it was', why);
+    ok(why.length && why.length < 4 && /hips/.test(why[0]) && why.some((x) => /hips were about \d inches farther from the target/.test(x)), 'and what was different on the worst: his hips, which it was', why);
     ok(!(await two('.chip').count()) && /The other one was Nate’s, so it isn’t in these\./.test(await text(p, '.fv-sheet')) && /3 of your 4 swings have their ball’s numbers/.test(await text(p, '#ltHits')), 'nothing of somebody else’s in it, and no second club yet', await text(p, '.fv-sheet'));
     // both play, in step
     const pics = () => p.evaluate(() => Array.from(document.querySelectorAll('#ltTwoP canvas'), (c) => { const a = document.createElement('canvas'), x = a.getContext('2d'); a.width = 31; a.height = 50; x.drawImage(c, 0, 0, 31, 50); return Array.from(x.getImageData(0, 0, 31, 50).data); })), gap = (a, b) => a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length;
@@ -760,7 +764,7 @@ const CHECKS = {
     await show(p, 'nobody');
     await timed(p);
     const from = Date.now();
-    ok((await p.spy('said')).filter((x) => / to 1\. /.test(x)).length === 2 && await counts(9000) && near(Date.now() - from, 4700, 1500), 'it’s read out, and a phone that never says it’s finished doesn’t hold it up', [Date.now() - from, await p.spy('said')]);
+    ok((await p.spy('said')).filter((x) => /Body looks|Hips hung back/.test(x)).length === 2 && await counts(9000) && near(Date.now() - from, 4700, 1500), 'it’s read out, and a phone that never says it’s finished doesn’t hold it up', [Date.now() - from, await p.spy('said')]);
     await act(p, 'fv-close');
     await until(() => p.locator('.fv-sheet').isVisible());
     await run(25);
@@ -775,7 +779,7 @@ const CHECKS = {
     // the beat's own notes, a time through at a time: when it began, how many of its five were heard, and the gaps between them
     const goes = async () => { const l = (await p.spy('notes')).filter((n) => ![660, 880].includes(n.hz)), out = []; for (let i = 0; i < l.length; i += 5) { const g = l.slice(i, i + 5); out.push({ at: g[0].at, on: g[0].on, hz: g.map((n) => n.hz), heard: g.filter((n) => !n.cut || n.cut > n.at).length, gaps: g.slice(1).map((n, k) => n.on - g[k].on) }); } return out; };
     const like = (g, back, down) => g && g.hz.length === 5 && g.hz[0] === g.hz[1] && g.hz[2] < g.hz[3] && g.hz[3] < g.hz[4] && [back, back, back, down].every((x, i) => near(g.gaps[i], x, 0.001));
-    const times = () => text(p, '.lt-num small'), said = () => p.spy('said').then((l) => l.filter((x) => / to 1/.test(x)));
+    const times = () => text(p, '.lt-num small'), said = () => p.spy('said').then((l) => l.filter((x) => /Body looks/.test(x)));
     ok(await on('lt-beat') === 'off' && /Notes that say when to start back, when to be at the top and when to hit it\./.test(await text(p, '#ltBeatF')) && !(await p.locator('#ltNotes').count()), 'it’s off until he turns it on', await text(p, '#ltBeatF'));
     await act(p, 'lt-beat', 'on');
     let g = await goes();
@@ -811,18 +815,18 @@ const CHECKS = {
     let r = await timed(p);
     g = (await goes()).slice(before);
     ok(g.length === 1 && g[0].heard === 5 && like(g[0], 0.9, 0.3) && near(g[0].at - set, 0.95, 0.45), 'it went round once, a second after he was set, and not again once he’d gone', [set, g]);
-    ok(/ downOn the beat$/.test(await times()) && r.says === 'All good' && (await said()).join() === `${r.ratio.toFixed(1)} to 1, on the beat. Body looks good.`, 'he’s told he was on it, and out loud', [r, await times(), await said()]);
+    ok(/ downOn the beat$/.test(await times()) && r.says === 'All good' && (await said()).join() === 'On the beat. Body looks good.', 'he’s told he was on it, and out loud', [r, await times(), await said()]);
     // his second is quick
     ok(await swing(p, 2, 30000), 'his second swing is seen', await p.spy('heard'));
     r = await timed(p);
-    ok(/ downBeat: 0\.[2-5] s quick$/.test(await times()) && r.says === 'All good' && / to 1, quicker than the beat\. Body looks good\.$/.test((await said())[1]), 'he was quicker than it, which is never a fault', [r, await times(), await said()]);
+    ok(/ downBeat: 0\.[2-5] s quick$/.test(await times()) && r.says === 'All good' && (await said())[1] === 'Quicker than the beat. Body looks good.', 'he was quicker than it, which is never a fault', [r, await times(), await said()]);
     // his third doesn't wait for it
     let many = (await goes()).length;
     ok(await swing(p, 3, 30000), 'his third swing is seen', await p.spy('heard'));
     await show(p, 'nobody');
     r = await timed(p);
     g = (await goes()).slice(many);
-    ok(g.every((x) => x.heard < 3) && / down$/.test(await times()) && / to 1\. Body looks good\.$/.test((await said())[2]), 'he went before the low note, so it stopped, and nothing’s said of it', [await times(), await said(), g.map((x) => x.heard), set, g]);
+    ok(g.every((x) => x.heard < 3) && / down$/.test(await times()) && (await said())[2] === 'Body looks good.', 'he went before the low note, so it stopped, and nothing’s said of it', [await times(), await said(), g.map((x) => x.heard), set, g]);
     await p.click('.lt-strip [data-n="2"]');
     await sizes(p, 'a swing to the beat');
     await act(p, 'lt-more');

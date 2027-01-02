@@ -3,7 +3,7 @@
    of him is in the picture, whether he's set up and still, where each swing starts, tops out, strikes and
    finishes, how far his head and hips moved (in inches, from his height), whether his back kept its
    angle, and what to say about it. The tracker can't see a club: js/shaft.js finds that in the pictures
-   afterwards, and what it says about the swing plane is put into words here (m.plane, checks). Only what one
+   afterwards, and what it says about the swing plane is put into words here (m.plane and m.sides; checks, lineSay). Only what one
    camera can really show is measured, so not how far he turns: a picture is flat.
    No DOM here, so the node tests use this file too, with a golfer made by numbers (tests/golfer.js).
    The page's part is in js/app.js ("Practice: the live swing tracker"). */
@@ -654,21 +654,64 @@
   }
 
   // ----- After it: the words out loud, and the whole session -----
-  // Everything about one swing, from find()'s answer: { swing, m, checks, fixes }. plane: what js/shaft.js made of his club's
-  // way, when there is one.
-  function judge(s, o, plane) {
+  // Everything about one swing, from find()'s answer: { swing, m, checks, fixes }. plane and sides: what js/shaft.js made of his
+  // club's way, when there is one.
+  function judge(s, o, plane, sides) {
     var m = measure(s, o), c;
     if (plane) m.plane = plane;
+    if (sides) m.sides = sides;
     c = checks(m);
     return { swing: s, m: m, checks: c, fixes: toFix(c) };
   }
   // The same from the pictures, or null when there isn't a swing in them.
   function read(frames, o) { var s = find(frames, o); return s && judge(s, o); }
   function ratio(m) { return m.tempo.ratio.toFixed(1) + ' to 1'; }
-  // A sentence or two for the voice: his tempo, how he did against the beat (onBeat()'s, or null), and the one thing to work on.
-  function speak(r, beat) {
-    var out = [], f = r.fixes[0], n = f && f.k !== 'hang' && /(\d+)([″°])/.exec(f.short);
-    if (!r.m.slow) out.push(ratio(r.m) + (beat ? ', ' + beat.say : '') + '.');
+  // Which side of the line up his shaft his club was, going back and coming down: { back, down }, each 'below', 'on', 'above', or
+  // '' when it wasn't seen; far when it's so far off that it's the phone that's in the wrong place (as in checks()); or null, when
+  // there's nothing to say. On it is within 2½ inches, as it is there.
+  function sides(m) {
+    var q = m.view === 'line' && m.address && (m.sides || m.plane), z = q && clamp(m.address.height / 71, 0.7, 1.1), v = q ? [q.back, q.down] : [];
+    if (!v.some(function (x) { return x != null; })) return null;
+    var l = v.map(function (x) { return x == null ? '' : x > 2.5 * z ? 'above' : x < -2.5 * z ? 'below' : 'on'; }), b = v[0] != null ? v[0] : v[1];
+    return { back: l[0], down: l[1], far: b > 30 * z || b < -28 * z };
+  }
+  var SIDE = { below: 'below the line', on: 'on the line', above: 'above the line', '': 'not seen' };
+  function lineSay(m) {
+    var l = sides(m); if (!l) return '';
+    return l.far ? '' : !l.down ? 'Backswing ' + SIDE[l.back] + '. I couldn’t see it coming down.' : !l.back ? 'Downswing ' + SIDE[l.down] + '. I couldn’t see it going back.'
+      : 'Backswing ' + SIDE[l.back] + ', downswing ' + SIDE[l.down] + '.';
+  }
+  // Why it can't say, for a swing from down the line whose club was looked for; or ''.
+  function lineNot(m) {
+    var l = sides(m);
+    return m.view !== 'line' || l && !l.far ? '' : l ? 'The phone’s too far to one side to see your line.' : 'I couldn’t see your club well enough.';
+  }
+  // ----- His own tempo -----
+  // Everybody's is different, so it's only ever set against his own, and the voice says nothing of it until he has one: OWN.least
+  // full swings of his that were timed well (face-on, or by his club's head), and most of them alike. It goes by how long he takes
+  // from start to hit, which is what a camera times best.
+  // list: the numbers kept of his swings (js/pairs.js's keep), the newest last. → { mid (that many seconds), near (how far off it
+  // is still his), n } or null
+  var OWN = { least: 12, last: 40, loose: 0.12, near: 0.12 };
+  function usual(list) {
+    var l = list.filter(function (k) { return k && k.b > 0 && k.d > 0 && !k.slow && !k.short && (k.v === 'face' || k.club || k.ball === 1); }).slice(-OWN.last).map(function (k) { return k.b + k.d; });
+    var m = med(l), off = l.length ? 1.48 * med(l.map(function (x) { return Math.abs(x - m); })) : 0;
+    return l.length < OWN.least || off > OWN.loose ? null : { mid: m, near: Math.max(OWN.near, 2.5 * off), n: l.length };
+  }
+  // How a swing's was against it: → { k: 'same', 'quick' or 'slow', short, text, say (for the voice: nothing, when it's the usual
+  // one) }, or null when there's nothing to go by.
+  function against(m, own) {
+    if (!own || m.slow || m.short || !m.club && m.view !== 'face') return null;
+    var took = m.tempo.back + m.tempo.down, off = took - own.mid, k = Math.abs(off) <= own.near ? 'same' : off < 0 ? 'quick' : 'slow', way = k === 'quick' ? 'Quicker' : 'Slower';
+    return { k: k, short: k === 'same' ? 'Usual tempo' : way + ' than usual', text: took.toFixed(2) + ' s from start to hit' + (k === 'same' ? ', the same as usual.' : ', ' + way.toLowerCase() + ' than usual: that’s ' + own.mid.toFixed(2) + ' s.'), say: k === 'same' ? '' : way + ' than your usual tempo.' };
+  }
+  // What the voice says of a swing: which side of the line his club went, back and down (from down the line), and the one thing to
+  // work on. Nothing of his tempo unless he's swinging to the beat (beat: onBeat()'s, or null), or it was off his own usual one
+  // (own: against()'s, or null). no: why it can't say which side of the line, if that's to be said.
+  function speak(r, o) {
+    var out = [], f = r.fixes[0], n = f && f.k !== 'hang' && /(\d+)([″°])/.exec(f.short), line = lineSay(r.m), beat = o && o.beat, own = o && o.own;
+    if (line || o && o.no) out.push(line || o.no);
+    if (beat) out.push(beat.say.charAt(0).toUpperCase() + beat.say.slice(1) + '.'); else if (own && own.say) out.push(own.say);
     if (f) out.push(f.title + (n ? ', about ' + n[1] + (n[2] === '°' ? ' degrees' : n[1] === '1' ? ' inch' : ' inches') : '') + '.');
     else if (r.checks.length) out.push(r.checks.some(function (c) { return c.tone === 'ok'; }) ? 'Body looks fine.' : 'Body looks good.');
     return out.join(' ');
@@ -728,5 +771,5 @@
     return l.map(function (x) { return x.cam + off; });
   }
 
-  return { BONES: BONES, scale: scale, fit: fit, run0: run0, med: med, mid: mid, find: find, swung: swung, wanted: wanted, skim: skim, closer: closer, spot: spot, film: film, marked: marked, pack: pack, later: later, unpack: unpack, viewOf: viewOf, address: address, moved: moved, measure: measure, checks: checks, toFix: toFix, tempoSay: tempoSay, tempoTrust: tempoTrust, tempoTimes: tempoTimes, WHY: WHY, setUp: setUp, cue: cue, stance: stance, live: live, PACES: PACES, pace: pace, notes: notes, paceOf: paceOf, onBeat: onBeat, judge: judge, read: read, ratio: ratio, speak: speak, session: session, reel: reel, moment: moment, between: between, clock: clock };
+  return { BONES: BONES, scale: scale, fit: fit, run0: run0, med: med, mid: mid, find: find, swung: swung, wanted: wanted, skim: skim, closer: closer, spot: spot, film: film, marked: marked, pack: pack, later: later, unpack: unpack, viewOf: viewOf, address: address, moved: moved, measure: measure, checks: checks, toFix: toFix, tempoSay: tempoSay, tempoTrust: tempoTrust, tempoTimes: tempoTimes, WHY: WHY, setUp: setUp, cue: cue, stance: stance, live: live, PACES: PACES, pace: pace, notes: notes, paceOf: paceOf, onBeat: onBeat, judge: judge, read: read, ratio: ratio, sides: sides, SIDE: SIDE, lineSay: lineSay, lineNot: lineNot, usual: usual, against: against, speak: speak, session: session, reel: reel, moment: moment, between: between, clock: clock };
 });

@@ -57,7 +57,7 @@ section('live swing tracker: finding a swing and timing it');
 {
   const { r } = swing({ back: 2.2, down: 0.9, thru: 1.4 }, 'face');
   ok(r && r.m.slow && r.checks.length > 2, 'a slow rehearsal: his body’s checked');
-  ok(!/to 1/.test(K.speak(r)) && /doesn’t count/.test(K.tempoSay(r.m)), 'but its tempo doesn’t count');
+  ok(/doesn’t count/.test(K.tempoSay(r.m)) && K.against(r.m, { mid: 1, near: 0.1 }) === null, 'but its tempo doesn’t count');
 }
 {
   const { r } = swing({ top: 85 }, 'face');
@@ -145,8 +145,9 @@ FAULTS.forEach(([what, o, view, want]) => { const { r } = swing(o, view); eq(r &
     ok(w[0].length <= 24 && w[1].length <= 110 && w[2].length <= 130 && /[.]$/.test(w[1]) && /[.]$/.test(w[2]), `${k}: a title, why, and what to do, short enough to read`);
     ok(w[3].length > 0 && w[3].every((d) => names.has(d)), `${k}: drills that are in tips.js (${w[3].join(', ')})`);
   });
-  eq(K.speak(swing({ hipHit: -1, hipEnd: 5.5 }, 'face').r).replace(/^[\d.]+/, 'N'), 'N to 1. Hips hung back.', 'the tempo, then the one thing to work on');
-  eq(K.speak(swing({ sway: -6.5, hipTop: -5 }, 'face').r).replace(/^[\d.]+/, 'N').replace(/about \d+/, 'about N'), 'N to 1. Hips swayed back, about N inches.', 'with how far, in words a voice can say');
+  eq(K.speak(swing({ hipHit: -1, hipEnd: 5.5 }, 'face').r), 'Hips hung back.', 'the one thing to work on, and nothing of his tempo');
+  eq(K.speak(swing({ sway: -6.5, hipTop: -5 }, 'face').r).replace(/about \d+/, 'about N'), 'Hips swayed back, about N inches.', 'with how far, in words a voice can say');
+  eq(['face', 'line'].map((v) => K.speak(swing({}, v).r)), ['Body looks good.', 'Body looks good.'], 'or that there’s nothing to');
 }
 {
   const list = [{}, {}, { hipHit: -1, hipEnd: 5.5 }, { hipHit: -1, hipEnd: 5.5 }, { back: 2.2, down: 0.9, thru: 1.4 }].map((o) => swing(o, 'face').r), s = K.session(list);
@@ -332,7 +333,19 @@ section('live swing tracker: a beat to swing to');
   eq([0.98, 0.96, 1.15, 1.18].map((t) => on(t)), ['On the beat', 'Beat: 0.1 s quick', 'On the beat', 'Beat: 0.1 s slow'], 'timed by his club head, within a tenth of a second is on it');
   eq([0.93, 0.9, 1.2, 1.23].map((t) => on(t, { club: false })), ['On the beat', 'Beat: 0.2 s quick', 'On the beat', 'Beat: 0.2 s slow'], 'by his hands there’s a little more room, because they’re a little less sure');
   eq([on(1.07, { slow: true }), on(1.07, { club: false, view: 'line' }), on(1.07, { club: false, view: '' }), on(1.07, { view: 'line' })], [null, null, null, 'On the beat'], 'nothing said of a slow one, or when his start couldn’t be seen');
-  eq([K.speak({ m: m(1.05), fixes: [], checks: [] }, K.onBeat(m(1.05), p)), K.speak({ m: m(0.8), fixes: [], checks: [] }, K.onBeat(m(0.8), p)), K.speak({ m: m(0.8, { slow: true }), fixes: [], checks: [] }, null)], ['3.0 to 1, on the beat.', '3.0 to 1, quicker than the beat.', ''], 'out loud, with his tempo');
+  const loud = (x, o) => K.speak({ m: x, fixes: [], checks: [] }, o);
+  eq([loud(m(1.05), { beat: K.onBeat(m(1.05), p) }), loud(m(0.8), { beat: K.onBeat(m(0.8), p) }), loud(m(0.8, { slow: true }), { beat: null })], ['On the beat.', 'Quicker than the beat.', ''], 'out loud');
+  // his own usual one: every golfer's is different, so there's nothing to say of it until he has one
+  const own = (n, all, by, more) => Array.from({ length: n }, (_, i) => Object.assign({ v: 'face', b: 0.75 * all + (i % 3 - 1) * (by || 0), d: 0.25 * all }, more)), is = (l) => { const u = K.usual(l); return u && [+u.mid.toFixed(2), +u.near.toFixed(2), u.n]; };
+  eq([is([]), is(own(11, 1.1)), is(own(12, 1.1))], [null, null, [1.1, 0.12, 12]], 'a dozen full swings make a usual tempo');
+  eq([is(own(30, 1.1, 0.06)), is(own(30, 1.1, 0.2))], [[1.1, 0.22, 30], null], 'most of them alike: with more between his own, more is still his; all over the place, there’s none yet');
+  eq([is(own(20, 1.1, 0, { slow: 1 })), is(own(20, 1.1, 0, { short: 1 })), is(own(20, 1.1, 0, { v: 'line' })), is(own(20, 1.1, 0, { v: 'line', club: 1 })), is(own(20, 1.1, 0, { v: 'line', ball: 1 })), is([null, {}, 7].concat(own(12, 1.1)))], [null, null, null, [1.1, 0.12, 20], [1.1, 0.12, 20], [1.1, 0.12, 12]], 'only ones that were timed well: not slow ones or half swings, nor from down the line by his hands alone');
+  eq(is(own(60, 1.4).concat(own(40, 1))), [1, 0.12, 40], 'and it’s how he swings lately');
+  const u = K.usual(own(20, 1.1)), vs = (all, more) => K.against(m(all, more), u);
+  eq([vs(1.15), vs(0.9), vs(1.3)].map((x) => [x.k, x.short, x.say]), [['same', 'Usual tempo', ''], ['quick', 'Quicker than usual', 'Quicker than your usual tempo.'], ['slow', 'Slower than usual', 'Slower than your usual tempo.']], 'against his own: only out loud when it’s off');
+  eq([vs(1.15).text, vs(0.9).text], ['1.15 s from start to hit, the same as usual.', '0.90 s from start to hit, quicker than usual: that’s 1.10 s.'], 'and in numbers');
+  eq([vs(0.9, { slow: true }), vs(0.9, { short: true }), vs(0.9, { club: false, view: 'line' }), K.against(m(0.9), null)], [null, null, null, null], 'nothing of a slow one, a half swing, one that couldn’t be timed, or with no usual to go by');
+  eq([loud(m(1.15), { own: vs(1.15) }), loud(m(0.9), { own: vs(0.9) }), loud(m(0.9), { own: vs(0.9), beat: K.onBeat(m(0.9), p) })], ['', 'Quicker than your usual tempo.', 'Quicker than the beat.'], 'out loud, and the beat’s in its place when he’s swinging to one');
   // swings drawn on each beat and two paces off it, read from the pictures
   [30, 60].forEach((fps) => K.PACES.forEach((q, i) => {
     const r = swing({ back: q.back, down: q.down }, 'face', { fps }).r, other = K.PACES[(i + 2) % 4], w = K.onBeat(r.m, other);

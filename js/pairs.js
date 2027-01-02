@@ -200,6 +200,7 @@
     if (hit) { k.hit = { t: hit.time, c: hit.club, y: hit.carry_yds }; if (isNum(hit.offline_ft)) k.hit.o = hit.offline_ft; if (isNum(hit.ball_speed_mph)) k.hit.s = hit.ball_speed_mph; }
     if (m.slow) k.slow = 1;
     if (m.short) k.short = 1;
+    if (m.club) k.club = 1;
     if (ball != null) k.ball = ball ? 1 : 0;
     if (m.head) k.head = nums([m.head.top, m.head.hit, m.head.up, m.head.upTop]);
     if (m.hips) k.hips = nums([m.hips.back, m.hips.top, m.hips.hit, m.hips.end, m.hips.feet]);

@@ -68,6 +68,7 @@ section('swings and balls: a swing’s numbers, kept and put back');
     if (view === 'line') r.m.plane = { back: 3.04, down: 9.26, over: 6.22 };
     const k = P.keep(r.m, 43210.123, true), m = P.back(JSON.parse(JSON.stringify(k)), g.h / INCH), say = (x) => K.checks(x).map((c) => [c.id, c.tone, c.k]);
     eq(say(m), say(r.m), `${view === 'face' ? 'face-on' : 'down the line'}${Object.keys(o).length ? ', with a fault' : ''}: the same checks from what’s kept`);
+    eq([P.keep(Object.assign({}, r.m, { club: true }), 1).club, 'club' in P.keep(Object.assign({}, r.m, { club: false }), 1)], [1, false], 'and whether it was timed by his club');
     ok(K.ratio(m) === K.ratio(r.m) && m.view === view && k.at === 43210.1 && k.ball === 1 && JSON.stringify(k).length < 160, 'the same tempo, when he hit it, and small', k);
   });
   {

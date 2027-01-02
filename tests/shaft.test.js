@@ -67,21 +67,23 @@ const painted = async () => {
     ok(P && P.n >= 5, `${name}: enough of it was seen to say how it came down`); if (!P) return;
     near(P.over, T.over, 3, `${name}: how far over the way it went back, in inches`);
     near(P.back, T.back, 3, `${name}: and how far over the line going back`);
+    eq([c.sides, K.lineNot(Object.assign({}, r.m, { sides: c.sides }))], [{ back: P.back, down: P.down }, ''], `${name}: each way by itself is the same when both were seen`);
     const k = K.checks(Object.assign({}, r.m, { plane: P })).find((x) => x.id === 'plane');
     eq([k.short, k.tone], [say, tone], `${name}: and that’s what he’s told: ${k.text}`);
   });
-  eq([out.face.c.plane, out.face.to], [null, 0], 'face-on there’s no swing plane to talk of');
+  eq([out.face.c.plane, out.face.c.sides, out.face.to], [null, null, 0], 'face-on there’s no swing plane to talk of');
   // when he started and when he hit it: by the club head and the ball, which is nearer than his hands can say
   [['over', 'a practice swing, by his club head alone', 0.02], ['under', 'with a ball, 60 pictures a second', 0.009], ['face', 'face-on with a ball, 30 a second', 0.017]].forEach(([name, what, by]) => {
-    const { g, c, r } = out[name], s = S.timed(c, r.swing), j = K.judge(s, { height: g.h / 0.0254 }, c.plane);
+    const { g, c, r } = out[name], s = S.timed(c, r.swing), j = K.judge(s, { height: g.h / 0.0254 }, c.plane, c.sides);
     near(c.hit, g.hit, by, `${what}: when he hit it`);
     near(c.left, g.start + 0.04, 0.05, `${what}: when his club left the ball (the first of it’s too slow to see)`);
     eq([s.club, s.start, s.hit, s.top, r.swing.club], [true, c.left, c.hit, r.swing.top, undefined], `${what}: the swing goes by them, and the one from his body is left as it was`);
     near(j.m.tempo.back, s.top - s.start, 1e-9, `${what}: so nothing’s added to his time back for what couldn’t be seen`);
     near(j.m.tempo.ratio, g.g.back / g.g.down, 0.35, `${what}: his tempo`);
+    eq([j.m.sides, K.sides(j.m) && !K.sides(j.m).far], c.sides ? [c.sides, true] : [undefined, null], `${what}: which side of the line with it`);
     eq([j.m.plane, j.checks.some((x) => x.id === 'plane'), j.fixes.map((x) => x.k)], [c.plane || undefined, !!c.plane, name === 'over' ? ['top'] : []], `${what}: and it’s all judged together`);
   });
-  eq([out.none.c.line, out.none.c.plane, out.none.c.heads.filter(Boolean).length], [null, null, 0], 'swinging with no club in his hands: nothing at all');
+  eq([out.none.c.line, out.none.c.plane, out.none.c.sides, out.none.c.heads.filter(Boolean).length], [null, null, null, 0], 'swinging with no club in his hands: nothing at all');
   eq(['over', 'under', 'face', 'none'].map((n) => out[n].c.gone), [false, true, true, false], 'whether a ball went: with one, and never on a practice swing (which is how js/pairs.js tells them apart)');
   {
     // not enough room behind him: his club goes out of the picture's side, and there's a gap there, not a guess
@@ -226,6 +228,17 @@ async function made() {
   // it's the way down that counts, not what the club does after the ball's gone
   const g8 = stand(8, 0, 0.85), w8 = stand(8, 0, 0.5); ok(g8.over > 6 && w8.over > 4.5, 'a club coming 8 inches over the top reads so from hand height and from lower');
 
+  // only the one way seen: that one's said, and there's nothing to set against it
+  {
+    const g = G.make({ h: 1.8 }), hand = g.pose(0.2).grip[2], cam = G.camera({ from: [-2.75, 0.85, hand], to: [0, 0.85, hand], w: 324, h: 576 }), q = spot(g, cam, 0.5), at = { start: g.start, top: g.top, hit: g.hit, end: g.end, ppi: cam.f / G.see(cam, g.pose(0.2).pelvis)[2] * S.IN };
+    const seen = (when) => { const r = { line: lineOf(q), heads: Array.from({ length: 130 }, (_, i) => spot(g, cam, g.start - 0.2 + i / 90)).filter((p) => p.t < g.hit + 0.05 && when(p.t)) }; return [S.plane(r, at, 1), S.sides(r, at, 1)]; };
+    const all = seen(() => true), up = seen((t) => t < g.top), down = seen((t) => t > g.top + 0.05);
+    eq([!!all[0], all[1]], [true, { back: all[0].back, down: all[0].down }], 'seen both ways: both, and one against the other');
+    eq([up, [down[0], down[1] && down[1].back]], [[null, { back: all[1].back, down: null }], [null, null]], 'seen only going back, or only coming down');
+    near(down[1] && down[1].down, all[1].down, 0.6, 'and it’s as far off the line as when both were');
+    eq(seen((t) => t < g.start + 0.1), [null, null], 'too little of it: nothing');
+  }
+
   section('live swing tracker: what’s said about his swing plane');
   const m = (b, d, o) => ({ view: 'line', address: { height: 71 }, lean: { top: 0, hit: 0 }, seat: 0, head: { up: 0, top: 0, hit: 0 }, hips: {}, plane: { back: b, down: d, over: o == null ? d - b : o, n: 10 } }), say = (b, d, o) => K.checks(m(b, d, o)).find((x) => x.id === 'plane');
   eq([[2, 12], [2, 5.4], [2, 3], [-6, 0], [-14, -6], [4, -4], [12, 1], [-1, 0], [8, 9]].map(([b, d]) => { const x = say(b, d); return [x.short, x.tone, x.k]; }), [
@@ -236,7 +249,16 @@ async function made() {
   const tall = (h, b, d) => K.checks(Object.assign(m(b, d), { address: { height: h } })).find((x) => x.id === 'plane').short;
   eq([tall(71, 0, 4), tall(60, 0, 4)], ['a little over', 'over the top'], 'less is needed of a boy of 5 feet');
   const r = { m: Object.assign(m(2, 12), { tempo: { ratio: 3, back: 0.9, down: 0.3 } }), checks: K.checks(m(2, 12)) }; r.fixes = K.toFix(r.checks);
-  eq([r.fixes.map((f) => f.title), K.speak(r)], [['Came over the top'], '3.0 to 1. Came over the top.'], 'the thing to work on, and out loud');
+  eq([r.fixes.map((f) => f.title), K.speak(r)], [['Came over the top'], 'Backswing on the line, downswing above the line. Came over the top.'], 'the thing to work on; and out loud, which side of the line he was each way, then that');
+  // which side of the line up his shaft, each way by itself
+  const side = (b, d, o) => { const x = Object.assign(m(0, 0), { plane: undefined, sides: { back: b, down: d } }, o), l = K.sides(x); return [l && [l.back, l.down], K.lineSay(x), K.lineNot(x)]; };
+  eq([side(0, -4), side(-9, 2.4), side(3, 0), side(2.5, -2.5)].map((x) => x[1]), ['Backswing on the line, downswing below the line.', 'Backswing below the line, downswing on the line.', 'Backswing above the line, downswing on the line.', 'Backswing on the line, downswing on the line.'], 'below, on or above, within 2½ inches of it');
+  eq([side(1, null), side(null, 6)], [[['on', ''], 'Backswing on the line. I couldn’t see it coming down.', ''], [['', 'above'], 'Downswing above the line. I couldn’t see it going back.', '']], 'one of them when that’s all that was seen');
+  eq([side(null, null), side(34, 38), side(-31, null)], [[null, '', 'I couldn’t see your club well enough.'], [['above', 'above'], '', 'The phone’s too far to one side to see your line.'], [['below', ''], '', 'The phone’s too far to one side to see your line.']], 'nothing when it couldn’t be seen or it’s the phone that’s off, and why');
+  eq([side(0, 0, { view: 'face' }), K.lineSay(m(2, 12))], [[null, '', ''], 'Backswing on the line, downswing above the line.'], 'not face-on; and from the plane’s own numbers when that’s what there is');
+  eq([side(2.4, 0, { address: { height: 60 } })[0], side(2.4, 0)[0]], [['above', 'on'], ['on', 'on']], 'and it’s nearer for a boy of 5 feet');
+  eq([K.speak({ m: Object.assign(m(0, 0), { plane: undefined }), fixes: [], checks: [] }, { no: 'I couldn’t see your club well enough.' }), K.speak(r, { no: 'x', own: { say: 'Quicker than your usual tempo.' } })], ['I couldn’t see your club well enough.', 'Backswing on the line, downswing above the line. Quicker than your usual tempo. Came over the top.'], 'out loud: that first, and his tempo only when it’s off his own');
+  Object.keys(K.SIDE).forEach((k) => ok(/^[a-z ]+$/.test(K.SIDE[k]), `in words: ${K.SIDE[k]}`));
   const off = K.checks(m(34, 40)); eq(K.session([{ m: r.m, checks: r.checks, fixes: r.fixes }, { m: r.m, checks: off, fixes: [] }]).rows.filter((x) => x.id === 'plane').map((x) => [x.name, x.good, x.of]), [['Swing plane', 0, 1]], 'a swing it couldn’t judge isn’t counted in the session’s');
 
   section('live swing tracker: one swing at a time, the newest first');

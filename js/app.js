@@ -6923,7 +6923,7 @@
   let lt = null; // the window, when it's open
   // The camera's last few seconds are kept, small, so that a swing can be gone back to once it's over.
   const LT_LONG = 3.4, LT_MOST = 210, LT_SIDE = 324, LT_CLIPS = 10, LT_TWO = 3, LT_SESSIONS = 30;
-  const LT_SOUNDS = [['off', 'Off', 'No sound.'], ['beeps', 'Beeps', 'A beep when it can see you’re set, and two when it’s read your swing.'], ['voice', 'Voice', 'The beeps, then your tempo and the thing to work on, out loud.']];
+  const LT_SOUNDS = [['off', 'Off', 'No sound.'], ['beeps', 'Beeps', 'A beep when it can see you’re set, and two when it’s read your swing.'], ['voice', 'Voice', 'The beeps, then the thing to work on, out loud. From down the line, it says first if your club was below, on or above the line, going back and coming down.']];
   // (an iPhone on silent keeps a page quiet too)
   function ltSoundSay() { return LT_SOUNDS.find((x) => x[0] === lt.sound)[2] + (lt.sound !== 'off' && 'standalone' in navigator && navigator.maxTouchPoints > 0 ? ' Take your iPhone off silent to hear it.' : ''); }
   const LT_CANT = { camera: 'This browser doesn’t let a page use the camera. Open the tracker in Safari or Chrome instead.', old: 'This needs a newer phone or browser: an iPhone with iOS 16.4 or later, or an up-to-date Chrome.' };
@@ -7317,7 +7317,7 @@
     ltNumbers();
     ltShow(s);
     ltBeep(2);
-    if (!s.wait) ltVoice(ltSpeak(s));
+    if (!s.wait) ltSpeak(s);
     ltBallsPut();
   }
   // The swings that still have their pictures: the last few, the one that's up, and the best and the worst with each of the clubs
@@ -7327,8 +7327,19 @@
     ltEnds().slice(0, LT_TWO).forEach((x) => { on.add(x.best); on.add(x.worst); });
     me.swings.forEach((x) => { if (on.has(x)) return; x.clip = null; if (x.club !== 'wait') x.whole = null; });
   }
-  // All there is to say about a swing, and its ball if that's in by then.
-  function ltSpeak(s) { return TRACK.speak(s, ltOnBeat(s)) + (s.ball ? ' ' + BALLS.speak(s.ball.r) : ''); }
+  // All there is to say about a swing out loud, and its ball if that's in by then. When it can't see which side of the line his club
+  // went, it says why, but not again for the next one.
+  function ltSpeak(s) {
+    const why = (x) => (x && x.club !== undefined && x.club !== 'wait' ? TRACK.lineNot(x.m) : ''), no = why(s);
+    s.lined = !!TRACK.lineSay(s.m);
+    ltVoice(TRACK.speak(s, { beat: ltOnBeat(s), own: ltOwn(s), no: no === why(lt.swings[lt.swings.indexOf(s) - 1]) ? '' : no }) + (s.ball ? ' ' + BALLS.speak(s.ball.r) : ''));
+  }
+  // How its tempo was against the usual one of whoever's swinging, once they have one (js/track.js's usual).
+  function ltOwn(s) {
+    const n = `${lt.swings.length} ${lt.swings.filter((x) => x.wait).length}`;
+    if (!lt.usual || lt.usual.n !== n) lt.usual = { n, is: TRACK.usual(lt.who ? [].concat((ltSaved().tempos || {})[lt.who] || []) : [].concat(...sbSaved().map((r) => r.list))) };
+    return s.ball && s.ball.other ? null : TRACK.against(s.m, lt.usual.is);
+  }
   function ltTimes(w) { return { start: w.start, top: w.top, hit: w.hit, end: w.end, ppi: w.ppi }; }
   // What the page's own clock is behind the time of day, in seconds. (Looked at for each swing: some phones stop the page's
   // clock while they're asleep.)
@@ -7350,7 +7361,7 @@
       const old = s.sw;
       if (c === undefined) delete s.club; else s.club = c && c.line ? c : null;
       if (s.club) {
-        const r = TRACK.judge(SHAFT.timed(c, s.whole), { height: me.tall }, c.plane);
+        const r = TRACK.judge(SHAFT.timed(c, s.whole), { height: me.tall }, c.plane, c.sides);
         Object.assign(s, { m: r.m, checks: r.checks, fixes: r.fixes, sw: ltTimes(r.swing) });
         if (me.swings.includes(s)) ltNumbers();
       }
@@ -7379,7 +7390,8 @@
     if (me.show !== s) return;
     Object.assign(me, { shownAt: ltNow(), up: 0, left: 0 }); // (what's new gets its own few seconds before the camera's back)
     ltTop();
-    if (!said) ltVoice(ltSpeak(s));
+    // (a phone that takes longer than that over his club has said the rest already)
+    if (!said) ltSpeak(s); else if (!s.lined && TRACK.lineSay(s.m)) { s.lined = true; ltVoice(TRACK.lineSay(s.m) + (s.fixes[0] && s.fixes[0].id === 'plane' ? ` ${s.fixes[0].title}.` : ''), true); }
     ltSheetAgain(s);
   }
   // The open sheet again, with what's new in it.
@@ -7401,7 +7413,12 @@
   // (somebody else's ball on one, in a game together say, makes it theirs; when it's somebody else who's filmed, they all are)
   function ltMine() { return lt.who ? lt.swings : lt.swings.filter((x) => !(x.ball && x.ball.other)); }
   function ltNumbers() {
-    if (lt.who) return; // (somebody else's: they're not his)
+    if (lt.who) {
+      // (somebody else's: they're not his, so all that's kept is how long each took, to know what's usual for them)
+      const old = ltSaved().tempos || {}, l = (Array.isArray(old[lt.who]) ? old[lt.who] : []).filter((k) => k && k.id !== lt.id);
+      if (lt.who !== MV_OTHER) ltSave({ tempos: Object.assign({}, old, { [lt.who]: l.concat(lt.swings.map((x) => { const k = PAIRS.keep(x.m, 0); return { id: lt.id, v: k.v, b: k.b, d: k.d, club: k.club, slow: k.slow, short: k.short }; })).slice(-60) }) });
+      return;
+    }
     const all = ltMine(), s = TRACK.session(all), rest = ltSaved().sessions.filter((x) => x.id !== lt.id), t = s.tempo, r1 = (v) => Math.round(v * 100) / 100;
     if (s.n) rest.push({ id: lt.id, date: lt.date = lt.date || todayISO(), n: s.n, timed: s.timed, tempo: t && { mean: r1(t.mean), low: r1(t.low), high: r1(t.high) }, most: s.most, rows: s.rows });
     ltSave({ sessions: rest.slice(-LT_SESSIONS) });
@@ -7712,6 +7729,11 @@
     if (s.m.view !== 'line' || s.club === undefined || s.checks.some((c) => c.id === 'plane')) return '';
     return `<li class="wait">${icon(s.club === 'wait' ? 'clock' : 'body')}<span>Swing plane</span><strong>${s.club === 'wait' ? 'Finding it…' : s.club ? 'Too little seen' : 'Club not seen'}</strong></li>`;
   }
+  // Which side of the line his club was, each way, in the colours its ways are drawn in.
+  function ltSides(s) {
+    const l = TRACK.sides(s.m);
+    return !l || l.far ? '' : `<p class="lt-key lt-sides">${[['back', 'Back'], ['down', 'Down']].map(([k, name]) => `<span><i style="--k:${LT_CLUB[k]}" aria-hidden="true"></i>${name}: <b>${TRACK.SIDE[l[k]]}</b></span>`).join('')}</p>`;
+  }
   function ltTempo(s) { return s.m.slow ? 'a slow one' : TRACK.ratio(s.m); }
   const LT_ICO = { good: 'check', ok: 'check', fix: 'alert', wait: 'clock' };
   // Every swing so far, the newest first: after the way back to the camera with one on the screen, and on the camera with the
@@ -7723,13 +7745,13 @@
   }
   function ltBand(k, big, small, more) { return `<div class="lt-cue ${k}"><strong>${esc(big)}</strong><span>${esc(small)}</span>${more || ''}</div>`; }
   function ltResult(s) {
-    const m = s.m, beat = ltOnBeat(s), row = (c, tone, short) => `<li class="${tone}">${icon(LT_ICO[tone])}<span>${esc(c.name)}</span><strong>${short}</strong></li>`;
+    const m = s.m, beat = ltOnBeat(s), own = !beat && ltOwn(s), row = (c, tone, short) => `<li class="${tone}">${icon(LT_ICO[tone])}<span>${esc(c.name)}</span><strong>${short}</strong></li>`;
     if (s.wait) return `<div class="lt-res">${ltBallHtml(s)}<div class="lt-num"><strong class="w">Timing it…</strong><small>by your<br>club head</small></div>
       <p class="lt-verdict wait">${icon('clock')}<span>One second</span></p>
       <ul class="lt-chks">${s.checks.concat(m.view === 'line' ? { name: 'Swing plane' } : []).map((c) => row(c, 'wait', '…')).join('')}</ul>
       <div class="lt-acts">${ltStrip()}</div></div>`;
-    return `<div class="lt-res">${ltBallHtml(s)}<div class="lt-num">${m.slow ? '<strong class="w">Slow swing</strong>' : `<strong>${m.tempo.ratio.toFixed(1)}</strong><span>to 1</span>`}<small>${m.slow ? 'Its tempo<br>doesn’t count' : esc(TRACK.tempoTimes(m)).replace(', ', '<br>')}${beat ? `<br><b${beat.on ? ' class="good"' : ''}>${esc(beat.short)}</b>` : ''}</small></div>
-      <p class="lt-verdict ${ltTone(s)}">${icon(LT_ICO[ltTone(s)])}<span>${esc(ltVerdict(s))}</span></p>
+    return `<div class="lt-res">${ltBallHtml(s)}<div class="lt-num">${m.slow ? '<strong class="w">Slow swing</strong>' : `<strong>${m.tempo.ratio.toFixed(1)}</strong><span>to 1</span>`}<small>${m.slow ? 'Its tempo<br>doesn’t count' : esc(TRACK.tempoTimes(m)).replace(', ', '<br>')}${beat ? `<br><b${beat.on ? ' class="good"' : ''}>${esc(beat.short)}</b>` : own ? `<br><b${own.k === 'same' ? ' class="good"' : ''}>${esc(own.short)}</b>` : ''}</small></div>
+      <p class="lt-verdict ${ltTone(s)}">${icon(LT_ICO[ltTone(s)])}<span>${esc(ltVerdict(s))}</span></p>${ltSides(s)}
       ${s.checks.length ? `<ul class="lt-chks">${s.checks.map((c) => row(c, c.tone, esc(cap(c.short)))).join('')}${ltPlane(s)}</ul>` : '<p class="lt-why">Turn the phone to look straight at your chest, or straight down your target line, and it can check your body and your club too.</p>'}
       <div class="lt-acts"><button type="button" class="btn small" data-action="lt-more">${s.fixes.length ? 'What to do' : 'See it all'}</button>${ltStrip()}</div></div>`;
   }
@@ -7859,11 +7881,11 @@
   }
   function ltDrillBtns(names) { return ltDrills(names).map((d) => `<button type="button" class="btn small ghost" data-action="lt-drill" data-goto="${esc(d.go)}" data-drill="${esc(d.drill)}">Drill: ${esc(d.name)}&nbsp;→</button>`).join(''); }
   function ltSwingSheet() {
-    const s = lt.show, m = s.m, beat = ltOnBeat(s), moments = [['start', 'Address'], ['top', 'Top'], ['hit', 'Impact'], ['end', 'Finish']], b = ltBox(s, 0.6);
+    const s = lt.show, m = s.m, beat = ltOnBeat(s), own = ltOwn(s), moments = [['start', 'Address'], ['top', 'Top'], ['hit', 'Impact'], ['end', 'Finish']], b = ltBox(s, 0.6);
     return `${fvSheetTop('Swing ' + s.n)}
       ${s.clip ? `<div class="lt-stills">${moments.map(([k, name]) => `<figure><canvas data-k="${k}" width="${Math.round(b.w * 1.2)}" height="${Math.round(b.h * 1.2)}" role="img" aria-label="You at ${name.toLowerCase()}"></canvas><figcaption>${name}</figcaption></figure>`).join('')}</div>${ltHas(s) ? `<p class="lt-key">${LT_KEY.map(([ink, words]) => `<span><i style="--k:${ink}" aria-hidden="true"></i>${words}</span>`).join('')}</p>` : ''}` : ''}
       ${s.ball ? `<div class="lt-hit">${ltBallHtml(s)}${npRest(s.ball.r)}<button type="button" class="link-btn" data-action="lt-noball">Not this swing’s ball</button></div>` : ''}
-      <p class="fv-big">${m.slow ? 'Slow swing' : esc(TRACK.ratio(m))}</p><p class="note">${m.slow ? esc(TRACK.tempoSay(m)) : `${esc(TRACK.tempoTimes(m))}. ${esc(TRACK.tempoTrust(m))}`}</p>${beat ? `<p class="note">${esc(beat.text)}</p>` : ''}${m.slow ? '' : `<p class="note">${esc(TRACK.tempoSay(m))}</p>`}
+      <p class="fv-big">${m.slow ? 'Slow swing' : esc(TRACK.ratio(m))}</p><p class="note">${m.slow ? esc(TRACK.tempoSay(m)) : `${esc(TRACK.tempoTimes(m))}. ${esc(TRACK.tempoTrust(m))}`}</p>${beat ? `<p class="note">${esc(beat.text)}</p>` : ''}${own ? `<p class="note">${esc(own.text)}</p>` : ''}${m.slow ? '' : `<p class="note">${esc(TRACK.tempoSay(m))}</p>`}
       ${ltWords(s)}
       <div class="row-actions">${s.clip && mvCan() ? `<button type="button" class="btn" data-action="mv-keep">${icon('play')}${s.kept ? 'Watch the video' : 'Keep the video'}</button>` : ''}${s.clip ? `<button type="button" class="btn${mvCan() ? ' ghost' : ''}" data-action="lt-pic">Make a picture of it</button>` : ''}<button type="button" class="btn ghost" data-action="lt-drop">Leave this one out</button></div>`;
   }
@@ -7872,7 +7894,7 @@
   function ltWords(s, film) {
     const whose = (film ? fvWho() : lt.who) ? 'their' : 'your', rest = s.checks.filter((c) => !s.fixes.some((f) => f.id === c.id));
     return `${s.fixes.map((f) => `<div class="lt-fix"><h3>${esc(f.title)}</h3><p>${esc(f.text)} ${esc(f.why)}</p><p><strong>${esc(film ? f.go.replace(' here', ' on the live tracker') : f.go)}</strong></p>${ltDrillBtns(f.drills)}</div>`).join('')}
-      ${rest.length ? `<h3 class="fv-chk-h">${s.fixes.length ? 'The rest of it' : 'What it saw'}</h3><ul class="lt-saw">${rest.map((c) => `<li class="${c.tone}">${icon(LT_ICO[c.tone])}<span><strong>${esc(c.name)}</strong> ${esc(c.text)}</span></li>`).join('')}</ul>` : ''}
+      ${ltSides(s)}${rest.length ? `<h3 class="fv-chk-h">${s.fixes.length ? 'The rest of it' : 'What it saw'}</h3><ul class="lt-saw">${rest.map((c) => `<li class="${c.tone}">${icon(LT_ICO[c.tone])}<span><strong>${esc(c.name)}</strong> ${esc(c.text)}</span></li>`).join('')}</ul>` : ''}
       ${s.m.view === 'line' && ltHas(s) && s.club.out ? `<p class="hint">Some of your club’s way was out of the picture. Next time, leave more room ${s.club.out === 'side' ? 'behind you' : 'over your head'}.</p>` : ''}
       ${s.checks.length ? `<p class="hint">${(film ? sawHigh(s) : lt.tall) ? 'Its inches are usually good to about one either way.' : `Without ${whose === 'your' ? 'your' : 'their'} height, its inches can be 15% out.`} It can’t see how far you turn.${ltClubSay(s)}</p>` : ''}`;
   }
@@ -8212,7 +8234,7 @@
   function sawNow(q, marks, times) {
     const w = Object.assign({}, q.club ? SHAFT.timed(q.club, q.whole) : q.whole), at = (t) => SWING.frameAt(times, t), o = { height: sawHigh(q) };
     SWING.MOMENTS.forEach((k) => { if (SWING.has(marks, k) && at(marks[k]) !== at(w[k] * q.k)) { w[k] = marks[k] / q.k; if (k === 'start') w.club = true; } });
-    const a = TRACK.measure(w, o).address, to = a && a.view === 'line' ? a.to : 0, r = TRACK.judge(w, o, q.club && to ? SHAFT.plane(q.club, w, to) : null);
+    const a = TRACK.measure(w, o).address, to = a && a.view === 'line' ? a.to : 0, r = TRACK.judge(w, o, q.club && to ? SHAFT.plane(q.club, w, to) : null, q.club && to ? SHAFT.sides(q.club, w, to) : null);
     return Object.assign(q, { m: r.m, checks: r.checks, fixes: r.fixes, sw: ltTimes(w), frames: w.frames });
   }
   // As it's kept with a swing, and back.
