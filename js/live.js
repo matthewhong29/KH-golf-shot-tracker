@@ -22,7 +22,7 @@
   // the roll, the side where it finished (or side carry, where it landed), and the rest the shape of the flight.
   // units: what the screen might show, the usual one first. lo/hi: what's possible, in the
   // game's units (yds, ft for the side and the height, mph, degrees); outside them it's a
-  // misread. dir: a number that comes with a left or right.
+  // misread. dir: a number that comes with a left or right; updown: one that's down with a minus, and up without.
   var FIELDS = [
     { id: 'carry', name: 'Carry', units: ['yds', 'm'], lo: 1, hi: 400, need: true },
     { id: 'total', name: 'Total', units: ['yds', 'm'], lo: 1, hi: 450 },
@@ -38,7 +38,9 @@
     { id: 'club', name: 'Club speed', units: ['mph', 'km/h', 'm/s'], lo: 5, hi: 160 },
     { id: 'smash', name: 'Smash factor', units: [''], lo: 0.4, hi: 1.7 },
     { id: 'spin', name: 'Spin', units: ['rpm'], lo: 50, hi: 15000 },
-    { id: 'hang', name: 'Hang time', units: ['s'], lo: 0.2, hi: 12 }
+    { id: 'hang', name: 'Hang time', units: ['s'], lo: 0.2, hi: 12 },
+    { id: 'path', name: 'Club path', units: ['°'], lo: 0, hi: 30, dir: true },
+    { id: 'attack', name: 'Angle of attack', units: ['°'], lo: 0, hi: 25, updown: true }
   ];
   var FIELD = {};
   FIELDS.forEach(function (f) { FIELD[f.id] = f; });
@@ -104,7 +106,7 @@
   }
 
   // One field's value in the game's units, or null if it can't be right. signed: the screen has
-  // shown a minus for left here before, so a bare number is to the right.
+  // shown a minus for left here before (or for down, with the angle of attack), so a bare number is to the right (or up).
   function fieldValue(id, q, unit, signed) {
     var f = FIELD[id];
     if (!f || !q) return null;
@@ -118,6 +120,7 @@
       if (q.v >= 0.05 && !q.dir && !q.minus && !q.plus && !signed) return null;
       return (q.dir === 'L' || (!q.dir && q.minus) ? -v : v) || 0;
     }
+    if (f.updown) return q.dir || (q.v >= 0.05 && !q.minus && !q.plus && !signed) ? null : (q.minus ? -v : v) || 0;
     if (q.minus || q.plus || q.dir || v < f.lo) return null;
     return v;
   }
@@ -215,6 +218,9 @@
     if (isNum(r.smash)) out.smash_factor = Math.round(r.smash * 1000) / 1000;
     if (isNum(r.spin)) out.spin_rpm = Math.round(r.spin);
     if (isNum(r.start)) out.launch_dir_deg = r1(r.start);
+    if (isNum(r.axis)) out.spin_axis_deg = r1(r.axis);
+    if (isNum(r.path)) out.club_path_deg = r1(r.path);
+    if (isNum(r.attack)) out.attack_angle_deg = r1(r.attack);
     return out;
   }
 
@@ -757,10 +763,10 @@
     spin: ['SPIN', 'SPINRATE', 'BACKSPIN', 'TOTALSPIN'],
     hang: ['HANGTIME', 'HANG', 'FLIGHTTIME', 'AIRTIME'],
     axis: ['SPINAXIS', 'SPINTILT', 'TILTAXIS', 'SPINAXISTILT'],
+    path: ['CLUBPATH', 'PATH', 'SWINGPATH'],
+    attack: ['ATTACKANGLE', 'ATTACKANG', 'ANGLEOFATTACK', 'ATTACK', 'AOA'],
     // named so that their numbers aren't taken for another's
     '-sidespin': ['SIDESPIN'],
-    '-attack': ['ATTACKANGLE', 'ATTACKANG', 'ANGLEOFATTACK', 'ATTACK', 'AOA'],
-    '-path': ['CLUBPATH', 'PATH', 'SWINGPATH'],
     '-face': ['FACEANGLE', 'CLUBFACE', 'FACETOPATH', 'FACETARGET', 'FACETOTARGET'],
     '-curve': ['CURVE'],
     '-loft': ['DYNAMICLOFT', 'DYNLOFT', 'SPINLOFT']
@@ -1746,13 +1752,13 @@
   // Whether one reading says all that another does, and maybe more.
   function holds(x, y) { return (x.dec === y.dec ? x.v === y.v : !y.dec && Math.floor(x.v) === y.v) && (!y.dir || x.dir === y.dir) && (!y.minus || x.minus); }
   function readAt(at, id) {
-    var sided = !id || FIELD[id].dir;
+    var sided = !id || FIELD[id].dir, signs = sided || FIELD[id].updown;
     if (!at) return null;
     // (a height isn't in degrees: with another number's unit beside it, it's another number)
     function another(q) { var x = id && valueOf(q.t, sided ? 2 : 1); return !!x && !suits(id, { unit: x.unit }); }
     function could(all) {
       all = all.filter(function (q) { return !another(q); });
-      var list = valuesOf(all, sided ? 2 : 1), fits = function (q) { return (sided || !(q.dir || q.minus || q.plus)) && q.dec <= (PLACES[id] || 1); };
+      var list = valuesOf(all, sided ? 2 : 1), fits = function (q) { return (sided || !q.dir) && (signs || !(q.minus || q.plus)) && q.dec <= (PLACES[id] || 1); };
       return possible(list, fits).filter(fits);
     }
     var a = readLine(at.im, at.ln, 8), v = a ? could(a.all) : [];
@@ -2196,7 +2202,7 @@
     // (quiet: what's being read came up while it was paused)
     // busy, since when; gen goes up when all it's asked for is to be forgotten, and run when only what it was reading at home is
     var busy = false, since = 0, looking = false, asking = false, gen = 0, run = 0, faults = 0;
-    var state = 'look', by = null, places = {}, names = {}, units = {}, own = {}, signed = false, texts = {}, had = {};
+    var state = 'look', by = null, places = {}, names = {}, units = {}, own = {}, signed = {}, texts = {}, had = {};
     // a list: where it is (listParts), and { up: what its tiles say, pick: which ball that makes it (whichBall),
     // tries, tags: how its tiles' names read }; kept: what whichBall needs to know of the look before
     var tab = null, kept = unseen();
@@ -2219,6 +2225,9 @@
     function ready() { return stream && video.videoWidth > 0 && video.readyState >= 2; }
     function ids(at) { return FIELDS.map(function (f) { return f.id; }).filter(function (id) { return (at || places)[id]; }); }
     function unit(id) { return unitOf(id, own[id] || units[id]); }
+    // A minus by one of them: this app writes left that way, so one with nothing by it went right. (And down, and up.)
+    function minus(id) { var f = FIELD[id]; if (f && (f.dir || f.updown)) signed[f.dir ? 'left' : 'down'] = true; }
+    function minusSeen(id) { return !!signed[FIELD[id].dir ? 'left' : 'down']; }
     function say(s, info) { var was = state; state = s; if (opts.onState && (was !== s || info)) opts.onState(s, info || {}); }
     function tell(s) { if (sign === s || (s === 'change' && sign) || (s && (paused || base))) return; sign = s; if (opts.onSeen) opts.onSeen(s); }
     // (one look that went wrong is only one look)
@@ -2470,8 +2479,7 @@
       tab.order = parts.order;
       // (one that's had another number on it time after time isn't this one's any more: it's looked for again)
       ids(tab.tiles).forEach(function (id) { tab.off[id] = off.indexOf(id) < 0 ? 0 : (tab.off[id] || 0) + 1; if (tab.off[id] > 5) { delete tab.tiles[id]; delete tab.tags[id]; tab.spare = 0; } });
-      // a minus by one of them: this app writes left that way, so one with nothing by it went right
-      if (rws.some(function (r) { return ['side', 'sidecarry', 'start', 'axis'].some(function (id) { var v = r.of[id]; return v && v.val && v.val.minus && v.p >= SURE; }); })) signed = true;
+      rws.forEach(function (r) { ids(r.of).forEach(function (id) { var v = r.of[id]; if (v && v.val && v.val.minus && v.p >= SURE) minus(id); }); });
       if (rws.length || Object.keys(up).length) say('read');
       kept.tiled = ids(tab.tiles).length > 1;
       n = !base && flash && !flash.home && !flash.done ? numbers(flash) : {};
@@ -2543,7 +2551,7 @@
       owed = [];
       kept.rows.forEach(function (r) {
         var o = {}, q;
-        ids(r.of).forEach(function (id) { var v = r.of[id], n = v.dash || v.p < 0.8 ? null : fieldValue(id, v.val, unit(id), signed); if (n != null) o[id] = n; });
+        ids(r.of).forEach(function (id) { var v = r.of[id], n = v.dash || v.p < 0.8 ? null : fieldValue(id, v.val, unit(id), minusSeen(id)); if (n != null) o[id] = n; });
         q = Object.keys(o).length > 2 && checkReading(o);
         if (q && !seen.some(function (s) { return sameReading(q, s); })) seen = seen.concat([q]).slice(-80);
       });
@@ -2585,8 +2593,8 @@
       }
       function value(id) {
         var o = settleLooks(looks[id]);
-        if (o.v && o.v.minus && FIELD[id].dir) signed = true;
-        return o.v && o.sure ? fieldValue(id, o.v, unit(id), signed) : null;
+        if (o.v && o.v.minus) minus(id);
+        return o.v && o.sure ? fieldValue(id, o.v, unit(id), minusSeen(id)) : null;
       }
       // a camera's picture is never quite still: when the carry and one more are the last shot's, it's only that
       var two = ['carry', 'speed', 'total', 'side', 'sidecarry', 'launch'].filter(function (id) { return places[id] && last && isNum(last[id]); }).slice(0, 2);
@@ -2788,8 +2796,8 @@
     }
     function inGame(n) {
       var out = {};
-      if (Object.keys(n).some(function (id) { return n[id].val.minus && FIELD[id].dir; })) signed = true;
-      Object.keys(n).forEach(function (id) { var v = fieldValue(id, n[id].val, unitOf(id, own[id] || units[id] || n[id].unit), signed); if (v != null) out[id] = v; });
+      Object.keys(n).forEach(function (id) { if (n[id].val.minus) minus(id); });
+      Object.keys(n).forEach(function (id) { var v = fieldValue(id, n[id].val, unitOf(id, own[id] || units[id] || n[id].unit), minusSeen(id)); if (v != null) out[id] = v; });
       return out;
     }
     // Whether to give it a moment more before a ball's played, for what else came up with it: got, its numbers so far. Not when

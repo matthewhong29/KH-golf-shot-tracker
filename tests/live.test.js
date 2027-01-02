@@ -36,9 +36,11 @@ section('Reading the launch monitor’s screen (js/live.js)');
     [152.3, 152.34, 12.6, -22.2, -3.1, 0, 111.85, 75, 5432], 'each in the game’s units: yards, feet for the side and the height, mph; left is negative; a comma in the thousands');
   eq([fv('carry', '1523', 'yds'), fv('speed', '1124', 'mph'), fv('launch', '75', '°'), fv('carry', '-152.3', 'yds'), fv('carry', '12 L', 'yds'), fv('side', '4.2', 'yds'), fv('side', '4.2', 'yds', true), fv('sidecarry', '4.2 L', 'yds'), fv('sidecarry', '4.2', 'yds'), fv('axis', '5.1 R', '°'), fv('axis', '5.1', '°')],
     [null, null, null, null, null, null, 12.6, -12.6, null, 5.1, null], 'nothing impossible gets through: too big, a carry to one side, or a side with no L or R (unless this screen writes left as a minus)');
+  eq([fv('attack', '-3.2', '°'), fv('attack', '+1.5', '°'), fv('attack', '3.2', '°'), fv('attack', '3.2', '°', true), fv('attack', '0.0', '°'), fv('attack', '3.2 L', '°'), fv('attack', '-31', '°'), fv('path', '2.4 L', '°'), fv('path', '-2.4', '°'), fv('path', '2.4', '°')],
+    [-3.2, 1.5, null, 3.2, 0, null, null, -2.4, -2.4, null], 'an angle of attack goes down with a minus, and one with no sign on it is up only where a minus has been seen: it could be one that was missed');
   // names, as different launch monitors write them
-  eq(['CARRY', 'Carry Distance', 'Flat carry', 'Total', 'Ball Speed', 'BALLSPEED', 'Club Speed', 'Club Head Speed', 'Smash Factor', 'Launch Angle', 'Launch Direction', 'HLA', 'Apex', 'Height', 'Descent Angle', 'Landing', 'Offline', 'Deviation', 'Hang time', 'Spin Rate', 'Side Carry', 'Side travel', 'Spin Axis', 'Side Spin', 'Club Path', 'Curve'].map((t) => (L.nameOf(t) || {}).id),
-    ['carry', 'carry', 'carry', 'total', 'speed', 'speed', 'club', 'club', 'smash', 'launch', 'start', 'start', 'apex', 'apex', 'descent', 'descent', 'side', 'side', 'hang', 'spin', 'sidecarry', 'sidecarry', 'axis', '-sidespin', '-path', '-curve'],
+  eq(['CARRY', 'Carry Distance', 'Flat carry', 'Total', 'Ball Speed', 'BALLSPEED', 'Club Speed', 'Club Head Speed', 'Smash Factor', 'Launch Angle', 'Launch Direction', 'HLA', 'Apex', 'Height', 'Descent Angle', 'Landing', 'Offline', 'Deviation', 'Hang time', 'Spin Rate', 'Side Carry', 'Side travel', 'Spin Axis', 'Side Spin', 'Club Path', 'Angle of Attack', 'Curve'].map((t) => (L.nameOf(t) || {}).id),
+    ['carry', 'carry', 'carry', 'total', 'speed', 'speed', 'club', 'club', 'smash', 'launch', 'start', 'start', 'apex', 'apex', 'descent', 'descent', 'side', 'side', 'hang', 'spin', 'sidecarry', 'sidecarry', 'axis', '-sidespin', 'path', 'attack', '-curve'],
     'the names Rapsodo, Toptracer, Garmin and others print, each to its number; ones it doesn’t keep are known too, so their numbers aren’t taken for another’s');
   eq(['BA11 SPEED', 'CARPY', 'T0TAL', 'LAUNOH ANGLE', 'SESSION', 'PRACTICE', 'Home'].map((t) => (L.nameOf(t) || {}).id), ['speed', 'carry', 'total', 'launch', undefined, undefined, undefined], 'a letter or two misread in a long name is let go; other words aren’t names');
 }
@@ -92,7 +94,8 @@ section('Reading the launch monitor’s screen (js/live.js)');
   const tilt = (a, more) => L.toShot(Object.assign({ carry: 150, total: 158, start: 0, speed: 105, launch: 19, axis: a }, more), '7i').curve_ft / 3;
   ok(tilt(5) > 4 && tilt(5) < 9 && Math.abs(tilt(-5) + tilt(5)) < 0.1 && tilt(10) > 1.8 * tilt(5) && tilt(0) === 0, `with a spin axis and no side, a 150-yd 7 iron tilted 5° right curves ${Math.round(tilt(5) * 10) / 10} yds right`, [tilt(-5), tilt(5), tilt(10)]);
   eq(L.toShot({ carry: 150, total: 162, start: 2.5, sidecarry: -15, axis: 12, speed: 110, launch: 19 }, '7i').curve_ft, down.curve_ft, 'where it landed is measured, so it goes before the tilt');
-  eq(Object.keys(L.toRecord({ carry: 150, start: 1, axis: 5 }, '7i')).filter((k) => /axis|curve/.test(k)).map((k) => L.toRecord({ carry: 150, start: 1, axis: 5 }, '7i')[k]), [null], 'and no curve worked out from it is kept');
+  const told = L.toRecord({ carry: 150, start: 1, axis: 5.04, path: -2.1, attack: -3.3 }, '7i');
+  eq([told.curve_ft, told.spin_axis_deg, told.club_path_deg, told.attack_angle_deg, 'spin_axis_deg' in L.toRecord({ carry: 150 }, '7i')], [null, 5, -2.1, -3.3, false], 'and no curve worked out from it is kept: only what the screen showed, its tilt and how the club came in among them');
   // how high it went and how it came down, when the screen doesn't say: closer to what the real shots did than
   // the replay's rule of thumb is, and never kept
   const hit = [], out = { launch: [[], []], apex: [[], []], land: [[], []] }, half = (l) => l.sort((x, y) => x - y)[l.length >> 1];

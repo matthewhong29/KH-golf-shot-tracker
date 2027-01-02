@@ -23,6 +23,8 @@
   var DAY = /^\d{4}-\d{2}-\d{2}$/, TIME = /^\d{1,2}:\d{2}$/;
   // A shot's numbers, in the order the copy keeps them, so each one is only its value.
   var NUMS = ['carry_yds', 'total_yds', 'ball_speed_mph', 'launch_deg', 'apex_ft', 'landing_deg', 'hang_time_s', 'curve_ft', 'offline_ft', 'club_speed_mph', 'smash_factor', 'spin_rpm', 'launch_dir_deg'];
+  // A ball that's sent home to whoever hit it has these after the rest: why it went where it did. Nobody else is sent them.
+  var HIS = NUMS.concat(['spin_axis_deg', 'club_path_deg', 'attack_angle_deg']);
   var SHOTS = 1200, TEXT = 240000, NAME = 40;   // the most a copy holds (firestore.rules: 250,000 characters)
   var SEATS = 4, CARD = 20000;
 
@@ -62,7 +64,7 @@
     Object.keys(obj(bag) ? bag : {}).forEach(function (c) { if (CLUB.test(c)) loft[c] = bag[c] && isNum(bag[c].loft_deg) ? bag[c].loft_deg : null; });
     var all = list(d.sessions).filter(function (s) { return s && DAY.test(s.date || '') && C.sessionShots(s).length; }).sort(C.compareSessions).reverse();
     for (var i = 0; i < all.length && n < SHOTS; i++) {
-      var rows = C.sessionShots(all[i]).filter(function (x) { return CLUB.test(x.club || ''); }).slice(0, SHOTS - n).map(rowOf);
+      var rows = C.sessionShots(all[i]).filter(function (x) { return CLUB.test(x.club || ''); }).slice(0, SHOTS - n).map(function (x) { return rowOf(x); });
       if (!rows.length) continue;
       n += rows.length;
       out.push([all[i].date, words(C.shortDevice(all[i].device), 30), rows]);
@@ -71,16 +73,16 @@
     while (text.length > TEXT && out.length > 1) { out.pop(); text = JSON.stringify(body); }
     return text;
   }
-  // [time, club, 0 for a full swing (1 for a part one, or how long: "9:00"), its numbers…], with no empty ones at the end
-  function rowOf(x) {
-    var row = [TIME.test(x.time || '') ? x.time : 0, x.club, C.SWING_LENGTHS.indexOf(x.swing) >= 0 ? x.swing : x.partial === true ? 1 : 0].concat(NUMS.map(function (k) { return isNum(x[k]) ? x[k] : null; }));
+  // [time, club, 0 for a full swing (1 for a part one, or how long: "9:00"), its numbers…], with no empty ones at the end. keys: NUMS, or HIS
+  function rowOf(x, keys) {
+    var row = [TIME.test(x.time || '') ? x.time : 0, x.club, C.SWING_LENGTHS.indexOf(x.swing) >= 0 ? x.swing : x.partial === true ? 1 : 0].concat((keys || NUMS).map(function (k) { return isNum(x[k]) ? x[k] : null; }));
     while (row[row.length - 1] === null) row.pop();
     return row;
   }
-  function shotOf(row, id) {
+  function shotOf(row, id, keys) {
     if (!Array.isArray(row) || !CLUB.test(row[1])) return null;
     var x = { id: id, time: TIME.test(row[0] || '') ? row[0] : null, club: row[1] };
-    NUMS.forEach(function (k, i) { x[k] = isNum(row[3 + i]) ? row[3 + i] : null; });
+    (keys || NUMS).forEach(function (k, i) { x[k] = isNum(row[3 + i]) ? row[3 + i] : null; });
     if (C.SWING_LENGTHS.indexOf(row[2]) >= 0) { x.swing = row[2]; x.partial = true; } else if (row[2]) x.partial = true;
     return x;
   }
@@ -312,14 +314,14 @@
 
   // ----- Shots somebody hit on this phone, sent to them -----
   // shots: as the page keeps the ones it's read off a launch monitor: [{ date, r: the numbers, part }]
-  function shotsText(shots) { return JSON.stringify({ v: 1, shots: shots.map(function (x) { return [x.date].concat(rowOf(Object.assign({}, x.r, x.part ? { partial: true } : {}))); }) }); }
+  function shotsText(shots) { return JSON.stringify({ v: 1, shots: shots.map(function (x) { return [x.date].concat(rowOf(Object.assign({}, x.r, x.part ? { partial: true } : {}), HIS)); }) }); }
   function readShots(text) {
     var d = typeof text === 'string' ? parse(text) : null;
     return !obj(d) || d.v !== 1 ? [] : list(d.shots).slice(0, 600).map(function (row) {
-      var x = Array.isArray(row) && DAY.test(row[0] || '') ? shotOf(row.slice(1), '') : null;
+      var x = Array.isArray(row) && DAY.test(row[0] || '') ? shotOf(row.slice(1), '', HIS) : null;
       if (!x || !(x.carry_yds > 0)) return null;
       var r = { time: x.time, club: x.club };
-      NUMS.forEach(function (k) { if (x[k] !== null) r[k] = x[k]; });
+      HIS.forEach(function (k) { if (x[k] !== null) r[k] = x[k]; });
       return { date: row[0], r: r, part: !!x.partial };
     }).filter(Boolean);
   }

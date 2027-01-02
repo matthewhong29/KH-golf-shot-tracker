@@ -101,7 +101,7 @@ const CHECKS = {
     ok(await p.waitForSelector('.hm-last .yr-pic').then(() => true, () => false), 'Text it makes his picture');
     await now(['day'], 'and brings what draws it');
     await swing(p);
-    await now(['balls', 'movie', 'pairs', 'shaft', 'swing', 'track', 'tracker'], 'Practice’s Swing page brings the swing tools');
+    await now(['balls', 'marks', 'movie', 'pairs', 'shaft', 'swing', 'track', 'tracker'], 'Practice’s Swing page brings the swing tools');
     await photos(p);
     ok(/15 shots read/.test(await read(p)), 'photos picked straight away are read as soon as the reader’s in');
     await now(['photo-net', 'photo'], 'picking photos brings the photo reader');

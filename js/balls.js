@@ -92,14 +92,17 @@
   // All it has, the ones that count most first: [{ id, name, say }]
   function yds(v) { return Math.round(v) + ' yds'; }
   function one(u) { return function (v) { return C.fmtRaw(v) + u; }; }
+  function way(none, under, over) { return function (v) { return Math.abs(v) < 0.05 ? none : C.fmtRaw(Math.abs(v)) + '° ' + (v < 0 ? under : over); }; }
   var ROWS = [
     ['carry_yds', 'Carry', yds], ['total_yds', 'Total', yds],
     ['offline_ft', 'Side', function (v) { var y = Math.round(Math.abs(v) / 3); return y ? y + (y === 1 ? ' yd ' : ' yds ') + (v < 0 ? 'left' : 'right') : 'straight'; }],
     ['ball_speed_mph', 'Ball speed', one(' mph')], ['club_speed_mph', 'Club speed', one(' mph')], ['smash_factor', 'Smash factor', function (v) { return v.toFixed(2); }],
-    ['launch_deg', 'Launch angle', one('°')], ['launch_dir_deg', 'Launch direction', function (v) { return Math.abs(v) < 0.05 ? 'straight' : C.fmtRaw(Math.abs(v)) + '° ' + (v < 0 ? 'left' : 'right'); }],
-    ['apex_ft', 'Height', function (v) { return Math.round(v) + ' ft'; }], ['landing_deg', 'Landing angle', one('°')], ['spin_rpm', 'Spin', function (v) { return Math.round(v).toLocaleString('en-US') + ' rpm'; }], ['hang_time_s', 'Hang time', one(' s')]
+    ['launch_deg', 'Launch angle', one('°')], ['launch_dir_deg', 'Launch direction', way('straight', 'left', 'right')],
+    ['apex_ft', 'Height', function (v) { return Math.round(v) + ' ft'; }], ['landing_deg', 'Landing angle', one('°')], ['spin_rpm', 'Spin', function (v) { return Math.round(v).toLocaleString('en-US') + ' rpm'; }],
+    ['spin_axis_deg', 'Spin axis', way('level', 'left', 'right')], ['club_path_deg', 'Club path', way('straight', 'left', 'right')], ['attack_angle_deg', 'Angle of attack', way('level', 'down', 'up')], ['hang_time_s', 'Hang time', one(' s')]
   ];
-  function numbers(r) { return ROWS.filter(function (x) { return isNum(r[x[0]]); }).map(function (x) { return { id: x[0], name: x[1], say: x[2](r[x[0]]) }; }); }
+  // (the smash factor's worked out when the screen has both speeds and not that)
+  function numbers(r) { return ROWS.map(function (x) { var v = C.metricValue(r, x[0]); return isNum(v) ? { id: x[0], name: x[1], say: x[2](v) } : null; }).filter(Boolean); }
 
   return { MOST: MOST, EVERY: EVERY, LATELY: LATELY, CLUB: CLUB, LOOKS: LOOKS, ONCE: ONCE, pack: pack, read: read, due: due, swingOf: swingOf, side: side, carry: carry, line: line, speak: speak, numbers: numbers };
 });

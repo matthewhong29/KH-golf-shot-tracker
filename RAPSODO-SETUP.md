@@ -20,7 +20,7 @@ For the first dry day: how to put the iPad's numbers on the Mac, hit into the ne
    | 5 | **Launch direction** | Which way it started. With side carry, that's its curve |
    | 6 | **Total** | How far it rolled |
 
-   Then ball speed, launch angle and club speed, for your sessions. Leave off club path and angle of attack: they don't change where the ball goes.
+   Then ball speed, launch angle and club speed. They don't change where the ball goes, but in practice every number is marked good or off, and those three say how well you hit it. If your Rapsodo plan has spin, spin axis, club path and angle of attack, they're marked too.
 3. If the four big numbers can be picked by themselves, put side carry, apex and descent angle up there.
 4. Set Settings → Display & Brightness → Auto-Lock to **Never** while you hit, so its screen doesn't go dark between shots.
 5. Pick your club in the app as you go. The Mac follows it.
@@ -43,8 +43,9 @@ Start with practice: it's the quickest way to see that the numbers come across.
 1. On the Mac, open the tracker, sign in and go to **Practice** → **With a launch monitor**.
 2. Click **Share the launch monitor's window** and pick the QuickTime window.
 3. The first time, the Mac asks to let the browser record the screen. Allow it in System Settings → Privacy & Security → Screen & System Audio Recording (just Screen Recording on an older Mac), then reload the page and share the window again.
-4. Once it says **Ready**, hit. **Got it, reading your shot…** comes up as soon as the iPad shows something new, with a soft sound. Wait for that one's numbers before you hit another: they come up big enough to read from the mat.
+4. Once it says **Ready**, hit. **Got it, reading your shot…** comes up as soon as the iPad shows something new, with a soft sound. Wait for that one's numbers before you hit another: they come up big enough to read from the mat. Each one has a green tick when it's good with that club. When it isn't, it says which way it was off and what to aim for.
 5. Each ball goes in your sessions as it's read. **Take that one back** takes the last one out, if it was read wrong or wasn't yours.
+6. **Taking turns with somebody?** Tap their name before they hit, and from then on the balls go in their sessions. If nobody tapped, **It was …'s** under the ball moves it to them. They have to share their page with you first. On their phone it's Account → **Share your page** → **Look and change it** → **Make a code**, and you type that code in on your Account page, under **Pages shared with you**.
 
 **To have it run your practice:** once it says **Ready**, pick one under **Let it run your practice**: your range plan, the combine, or wedge swings. Wedge swings is the quickest to try, with 15 balls. It says what to hit next out loud, counts each ball, goes on by itself, and puts them all in your sessions at the end. Turn the Mac's sound up so you can hear it from the mat. If your phone's filming with Voice on, set **Out loud** to **What's next**, so only the phone says each ball's numbers.
 
@@ -76,6 +77,8 @@ The Mac has to be reading the iPad first (step 3).
 - [ ] With a strip of QuickTime's window showing, does the iPad's picture keep going for half an hour?
 - [ ] Does a message say there's a number it can't see? Note which one.
 - [ ] Pick another club on the iPad. Does the club on the Mac change too?
+- [ ] Do the green ticks go with the ones that felt good? Note any number that's marked off when it shouldn't be.
+- [ ] In practice, tap somebody else's name and have them hit one. Is it in their sessions, and not in yours?
 - [ ] On your phone, is each ball under the swing that hit it? About how many seconds after you hit does it come up?
 - [ ] Make a practice swing. Does your phone say **No ball on this one**?
 - [ ] Hit five or more with one club, then close the swing tracker. Are the two side by side really your best ball and your worst?

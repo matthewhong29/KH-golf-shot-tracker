@@ -598,7 +598,7 @@ const CHECKS = {
     ok((await spoken()).join('|') === 'Body looks good.|131 yards, 18 right.', 'and said, after the swing', await p.spy('said'));
     await sizes(p, 'a swing and its ball');
     await act(p, 'lt-more');
-    ok(/^7 iron 131 yds 18 right Total 139 yds Ball speed 98\.6 mph Launch angle 17\.1° Height 71 ft Not this swing’s ball$/.test(await seen('.fv-sheet .lt-hit')), 'its sheet has the rest of its numbers', await seen('.fv-sheet .lt-hit'));
+    ok(/^7 iron 131 yds 18 right 4 of 6 good It finished 18 yds right of the line\. Carry 131 yds Long Aim: 105–117 yds Total 139 yds Long Aim: 107–123 yds Side 18 yds right Right Aim: within 10 yds Ball speed 98\.6 mph Pure Aim: \d+\+ mph Launch angle 17\.1° A bit low Aim: 19–23° Height 71 ft Good Aim: about \d+ ft Not this swing’s ball$/.test(await seen('.fv-sheet .lt-hit')), 'its sheet has all its numbers, and which were good', await seen('.fv-sheet .lt-hit'));
     await sizes(p, 'a swing’s sheet, with its ball');
     await act(p, 'mv-keep');
     ok(await until(() => p.locator('video.fv-made').count(), 40000), 'its video’s kept', await text(p, '.fv-sheet'));

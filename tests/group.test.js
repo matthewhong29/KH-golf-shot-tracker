@@ -255,6 +255,10 @@ section('playing together: how often to look, and shots hit on somebody else’s
   eq(G.readShots(G.shotsText(shots)), [{ date: '2026-12-29', r: { time: '18:04', club: '7i', carry_yds: 131, total_yds: 140, ball_speed_mph: 95.5, offline_ft: -12 }, part: false }, { date: '2026-12-29', r: { time: '18:06', club: 'SW', carry_yds: 40 }, part: true }], 'they come through as they were');
   eq([null, 'x', '{}', '{"v":1}', '{"v":1,"shots":[null,5,["soon",0,"7i",0,100],["2026-12-29",0,"<b>",0,100],["2026-12-29",0,"7i",0],["2026-12-29",0,"7i",0,-3]]}'].map(G.readShots), [[], [], [], [], []], 'and nothing that isn’t a shot does');
   eq(G.readShots(G.shotsText([{ id: 3, date: '2026-12-29', r: { time: '18:09', club: '7i', carry_yds: 130, offline_ft: 6, launch_dir_deg: 1.4 }, part: false }]))[0].r, { time: '18:09', club: '7i', carry_yds: 130, offline_ft: 6, launch_dir_deg: 1.4 }, 'the direction it started in too');
+  const why = { time: '18:09', club: '7i', carry_yds: 130, spin_axis_deg: -4, club_path_deg: 2.1, attack_angle_deg: -3.5 };
+  eq(G.readShots(G.shotsText([{ id: 4, date: '2026-12-29', r: why, part: false }]))[0].r, why, 'and the club’s path, its angle of attack and the spin’s tilt, because it’s his own ball');
+  const seen = G.readCopy(G.copyOf({ clubs: { '7i': '7 iron' }, sessions: [{ id: 's', date: '2026-12-29', device: 'Rapsodo', shots: [Object.assign({ id: 's-1' }, why)] }] })).sessions[0].shots[0];
+  eq([seen.carry_yds, ['spin_axis_deg', 'club_path_deg', 'attack_angle_deg'].filter((k) => k in seen)], [130, []], 'the others see how far it went, and none of those three');
   eq(G.readShots(JSON.stringify({ v: 1, shots: Array.from({ length: 900 }, () => ['2026-12-29', 0, '7i', 0, 100]) })).length, 600, 'or more than anyone hits in a day');
   // a real round's card this phone kept for them
   const BK = require('../js/book.js'), round = BK.cardOf(BK.cleanRound(Object.assign(BK.newRound({ date: '2026-12-29', course: 'sharp-park', tee: 'white', salt: 'ab12', holes: [{ n: 1, par: 4 }, { n: 2, par: 3 }] }), { cards: [{ n: 1, par: 4, putts: 2 }, { n: 2, par: 3, putts: 1 }] })), COURSES.card), read = (d) => BK.cardOf(d, COURSES.card);

@@ -57,7 +57,7 @@ function ballFor(body) {
 // ball a row, the newest on top, and the last one's numbers over what its own camera sees; show() adds a ball to it.
 // ('more': three of those are ones the list hasn't got. 'foot': one held upright, size w by h, with four big numbers across the top,
 // the list at its foot, a column for each of cols, and, once a ball's been hit, something over all of that for a while: flash 'all',
-// every number it has, or 'replay', a picture of the shot with a few of them on it. stop(true) stops the picture dead, as a
+// every number that ball has (a paid plan's spin and club ones too, when it's got them), or 'replay', a picture of the shot with a few of them on it. stop(true) stops the picture dead, as a
 // computer does when it rests the program that shows it: what's hit meanwhile comes up once it's going again.)
 function screen({ tiles, share, step, full, list, size, cols = ['carry', 'club', 'speed', 'launch', 'start', 'total'], flash, flashFor = 2500 }) {
   if (!full) Element.prototype.requestFullscreen = undefined; // (an iPhone hasn't got it)
@@ -95,7 +95,8 @@ function screen({ tiles, share, step, full, list, size, cols = ['carry', 'club',
     }
   };
   const upright = (x) => {
-    const NAMED = { carry: ['CARRY', '(yds)'], club: ['CLUB SPEED', '(mph)'], speed: ['BALL SPEED', '(mph)'], launch: ['LAUNCH', '(deg)'], start: ['DIRECTION', '(deg)'], total: ['TOTAL', '(yds)'], sidecarry: ['SIDE CARRY', '(yds)'], apex: ['APEX', '(ft)'], descent: ['DESCENT ANG.', '(deg)'] };
+    const NAMED = { carry: ['CARRY', '(yds)'], club: ['CLUB SPEED', '(mph)'], speed: ['BALL SPEED', '(mph)'], launch: ['LAUNCH', '(deg)'], start: ['DIRECTION', '(deg)'], total: ['TOTAL', '(yds)'], sidecarry: ['SIDE CARRY', '(yds)'], apex: ['APEX', '(ft)'], descent: ['DESCENT ANG.', '(deg)'],
+      smash: ['SMASH FACTOR', ''], spin: ['SPIN RATE', '(rpm)'], axis: ['SPIN AXIS', '(deg)'], path: ['CLUB PATH', '(deg)'], attack: ['ATTACK ANGLE', '(deg)'] };
     const u = W / 900, big = cols.slice(0, 4), b = balls[0], foot = H - 260 * u, t = Date.now() - came, over = b && t < flashFor ? flash : '', of = (k) => b[k].replace('°', '');
     sees(x, W, foot);
     x.fillStyle = '#eef1f3'; x.fillRect(0, 0, W, 64 * u);
@@ -109,9 +110,9 @@ function screen({ tiles, share, step, full, list, size, cols = ['carry', 'club',
       balls.slice(0, 2).forEach((q, k) => put(x, q[id].replace('°', ''), tx, foot + (116 + 84 * k) * u, `500 ${29 * u}px`, '#1d2429'));
     });
     if (over === 'all') {
-      const all = Object.keys(NAMED);
+      const all = Object.keys(NAMED).filter((id) => b[id] != null);
       x.fillStyle = '#14181d'; x.fillRect(0, 0, W, H);
-      all.forEach((id, i) => { const tx = (i % 2 + 0.5) * W / 2, ty = (Math.floor(i / 2) + 0.35) * H / 5; put(x, NAMED[id][0], tx, ty, `600 ${26 * u}px`, '#c9d1d9'); put(x, of(id), tx, ty + 92 * u, `700 ${84 * u}px`, '#ffffff'); });
+      all.forEach((id, i) => { const tx = (i % 2 + 0.5) * W / 2, ty = (Math.floor(i / 2) + 0.35) * H / Math.ceil(all.length / 2); put(x, NAMED[id][0], tx, ty, `600 ${26 * u}px`, '#c9d1d9'); put(x, of(id), tx, ty + 92 * u, `700 ${84 * u}px`, '#ffffff'); });
     } else if (over === 'replay') {
       sees(x, W, H, 9);
       x.fillStyle = 'rgba(0,0,0,.6)'; x.fillRect(0, H - 220 * u, W, 150 * u);
@@ -224,9 +225,9 @@ async function open(browser, { w = 1280, h = 800, player = 'gus', last, first = 
         sidecarry: (c * Math.tan(start * Math.PI / 180) + 2.4).toFixed(1) + side, descent: (up + 19 + 0.3 * (k % 5)).toFixed(1) };
     },
     // Hits one, and waits until it's been read (a second or two; longer when this computer's busy). What it's
-    // down as, or null.
-    hit: async (carry, who, ms = 20000, side = 'R') => {
-      const n = (await me.log(who)).length, b = me.ball(carry, side), way = parseFloat(b.start) * (side === 'L' ? -1 : 1);
+    // down as, or null. more: numbers of its own, over those.
+    hit: async (carry, who, ms = 20000, side = 'R', more = {}) => {
+      const n = (await me.log(who)).length, b = Object.assign(me.ball(carry, side), more), way = parseFloat(b.start) * (side === 'L' ? -1 : 1);
       await me.screen('show', b);
       if (!(await me.until(async () => (await me.log(who)).length > n, ms))) return null;
       const l = (await me.log(who)).pop(), is = (k, v) => Math.abs(l.r[k] - v) < 0.06, over = 3 * parseFloat(b.sidecarry) * (side === 'L' ? -1 : 1);
@@ -560,10 +561,13 @@ const CHECKS = {
     ok(/Read each ball off your launch monitor.*Share the launch monitor’s window.*Pick your club there as you go: this goes by it\./.test(await g.card()) && !/on this hole|plays/.test(await g.card()) && !(await told()), 'it offers to read the screen, with how to set that up and nothing about a hole', await g.card());
     await g.watch('screen');
     ok(await g.until(async () => /^Hit one with your 7 iron\./.test(await g.text('.np-ball')), 20000), 'found, it waits for a ball with the club that’s picked in the app', [await g.text('.np-ball'), await g.card()]);
+    ok(!/Not on its screen/.test(await g.card()), 'with nothing said about what isn’t on its screen until he’s hit one', await g.card());
     ok(await g.until(async () => { const t = await told(); return t && t.on && !t.balls.length; }), 'and his account says it’s being read', await told());
     const a = await g.hit(131);
-    ok(a && a.net === 1 && a.r.club === '7i' && new RegExp(`7 iron ?Ball 1 today ?131 ?yds carry ?${Math.round(parseFloat(a.b.side))} ?yds right.*Ball speed ?${parseFloat(a.b.speed)} mph`).test(await g.text('.np-ball')), 'a ball’s numbers come up, with how many he’s hit', [a, await g.text('.np-ball')]);
+    ok(a && a.net === 1 && a.r.club === '7i' && new RegExp(`7 iron ?Ball 1 today ?131 ?yds carry ?Long ?Aim: 105–117 yds ?${Math.round(parseFloat(a.b.side))} ?yds right ?On line ?Aim: within 10 yds.*Ball speed ?${parseFloat(a.b.speed)} mph ?Pure ?Aim: \\d+\\+ mph`).test(await g.text('.np-ball')), 'a ball’s numbers come up, with how many he’s hit, and how each of them was', [a, await g.text('.np-ball')]);
+    ok(/Not on its screen: descent angle, launch direction and club speed\. If the app can show them, have them on and they’re marked here too\./.test(await g.card()) && !/no left or right/.test(await g.card()), 'then it says what else could be marked', await g.card());
     ok((await g.log())[0].in && /^In your sessions ?Take that one back ?See them all$/.test(await g.text('.np-in')), 'it’s in his sessions already, with a way to take it back', [(await g.log())[0], await g.text('.np-in')]);
+    ok(!(await g.has('.np-who')) && /^Hitting with somebody else\? ?Anybody who lets you change their page can hit here too.*Make a code.*Pages shared with you/.test(await g.text('[data-more="npwho"]')), 'with nobody’s page shared with him, there are no names to tap, only how to have some', await g.text('[data-more="npwho"]'));
     ok(await g.until(async () => { const t = await told(); return t.on && t.balls.length === 1 && t.balls[0].r.carry_yds === a.r.carry_yds && t.balls[0].r.club === '7i' && !t.balls[0].who && t.balls[0].ago < 9000; }), 'and go to his account, with how long ago it was', await told());
     await g.screen('pick', 'PW');
     ok(await g.until(async () => (await g.text('.np-clubs [aria-pressed="true"]')) === 'PW'), 'he picks another club there, and it’s picked here too', await g.text('.np-clubs'));
@@ -602,6 +606,95 @@ const CHECKS = {
     await g.act('lv-see');
     ok(await g.until(async () => /5 shots/.test(await g.text('#view-sessions'))), 'See them all opens the day’s session', (await g.text('#view-sessions')).slice(0, 200));
     ok(await until(() => holds(onPage(h, 'gus'), five), 9000) && !trouble(onPage(h, 'gus')), 'and his account has the five of them', [five.map((x) => x.r.carry_yds), onPage(h, 'gus')]);
+    await g.done();
+  },
+  // every number a paid plan shows, each with what it should be and whether it was; and the same over the day
+  'every number, good or off': async (browser) => {
+    const h = hub(), g = await open(browser, { world: h, list: 'foot', size: [900, 1290], flash: 'all', flashFor: 3500 }), boxes = () => g.p.evaluate(() => Array.from(document.querySelectorAll('.np-ball .mk'), (e) => ({ name: (e.querySelector('dt') || {}).textContent || '', say: e.textContent.replace(/\s+/g, ' ').trim(), mark: ['good', 'near', 'off'].find((k) => e.classList.contains(k)) || '', ico: !!e.querySelector('.w .ico') })));
+    const box = async (name) => ((await boxes()).find((x) => x.name === name) || { say: '', mark: '' }), is = async (name, mark, say) => { const x = await box(name); return x.mark === mark && say.test(x.say); };
+    await g.screen('pick', '7i');
+    await g.click('nav.tabs [data-tab="tips"]'); await g.act('np-open'); await g.watch('screen');
+    await g.until(async () => /^Hit one with your 7 iron\./.test(await g.text('.np-ball')), 20000);
+    // one struck well; its angle of attack has no minus on it, and the app hasn't shown one yet: down or up, it can't say
+    const a = await g.hit(112, 'u-gus', 20000, 'R', { carry: '112.4', total: '117.9', speed: '92.8', club: '69.2', launch: '21.4', start: '1.1R', sidecarry: '1.9R', apex: '71.6', descent: '42.3', smash: '1.34', spin: '6310', axis: '1.7R', path: '1.2R', attack: '3.1' });
+    let l = await boxes();
+    ok(a && a.r.spin_rpm === 6310 && a.r.spin_axis_deg === 1.7 && a.r.club_path_deg === 1.2 && !('attack_angle_deg' in a.r), 'every number’s read and kept, but for one with nothing to say which way it went', a);
+    ok(l.slice(2).map((x) => x.name).join() === 'Total,Ball speed,Club speed,Smash factor,Launch angle,Launch direction,Height,Landing angle,Spin,Spin axis,Club path' && l.every((x) => x.mark ? x.ico && /Aim: /.test(x.say) : x.name === 'Club speed'), 'each has a box, with what it should be, and a tick by the word for it', l);
+    ok(l.every((x) => !x.mark || x.mark === 'good') && /(Pure strike|All good)/.test(await g.text('.np-ball .mk-sum')), 'a good one’s all good', [l, await g.text('.np-ball .mk-sum')]);
+    ok(!/Not on its screen|first shot/.test(await g.card()), 'and what came up with it isn’t asked for, though it’s gone again', await g.card());
+    // thin, steep and well right
+    const b = await g.hit(91, 'u-gus', 20000, 'R', { carry: '91.3', total: '103.6', speed: '79.5', club: '69.9', launch: '14.2', start: '11.6R', sidecarry: '21.3R', apex: '36.8', descent: '29.4', smash: '1.14', spin: '4020', axis: '11.9R', path: '7.8L', attack: '-8.4' });
+    l = await boxes();
+    ok(b && b.r.attack_angle_deg === -8.4 && b.r.club_path_deg === -7.8 && b.r.spin_axis_deg === 11.9, 'a minus is down, and an L is left', b);
+    ok(await is('Smash factor', 'off', /Low ?Aim: 1\.\d\d\+$/) && await is('Spin', 'off', /Low/) && await is('Club path', 'off', /Left ?Aim: within 4°/) && await is('Angle of attack', 'off', /8\.4° ?down ?Too steep ?Aim: 1–6° down/) && await is('Spin axis', 'off', /Right ?Aim: within 5°/) && await is('Ball speed', 'off', /Slow/), 'and a poor one says what was off, which way, and what it should have been', l);
+    ok(new RegExp(`${l.filter((x) => x.mark === 'good').length} of ${l.filter((x) => x.mark).length} good|Looks`).test(await g.text('.np-ball .mk-sum')) && (await g.text('.np-ball .mk-sum span')).length > 20, 'with the two counted up, and what most likely did it', [l, await g.text('.np-ball .mk-sum')]);
+    // (it's shown a minus since, so one with none is up)
+    const c = await g.hit(107, 'u-gus', 20000, 'L', { carry: '107.2', total: '113.1', speed: '89.3', club: '68.1', launch: '19.8', start: '2.3L', sidecarry: '4.4L', apex: '61.3', descent: '40.2', smash: '1.31', spin: '5980', axis: '2.2L', path: '2.9L', attack: '1.3' });
+    ok(c && c.r.attack_angle_deg === 1.3 && await is('Angle of attack', 'off', /1\.3° ?up ?Too shallow/) || await is('Angle of attack', 'near', /1\.3° ?up ?A bit shallow/), 'once it’s shown a minus, one with none is up', [c, await box('Angle of attack')]);
+    const day = await g.text('.mk-day');
+    ok(/Carry ?107 yds.*2 of 3 good.*Ball speed.*Smash factor.*Spin.*Club path.*Angle of attack/.test(day) && /The middle of your 3 full swings, and how many were good\./.test(await g.text('.np-day')), 'the day’s three together: the middle of each number, and how many were good', day);
+    for (const [w, hh] of [[320, 640], [390, 844], [844, 390], [1280, 800]]) {
+      await g.p.setViewportSize({ width: w, height: hh }); await g.p.waitForTimeout(300);
+      const x = await g.p.evaluate(audit, w);
+      ok(x.scroll <= 1 && !x.overflow.length && !x.small.length && !x.taps.length && !x.contrast.length, `every number at ${w}×${hh}: it all fits, is big enough to read and tap, and stands out`, x);
+      if (OUT) await g.p.screenshot({ path: path.join(OUT, `live-marks-${w}.png`), fullPage: true });
+    }
+    await g.act('lv-stop');
+    const keys = ['spin_rpm', 'smash_factor', 'club_speed_mph', 'launch_dir_deg', 'spin_axis_deg', 'club_path_deg', 'attack_angle_deg'], three = await g.log();
+    await g.act('lv-see');
+    ok(await g.until(async () => /path 7\.8° left.*attack 8\.4° down/.test(await g.text('#view-sessions'))), 'its session’s page shows them too', (await g.text('#view-sessions')).slice(0, 900));
+    ok(await until(() => holds(onPage(h, 'gus'), three), 9000) && onPage(h, 'gus').shots.every((x, i) => keys.every((k) => x[k] === three[i].r[k])) && !trouble(onPage(h, 'gus')), 'and every one of them is in his account with the ball', onPage(h, 'gus').shots);
+    await g.done();
+  },
+  // three people and one launch monitor: whoever's name is tapped gets the balls from then on, each in his own sessions
+  'who’s hitting': async (browser) => {
+    const h = hub({ share: 'change' }), g = await open(browser, { world: h }), accs = { gus: (await person(h, 'gus')).acc, leo: (await person(h, 'leo')).acc }, told = async (id) => { const x = await accs[id].balls(); return x && BALLS.read(x.text, x.age); };
+    const up = () => g.text('.np-who [aria-pressed="true"]'), tap = (id) => g.act('np-who', `[data-v="u-${id}"]`), all = async (id) => (await g.log('u-' + id)).filter((x) => !x.out), past = () => g.p.waitForTimeout(5300);   // (past NP_SWAP: after that a ball's whoever's up)
+    await g.p.waitForSelector('#players [data-id="u-leo"]', { state: 'attached' });
+    await g.screen('pick', '7i');
+    await g.click('nav.tabs [data-tab="tips"]'); await g.act('np-open');
+    ok(/^Who’s hitting\? ?Gus ?Leo ?Nate$/.test((await g.text('.np-who'))) && await up() === 'Gus' && !(await g.has('[data-more="npwho"]')), 'everybody whose page he can change is there to tap', await g.text('.np-who'));
+    await g.watch('screen');
+    await g.until(async () => /^Hit one with your 7 iron\./.test(await g.text('.np-ball')), 20000);
+    const a = await g.hit(111);
+    ok(a && a.in && /It was Leo’s ?It was Nate’s/.test(await g.text('.np-in')), 'his own ball is his', [a, await g.text('.np-in')]);
+    // the next one's up, and a ball that was still on its way as he tapped the name
+    await tap('leo'); await past();
+    ok(await up() === 'Leo' && /Leo/.test(await g.text('#whose')) && /^(Ready|Reading)/.test(await g.card()) && /^Hit one with your 7 iron\./.test(await g.text('.np-ball')), 'another name, and it goes on reading, for him, on his page', [await up(), await g.card(), await g.text('.np-ball')]);
+    ok(await g.until(async () => (await told('leo')).on && (await told('gus')).on), 'which his phone’s told too', [await told('gus'), await told('leo')]);
+    const b = await g.hit(124, 'u-leo');
+    ok(b && b.in && (await all('gus')).length === 1 && /^In Leo’s sessions/.test(await g.text('.np-in')) && /Ball 1 today/.test(await g.text('.np-ball')), 'his ball’s his, in his own sessions', [b, await all('gus'), await g.text('.np-in')]);
+    const late = g.ball(99);
+    await g.screen('show', late); await tap('nate');
+    ok(await g.until(async () => (await all('leo')).length === 2, 12000) && !(await all('nate')).length && Math.abs((await all('leo'))[1].r.carry_yds - late.carry) < 0.06 && await g.until(async () => /That one was hit before you switched, so it’s Leo’s/.test(await g.text('#toast')), 3000), 'a ball that was on its way as he tapped the next name isn’t the next one’s', [await all('leo'), await all('nate'), await g.text('#toast')]);
+    await past();
+    const d = await g.hit(103, 'u-nate');
+    ok(d && (await all('nate')).length === 1, 'the one after it is', d);
+    // nobody tapped the name
+    await g.act('np-give', '[data-v="u-gus"]');
+    ok((await all('gus')).length === 2 && !(await all('nate')).length && (await all('gus'))[1].r.carry_yds === d.r.carry_yds && /It’s in your sessions now/.test(await g.text('#toast')) && !/Ball \d/.test(await g.text('.np-ball')), 'one that was somebody else’s goes to him with a tap', [await all('gus'), await all('nate'), await g.text('#toast')]);
+    // a practice waits for whoever it is, while somebody else hits
+    await tap('gus'); await past();
+    await g.act('co-wedges');
+    await g.p.evaluate(() => { window.GolfCoach.QUICK.club = window.GolfCoach.QUICK.same = 1; });
+    await g.hit(31);
+    await tap('leo'); await past();
+    ok(!(await g.has('.co-big')) && /Ball 2 today/.test(await g.text('.np-ball')), 'his practice stays on his page', await g.text('#npPage'));
+    await g.hit(118, 'u-leo');
+    await tap('gus'); await past();
+    ok(/^Step 1 of 3 ?1 of 15/.test(await g.text('#coAt')) && /back to seven thirty\. 4 balls\.$/.test(await g.said()), 'and goes on where it was when he’s up again, out loud too', [await g.text('#coAt'), await g.said()]);
+    const e = await g.hit(33);
+    ok(e && e.step === 0 && e.swing === '7:30' && /^Step 1 of 3 ?2 of 15/.test(await g.text('#coAt')), 'with his next ball', e);
+    ok(await g.until(async () => { const t = await told('gus'); return t && t.balls.some((x) => x.who === 'u-leo' && x.name === 'Leo') && t.balls.some((x) => !x.who); }), 'for whoever’s filming, each ball says whose it was', await told('gus'));
+    for (const [w, hh] of [[320, 640], [390, 844], [1280, 800]]) {
+      await g.p.setViewportSize({ width: w, height: hh }); await g.p.waitForTimeout(300);
+      const x = await g.p.evaluate(audit, w);
+      ok(x.scroll <= 1 && !x.overflow.length && !x.small.length && !x.taps.length && !x.contrast.length, `the names over a practice at ${w}×${hh}: everything fits, is big enough to read and tap, and stands out`, x);
+      if (OUT) await g.p.screenshot({ path: path.join(OUT, `live-who-${w}.png`), fullPage: true });
+    }
+    await g.act('lv-stop');
+    const full = (l) => l.filter((x) => !x.plan);
+    ok(await until(async () => holds(onPage(h, 'leo'), await all('leo')) && holds(onPage(h, 'gus'), full(await all('gus'))), 12000) && !onPage(h, 'nate').shots.length && !trouble(onPage(h, 'leo')) && !trouble(onPage(h, 'gus')), 'and everybody’s are in his own account', [onPage(h, 'gus').shots.length, onPage(h, 'nate').shots.length, onPage(h, 'leo').shots.length]);
     await g.done();
   },
   // a wedge's three swings: what to hit next, here and out loud, and each ball counted for its step, to the end
@@ -719,7 +812,8 @@ const CHECKS = {
     const a = await g.hit(96, 'u-leo', 25000);
     ok(a && a.r.club === '9i' && /^In Leo’s sessions/.test(await g.text('.np-in')) && (await g.log('u-leo'))[0].in && !(await g.log()).length, 'it’s Leo’s ball, and in Leo’s sessions', [a, await g.text('.np-in')]);
     ok(await g.until(async () => { const l = [await told('gus'), await told('leo')]; return l.every((t) => t && t.on && t.balls.length === 1 && t.balls[0].r.carry_yds === a.r.carry_yds) && l[0].balls[0].who === 'u-leo' && l[0].balls[0].name === 'Leo' && !l[1].balls[0].who; }), 'on its way to either of their phones, and his own says whose it is', [await told('gus'), await told('leo')]);
-    // on his own page it rests, because it's reading for Leo
+    // on his own stats it rests, because it's reading for Leo (on this page a name takes the reading along: who's hitting, above)
+    await g.click('nav.tabs [data-tab="stats"]');
     await g.click('#players [data-id="u-gus"]');
     ok(await until(() => holds(onPage(h, 'leo'), [a]), 9000) && h.puts.every((x) => x.id === 'leo' && x.by === 'gus'), 'which has it, in Leo’s own account', h.puts);
     ok(await g.until(async () => !(await told('leo')).on && !(await told('gus')).on), 'on another page it rests, and says so to both', [await told('gus'), await told('leo')]);
