@@ -44,7 +44,7 @@ Start with practice: it's the quickest way to see that the numbers come across.
 2. Click **Share the launch monitor's window** and pick the QuickTime window.
 3. The first time, the Mac asks to let the browser record the screen. Allow it in System Settings → Privacy & Security → Screen & System Audio Recording (just Screen Recording on an older Mac), then reload the page and share the window again.
 4. Once it says **Ready**, hit. **Got it, reading your shot…** comes up as soon as the iPad shows something new, with a soft sound. Wait for that one's numbers before you hit another: they come up big enough to read from the mat.
-5. When you're done, **Add them** puts the balls in your sessions.
+5. Each ball goes in your sessions as it's read. **Take that one back** takes the last one out, if it was read wrong or wasn't yours.
 
 **To have it run your practice:** once it says **Ready**, pick one under **Let it run your practice**: your range plan, the combine, or wedge swings. Wedge swings is the quickest to try, with 15 balls. It says what to hit next out loud, counts each ball, goes on by itself, and puts them all in your sessions at the end. Turn the Mac's sound up so you can hear it from the mat. If your phone's filming with Voice on, set **Out loud** to **What's next**, so only the phone says each ball's numbers.
 

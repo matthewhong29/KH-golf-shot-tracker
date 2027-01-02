@@ -172,10 +172,6 @@
     return was || 'first';
   }
 
-  // A real ball hit at a target well short of what its club usually carries (usual), and that came down well short of that
-  // too, was a part swing: one of those says nothing about how far the club goes. (A full one that flew over it isn't.)
-  function partSwing(yds, carry, usual) { return usual > 0 && yds < 0.85 * usual && carry < 0.9 * usual; }
-
   // ----- Words -----
   function yards(n, out) { return out ? n + (n === 1 ? ' yard' : ' yards') : n + (n === 1 ? ' yd' : ' yds'); }
   function andList(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
@@ -253,7 +249,7 @@
   return {
     TARGETS: TARGETS, RINGS: RINGS, PTS: PTS, BALLS: BALLS, MOST: MOST, score: score, reach: reach, clubFor: clubFor, calls: calls,
     newGame: newGame, readGame: readGame, turn: turn, call: call, add: add, count: count, last: last, back: back, stop: stop,
-    table: table, misses: misses, real: real, small: small, bestKey: bestKey, newBest: newBest, partSwing: partSwing,
+    table: table, misses: misses, real: real, small: small, bestKey: bestKey, newBest: newBest,
     where: where, ballSay: ballSay, pop: pop, speakBall: speakBall, speakCall: speakCall, title: title, speakOver: speakOver, sum: sum, pointsSay: pointsSay,
     course: course
   };

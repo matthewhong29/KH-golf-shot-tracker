@@ -21,7 +21,7 @@
 <!-- The web font never holds up the first paint: it loads as a print sheet and app.js switches it on. -->
 <link id="fontCss" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&display=swap" rel="stylesheet" media="print">
 <!-- The page's own scripts: fetched together, and run in this order once the page is in. -->
-<script defer src="js/core.js?v=46e6bac6"></script>
+<script defer src="js/core.js?v=4dd5cb53"></script>
 <script defer src="js/account.js?v=492d9957"></script>
 <script defer src="js/setup.js?v=514f6fe1"></script>
 <script defer src="js/tips.js?v=43ff3e04"></script>
@@ -33,14 +33,14 @@
 <script defer src="js/review.js?v=c7bf5c85"></script>
 <script defer src="js/flight.js?v=1ad60c76"></script>
 <script defer src="js/courses.js?v=83189c9d"></script>
-<script defer src="js/game.js?v=6acdcc2c"></script>
+<script defer src="js/game.js?v=b94aa659"></script>
 <script defer src="js/group.js?v=61867720"></script>
 <script defer src="js/book.js?v=3ecb9f44"></script>
 <script defer src="js/goals.js?v=031ce996"></script>
 <script defer src="js/year.js?v=d0a469e9"></script>
 <script defer src="js/wind.js?v=afa09bbe"></script>
 <script defer src="js/shape.js?v=4a685ab7"></script>
-<script defer src="js/app.js?v=340d30f4"></script>
+<script defer src="js/app.js?v=28704181"></script>
 <!-- The big ones, which most visits don't use: a browser leaves these alone, and app.js loads each the first time
      it's wanted ("The big parts"). The second hash is of the whole file, so that a page opened before an update
      never runs a newer one. -->
@@ -62,7 +62,7 @@
 <script type="later" data-src="js/pairs.js?v=097ffa05" data-sri="sha384-VC26l3I5Axz4Y5L7sbqtjCsfrjjgUGTjYxFHrn7QzAe/ImyHK2OHeeOOj+0GJuu2"></script>
 <script type="later" data-src="js/movie.js?v=0977ed8c" data-sri="sha384-AZeYa3pesJKfbAM2DAGkVRGQ1jeFxrDqbi5XDB+a7OiisAL1tNm66WM9KgVRpazt"></script>
 <script type="later" data-src="js/caddie.js?v=b57923df" data-sri="sha384-hswWwOWER2HYFEy8m7u3BnCN23rlpJpIUnC7WR/oZ4jq82Ylq33az/GkZli465E1"></script>
-<script type="later" data-src="js/targets.js?v=9ed3714b" data-sri="sha384-WS2L6O7oo1WFPXtuaDQJOUlg2wPM8rXX4a/UvvqzE4rwgfAKVKXCw6WECLcE4VVD"></script>
+<script type="later" data-src="js/targets.js?v=cc057b11" data-sri="sha384-NRmKQYj13odv2QAmVz3GtsAYS2L0jzPYU/0VcpMRboMGBkC8E3XGk44MAeGZnubh"></script>
 <style>
 /* ===== The H Golf: design system ("Modern") =====
    Clean and professional, the way today's golf and sports-stats apps look, and all white:
@@ -974,7 +974,13 @@ ul.fr-list .link-btn{flex:none}
 .shot-note{color:var(--ink-2)}
 .shot-film{grid-column:1;justify-self:start;display:inline-flex;align-items:center;gap:8px}
 .icon-btn{background:none;border:1px solid transparent;border-radius:13px;color:var(--muted);font-size:1.6rem;min-width:52px;min-height:52px;cursor:pointer;align-self:center;grid-row:1/span 4;grid-column:2}
-@media (hover:hover){.icon-btn:hover{color:var(--warn);border-color:var(--warn-line);background:var(--warn-bg)}}
+@media (hover:hover){.icon-btn:hover{color:var(--warn);border-color:var(--warn-line);background:var(--warn-bg)}.icon-btn.shot-edit:hover{color:var(--accent);border-color:var(--accent-line);background:var(--accent-soft)}}
+.icon-btn.shot-edit{display:grid;place-items:center;align-self:start}
+.icon-btn.shot-edit[aria-expanded="true"]{color:var(--accent);border-color:var(--accent-line);background:var(--accent-soft)}
+.shot-fix{grid-column:1/-1;margin:10px 0 6px;padding:14px;border:1px solid var(--accent-line);border-radius:14px;background:var(--accent-soft)}
+.shot-fix .field{margin:0}
+.shot-fix .grid2{grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))}
+.shot-fix .row-actions{margin-top:14px}
 /* ----- Shots from photos ----- */
 .setting-row.pic-start{margin-bottom:12px}
 .se-sync{font-size:17px;color:var(--ink-2);margin-top:10px}
@@ -2649,6 +2655,11 @@ video.fv-made{width:auto;max-width:100%;max-height:56vh;max-height:56dvh;margin:
 .np-ball{container-type:inline-size}
 .np-what{display:flex;align-items:center;gap:10px;margin:0;font-size:1.25rem;letter-spacing:-.02em}
 .np-what span:last-child{margin-left:auto;font-size:16px;letter-spacing:0;color:var(--ink-2);white-space:nowrap}
+.np-in{display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px;margin-top:14px;padding-top:8px;border-top:1px solid var(--line)}
+.np-in p{margin:0;font-size:17px}
+.np-in p:first-child{display:flex;align-items:center;gap:8px;font-weight:650;color:var(--accent)}
+.np-in .np-sync{flex:1 0 100%;color:var(--ink-2)}
+.np-in .np-sync:empty{display:none}
 .np-big{display:flex;flex-wrap:wrap;gap:8px 5cqw;margin:14px 0 0}
 .np-n{display:inline-flex;align-items:baseline;gap:10px;min-width:0}
 .np-n b{font-family:var(--display);font-size:clamp(68px,19cqw,190px);font-weight:800;letter-spacing:-.055em;line-height:.9;color:var(--g700);font-variant-numeric:tabular-nums}

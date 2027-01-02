@@ -634,12 +634,12 @@ const CHECKS = {
     }
     ok(nones.join('|') === 'No ball on this one|No ball on this one|', 'three in a row with no ball, and it’s no longer waited for', nones);
     await act(p, 'fv-close');
-    ok(await until(async () => /1 of your [56] swings has its ball’s numbers\. To put the balls in your sessions too, go back to the page that read them and tap Add\./.test(await text(p, '.fv-sheet'))), 'at the end, how many have one, and where to add them', await text(p, '.fv-sheet'));
+    ok(await until(async () => /1 of your [56] swings has its ball’s numbers\. The balls go in your sessions by themselves, from the page that reads them\./.test(await text(p, '.fv-sheet'))), 'at the end, how many have one, and where the balls go', await text(p, '.fv-sheet'));
     await act(p, 'lt-done');
     await until(async () => !(await p.locator('#fv').count()));
     ok(/7 iron.*131\.4 carry, 18 yds R/.test(await text(p, '.fv-item')), 'its video’s in the list by its club and its ball', await text(p, '.fv-item'));
     await p.click('#fold-sw-balls>summary'); await p.click('[data-more="sb-l"]>summary');
-    ok(/The balls from .* aren’t in your sessions yet\. Add them on the page that read them, and they count here too\./.test(await text(p, '#fold-sw-balls .fold-body')) && /7i, 131 yds, 18 right/.test(await text(p, '.sb-list li:last-child')) && (await p.locator('.sb-list .none').allTextContents()).every((x) => x === 'No ball'), 'and every swing has its ball, or none, with nothing to line up', await text(p, '#fold-sw-balls .fold-body'));
+    ok(/The balls from .* aren’t in your sessions yet\. The page that read them puts them there as soon as it’s online, and then they count here too\./.test(await text(p, '#fold-sw-balls .fold-body')) && /7i, 131 yds, 18 right/.test(await text(p, '.sb-list li:last-child')) && (await p.locator('.sb-list .none').allTextContents()).every((x) => x === 'No ball'), 'and every swing has its ball, or none, with nothing to line up', await text(p, '#fold-sw-balls .fold-body'));
     await p.done();
   },
   async 'his best one and his worst, side by side'() {

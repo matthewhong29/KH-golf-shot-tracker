@@ -241,6 +241,10 @@ async function open(browser, { w = 1280, h = 800, player = 'gus', last, first = 
   };
   return me;
 }
+// The day's session off the launch monitor, in somebody's account; trouble: why the data check wouldn't pass it.
+const onPage = (h, id) => h.file(id).sessions.filter((s) => s.device === 'Rapsodo MLM2PRO').pop() || { shots: [] }, trouble = (s) => require('../js/core.js').fileTrouble(s);
+// Whether it has every one of these balls, in the order they were hit, each with its own numbers.
+const holds = (s, list) => s.shots.length === list.length && s.shots.every((x, i) => x.carry_yds === list[i].r.carry_yds && x.club === list[i].r.club && x.id === `${s.id}-${String(i + 1).padStart(3, '0')}`);
 // Somebody Nate plays with online.
 const RAY = { name: 'Ray Park', email: 'ray@example.com', password: 'fairway-nine', uid: 'ray' };
 // Picks these (by their pages' ids) to share this screen with whoever's signed in.
@@ -343,7 +347,7 @@ const CHECKS = {
     await g.p.keyboard.press('Escape');
     ok((await g.has('#smPanel[hidden]')) && (await g.big()), 'Esc closes that first');
     await g.p.keyboard.press('Escape');
-    ok(free(await g.itself()) && /Ready/.test(await g.card()) && /Big screen/.test(await g.card()) && /not in your sessions yet/.test(await g.card()), 'then the big screen, and it’s still reading on the page', await g.card());
+    ok(free(await g.itself()) && /Ready/.test(await g.card()) && /Big screen/.test(await g.card()) && /They go in your sessions when the round’s over\./.test(await g.card()), 'then the big screen, and it’s still reading on the page', await g.card());
     await g.act('lv-stop');
     ok((await g.seen('stopped')) >= 1 && /Hit real balls/.test(await g.card()), 'Stop lets the window go');
     await g.done();
@@ -423,25 +427,30 @@ const CHECKS = {
     ok(await g.hit(60), 'the next one here is');
     await g.p.waitForTimeout(500);
     await g.act('lv-stop');
-    const waiting = (await g.log()).length;
-    ok(new RegExp(`${waiting} shots read`).test(await g.card()), 'stopped, the card says how many shots are waiting', await g.card());
-    // Home says so, and goes to them: looked over, one marked, then added
+    // (he's been to his stats since the others were hit, so those are in his sessions already)
+    const read = await g.log();
+    ok(read.length > 3 && read.filter((x) => !x.in).length === 1 && /1 ball read\. It goes in your sessions when the round’s over\./.test(await g.card()), 'stopped, the card says what becomes of the last one', [read.map((x) => x.in), await g.card()]);
+    await g.snap('round-stopped');
     await g.click('nav.tabs [data-tab="home"]');
-    ok((await g.text('.hm-tile.on')) === `After the range${waiting} shots to save`, 'Home says they’re waiting', await g.text('.hm-tile.on'));
-    await g.act('hm-after');
-    await g.p.waitForSelector('#lvSave');
-    ok(/Shots read off the screen/.test(await g.text('#lvSave')) && !(await g.p.evaluate(() => document.querySelector('#view-sessions').hidden)), 'and goes to them on Sessions');
-    await g.p.selectOption('.lv-list [data-change="lv-was"]', 'half');   // (the day's open already)
-    ok((await g.log())[0].part === true && await g.p.evaluate(() => document.querySelector('.lv-list [data-change="lv-was"]').value === 'half'), 'one can be marked a half swing', (await g.log())[0]);
-    await g.snap('sessions');
-    await g.act('lv-save');
-    ok(await until(() => h.puts.length, 9000), 'and they go in his account');
-    const f = h.file('gus'), s = f.sessions[f.sessions.length - 1];
-    ok(h.puts.length === 1 && h.puts[0].id === 'gus', 'in one save', h.puts);
-    ok(s.id === `${s.date}-rapsodo` && s.device === 'Rapsodo MLM2PRO' && s.shots.length === waiting && s.shots.filter((x) => x.partial).length === 1 && s.shots.every((x, i) => x.id === `${s.id}-${String(i + 1).padStart(3, '0')}` && x.carry_yds > 0 && x.curve_ft === null && x.spin_rpm === undefined), 'as that day’s session, with what wasn’t on the screen left blank', s.shots[0]);
-    const why = require('../js/core.js').fileTrouble(s);
-    ok(!why, 'which the data check would pass', why);
-    ok(!(await g.log()).length && !(await g.has('#lvSave')), 'and they’re off this phone’s list');
+    ok((await g.log()).every((x) => x.in) && /1 ball from the launch monitor is in your sessions now/.test(await g.text('#toast')) && !/to look over/.test(await g.text('#view-home')), 'and off the Game tab that’s in too, with nothing to tap', [await g.text('#toast'), (await g.log()).map((x) => x.in)]);
+    ok(await until(() => holds(onPage(h, 'gus'), read), 9000), 'they’re all in his account, in the order he hit them', [read.length, onPage(h, 'gus')]);
+    let s = onPage(h, 'gus');
+    ok(s.id === `${s.date}-rapsodo` && h.puts.every((x) => x.id === 'gus') && s.shots.every((x) => x.curve_ft === null && x.spin_rpm === undefined) && !trouble(s), 'as that day’s session, with what wasn’t on the screen left blank', [s.shots[0], h.puts, trouble(s)]);
+    // one put right on the session's page, and one that wasn't his taken out
+    g.p.on('dialog', (d) => d.accept());
+    await g.click('nav.tabs [data-tab="stats"]'); await g.click('#subTabs [data-tab="sessions"]');
+    ok(!(await g.has('#lvSave')), 'on Sessions there’s nothing to look over');
+    await g.act('open-session', `[data-id="${s.id}"]`);
+    await g.act('shot-fix', `[data-id="${s.shots[0].id}"]`);
+    await g.p.selectOption('#fixWas', 'half'); await g.p.selectOption('#fixClub', '8i');
+    ok((await g.p.evaluate(() => document.querySelector('#fixWas').value + document.querySelector('#fixClub').value)) === 'half8i' && /8 iron/.test(await g.text('#shotCard')), 'one’s put right on the session’s page', await g.text('#shotFix'));
+    const x = await g.p.evaluate(audit, 390);
+    ok(x.scroll <= 1 && !x.overflow.length && !x.small.length && !x.taps.length && !x.contrast.length, 'which fits the phone, and is easy to read and tap', x);
+    await g.snap('shot-fix');
+    await g.act('shot-fix', '[aria-expanded="true"]');
+    await g.act('shot-fix', `[data-id="${s.shots[1].id}"]`); await g.click('#shotFix [data-action="delete-shot"]');
+    ok(await until(() => { s = onPage(h, 'gus'); return s.shots.length === read.length - 1 && s.shots[0].partial === true && s.shots[0].club === '8i' && s.shots[0].carry_yds === read[0].r.carry_yds && s.shots[1].carry_yds === read[2].r.carry_yds; }, 9000) && !trouble(s), 'and another taken out, and his account has both', [s.shots.slice(0, 3), trouble(s)]);
+    ok((await g.log()).filter((q) => q.out).length === 1 && (await g.log())[0].r.club === '8i' && (await g.log())[0].part === true, 'and so has Practice’s list of today’s', (await g.log()).slice(0, 2));
     await g.done();
   },
 
@@ -554,6 +563,7 @@ const CHECKS = {
     ok(await g.until(async () => { const t = await told(); return t && t.on && !t.balls.length; }), 'and his account says it’s being read', await told());
     const a = await g.hit(131);
     ok(a && a.net === 1 && a.r.club === '7i' && new RegExp(`7 iron ?Ball 1 today ?131 ?yds carry ?${Math.round(parseFloat(a.b.side))} ?yds right.*Ball speed ?${parseFloat(a.b.speed)} mph`).test(await g.text('.np-ball')), 'a ball’s numbers come up, with how many he’s hit', [a, await g.text('.np-ball')]);
+    ok((await g.log())[0].in && /^In your sessions ?Take that one back ?See them all$/.test(await g.text('.np-in')), 'it’s in his sessions already, with a way to take it back', [(await g.log())[0], await g.text('.np-in')]);
     ok(await g.until(async () => { const t = await told(); return t.on && t.balls.length === 1 && t.balls[0].r.carry_yds === a.r.carry_yds && t.balls[0].r.club === '7i' && !t.balls[0].who && t.balls[0].ago < 9000; }), 'and go to his account, with how long ago it was', await told());
     await g.screen('pick', 'PW');
     ok(await g.until(async () => (await g.text('.np-clubs [aria-pressed="true"]')) === 'PW'), 'he picks another club there, and it’s picked here too', await g.text('.np-clubs'));
@@ -562,6 +572,7 @@ const CHECKS = {
     ok(b && b.r.club === 'PW' && /^Your pitching wedge today ?Ball ?1/.test(await g.text('.np-day')), 'so the next ball’s down as that one', [b, await g.text('.np-day')]);
     await g.act('np-club', '[data-v="9i"]');
     await g.click('nav.tabs [data-tab="stats"]');
+    ok(await until(() => onPage(h, 'gus').shots.length === 2, 9000), 'looking at something else, what he’s hit goes up to his account', h.puts);
     const c = await g.hit(97);
     ok(c && c.r.club === '9i' && await g.until(async () => (await told()).balls.length === 3), 'one he picks here counts until he picks another there; and it goes on reading while he looks at his stats', [c, await told()]);
     await g.click('nav.tabs [data-tab="tips"]');
@@ -580,10 +591,17 @@ const CHECKS = {
     ok(await g.until(async () => (await told()).on), 'and going on again, it is');
     await g.act('np-close');
     ok(/Reading it: 5 balls today/.test(await g.text('[data-action="np-open"]')), 'the row says it’s reading, and how many', await g.text('[data-action="np-open"]'));
-    await g.act('np-open'); await g.act('lv-stop');
-    ok(await g.until(async () => !(await told()).on) && /5 shots read, not in your sessions yet/.test(await g.card()), 'stopped, they’re still to go in his sessions', [await told(), await g.card()]);
-    await g.act('lv-save-go');
-    ok(await g.until(() => g.has('#lvSave')) && /5 shots|3 9 irons|9 iron/.test(await g.text('#lvSave')) && !h.puts.length, 'which is where the button goes, with nothing saved yet', await g.text('#lvSave'));
+    // one that was read wrong, or wasn't his
+    await g.act('np-open'); await g.hit(143);
+    ok(/Ball 6 today/.test(await g.text('.np-ball')), 'another', await g.text('.np-ball'));
+    await g.act('np-undo');
+    ok(/Ball 5 today/.test(await g.text('.np-ball')) && !/143/.test(await g.text('.np-ball') + (await g.text('.np-day'))) && (await g.log()).pop().out, 'is taken back with one tap', [await g.text('.np-ball'), await g.log()]);
+    await g.act('lv-stop');
+    const five = (await g.log()).filter((x) => !x.out);
+    ok(await g.until(async () => !(await told()).on) && five.length === 5 && !/shots? read/.test(await g.card()), 'stopped, there’s nothing left to do', [await told(), await g.card()]);
+    await g.act('lv-see');
+    ok(await g.until(async () => /5 shots/.test(await g.text('#view-sessions'))), 'See them all opens the day’s session', (await g.text('#view-sessions')).slice(0, 200));
+    ok(await until(() => holds(onPage(h, 'gus'), five), 9000) && !trouble(onPage(h, 'gus')), 'and his account has the five of them', [five.map((x) => x.r.carry_yds), onPage(h, 'gus')]);
     await g.done();
   },
   // a wedge's three swings: what to hit next, here and out loud, and each ball counted for its step, to the end
@@ -626,7 +644,7 @@ const CHECKS = {
     const f = h.file('gus'), s = f.sessions[f.sessions.length - 1], why = require('../js/core.js').fileTrouble(s), plan = (f.range_plans || []).pop();
     ok(h.puts.length === 1 && s.shots.length === 9 && s.shots.map((x) => x.swing).join() === '7:30,7:30,7:30,7:30,7:30,9:00,9:00,10:30,10:30' && s.shots.every((x) => x.partial && x.club === 'PW') && !why, 'in one save, each ball with the swing it was, and not the one he took back', [h.puts, s.shots, why]);
     ok(plan && plan.date === s.date && plan.steps.length === 3 && plan.steps.every((x) => x.kind === 'wedge' && /^\d\d:\d\d:\d\d$/.test(x.from) && x.to >= x.from), 'with the plan it went by', plan);
-    ok(!(await g.log()).length && !(await g.kept('u-gus.trip')).now, 'and nothing’s left on this computer to add', await g.log());
+    ok((await g.log()).every((x) => x.in || x.out) && !(await g.kept('u-gus.trip')).now, 'and nothing’s left on this computer to add', await g.log());
     await g.act('co-session');
     ok(await g.until(async () => /9 shots/.test(await g.text('#view-sessions'))), 'See the session opens it', (await g.text('#view-sessions')).slice(0, 200));
     await g.done();
@@ -685,7 +703,7 @@ const CHECKS = {
     await g.act('co-more'); await g.p.waitForTimeout(950);
     await g.act('co-wedges'); await quick(); await g.hit(31);
     await g.act('pl-end'); await g.act('co-drop');
-    ok(asks === 1 && !(await g.has('#coStep')) && !(await g.log()).length && h.puts.length === 1, 'another one can be thrown away, after asking, and nothing’s saved', [asks, await g.log(), h.puts.length]);
+    ok(asks === 1 && !(await g.has('#coStep')) && (await g.log()).length === 5 && (await g.log()).every((x) => x.in) && h.puts.length === 1, 'another one can be thrown away, after asking, and nothing’s saved', [asks, await g.log(), h.puts.length]);
     await g.done();
   },
   'practice on somebody’s page, through a camera': async (browser) => {
@@ -699,10 +717,11 @@ const CHECKS = {
     ok(await g.until(async () => /^Hit one with your/.test(await g.text('.np-ball')), 25000) && /Tap the club before you hit it\./.test(await g.text('.np-clubs')), 'with no club to be seen on its screen, he taps the one he’s hitting', [await g.text('#npPage'), await g.card()]);
     await g.act('np-club', '[data-v="9i"]');
     const a = await g.hit(96, 'u-leo', 25000);
-    ok(a && a.r.club === '9i' && /1 shot read, not in Leo’s sessions yet/.test(await g.card()) && !(await g.log()).length, 'it’s Leo’s ball', [a, await g.card()]);
+    ok(a && a.r.club === '9i' && /^In Leo’s sessions/.test(await g.text('.np-in')) && (await g.log('u-leo'))[0].in && !(await g.log()).length, 'it’s Leo’s ball, and in Leo’s sessions', [a, await g.text('.np-in')]);
     ok(await g.until(async () => { const l = [await told('gus'), await told('leo')]; return l.every((t) => t && t.on && t.balls.length === 1 && t.balls[0].r.carry_yds === a.r.carry_yds) && l[0].balls[0].who === 'u-leo' && l[0].balls[0].name === 'Leo' && !l[1].balls[0].who; }), 'on its way to either of their phones, and his own says whose it is', [await told('gus'), await told('leo')]);
     // on his own page it rests, because it's reading for Leo
     await g.click('#players [data-id="u-gus"]');
+    ok(await until(() => holds(onPage(h, 'leo'), [a]), 9000) && h.puts.every((x) => x.id === 'leo' && x.by === 'gus'), 'which has it, in Leo’s own account', h.puts);
     ok(await g.until(async () => !(await told('leo')).on && !(await told('gus')).on), 'on another page it rests, and says so to both', [await told('gus'), await told('leo')]);
     await g.screen('show', g.ball(101)); await g.p.waitForTimeout(2500);
     ok(!(await g.log()).length && (await g.log('u-leo')).length === 1, 'so a ball then is nobody’s', [await g.log(), await g.log('u-leo')]);
@@ -729,14 +748,18 @@ const CHECKS = {
   },
 
   'one hole to its end': async (browser) => {
-    const g = await open(browser, { last: { one: 3 } });
+    const h = hub(), g = await open(browser, { last: { one: 3 }, world: h });
     await g.begin();
     await g.watch('screen');
-    ok(await g.until(g.big, 15000) && await g.toGreen() && await g.until(() => g.has('.sm-done'), 15000) && /See your round/.test(await g.foot()), 'holed, with the round’s card next', await g.foot());
+    ok(await g.until(g.big, 15000) && !!(await g.hit(118)) && (await g.down(), await g.toGreen()) && await g.until(() => g.has('.sm-done'), 15000) && /See your round/.test(await g.foot()), 'holed, with the round’s card next', await g.foot());
     const t = await g.until(async () => !(await g.big()), 12000);
     ok(t > 5500 && t < 10500, 'it opens by itself after 8 seconds', t);
-    ok(/read, not in your sessions yet/.test(await g.text('#view-game')), 'and says the shots are ready for his sessions');
+    const all = await g.log();
+    ok(all.length > 1 && all.every((x) => x.in) && new RegExp(`^The ${all.length} balls you hit are in your sessions\\. See them$`).test(await g.text('.gm-lv-over')), 'and says the balls are in his sessions', [all.length, await g.text('.gm-lv-over')]);
+    ok(!all[0].part && all.slice(1).every((x) => x.part), 'the one off the tee as a full swing, and a pitch that was only meant to go that far as a part of one', all.map((x) => [x.r.club, x.r.carry_yds, x.part]));
     ok(free(await g.itself()), 'the page is itself again', await g.itself());
+    await g.act('lv-see');
+    ok(await g.until(async () => new RegExp(`${all.length} shots`).test(await g.text('#view-sessions'))) && await until(() => holds(onPage(h, 'gus'), all), 9000) && onPage(h, 'gus').shots.filter((x) => x.partial).length === all.length - 1, 'See them opens the day’s session, which is in his account', onPage(h, 'gus').shots);
     ok(await g.click('nav.tabs [data-tab="stats"]') && !(await g.p.evaluate(() => document.querySelector('#view-stats').hidden)), 'and he can go anywhere on it');
     await g.done();
   },
@@ -801,25 +824,20 @@ const CHECKS = {
     ok(/See the results/.test(await g.foot()) && order.slice(0, 3).join() === 'u-gus,u-nate,u-leo' && cards.every((c) => c.done && c.shots.some((x) => x.kind === 'putt')), 'round and round until everyone’s in, their putts counted on their own turn', [order, await g.foot(), cards.map((c) => c.shots.map((x) => x.kind || x.club))]);
     ok(await g.until(async () => !(await g.big()) && /Play again/.test(await g.text('#view-game')), 14000) && free(await g.itself()), 'then the results, out of the big screen', await g.itself());
     const [a, b, c] = [await g.log('u-gus'), await g.log('u-nate'), await g.log('u-leo')];
-    ok(a.length && b.length && c.length && a.concat(b, c).every((x) => x.played) && new RegExp(`not in anyone’s sessions yet: Gus ${a.length}, Nate ${b.length} and Leo ${c.length}\\.`).test(await g.text('#view-game')), 'each player’s shots are his own, and the results say whose are waiting', [a.length, b.length, c.length, await g.text('.gm-lv-over')]);
+    ok(a.length && b.length && c.length && a.concat(b, c).every((x) => x.played && x.in) && new RegExp(`Balls in everyone’s sessions: Gus ${a.length}, Nate ${b.length} and Leo ${c.length}\\.`).test(await g.text('.gm-lv-over')), 'each player’s shots are his own, and the results say they’re in everyone’s sessions', [a.length, b.length, c.length, await g.text('.gm-lv-over')]);
+    await g.snap('together-over');
     // onto each player's own page, from this phone (they've shared theirs with him)
-    await g.act('lv-save-go');
-    await g.p.waitForSelector('#lvSave-u-nate');
-    ok(await g.p.evaluate(() => !document.querySelector('#view-sessions').hidden && document.querySelectorAll('.lv-save').length === 3) && /Nate’s shots, read off the screen/.test(await g.text('#lvSave-u-nate')), 'they’re on Sessions, a card each', await g.text('#lvSave-u-nate'));
-    await g.click('#lvSave-u-nate [data-action="lv-save"]');
-    ok(await g.until(() => h.puts.length === 1, 15000) && h.puts[0].id === 'nate' && h.puts[0].by === 'gus', 'Nate’s go in his account', h.puts);
-    const s = h.file('nate').sessions.find((x) => x.device === 'Rapsodo MLM2PRO' && x.date === b[0].date), why = s ? require('../js/core.js').fileTrouble(s) : 'no session';
-    ok(!why && s.shots.length === b.length && s.shots.every((x, i) => x.carry_yds === b[i].r.carry_yds && x.club === b[i].r.club), 'every one, with its own numbers', [why, s && s.shots.length]);
-    ok(await g.until(async () => !(await g.has('#lvSave-u-nate')), 9000) && (await g.has('#lvSave')) && !(await g.log('u-nate')).length && (await g.log('u-gus')).length === a.length, 'and off this phone; Gus’s are still here', [await g.log('u-nate'), (await g.log('u-gus')).length]);
-    await g.click('#lvSave [data-action="lv-save"]');
-    ok(await g.until(() => h.puts.length === 2, 15000) && h.puts[1].id === 'gus', 'then Gus’s in his', h.puts);
+    const all = () => holds(onPage(h, 'gus'), a) && holds(onPage(h, 'nate'), b) && holds(onPage(h, 'leo'), c);
+    ok(await g.until(all, 20000) && h.puts.length === 3 && h.puts.every((x) => x.by === 'gus') && ['gus', 'nate', 'leo'].every((id) => !trouble(onPage(h, id))), 'and each of them has every one in their own account, with its own numbers', [h.puts, ['gus', 'nate', 'leo'].map((id) => trouble(onPage(h, id)))]);
+    await g.act('lv-see');
+    ok(new RegExp(`${a.length} shots?`).test(await g.text('#view-sessions')) && !(await g.has('.lv-save')), 'See yours opens his, and there’s nothing to look over', (await g.text('#view-sessions')).slice(0, 200));
     await g.done();
   },
 
   // Nate and Leo hit real balls in front of this screen; Ray plays the same game at home (his phone's part is played by the engine)
   // the target game (README, "The target game"): a ball each, hands free, to the end and on to another
   'at targets, a ball each': async (browser) => {
-    const g = await open(browser, { full: false }), me = async () => (await g.kept('u-gus.targets')) || {}, game = async () => TR.readGame((await me()).game), up = (x) => ({ p: x.players[TR.turn(x)], t: TR.call(x, TR.turn(x)) });
+    const h = hub({ share: 'change' }), g = await open(browser, { full: false, world: h }), me = async () => (await g.kept('u-gus.targets')) || {}, game = async () => TR.readGame((await me()).game), up = (x) => ({ p: x.players[TR.turn(x)], t: TR.call(x, TR.turn(x)) });
     let asks = 0; g.p.on('dialog', (d) => { asks++; d.accept(); });
     await g.act('gm-where', '[data-v="targets"]');
     await g.p.waitForSelector('[data-action="tr-start"]', { timeout: 20000 });
@@ -888,12 +906,15 @@ const CHECKS = {
     ok(free(await g.itself()) && /Whose turn, and the points/.test(await g.text('.gm-controls')), 'closed, the page is itself again', await g.itself());
     await g.act('tr-quit'); await g.p.waitForTimeout(100);
     ok(asks === 1 && /^Game ended ?Stopped early: .* (was ahead|were level)/.test(await g.text('#view-game')) && (await me()).history.length === 2, 'ended early, after asking, it says how it stood', [asks, (await g.text('#view-game')).slice(0, 120)]);
-    // the balls wait for his sessions, as in a round; and the course is where he left it
+    // the balls are in everybody's sessions, as after a round; and the course is where he left it
+    const mine = await g.log('u-gus'), his = await g.log('u-leo');
+    ok(mine.concat(his).every((x) => x.in) && /^The ball you hit is in your sessions\. See it$/.test(await g.text('.gm-lv-over')), 'with everyone’s balls in their sessions: one of his in this game', [mine.length, his.length, await g.text('.gm-lv-over')]);
+    await g.snap('targets-over');
+    ok(await g.until(() => holds(onPage(h, 'gus'), mine) && holds(onPage(h, 'leo'), his), 20000) && onPage(h, 'leo').shots.filter((x) => x.note === 'Taken back in the game').length === 1, 'every one, with a note on the one that was taken back', [mine.length, onPage(h, 'gus').shots.length, his.length, onPage(h, 'leo').shots]);
     await g.act('gm-where', '[data-v="course"]');
     ok(await g.until(() => g.has('[data-action="tg-start"]')) && !(await g.has('.tr-over')), 'back on a course, its set-up’s there, with the same two picked', (await g.text('#view-game')).slice(0, 200));
     await g.click('nav.tabs [data-tab="stats"]'); await g.click('#subTabs [data-tab="sessions"]');
-    await g.p.waitForSelector('#lvSave');
-    ok(new RegExp(`${(await g.log('u-gus')).length} shots`).test(await g.text('#lvSave')), 'and every ball he hit waits to go in his sessions', [(await g.log('u-gus')).length, await g.text('#lvSave')]);
+    ok(!(await g.has('.lv-save')) && new RegExp(`${mine.length} shots`).test(await g.text('#view-sessions')), 'and his Sessions has the day, with nothing to look over', (await g.text('#view-sessions')).slice(0, 300));
     await g.done();
   },
 
@@ -973,7 +994,7 @@ const CHECKS = {
     ok(g.up.length > 0 && all.length > 1 && all.every((x) => x.r.ball_speed_mph > 0 && x.r.launch_deg > 0) && !told.length, 'with only the strokes: no picture, and none of the launch monitor’s other numbers', [all.length, told.map((x) => x[2].slice(0, 300))]);
     await ray.acc.play(id, { ['c' + seats.indexOf('Ray')]: JSON.stringify({ t: Date.now(), on: 3, h: [{ n: 3, s: 2, d: 1, p: 1, pin: 6 }] }) });
     ok(await g.until(async () => { await g.p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); return /Ray wins/.test(await g.text('#view-game')); }, 9000), 'and who won, once he’s done', await g.text('#view-game'));
-    ok(/not in anyone’s sessions yet: /.test(await g.text('#view-game')) && all.every((x) => x.played), 'with both players’ shots waiting for their sessions', await g.text('.gm-lv-over'));
+    ok(/Balls in everyone’s sessions: Nate \d+ and Leo \d+\./.test(await g.text('.gm-lv-over')) && (await g.log('u-nate')).concat(await g.log('u-leo')).every((x) => x.played && x.in), 'with both players’ shots in their sessions', await g.text('.gm-lv-over'));
     await g.done();
   },
 
@@ -1000,8 +1021,8 @@ const CHECKS = {
     ok(/Ray ended the game/.test(await g.text('#toast')), 'with who did', await g.text('#toast'));
     const hist = ((await g.kept('u-nate.game')) || {}).history || [];
     ok(hist.length === 1 && hist[0].holes === 1 && hist[0].with.join() === 'Ray', 'the hole he finished is in his rounds', hist);
-    await g.click('nav.tabs [data-tab="stats"]'); await g.click('#subTabs [data-tab="sessions"]');
-    ok(await g.until(() => g.has('#lvSave')) && new RegExp(`${(await g.log()).length} shots`).test(await g.text('#lvSave')), 'and every ball he hit is on Sessions, to add', await g.text('#lvSave'));
+    const all = await g.log();
+    ok(all.length > 2 && all.every((x) => x.in) && new RegExp(`The ${all.length} balls you hit are in your sessions\\.`).test(await g.text('.gm-lv-over')) && await g.until(() => holds(onPage(h, 'nate'), all), 9000), 'and every ball he hit is in his sessions', [all.length, await g.text('.gm-lv-over'), onPage(h, 'nate').shots.length]);
     await g.done();
   },
 
@@ -1111,20 +1132,33 @@ const CHECKS = {
     await g.done();
   },
 
-  'throwing shots away': async (browser) => {
-    const day = '2026-12-20', shot = (i, club, carry) => ({ id: 'x' + i, date: day, r: { time: '10:0' + i, club, carry_yds: carry, total_yds: carry + 6, ball_speed_mph: 90 + i, launch_deg: 18, apex_ft: 60, landing_deg: null, hang_time_s: null, curve_ft: null, offline_ft: 9 }, played: true });
-    const g = await open(browser, { w: 390, h: 844, share: false, first: { 'u-gus.live': { v: 1, shots: [shot(1, '7i', 121.4), shot(2, '7i', 118.2), shot(3, 'PW', 81.9)] } } });
+  'shots from before, and ones to look over': async (browser) => {
+    const day = '2026-12-20', shot = (i, club, carry, more) => Object.assign({ id: 'x' + i, date: day, r: { time: '10:0' + i, club, carry_yds: carry, total_yds: carry + 6, ball_speed_mph: 90 + i, launch_deg: 18, apex_ft: 60, landing_deg: null, hang_time_s: null, curve_ft: null, offline_ft: 9 }, played: true }, more);
+    // (two that were waiting to be added when that was his to do, and three hit with no club to be seen)
+    const ask = { ask: 'club' }, h = hub(), g = await open(browser, { w: 390, h: 844, share: false, world: h, first: { 'u-gus.live': { v: 1, shots: [shot(1, '7i', 121.4), shot(2, '7i', 118.2, { part: true }), shot(3, 'PW', 81.9, ask), shot(4, 'PW', 84.4, ask), shot(5, 'PW', 88.1, ask)] } } });
     let asks = 0; g.p.on('dialog', (d) => { asks++; d.accept(); });
-    await g.click('nav.tabs [data-tab="stats"]'); await g.click('#subTabs [data-tab="sessions"]');
+    ok((await g.log()).every((x) => !x.in), 'on the Game tab they wait, because a round could be going');
+    await g.click('nav.tabs [data-tab="home"]');
+    ok(/2 balls from the launch monitor are in your sessions now/.test(await g.text('#toast')) && /3 shots to look over/.test(await g.text('.hm-tile.on')), 'the ones that were waiting go in by themselves, and Home says there are some to look over', [await g.text('#toast'), await g.text('.hm-tile.on')]);
+    ok(await until(() => onPage(h, 'gus').shots.length === 2, 9000) && onPage(h, 'gus').date === day && onPage(h, 'gus').shots.map((x) => x.club + x.carry_yds + !!x.partial).join() === '7i121.4false,7i118.2true', 'on the day they were hit, each as he’d marked it', onPage(h, 'gus'));
+    await g.act('hm-after');
     await g.p.waitForSelector('#lvSave');
-    ok(/Dec 20, 2026.*3 shots/.test(await g.text('#lvSave')), 'shots from another day wait under that day', await g.text('#lvSave'));
-    await g.act('lv-day'); await g.p.waitForTimeout(100);
-    await g.act('lv-out'); await g.p.waitForTimeout(100);
-    ok(/Add .*2/.test(await g.text('#lvSave')), 'one can be left out', await g.text('#lvSave'));
+    ok(/Shots to look over.*couldn’t tell which club.*Dec 20, 2026.*3 shots/.test(await g.text('#lvSave')) && await g.p.evaluate(() => { const b = document.querySelector('[data-action="lv-save"]'); return b.disabled && b.textContent.trim() === 'Say which club first'; }), 'it says why, and asks which club', await g.text('#lvSave'));
     const l = await g.p.evaluate(audit, 390), here = (x) => x.filter((q) => /lvSave|lv-/.test(q[0]));
     ok(l.scroll <= 1 && !here(l.small).length && !here(l.taps).length && !here(l.contrast).length, 'the list fits the phone, and is easy to read and tap', { small: here(l.small), taps: here(l.taps), contrast: here(l.contrast), scroll: l.scroll });
+    await g.snap('look-over');
+    await g.p.selectOption('[data-change="lv-club"][data-id="x3"]', 'SW'); await g.p.waitForTimeout(100);
+    await g.act('lv-out', '[data-id="x4"]'); await g.p.waitForTimeout(100);
+    ok(/Say which club first/.test(await g.text('#lvSave')), 'one told and one left out, there’s one still to say', await g.text('#lvSave'));
+    await g.p.selectOption('[data-change="lv-club"][data-id="x5"]', 'PW'); await g.p.waitForTimeout(100);
+    ok(/Add all 2 to your sessions/.test(await g.text('#lvSave')), 'then they can go in', await g.text('#lvSave'));
+    await g.act('lv-save');
+    ok(await until(() => onPage(h, 'gus').shots.length === 4, 9000) && onPage(h, 'gus').shots.map((x) => x.club + x.carry_yds).join() === '7i121.4,7i118.2,SW81.9,PW88.1' && !trouble(onPage(h, 'gus')) && !(await g.has('#lvSave')), 'with the two from that day already, and the one he left out nowhere', [onPage(h, 'gus').shots, trouble(onPage(h, 'gus'))]);
+    // and some he doesn't want
+    await g.p.evaluate(() => { const k = 'golfTracker.v3.u-gus.live', l = JSON.parse(localStorage.getItem(k)) || { v: 1, shots: [] }, t = { time: '11:00', club: '7i', carry_yds: 71.2, ball_speed_mph: 71, launch_deg: 18 }; l.shots.push({ id: 'y1', date: '2026-12-21', r: t, played: true, ask: 'club' }); localStorage.setItem(k, JSON.stringify(l)); });
+    await g.click('nav.tabs [data-tab="home"]'); await g.act('hm-after'); await g.p.waitForSelector('#lvSave');
     await g.act('lv-toss'); await g.p.waitForTimeout(150);
-    ok(asks === 1 && !(await g.has('#lvSave')) && !(await g.log()).length && !((await g.kept('u-gus.local')) || { sessions: [] }).sessions.length, 'thrown away, after asking, they’re gone and nothing’s added', asks);
+    ok(asks === 1 && !(await g.has('#lvSave')) && !(await g.log()).some((x) => x.id === 'y1') && !h.file('gus').sessions.some((x) => x.date === '2026-12-21'), 'thrown away, after asking, one’s gone and nothing’s added', [asks, await g.log()]);
     await g.done();
   }
 };

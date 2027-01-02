@@ -445,23 +445,24 @@ const CHECKS = {
     const h = hub(), g = h.g, sue = await person(h, ...sues()); h.share('leo', 'nate', 'change'); h.share('sue', 'nate', 'look');
     const { people: [nate, gus, ray] } = await together(h, ['nate', 'gus', rays()]), rid = ray.id;
     const shots = (n, club) => JSON.stringify({ v: 1, shots: Array.from({ length: n }, (_, i) => ({ id: 's' + i, date: '2026-12-27', played: true, r: { time: `13:0${i}`, club, carry_yds: 141.5 + i, total_yds: 150 + i, ball_speed_mph: 101, club_speed_mph: 74, smash_factor: 1.36, launch_deg: 18.2, offline_ft: i ? -12 : 9 }, ...(i === 1 ? { part: true } : {}) })) });
-    const at = (x) => `${LS}.u-nate.guest.${x.uid}`, m = await phone(b, h, nate, { go: '#sessions', store: { [at(ray)]: shots(3, '7i'), [at(gus)]: shots(2, 'PW'), [at(sue)]: shots(1, 'SW'), [LS + '.u-leo.live']: shots(1, '9i') } });
+    // (one of Gus's was hit with no club to be seen)
+    const some = JSON.parse(shots(3, 'PW')), at = (x) => `${LS}.u-nate.guest.${x.uid}`, his = (x) => recs(g, new RegExp(`people/${x.uid}/shots/`)), kept = (x) => m.evaluate((n) => localStorage.getItem(n), at(x));
+    some.shots[2].ask = 'club';
+    const m = await phone(b, h, nate, { go: '#sessions', store: { [at(ray)]: shots(3, '7i'), [at(gus)]: JSON.stringify(some), [at(sue)]: shots(1, 'SW'), [LS + '.u-leo.live']: shots(1, '9i') } });
     const mine = '#lvSave-' + rid;
-    ok(await until(async () => /Send all 3 to Ray/.test(await text(m, mine))) && /Ray’s shots, read off the screen/.test(await text(m, mine)), 'they’re on Sessions, to send', await text(m, mine));
-    ok(/Send all 2 to Gus/.test(await text(m, '#lvSave-u-gus')) && /Add it to Leo’s sessions/.test(await text(m, '#lvSave-u-leo')), 'Gus’s too; Leo’s go straight on his page', [await text(m, '#lvSave-u-gus'), await text(m, '#lvSave-u-leo')]);
-    ok(/You can look at Sue’s page but not change it, so they can’t go on it until Sue joins you with your link/.test(await text(m, '#lvSave-u-sue')) && await m.locator('#lvSave-u-sue ' + A('lv-save')).isDisabled(), 'and Sue’s wait', await text(m, '#lvSave-u-sue'));
-    await m.click(mine + ' ' + A('lv-day'));
+    ok(await until(async () => (await his(ray)).length === 1 && !(await shown(m, mine)) && !(await kept(ray)), 9000), 'somebody who’s joined him is sent theirs by itself, and they’re off this phone', await g.records());
+    ok(await until(async () => (await his(gus)).length === 1, 9000) && /Gus’s shots, read off the screen.*couldn’t tell which club this was hit with, so say which\..*Say which club first/.test(await text(m, '#lvSave-u-gus')), 'Gus his too, but for the one with no club, which it asks about', await text(m, '#lvSave-u-gus'));
     await picture(m, 'send');
-    await m.click(mine + ' ' + A('lv-save')); 
-    ok(await until(async () => !(await shown(m, mine))) && (await recs(g, new RegExp(`people/${ray.uid}/shots/`))).length === 1 && !(await m.evaluate((k) => localStorage.getItem(k), at(ray))), 'sent, and off this phone', await g.records());
-    await m.click('#lvSave-u-gus ' + A('lv-save'));
-    ok(await until(async () => !(await shown(m, '#lvSave-u-gus'))) && (await recs(g, new RegExp(`people/${gus.uid}/shots/`))).length === 1, 'and Gus’s');
-    await m.click('#lvSave-u-leo ' + A('lv-save'));
-    ok(await until(async () => !(await shown(m, '#lvSave-u-leo'))) && h.puts.map((x) => x.id + x.by).join() === 'leonate' && h.file('leo').sessions.some((s) => s.date === '2026-12-27' && s.shots.length === 1 && s.shots[0].club === '9i'), 'Leo’s are in his own sessions', h.puts);
+    await m.selectOption('#lvSave-u-gus [data-change="lv-club"]', '9i');
+    ok(/Send it to Gus/.test(await text(m, '#lvSave-u-gus')), 'and then that can go');
+    await m.evaluate(() => { const e = document.querySelector('#lvSave-u-gus [data-action="lv-save"]'); if (e) e.click(); });
+    ok(await until(async () => !(await shown(m, '#lvSave-u-gus')) && (await his(gus)).length === 2 && !(await kept(gus)), 9000), 'as it does', await g.records());
+    ok(await until(() => h.puts.map((x) => x.id + x.by).join() === 'leonate', 9000) && h.file('leo').sessions.some((s) => s.date === '2026-12-27' && s.shots.length === 1 && s.shots[0].club === '9i') && !(await shown(m, '#lvSave-u-leo')), 'Leo’s go straight in Leo’s own sessions', h.puts);
+    ok(/You can look at Sue’s page but not change it, so they can’t go on it until Sue joins you with your link/.test(await text(m, '#lvSave-u-sue')) && await m.locator('#lvSave-u-sue ' + A('lv-save')).isDisabled(), 'and Sue’s wait', await text(m, '#lvSave-u-sue'));
     const r = await phone(b, h, ray);
     ok(await until(async () => /Nate sent you 3 shots you hit/.test(await r.evaluate(() => document.body.innerText))) && await until(async () => !(await recs(g, new RegExp(`people/${ray.uid}/shots/`))).length), 'his own phone has them, and takes them off the list', await g.records());
     await fresh(r, '#sessions');
-    ok(await until(() => shown(r, '#lvSave')) && /Add all 3 to your sessions/.test(await text(r, '#lvSave')), 'ready to add', await text(r, '#lvSave'));
+    ok(await until(() => shown(r, '#lvSave')) && /Somebody else’s phone read these while you played together\..*Add all 3 to your sessions/.test(await text(r, '#lvSave')), 'for him to look over and add', await text(r, '#lvSave'));
     await r.click('#lvSave ' + A('lv-save'));
     ok(await until(async () => { const f = h.file('ray'), s = f.sessions.find((x) => x.date === '2026-12-27'); return !!s && s.shots.length === 3 && s.shots[0].carry_yds === 141.5 && s.shots[1].partial === true && s.shots[2].smash_factor === 1.36 && s.shots[1].offline_ft === -12; }, 9000), 'and in his own sessions, number for number');
     await m.close(); await r.close();
@@ -742,7 +743,7 @@ const looker = (w, found) => async (p, where) => {
     await setup(own); await look2(own, 'the setup, nobody’s joined', true); await own.click(A('fr-add')); await look2(own, 'the setup, his link', true);
     await own.close();
     // a game: Nate and Leo on one phone, Gus and Bartholomew on their own (their cards written the way their phones do)
-    const m = await phone(b, h, nate, { ...size, store: { [`${LS}.u-nate.guest.${bart.uid}`]: JSON.stringify({ v: 1, shots: [{ id: 's1', date: '2026-12-27', played: true, r: { time: '13:00', club: '7i', carry_yds: 141, offline_ft: 6 } }] }) } });
+    const m = await phone(b, h, nate, { ...size, store: { [`${LS}.u-nate.guest.${bart.uid}`]: JSON.stringify({ v: 1, shots: [{ id: 's1', date: '2026-12-27', played: true, ask: 'club', r: { time: '13:00', club: '7i', carry_yds: 141, offline_ft: 6 } }] }) } });
     await setup(m, 1); await pick(m, ['Gus', 'Nate', 'Leo', 'Bartholomew']); await look2(m, 'the setup, four on this screen');
     await m.click('#tgBox ' + A('tg-how', { v: 'own' })); await rules(m);
     await m.click(A('tg-game', { v: 'skins' })); await m.click('#tgBox ' + A('tg-str', { v: 'u-gus', d: 1 })); await m.click(A('fr-add'));
@@ -763,7 +764,7 @@ const looker = (w, found) => async (p, where) => {
     ok(/Bartholomew wins/.test(await page(m)), 'won with the lowest score', await page(m));
     ok(await sees(p, /Bartholomew(?: Fitzwilliam-Smythe)? wins/), 'on his phone too, which was waiting there', await page(p)); await look2(p, 'the results, his', true);
     await m.click('#acBtn'); await m.click('#fold-ac-with > summary'); await look2(m, 'Account, who’s joined');
-    await m.evaluate(() => { window.location.hash = 'sessions'; }); await m.click(`#lvSave-${bid} ` + A('lv-day')); await look2(m, 'shots to send');
+    await m.evaluate(() => { window.location.hash = 'sessions'; }); await until(() => shown(m, `#lvSave-${bid}`)); await look2(m, 'shots to send');
     ok(!found.length, `at ${w} px`, [...new Set(found)].slice(0, 12));
     await m.close(); await p.close();
   };

@@ -623,6 +623,9 @@
   // gets there and a pure strike flies past, as on the course. planCarry: the same for carry.
   function planYds(pool) { return isNum(pool.typical) ? pool.typical : pool.full; }
   function planCarry(pool) { return isNum(pool.typCarry) ? pool.typCarry : pool.carry; }
+  // A real ball hit at something well short of what its club usually carries (usual), and that came down well short of that
+  // too, was a part swing: one of those says nothing about how far the club goes. (A full one that flew over it isn't.)
+  function partSwing(yds, carry, usual) { return usual > 0 && yds < 0.85 * usual && carry < 0.9 * usual; }
   function planReach(type, pool) { return shotReach(type, planCarry(pool), planYds(pool) - planCarry(pool), pool.club); }
   function clubList(pools) {
     return Object.keys(pools).map(function (c) { return pools[c]; }).sort(function (a, b) { return planYds(a) - planYds(b) || C.clubRank(a.club) - C.clubRank(b.club); });
@@ -2365,7 +2368,7 @@
     buildHole: buildHole, groundOf: groundOf, madeBoxes: madeBoxes, treesNear: treesNear, elevOf: elevOf, heightAt: heightAt, slopeAt: slopeAt, hereSays: hereSays, playsLike: playsLike, landingOf: landingOf,
     groundMeet: groundMeet, landedAt: landedAt, rollOnLanding: rollOnLanding, localOf: localOf, ROLL_MU: ROLL_MU, toHole: toHole, lieAt: lieAt, pinFor: pinFor, LIE_WORDS: LIE_WORDS, FRINGE: FRINGE, inPoly: inPoly, centroidOf: centroidOf, grow: grow, rounded: rounded, PATH_W: PATH_W, AIR_K: AIR_K, thinAir: thinAir, treeHit: treeHit, wetAt: wetAt,
     autoPutts: autoPutts, autoPutt: autoPutt,
-    rankShots: rankShots, clubPools: clubPools, chartPools: chartPools, playPools: playPools, clubList: clubList, planYds: planYds, planAim: planAim, planOff: planOff, planShots: planShots, PLAN_TROUBLE: PLAN_TROUBLE, RECENT_SOLID: RECENT_SOLID, planCarry: planCarry, planReach: planReach, totalOf: totalOf,
+    rankShots: rankShots, clubPools: clubPools, chartPools: chartPools, playPools: playPools, clubList: clubList, planYds: planYds, planAim: planAim, planOff: planOff, planShots: planShots, PLAN_TROUBLE: PLAN_TROUBLE, RECENT_SOLID: RECENT_SOLID, planCarry: planCarry, partSwing: partSwing, planReach: planReach, totalOf: totalOf,
     METER: METER, timingOf: timingOf, meterBackTime: meterBackTime, meterDownSpeed: meterDownSpeed, timingWord: timingWord, pickShot: pickShot, dropPoint: dropPoint, LIE: LIE, adjustShot: adjustShot,
     LAW: LAW, clubLaw: clubLaw, facePathOf: facePathOf, swingProfile: swingProfile, SWIPE: SWIPE, tempoTarget: tempoTarget, powerOfDepth: powerOfDepth,
     readSwing: readSwing, SWING: SWING, strikeOf: strikeOf, swingShot: swingShot, shapeOf: shapeOf, shapeSides: shapeSides, shapeName: shapeName, MIS_SHANK: MIS_SHANK,

@@ -48,6 +48,28 @@ section('stats');
   const clash = Object.assign({}, nov22, { shots: nov22.shots.concat([Object.assign({}, phoneShot, { carry_yds: 150 })]) });
   const r3 = C.reconcileLocal([clash], { sessions: [], edits: { [nov22.id]: { added: [phoneShot] } }, hidden: [] });
   eq(r3.local.edits[nov22.id].added.map((x) => [x.id, x.carry_yds]), [['2026-11-22-toptracer-095', 120]], 'an added shot whose id the file now uses for another shot is renumbered');
+  // Two phones that each start a session the same day, on the same launch monitor, give it the same name and number its shots the same.
+  const own = (id, list) => ({ id, date: '2026-12-31', device: 'Rapsodo MLM2PRO', metrics_not_available: ['curve_ft', 'spin_rpm'], shots: list.map(([time, carry, speed], i) => ({ id: `${id}-00${i + 1}`, time, club: '7i', carry_yds: carry, total_yds: carry + 8, ball_speed_mph: speed, launch_deg: 17 + i, offline_ft: 3 * i })) });
+  const id31 = '2026-12-31-rapsodo-mlm2pro', theirs = own(id31, [['18:01', 118.2, 96.1], ['18:02', 121.4, 97.3], ['18:03', 109.9, 91.2], ['18:04', 124.6, 99.9]]), here = own(id31, [['10:00', 131.1, 101.5], ['10:01', 127.7, 100.4]]);
+  const r4 = C.reconcileLocal([theirs], { sessions: [here], edits: {}, hidden: [] });
+  eq([r4.local.sessions.length, r4.local.edits[id31].gone, r4.local.edits[id31].added.map((x) => [x.id, x.carry_yds])], [0, undefined, [[id31 + '-005', 131.1], [id31 + '-006', 127.7]]], 'neither phone’s shots are taken for the other’s');
+  m = shown([theirs], { sessions: [here] });
+  eq(m[0].s.shots.map((x) => x.time), ['10:00', '10:01', '18:01', '18:02', '18:03', '18:04'], 'and they’re all there, in the order they were hit');
+  eq(C.putSessions({ sessions: [theirs] }, [{ id: id31, edit: r4.local.edits[id31] }]).sessions[0].shots.length, 6, 'and all go in the file');
+  const sent = C.putSessions({ sessions: [theirs] }, [{ id: id31, session: here }]), again = (local) => C.reconcileLocal(sent.sessions, Object.assign({ sessions: [], edits: {}, hidden: [] }, local)).local;
+  eq([again({ sessions: [here] }), again({ edits: { [id31]: { added: here.shots } } })].map((l) => [l.sessions.length, l.edits]), [[0, {}], [0, {}]], 'gone up, but the answer never came back: they aren’t there twice');
+  eq(C.putSessions(sent, [{ id: id31, edit: { added: here.shots } }]), null, 'nor if they’re sent again');
+  // A shot put right here (its club, or what it was) is the old one taken out and one put in, and stays where it was.
+  const fixedShot = Object.assign({}, theirs.shots[1], { id: id31 + '-005', club: '8i' }), change = { [id31]: { gone: [theirs.shots[1].id], added: [fixedShot] } };
+  m = shown([theirs], { edits: change });
+  eq([m[0].s.shots.map((x) => x.club), C.putSessions({ sessions: [theirs] }, [{ id: id31, edit: change[id31] }]).sessions[0].shots.map((x) => [x.club, x.carry_yds])], [['7i', '8i', '7i', '7i'], [['7i', 118.2], ['8i', 121.4], ['7i', 109.9], ['7i', 124.6]]], 'a shot put right stays in its place, here and in the file');
+  eq(C.reconcileLocal([theirs], { sessions: [], edits: change, hidden: [] }).local.edits, change, 'and waits here until it’s gone up');
+  const quick = own(id31, [['18:01', 118.2, 96.1], ['18:01', 121.4, 97.3], ['18:01', 109.9, 91.2]]), first = { gone: [quick.shots[0].id], added: [Object.assign({}, quick.shots[0], { id: id31 + '-004', club: 'PW' }), Object.assign({}, quick.shots[2], { id: id31 + '-005', carry_yds: 101.1, ball_speed_mph: 88 })] };
+  eq([C.applyEdits(quick, first), C.putSessions({ sessions: [quick] }, [{ id: id31, edit: first }]).sessions[0]].map((s) => s.shots.map((x) => x.club + x.carry_yds).join()), Array(2).fill('PW118.2,7i121.4,7i109.9,7i101.1'), 'even in a minute with a few in it, here and in the file, and one that’s only been added is the last of them');
+  eq(C.reconcileLocal(C.putSessions({ sessions: [theirs] }, [{ id: id31, edit: change[id31] }]).sessions, { sessions: [], edits: change, hidden: [] }).local.edits, {}, 'and not after');
+  // What a session’s said to have none of, until a shot with it is added.
+  const spun = { added: [Object.assign({}, theirs.shots[3], { id: id31 + '-005', time: '18:05', carry_yds: 120, ball_speed_mph: 98, spin_rpm: 6100 })] };
+  eq([C.applyEdits(theirs, spun).metrics_not_available, C.putSessions({ sessions: [theirs] }, [{ id: id31, edit: spun }]).sessions[0].metrics_not_available, theirs.metrics_not_available], [['curve_ft'], ['curve_ft'], ['curve_ft', 'spin_rpm']], 'a number that one of the shots added has isn’t missing any more');
   // Sessions added on the phone stay whole; deleted ones stay hidden; a session added here and since put in the file is just the file's.
   const mine = { id: '2026-11-30-toptracer', date: '2026-11-30', device: 'Toptracer Range', shots: [phoneShot] };
   m = shown([fixed], { sessions: [mine], hidden: [nov22.id] });

@@ -155,7 +155,7 @@ section('the target game: every word it says');
 
 section('the target game: part swings');
 {
-  eq([[50, 49, 64], [50, 57, 64], [50, 63, 64], [50, 71, 64], [75, 74, 84], [100, 84, 102], [50, 20, 84], [50, 49, 0]].map(([yds, carry, usual]) => TR.partSwing(yds, carry, usual)), [true, true, false, false, false, false, true, false],
+  eq([[50, 49, 64], [50, 57, 64], [50, 63, 64], [50, 71, 64], [75, 74, 84], [100, 84, 102], [50, 20, 84], [50, 49, 0]].map(([yds, carry, usual]) => GM.partSwing(yds, carry, usual)), [true, true, false, false, false, false, true, false],
     'a ball’s a part swing when its target’s well short of what the club usually carries and so is the ball; a full one over the top isn’t, or one that’s only come up short of its own target');
 }
 

@@ -325,8 +325,11 @@
     if (!saveJSON(key('local'), local)) toast('Couldn’t save on this device. Save a copy from Data & backup.');
     soonUp();
   }
-  // What he's changed goes up a few seconds after the last tap, or as soon as he leaves the page.
-  function soonUp() { clearTimeout(soon); soon = setTimeout(soonNow, 3000); }
+  // What he's changed goes up a few seconds after the last tap, or as soon as he leaves the page. calm: a ball read off a
+  // launch monitor goes up with the ones after it, a minute after the first of them.
+  const SOON = 3000, SOON_CALM = 60000;
+  let soonCalm = false;
+  function soonUp(calm) { if (calm && soon) return; clearTimeout(soon); soonCalm = !!calm; soon = setTimeout(soonNow, calm ? SOON_CALM : SOON); }
   function soonNow() { if (!soon) return; clearTimeout(soon); soon = 0; syncSessions(false); }
   function loadPlayerState() {
     bundle = loadJSON(key('bundle'));
@@ -480,7 +483,7 @@
       if (own.shot_level_data === false) own.shot_level_data = true;
       list.forEach((src) => own.shots.push(finalizeShot(own, src)));
     } else {
-      const e = editOf(id), cur = { id, shots: C.sessionShots(s).slice() };
+      const e = editOf(id), cur = roomFor(s, local);
       e.added = e.added || [];
       list.forEach((src) => { const shot = finalizeShot(cur, src); cur.shots.push(shot); e.added.push(shot); });
     }
@@ -498,6 +501,23 @@
     } else return;
     saveLocal();
     refresh();
+  }
+  // A session to number a new shot in: with the ones taken out of it here too, because the file still has those.
+  function roomFor(s, L) { const e = L.edits[s.id]; return { id: s.id, shots: C.sessionShots(s).concat(((e && e.gone) || []).map((id) => ({ id }))) }; }
+  // One put right: its club, or what it was (more: { club, partial, swing, target_yds }, with null for one it hasn't got any more).
+  // The old one's taken out and this goes in where it was, with an id of its own, so that's all there is to send. → it, or null
+  function changeShot(id, shot, more) {
+    const s = getSession(id), own = ownSession(id);
+    if (!s || !(own || shot.id)) return null;
+    const x = Object.assign({}, shot, more, { id: C.nextShotId(roomFor(s, local)) }), put = (list) => { const i = (list || []).findIndex((y) => y === shot || (!!shot.id && !!y && y.id === shot.id)); if (i >= 0) list[i] = x; return i >= 0; };
+    Object.keys(more).forEach((k) => { if (x[k] == null) delete x[k]; });
+    if (own) put(own.shots);
+    else {
+      const e = editOf(id);
+      if (!put(e.added)) { e.gone = (e.gone || []).concat(shot.id); e.added = (e.added || []).concat(x); }
+    }
+    saveLocal();
+    return x;
   }
   function deleteSession(id) {
     local.sessions = local.sessions.filter((x) => x.id !== id);
@@ -572,7 +592,8 @@
     flip: '<path d="M4 10.5a8 8 0 0 1 14.4-3.3"/><path d="M19 3.2v4.3h-4.3"/><path d="M20 13.5a8 8 0 0 1-14.4 3.3"/><path d="M5 20.8v-4.3h4.3"/>',
     beat: '<path d="M8.4 3.5h7.2L19 20.5H5z"/><path d="M6 15.5h12"/><path d="M12 15.5 17.4 6"/>',
     sound: '<path d="M4 9.5v5h3.4l4.6 4v-13l-4.6 4z"/><path d="M15.4 9.2a4.2 4.2 0 0 1 0 5.6"/><path d="M18 6.6a7.8 7.8 0 0 1 0 10.8"/>',
-    mute: '<path d="M4 9.5v5h3.4l4.6 4v-13l-4.6 4z"/><path d="M16 9.7l4.6 4.6M20.6 9.7 16 14.3"/>'
+    mute: '<path d="M4 9.5v5h3.4l4.6 4v-13l-4.6 4z"/><path d="M16 9.7l4.6 4.6M20.6 9.7 16 14.3"/>',
+    edit: '<path d="M4.5 19.5l1-4.2L16 4.8a2 2 0 0 1 2.9 0l.3.3a2 2 0 0 1 0 2.9L8.7 18.5z"/><path d="M14 6.8 17.2 10"/>'
   };
   function icon(name, cls) {
     return `<svg class="ico${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
@@ -1355,6 +1376,8 @@
     artStop();
     rpStop();
     gmStop();
+    lvStowAll();
+    if (soonCalm && !npOn()) soonNow();   // (done practising: the last few go up now)
     // the phone's motion is only read on the Game tab
     if (gmMo && ui.tab !== 'game') gmMotionStop();
     if (ui.tab !== 'rounds') bkGpsStop();
@@ -1989,10 +2012,13 @@
     w.sent.forEach((q) => {
       const own = L.sessions.find((x) => x.id === q.id), e = L.edits[q.id];
       if (q.session && own) {
-        // the file has it now; shots added here during the save are kept as a change to it
-        const had = new Set(q.session.shots.map((x) => x.id)), late = own.shots.filter((x) => !had.has(x.id));
+        // the file has it now; what was done to it here during the save (a shot added or taken out, a note) is kept as a change to it
+        const had = new Set(q.session.shots.map((x) => x.id)), has = new Set(own.shots.map((x) => x.id)), late = own.shots.filter((x) => !had.has(x.id)), out = Array.from(had).filter((id) => id && !has.has(id)), e2 = {};
+        if (late.length) e2.added = late;
+        if (out.length) e2.gone = out;
+        if (!same(C.asList(own.coaching_notes), C.asList(q.session.coaching_notes))) e2.notes = C.asList(own.coaching_notes);
         L.sessions = L.sessions.filter((x) => x !== own);
-        if (late.length) L.edits[q.id] = { added: late };
+        if (!C.emptyEdit(e2)) L.edits[q.id] = e2;
       } else if (q.edit && e) {
         const ids = new Set((q.edit.added || []).map((x) => x.id)), gone = q.edit.gone || [], left = {};
         if (Array.isArray(e.notes) && !same(e.notes, q.edit.notes)) left.notes = e.notes;
@@ -2059,6 +2085,8 @@
     if (sg) sg.innerHTML = sgSyncHtml();
     const co = $('#coSync');
     if (co) co.innerHTML = coSyncHtml();
+    const np = $('#npSync');
+    if (np) np.innerHTML = npSyncHtml();
   }
   // Where the rounds are saved: for the tab (r = null), or for one round's summary.
   function bkSyncHtml(s, r) {
@@ -2245,17 +2273,17 @@
       clubs: !SETUP || fresh || (bagListed() && Object.keys(bag).every((c) => C.isNum(bag[c].loft_deg)) && Object.keys(practiceClubs()).every((c) => bag[c])), courses: !SETUP || fresh || data.myCourses.length > 0 };
   }
   // The four places. One with something half done, or waiting for him, says so in green.
-  // How his shots get here: from a 'file', when his last ones did, or 'photos'; '' before there are any, so he's shown both.
-  function shotsBy() { const s = C.mainSession(data.sessions); return !s ? '' : (s.notes || []).indexOf(C.FROM_FILE) >= 0 ? 'file' : 'photos'; }
+  // How his shots get here: from a 'file', when his last ones did, or 'photos'; '' before there are any, or when those came by themselves, so he's shown both.
+  function shotsBy() { const s = C.mainSession(data.sessions), n = (s && s.notes) || []; return !s || n.indexOf(LV_READ) >= 0 ? '' : n.indexOf(C.FROM_FILE) >= 0 ? 'file' : 'photos'; }
   function hmTiles(pc) {
     const tile = (action, ico, title, sub, on) => `<button type="button" class="hm-tile${on ? ' on' : ''}" data-action="${action}"><span class="head-ico">${icon(ico)}</span><span class="hm-t">${title}</span><span class="hm-s">${esc(sub)}</span></button>`;
-    const st = PLAN ? plState() : null, now = st && st.now, balls = st && !now ? plBuild(st, pc).balls : 0, wait = st && !now ? plWaiting() : null, read = lvFree().length;
+    const st = PLAN ? plState() : null, now = st && st.now, balls = st && !now ? plBuild(st, pc).balls : 0, wait = st && !now ? plWaiting() : null, read = lvHeld().filter((x) => !x.out).length;
     const round = BK ? bkGoing(bkState()) : null, sg = SG ? sgState() : {}, test = SG ? SG.KINDS.find((k) => sg[k]) : null, how = shotsBy();
     return `<div class="hm-tiles" role="group" aria-labelledby="hmWhere">
       ${tile('hm-range', now ? 'run' : 'target', 'At the range', now ? `Step ${now.at + 1} of ${now.steps.length}` : balls ? `${balls}-ball plan` : 'What to aim for', !!now)}
       ${pic ? tile('hm-after', 'camera', 'After the range', pic.busy ? 'Reading photos' : 'Photos to check', true)
         : fil ? tile('hm-after', 'camera', 'After the range', fil.busy ? 'Reading a file' : fil.pics.length ? 'Photos to check' : 'A file to check', true)
-          : read ? tile('hm-after', 'camera', 'After the range', `${plural(read, 'shot')} to save`, true)
+          : read ? tile('hm-after', 'camera', 'After the range', `${plural(read, 'shot')} to look over`, true)
             : wait ? tile('hm-after', 'camera', 'After the range', `${how === 'photos' ? 'Photos' : 'Shots'} from ${C.fmtDate(wait.date, { short: true })}`, true)
               : tile('hm-after', 'camera', 'After the range', how ? `Add your ${how}` : 'Add your shots')}
       ${round ? tile('hm-course', 'book', 'On the course', `Back to hole ${round.cards[bkClamp(round.idx | 0, 0, round.cards.length - 1)].n}`, true) : tile('hm-course', 'book', 'On the course', 'Keep your score')}
@@ -4628,8 +4656,8 @@
     const st = plState(), wait = st.now ? null : plWaiting(), row = plRow, what = st.now && plWhat(st.now.steps);
     if (st.now) return row('pl-open', 'run', `Carry on with ${what === 'combine' ? 'the' : 'your'} ${what}`, esc(`Step ${st.now.at + 1} of ${st.now.steps.length}: ${plName(st.now.steps[st.now.at])}`), ' on');
     const plan = plBuild(st, pc);
-    const file = shotsBy() === 'file', read = wait && lvFree().some((x) => x.plan === wait.id);
-    return (read ? row('lv-save-go', 'screen', `Add your shots from ${C.fmtDate(wait.date, { short: true })}`, 'The ones read off the launch monitor, each marked with what it was') : wait ? row(file ? 'fil-pick' : 'pl-photos', file ? 'data' : 'camera', `Add your shots from ${C.fmtDate(wait.date, { short: true })}`, `${file ? 'The file from your launch monitor’s app' : 'Photos of the list of shots'}: your plan marks which balls were which`) : '')
+    const file = shotsBy() === 'file';
+    return (wait ? row(file ? 'fil-pick' : 'pl-photos', file ? 'data' : 'camera', `Add your shots from ${C.fmtDate(wait.date, { short: true })}`, `${file ? 'The file from your launch monitor’s app' : 'Photos of the list of shots'}: your plan marks which balls were which`) : '')
       + (plan.blocks.length ? row('pl-open', 'target', 'Range plan', plan.balls ? `${plural(plan.balls, 'ball')} for your next trip<span class="pl-in">: ${esc(plSummary(plan))}</span>` : 'Pick what goes in it') : '');
   }
 
@@ -5092,7 +5120,7 @@
 
   // ----- Practice: with a launch monitor -----
   // Hitting into the net, or at the range, with no hole to play: the page reads each ball off the launch monitor's screen
-  // (the lv... part), shows its numbers big enough to read from the mat, and keeps it to go in his sessions. The reader's the
+  // (the lv... part), shows its numbers big enough to read from the mat, and puts it in his sessions (lvStow). The reader's the
   // same one the Game has; lv.net is whose page it's reading for when it's for this. It goes on reading while he looks at
   // another part of the site, and goes by the club that's picked in the launch monitor's app when it can see which that is.
   // It can run his practice too (co..., below).
@@ -5119,13 +5147,15 @@
     const n = npCount(), on = npReads();
     return plRow('np-open', 'launch', 'With a launch monitor', on ? (npList().length ? `Reading it: ${plural(n, 'ball')} today` : 'Reading it, ready for a ball') : 'Each ball’s numbers, big', on ? ' on' : '');
   }
-  // Today's balls that are still to go in his sessions, and the club the next one counts for: the one picked, else the last
-  // one he hit. In a practice that runs itself, the one that says.
-  function npList() { const d = todayISO(); return lvShots().filter((x) => x.date === d && !x.out); }
+  // Today's balls, each in his sessions as soon as it's read (npWait: the ones that aren't, because a practice that runs itself puts
+  // its own in at the end), and the club the next one counts for: the one picked, else the last one he hit. In a practice that
+  // runs itself, the one that says.
+  function npList() { const d = todayISO(); return lvShots().filter((x) => x.date === d && !x.out && !x.ask && !(x.in && !getSession(x.in))); }
+  function npWait() { return npList().filter((x) => !x.in); }
   // (the last of them, which isn't one from before the practice whose results are on the page)
   function npLast() { const l = npList(), x = l[l.length - 1]; return x && !(ui.co && ui.co.last === x.id) ? x : null; }
-  // (and how many that is with the ones that are in them)
-  function npCount() { const d = todayISO(); return data.sessions.reduce((n, s) => n + (s.date === d ? C.sessionShots(s).length : 0), npList().length); }
+  // (how many he's hit today)
+  function npCount() { const d = todayISO(); return data.sessions.reduce((n, s) => n + (s.date === d ? C.sessionShots(s).length : 0), npWait().length); }
   function npClub() {
     const now = COACH && coNow();
     if (now) return COACH.clubOf(now.steps[now.at], now.club, coNear(now));
@@ -5137,10 +5167,10 @@
     const bag = data.equipment && data.equipment.bag, has = Object.keys(data.clubs || {}).concat(bag && typeof bag === 'object' && !Array.isArray(bag) ? Object.keys(bag) : [], Object.keys(practiceClubs())), mine = has.length || !SETUP ? has : SETUP.bagOf(null, null, {}).clubs;
     return C.sortClubs(Array.from(new Set(mine.concat(npList().map((x) => x.r.club), ui.npClub || []))).filter((c) => GM_CLUB_RE.test(c)));
   }
-  // Everything he's hit with a club today, the ones in his sessions already too: C.clubData's entry and C.sessionNumbers.
+  // Everything he's hit with a club today: C.clubData's entry and C.sessionNumbers.
   function npToday(c) {
     const d = todayISO(), one = (id, list) => ({ id, date: d, shots: list.filter((x) => x.club === c) });
-    const all = [one('now', lvSrc(npList()))].concat(data.sessions.filter((s) => s.date === d).map((s) => one(s.id, C.sessionShots(s)))).filter((s) => s.shots.length);
+    const all = [one('now', lvSrc(npWait()))].concat(data.sessions.filter((s) => s.date === d).map((s) => one(s.id, C.sessionShots(s)))).filter((s) => s.shots.length);
     const e = C.clubData(all)[c] || null, far = e ? e.solid.map((x) => x.carry_yds).filter(C.isNum) : [];
     return { entry: e, n: C.sessionNumbers(all), typical: far.length ? Math.round(C.median(far)) : null };
   }
@@ -5148,7 +5178,7 @@
   function npLive() { return lvOn() && !lv.asleep && lv.state !== 'look'; }
   // The page is drawn whole when it becomes another one: it can see the numbers, or can't; a practice starts, stops or is over.
   // In between, as balls come in and clubs are picked, each part of it is filled again only if it's changed, so what he has open stays open.
-  function npKey() { const now = COACH && coNow(); return [npLive(), !!COACH, now ? now.id : '', !!now && ui.trip.ending, ui.co ? ui.co.id : '', !!ui.co && !!npLast()].join(' '); }
+  function npKey() { const now = COACH && coNow(); return [playerId, npLive(), !!COACH, now ? now.id : '', !!now && ui.trip.ending, ui.co ? ui.co.id : '', !!ui.co && !!npLast()].join(' '); }
   function npDraw(el) {
     const how = $('.gm-lv-how', el), all = $('.pl-all', el);
     if (how) lvHow = how.open;
@@ -5184,10 +5214,31 @@
   function npNowHtml(c, live) {
     const x = npLast();
     if (!live && !x) return '';
-    return `<div class="card np-ball" aria-live="polite">${x ? npBallHtml(x.r, `Ball ${npCount()} today`) : `<p class="np-none">Hit one with your ${esc(plClub(c))}.</p><p class="hint">Its numbers come up here, big enough to read from the mat.</p>`}</div>
+    return `<div class="card np-ball"><div aria-live="polite">${x ? npBallHtml(x.r, `Ball ${npCount()} today`) : `<p class="np-none">Hit one with your ${esc(plClub(c))}.</p><p class="hint">Its numbers come up here, big enough to read from the mat, and it goes in ${esc(theirs())} sessions by itself.</p>`}</div>${x ? npInHtml(x) : ''}</div>
       ${live ? `<div class="card np-clubs"><h3 class="card-title" id="npClubsL">${lv.badge ? 'Your next ball' : 'What are you hitting?'}</h3>
         <div class="chips" role="group" aria-labelledby="npClubsL">${npClubs().map((k) => `<button type="button" class="chip" data-action="np-club" data-v="${esc(k)}" aria-pressed="${k === c}" aria-label="${esc(C.clubName(k, data.clubs))}">${esc(k)}</button>`).join('')}</div>
         <p class="hint">${lv.badge ? 'It goes by the club picked in the app. Tap another one here if that’s not what’s in your hands.' : 'Tap the club before you hit it. Each ball counts for the one that’s picked.'}</p></div>` : ''}`;
+  }
+  // Where the last ball's gone, and a way to take it out again, for one that was read wrong or wasn't his.
+  function npInHtml(x) {
+    const s = x.in && getSession(x.in);
+    return `<div class="np-in">${s ? `<p>${icon('check')}<span>In ${esc(theirs())} sessions</span></p>` : ''}<button type="button" class="link-btn" data-action="np-undo">Take that one back</button>${s ? `<button type="button" class="link-btn" data-action="lv-see" data-id="${esc(s.id)}">See them all</button>` : ''}<p class="np-sync" id="npSync">${npSyncHtml()}</p></div>`;
+  }
+  // (only what stands in its way: signed out, or no signal)
+  function npSyncHtml() { const why = canSave() ? (anyWaiting(local, bundle || {}, false) ? seWhy() : '') : ''; return !canSave() ? onlyHere() : why ? `<span class="warn">${esc(notUpSay() + ' ' + why)}</span>` : ''; }
+  function npUndo() {
+    const x = npLast(), s = x && x.in && getSession(x.in), shot = s && C.ballIn(x.r, C.sessionShots(s));
+    if (!x) return;
+    lvLogSet(playerId, x.id, { out: true });
+    if (shot) { if (C.sessionShots(s).length > 1 || C.asList(s.coaching_notes).length) removeShot(s.id, shot); else deleteSession(s.id); }
+    toast('Taken back');
+    npRedraw();
+    lvRender();
+  }
+  // One of today's that's been put right, or deleted (y: null), on its session's page: so it has here too.
+  function npFixed(id, x, y) {
+    const t = lvShots().find((q) => q.in === id && !q.out && C.ballIn(q.r, [x]));
+    if (t) lvLogSet(playerId, t.id, y ? { r: Object.assign({}, t.r, { club: y.club }), part: !!y.partial, swing: y.swing || '', target: C.isNum(y.target_yds) ? y.target_yds : null } : { out: true });
   }
   // A ball's numbers: how far and how far off line as big as the page has room for (and its points, at a target), and then the
   // rest it showed. say: what it is, beside its club.
@@ -5220,6 +5271,8 @@
     if (!(rd.left && rd.left.length)) lv.note = '';
     if (st && st.now) { coShot(st, rd, was); return; }
     lvLogAs(lv.net, rd, was ? was.club : npClub(), { net: 1 });
+    lvStow(lv.net);
+    soonUp(true);
     npRedraw();
     lvRender();
   }
@@ -5237,8 +5290,8 @@
   // A range plan, the combine or a wedge's three swings that goes by the balls as they're read: the page says what to hit next,
   // big and out loud, counts each one, moves on by itself, and at the end puts them all in his sessions, marked with what they
   // were. It's the plan he'd tap through at a range (plState().now) with live: true, and club and moved (js/coach.js). Until it's
-  // over its balls wait with the others that have been read (lvShots), each with the plan's id, and they aren't asked about.
-  // ui.co: what the last one came to, until he's done with it: { came (COACH.came's), id (the session they're in), what, last (the last ball still to add that isn't one of its) }.
+  // over its balls wait in the list of what's been read (lvShots), each with the plan's id.
+  // ui.co: what the last one came to, until he's done with it: { came (COACH.came's), id (the session they're in), what, last (today's last ball, as it ended) }.
   const CO_SAYS = [['all', 'Everything'], ['next', 'What’s next'], ['off', 'Off']], CO_LOST = 20000;
   let coSaid = null, coAt = '';   // (the words being said are held, or Chrome can lose them halfway; the step that's on the page)
   // The one that's running on the open page, or null: started here, or one he was tapping through when this began to read.
@@ -5344,8 +5397,8 @@
     if (!s.to) { if (mine.some((x) => x.step === now.at && !x.extra)) s.to = plClock(); else delete s.from; }
     plFinish(st);
     let id = '';
-    Array.from(new Set(mine.map((x) => x.date))).sort().forEach((d) => { id = lvPut(d, mine.filter((x) => x.date === d), true); });
-    lvDrop(playerId, lvShots().filter((x) => x.plan === now.id));   // (the ones he took back)
+    if (mine.length) id = lvStow(playerId, mine, true);
+    lvDrop(playerId, lvShots().filter((x) => x.plan === now.id && x.out));   // (the ones he took back)
     Object.assign(ui.trip, { open: false, done: null, ending: false });
     Object.assign(ui, { co: came && { came, id, what: plWhat(now.steps), last: (npList().pop() || {}).id }, npClub: mine.length ? mine[mine.length - 1].r.club : ui.npClub });
     if (here) ui.net = true;
@@ -5454,7 +5507,12 @@
     const pc = practiceClubs();
     if (PLAN && ui.trip.open) { el.innerHTML = plHtml(pc); artStart(); return; }
     if (ui.bag) { el.innerHTML = bagHtml(); bagGuesses(); return; }
-    if (npOn()) { npDraw(el); return; }
+    if (npOn()) {
+      const page = $('#npPage', el);
+      // (only what's new: whatever he has open on it stays open)
+      if (page && page.dataset.key === npKey()) { npFill(); artStart(); lvRender(); } else npDraw(el);
+      return;
+    }
     const clubs = C.sortClubs(Object.keys(pc));
     // the clubs he hasn't hit yet, with the carry he typed in for each, or a guess at it
     const chart = data.yardageChart, stand = chart && chart.typed ? chartStandIns() : {}, typed = Object.keys(stand).filter((c) => !pc[c]);
@@ -7920,7 +7978,7 @@
   function ltHits() {
     const all = ltCount(), hit = all.filter((x) => x.ball).length;
     if (!hit) return lt.who || sbShots(todayISO()).length ? '' : 'Add today’s shots to the site, and it matches each swing to the ball it hit.';
-    return `${all.length === 1 ? 'It has its ball’s numbers' : `${hit === all.length ? 'All' : hit} of ${lt.who ? 'the' : 'your'} ${all.length} swings ${hit === 1 ? 'has its' : 'have their'} ball’s numbers`}. To put the balls in your sessions too, go back to the page that read them and tap Add.`;
+    return `${all.length === 1 ? 'It has its ball’s numbers' : `${hit === all.length ? 'All' : hit} of ${lt.who ? 'the' : 'your'} ${all.length} swings ${hit === 1 ? 'has its' : 'have their'} ball’s numbers`}. The balls go in ${lt.who ? 'the' : 'your'} sessions by themselves, from the page that reads them.`;
   }
   function ltDoneSheet() {
     const all = ltCount(), rest = all.length < lt.swings.length ? lt.swings.filter((x) => all.indexOf(x) < 0) : [], theirs = Array.from(new Set(rest.map((x) => x.ball.other)));
@@ -8131,7 +8189,7 @@
     if (!w) return '<p class="note" role="status">Lining up your swings with your shots…</p>';
     const n = w.found.n, sure = w.days.reduce((a, d) => a + d.sure, 0), dates = (l) => esc(andList(l.slice(-3).map((d) => C.fmtDate(d.date, { short: true })))), bare = w.days.filter((d) => !d.shots), off = w.days.filter((d) => d.shots && !d.n);
     const read = bare.filter((d) => d.sure), no1 = bare.filter((d) => !d.sure);   // (the days whose balls a launch monitor gave him as he hit them, and the rest)
-    const add = () => (read.length ? `<p class="note">The balls from ${dates(read)} aren’t in your sessions yet. Add them on the page that read them, and they count here too.</p>` : '')
+    const add = () => (read.length ? `<p class="note">The balls from ${dates(read)} aren’t in your sessions yet. The page that read them puts them there as soon as it’s online, and then they count here too.</p>` : '')
       + (no1.length ? `<p class="note">There are no shots on the site from ${dates(no1)} yet. Add them, and each swing finds the ball it hit.</p><div class="row-actions"><button type="button" class="btn small" data-action="hm-after">Add your shots</button></div>` : '');
     if (bare.length === w.days.length) return `<p class="note">The tracker keeps every swing’s numbers on this phone, to match with the balls you hit.</p>${add()}${sbList(w)}`;
     const kinds = [[n.good, 'good'], [n.left, 'left'], [n.right, 'right'], [n.miss, 'mis-hit']].filter((x) => x[0]).map((x) => x[0] + ' ' + x[1]);
@@ -9284,7 +9342,7 @@
         <span class="s">${m ? `${esc(m.players[0].name)}, ` : ''}${GM.toParText(t.toPar)} · ${esc(m ? tgHoles(m, t.played) : round.label || plural(t.holes, 'hole'))} at ${esc(course.name)}, ${esc(gmTeeName(course, round.tee))} tees</span></div>
         ${gmScorecardHtml(round)}
         ${gmSwingSummary([].concat(...round.cards.map((c) => c.shots || [])), 'this round')}
-        ${lvOverLine(m)}
+        ${lvOverLine(round.seed, m)}
         <div class="row-actions"><button class="btn block" data-action="${m ? 'tg-again' : 'gm-new'}">${icon('flag')}<span>Play again</span></button></div></div>`;
   }
 
@@ -11264,7 +11322,7 @@
     return `${want ? `<p class="hint gm-lv-want">${esc(want)}</p>` : ''}<details class="more gm-lv-seen"${lv.seen ? ' open' : ''}><summary>What it’s reading</summary><ul class="plain">${ids.map((id) => {
       const f = LIVE.FIELD[id], u = lvUnit(id), v = got && C.isNum(got[id]) ? lvValText(id, got[id], u) : '';
       return `<li><span class="n">${esc(f.name)}</span><span class="v">${v ? esc(v) : t[id] ? '<span class="q">can’t tell</span>' : '–'}</span>${f.units.length > 1 && f.units[0] ? `<select data-change="lv-unit-of" data-id="${id}" aria-label="${esc(f.name)}: the unit on the screen">${f.units.map((x) => `<option${x === u ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>` : ''}</li>`;
-    }).join('')}</ul>${want || lv.reader.byHand() || npOn() ? '' : `<p class="hint">That’s everything the ${gm && gm.tr ? 'game' : 'hole'} needs.</p>`}</details>`;
+    }).join('')}</ul>${want || lv.reader.byHand() || npOn() ? '' : `<p class="hint">That’s everything the ${gm && gm.tr ? 'game' : 'hole'} needs.</p>`}${npOn() ? '' : lvDevHtml('lvDevG')}</details>`;
   }
   // What to do when the numbers are too small to read.
   function lvBigger() { return lv.by === 'camera' ? 'move the phone closer, or turn it the same way up as the screen' : 'make its window bigger'; }
@@ -11286,7 +11344,7 @@
     const now = COACH && npOn() && coNow(), aim = now && now.steps[now.at].kind === 'target' ? now.steps[now.at] : null;
     if (npOn()) return { t: aim ? `Ready: ${aim.target_yds} yds` : `Ready: hit your ${plClub(npClub())}`, s: r.small() ? `The words are small, so it could miss some: ${lvBigger()}.` : 'Its numbers come up here as soon as the screen has them.', k: 'read' };
     const ready = gm && gm.phase === 'aim' && !gm.busy;
-    if (gm && gm.tr) return { t: gm.phase === 'holed' ? 'The game’s over' : ready ? `Ready: ${gm.who.own ? '' : `${gm.who.name}, `}${gm.tr.t.yds} yds` : 'Reading the screen', s: r.small() ? `The words are small, so it could miss some: ${lvBigger()}.` : gm.phase === 'holed' ? 'Balls you hit now are still kept, to add to your sessions.' : ready ? 'It counts as soon as its numbers show.' : 'Watching for the next ball.', k: 'read' };
+    if (gm && gm.tr) return { t: gm.phase === 'holed' ? 'The game’s over' : ready ? `Ready: ${gm.who.own ? '' : `${gm.who.name}, `}${gm.tr.t.yds} yds` : 'Reading the screen', s: r.small() ? `The words are small, so it could miss some: ${lvBigger()}.` : gm.phase === 'holed' ? 'Balls you hit now still go in your sessions.' : ready ? 'It counts as soon as its numbers show.' : 'Watching for the next ball.', k: 'read' };
     if (gm && gm.phase === 'pass') return { t: `Ready: ${gm.next.name}’s next`, s: 'The next ball it reads is theirs.', k: 'read' };
     return { t: ready ? `Ready: hit your ${C.clubName(gm.club, gmD().clubs).toLowerCase()}` : 'Reading the screen', s: r.small() ? `The words are small, so it could miss some: ${lvBigger()}.` : ready ? 'It plays as soon as its numbers show.' : 'Watching for your next shot.', k: 'read' };
   }
@@ -11299,7 +11357,7 @@
       const film = lvCanFilm(), share = lvCanShare();
       if (!LIVE) part('screen').catch(() => { /* asked for again when he starts it */ });
       return `<div class="gm-lv" id="gmLv"><p class="gm-lv-t">${net ? 'Read each ball off your launch monitor' : gm && gm.tr ? 'Hit real balls at the targets' : 'Hit real balls on this hole'}</p>
-        <p class="hint">${net ? `It watches the screen with your numbers on it, and they come up here after each ball.${PLAN && !coNow() ? ' It can run your range plan, the combine or wedge swings too: it says what to hit next, counts each ball, and saves them all at the end.' : ''}` : 'It reads each shot off your launch monitor’s screen and plays it here by itself.'}</p>${note}
+        <p class="hint">${net ? `It watches the screen with your numbers on it. They come up here after each ball, and go in ${esc(theirs())} sessions by themselves.${PLAN && !coNow() ? ' It can run your range plan, the combine or wedge swings too: it says what to hit next, and counts each ball.' : ''}` : 'It reads each shot off your launch monitor’s screen and plays it here by itself.'}</p>${note}
         ${share ? '<button type="button" class="btn block" data-action="lv-start" data-by="screen">Share the launch monitor’s window</button>' : ''}
         ${film ? `<button type="button" class="btn block${share ? ' ghost' : ''}" data-action="lv-start" data-by="camera">Watch the screen with ${share ? 'this computer’s camera' : 'the camera'}</button>` : ''}
         ${lvHowHtml()}${lvLogLine()}</div>`;
@@ -11768,29 +11826,41 @@
   }
 
   // ----- The shots it's read -----
-  // Each player's are kept on this phone (LS.{id}.live) until they go in his sessions: { v: 1, shots:
-  // [{ id, date, r (what the screen showed, as the data file keeps a shot: GolfLive.toRecord), played,
-  // net (hit in practice, with no hole), back (he took it back in the game), out (he's left it out), part (not a full
-  // swing), swing and target (a wedge swing's length, and the yards a combine's ball was aimed at, as a session has them), and
-  // plan, step and extra (in a practice that ran itself: js/coach.js) }] }. One that couldn't be played is kept as well: he
-  // hit it, so it counts.
+  // They go in each player's sessions by themselves (lvStow): in practice one at a time, as they're read; from a practice that
+  // runs itself, a round or a game, once it's over. This phone's list of them (LS.{id}.live) has the ones that are still to go in,
+  // and today's: { v: 1, shots: [{ id, date, r (what the screen showed, as the data file keeps a shot: GolfLive.toRecord), played,
+  // net (hit in practice, with no hole), back (he took it back in the game), out (he's left it out, or taken it back in practice), part (not a
+  // full swing), swing and target (a wedge swing's length, and the yards a combine's ball was aimed at, as a session has them),
+  // plan, step and extra (in a practice that ran itself: js/coach.js), g (the round or game it was hit in: its seed), in (the session
+  // it's in) and ask (he looks it over before it goes in: 'club', because that was a guess, or 'from', because somebody else's phone
+  // read it) }] }. One that couldn't be played goes in as well: he hit it, so it counts.
   const LV_MOST = 600;
   const LV_DEVICES = ['Rapsodo MLM2PRO'].concat(C.DEVICES.filter((d) => d !== 'Rapsodo MLM2PRO'));
   // (somebody's he can't save for are kept with his, until they're sent)
   function lvLogKey(id) { return sendUid(id) ? mineKey('guest.' + sendUid(id)) : LS + '.' + id + '.live'; }
   function lvGuests() { return frKept('guest'); }
   function lvShots(id) { const s = loadJSON(lvLogKey(id || playerId)); return s && Array.isArray(s.shots) ? s.shots.filter((x) => x && x.id && /^\d{4}-\d{2}-\d{2}$/.test(x.date) && x.r && C.isNum(x.r.carry_yds)) : []; }
-  function lvShotsKeep(id, list) { if (list.length) saveJSON(lvLogKey(id), { v: 1, shots: list.slice(-LV_MOST) }); else { try { localStorage.removeItem(lvLogKey(id)); } catch (e) { /* no storage */ } } }
+  function lvShotsKeep(id, list) { if (list.length) return saveJSON(lvLogKey(id), { v: 1, shots: list.slice(-LV_MOST) }); try { localStorage.removeItem(lvLogKey(id)); } catch (e) { /* no storage */ } return true; }
   function lvLogId() { return gm && gm.who ? gm.who.id : playerId; }
   // The ones that are waiting to go in his sessions: not a practice's that's still going, because its end puts them there
-  // (coOver). lvFree: and that he hasn't left out.
-  function lvIdle(id) { const t = loadJSON(LS + '.' + (id || playerId) + '.trip'), on = t && t.now && t.now.id; return lvShots(id).filter((x) => !on || x.plan !== on); }
-  function lvFree(id) { return lvIdle(id).filter((x) => !x.out); }
+  // (coOver). lvFree: and that can go in by themselves. lvHeld: the ones on Sessions, which he looks over first, or which can't go on that page from here.
+  function lvIdle(id) { const t = loadJSON(LS + '.' + (id || playerId) + '.trip'), on = t && t.now && t.now.id; return lvShots(id).filter((x) => !x.in && (!on || x.plan !== on)); }
+  function lvFree(id) { return lvIdle(id).filter((x) => !x.out && !x.ask); }
+  function lvHeld(id) { const all = !canChange(id); return lvIdle(id).filter((x) => x.ask || all); }
   function lvDrop(id, list) { const gone = new Set(list.map((x) => x.id)); lvShotsKeep(id, lvShots(id).filter((x) => !gone.has(x.id))); }
-  // One more shot, with the club in his hands (or, on the green, the one he'd have played there).
+  // One more shot, with the club in his hands. On the green that's the one that's picked in the launch monitor's app; with no way
+  // to tell that, it's a guess, and he says.
   function lvLog(rd, club) {
-    const at = club && gm && gm.tr ? gm.tr.t.yds : null;
-    return lvLogAs(lvLogId(), rd, club && club !== 'Putter' ? club : gm && gm.club && gm.club !== 'Putter' ? gm.club : (gm && gmSuggest()) || '7i', Object.assign({ played: !!club }, at && trPart(rd.carry) ? { part: true } : {}), at);
+    const real = (c) => (c && c !== 'Putter' ? c : ''), hit = real(club) || real(gm && gm.club) || real(lv && lv.badge), more = { played: !!club };
+    if (gm) more.g = gm.round.seed;
+    if (!hit) more.ask = 'club';
+    if (club && lvPart(rd.carry)) more.part = true;
+    return lvLogAs(lvLogId(), rd, hit || (gm && real(gmSuggest())) || '7i', more, club && gm && gm.tr ? gm.tr.t.yds : null);
+  }
+  // Whether it was meant to go short, of a target or where he was aiming, and did (he can say otherwise on its session's page).
+  function lvPart(carry) {
+    const p = gm.pools[gm.club];
+    return !!p && GM.partSwing(gm.tr ? gm.tr.t.yds : GM.dist(gm.ball, gmAimPoint()) / GM.lieFactor(gm.club, gmLie()).dist, carry, GM.planCarry(p));
   }
   // Onto somebody's list, and on its way to the swing that hit it. aim: the yards to the target, when it was hit at one.
   function lvLogAs(id, rd, club, more, aim) {
@@ -11801,17 +11871,24 @@
     return x.id;
   }
   function lvLogSet(id, sid, more) { const list = lvShots(id), x = list.find((q) => q.id === sid); if (!x) return null; Object.assign(x, more); lvShotsKeep(id, list); return x; }
-  // In the game: how many are waiting to go in his sessions, and the way there.
-  function lvLogLine(over) {
-    if ((sm && !over) || (gm && gm.who && !gm.who.own)) return '';
+  // In the game: what's happening to them.
+  function lvLogLine() {
+    if (sm || npOn() || (gm && gm.who && !gm.who.own)) return '';
     const n = lvFree().length;
-    return n ? `<p class="gm-lv-log"><span>${plural(n, 'shot')} read, not in ${ownPage() ? 'your' : esc(playerName()) + '’s'} sessions yet.</span> <button type="button" class="btn small ghost" data-action="lv-save-go">Add ${n === 1 ? 'it' : 'them'}</button></p>` : '';
+    return n ? `<p class="gm-lv-log"><span>${plural(n, 'ball')} read. ${n === 1 ? 'It goes' : 'They go'} in ${esc(theirs())} sessions when the ${gm && gm.tr ? 'game' : 'round'}’s over.</span></p>` : '';
   }
-  // After a round: the same, and for a game together, whose are waiting.
-  function lvOverLine(m) {
-    if (!m) { const l = lvLogLine(true); return l ? `<div class="gm-lv-over">${l}</div>` : ''; }
-    const list = m.players.filter((p) => tgHere(m, p)).map((p) => ({ p, n: lvFree(p.id).length })).filter((q) => q.n);
-    return list.length ? `<div class="gm-lv-over"><p class="gm-lv-log"><span>Shots read off the screen, not in anyone’s sessions yet: ${esc(andList(list.map((q) => `${q.p.name} ${q.n}`)))}.</span> <button type="button" class="btn small ghost" data-action="lv-save-go">Add them</button></p></div>` : '';
+  // After a round (seed: which): they go in now, and it says so. m: a game together's players.
+  function lvOverLine(seed, m) {
+    lvStowAll(true);
+    const who = m ? m.players.filter((p) => tgHere(m, p)) : [{ id: playerId, name: playerName() }], of = (p) => lvShots(p.id).filter((x) => x.g === seed && !x.out), say = [];
+    const went = who.map((p) => ({ p, l: of(p).filter((x) => x.in) })).filter((q) => q.l.length), off = who.filter((p) => lvWay(p.id) === 'send' && of(p).length), held = who.filter((p) => off.indexOf(p) < 0 && of(p).some((x) => !x.in)), me = went.find((q) => q.p.id === playerId);
+    if (went.length > 1) say.push(`Balls in everyone’s sessions: ${andList(went.map((q) => `${q.p.name} ${q.l.length}`))}.`);
+    else if (went.length && !me) say.push(`${went[0].p.name}’s ${went[0].l.length === 1 ? 'ball is' : `${went[0].l.length} balls are`} in ${went[0].p.name}’s sessions.`);
+    else if (me) say.push(`${me.l.length === 1 ? 'The ball you hit is' : `The ${me.l.length} balls you hit are`} in ${theirs()} sessions.`);
+    off.forEach((p) => say.push(`${p.name}’s go to ${p.name}’s own page, to look over and add.`));
+    if (held.length) say.push('Some have to be looked over first.');
+    if (!say.length) return '';
+    return `<div class="gm-lv-over"><p class="gm-lv-log"><span>${esc(say.join(' '))}</span> ${held.length ? '<button type="button" class="btn small ghost" data-action="lv-save-go">Look them over</button>' : me ? `<button type="button" class="btn small ghost" data-action="lv-see" data-id="${esc(me.l[me.l.length - 1].in)}">See ${went.length > 1 ? 'yours' : me.l.length === 1 ? 'it' : 'them'}</button>` : ''}</p></div>`;
   }
 
   // ----- A ball to the swing that hit it (js/balls.js; README, "Each ball under its swing") -----
@@ -11982,7 +12059,7 @@
 
   // ----- Taking a shot back -----
   // The hole as it was before each ball that's read, so one read wrong, or one he'd like to hit again, can
-  // be taken back until the next hole, even once it's somebody else's turn. It stays in his shots (marked),
+  // be taken back until the next hole, even once it's somebody else's turn. It still goes in his sessions (marked),
   // because he hit it.
   function smKeep(id) { if (lv) lv.undo = { seed: gm.round.seed, n: gm.card.n, card: JSON.stringify(gm.card), ball: Object.assign({}, gm.ball), who: lvLogId(), id }; }
   // The round it was hit in: his own, or, taking turns, whoever's it was.
@@ -12006,7 +12083,7 @@
     lv.undo = null;
     if (sm) Object.assign(sm, { putts: null, mine: false, stay: false });
     if (own) { gm.ball = u.ball; gmNewSpot(); } else gmTurnGo();
-    if (gm) gmMsg('Taken back', `${gm.who && !gm.who.own ? `${gm.who.name}, hit` : 'Hit'} it again. It’s still in your shots, so leave it out there if it was read wrong.`);
+    if (gm) gmMsg('Taken back', `${gm.who && !gm.who.own ? `${gm.who.name}, hit` : 'Hit'} it again. The ball you hit still counts in ${gm.who && !gm.who.own ? 'their' : 'your'} sessions, so delete it there if it was read wrong.`);
   }
 
   // ----- What's on it -----
@@ -12861,7 +12938,7 @@
     gmStore(st);
     ui.game.tr = 'play';
     if (gm) trNext(); else { renderGame(); gmScrollTop(); }
-    if (gm) { gmMsg('Taken back', `${g.players.length > 1 ? `${p.name}, hit` : 'Hit'} it again.${l.ball.id ? ' It’s still in your shots, so leave it out there if it was read wrong.' : ''}`); trSayCall(); }
+    if (gm) { gmMsg('Taken back', `${g.players.length > 1 ? `${p.name}, hit` : 'Hit'} it again.${l.ball.id ? ' It still counts in the sessions, so delete it there if it was read wrong.' : ''}`); trSayCall(); }
   }
   function trStart() {
     const st = trState(), who = trPicked(), old = TR.readGame(st.game);
@@ -13007,9 +13084,6 @@
   // ----- Real balls -----
   // As the targets need it: how far to the side it came down, when the screen has that as well as where it finished.
   function trLands(rd) { return C.isNum(rd.sidecarry) ? Object.assign({}, rd, { side: null }) : rd; }
-  // A part swing at a near target is marked as one in his shots (he sees that on Sessions before he adds them, and can
-  // change it).
-  function trPart(carry) { const p = gm.pools[gm.club]; return !!p && TR.partSwing(gm.tr.t.yds, carry, GM.planCarry(p)); }
 
   // ----- Out loud -----
   // With a launch monitor being read, whoever's hitting is over on the mat and can't see the screen's small print: what his
@@ -13043,7 +13117,7 @@
         ${many ? trTableHtml(g) : ''}
         <div class="tr-boards${many ? ' many' : ''}">${had.map((p) => `<div>${many ? `<h3>${esc(p.name)}</h3>` : ''}${trBoard(p.hit, `Where ${lone ? 'your' : p.name + '’s'} balls landed. ${TR.sum(p)}`)}<p class="note">${esc(TR.sum(p))}</p></div>`).join('')}</div>
         ${moreHtml('tr-balls', 'Every ball', had.map((p) => `${many ? `<h3 class="tr-h">${esc(p.name)}</h3>` : ''}${rows(p)}`).join(''))}
-        ${lvOverLine(lone ? null : g)}
+        ${lvOverLine(g.seed, lone ? null : g)}
         <div class="row-actions"><button type="button" class="btn block" data-action="tr-again">${icon('target')}<span>Play again</span></button></div>
         <div class="row-actions gm-actions two">${trCanBack(g) ? '<button type="button" class="btn small ghost" data-action="tr-back">Take the last one back</button>' : ''}<button type="button" class="btn small ghost" data-action="tr-setup">Change the game</button></div></div>`;
   }
@@ -13540,7 +13614,7 @@
         ${best.length ? `<ul class="plain tg-won">${best.map((l) => `<li>${l}</li>`).join('')}</ul>` : ''}
         ${(m.gone || []).length ? `<p class="hint">${esc(ogGoneSays(m).join(' · '))}.</p>` : ''}
         <h4 class="tg-h">Scorecard</h4><div class="tg-sc">${tgCardHtml(m, sum)}</div>
-        ${tgAlone(m) ? lvOverLine() : lvOverLine(m)}
+        ${lvOverLine(m.players[0].round.seed, tgAlone(m) ? null : m)}
         <div class="row-actions"><button class="btn block" data-action="tg-again">${icon('flag')}<span>Play again</span></button></div></div>`;
   }
 
@@ -13977,7 +14051,7 @@
         </div>
         ${ui.addMode === 'paste' ? pasteForm() : entryForm()}
       </div>`}
-      <div class="card" id="shotCard" data-films="${esc(fvShotsKey(s))}"><h3>Shots</h3>${shotList(s)}</div>
+      <div class="card" id="shotCard" data-films="${esc(fvShotsKey(s))}">${shotCardHtml(s)}</div>
       ${can ? '<button class="btn danger" data-action="delete-session">Delete session</button>' : ''}
     `;
     if (ui.addMode === 'paste' && can) {
@@ -14035,17 +14109,18 @@
     const clubs = C.sortClubs(Array.from(new Set(C.sessionShots(s).map((x) => x.club)))), films = fvFilms(s);
     return clubs.map((c) => {
       const items = [];
-      shots.forEach((x, idx) => { if (x && x.club === c) items.push(shotRow(x, idx, easy.has(x) ? easy.get(x) : mis.has(x) ? 'mis' : odd.has(x) ? 'out' : '', films.get(x.id))); });
+      shots.forEach((x) => { if (x && x.club === c) items.push(shotRow(x, easy.has(x) ? easy.get(x) : mis.has(x) ? 'mis' : odd.has(x) ? 'out' : '', films.get(x.id))); });
       return `<details class="club-group" open><summary>${esc(c)} · ${plural(items.length, 'shot')}</summary>${items.join('')}</details>`;
     }).join('');
   }
+  function shotCardHtml(s) { return `<h3>Shots</h3>${canChange() && C.sessionShots(s).some((x) => x.id) ? '<p class="hint">Is one wrong? Tap its pencil to change the club, say what sort of swing it was, or delete it.</p>' : ''}${shotList(s)}`; }
   const SHOT_TAGS = {
     mis: 'Likely mis-hit, left out of the numbers',
     out: 'Outlier: far off the usual carry, left out of the numbers but still solid contact',
     'warm-up': 'Warm-up swing, left out of the numbers (not a mis-hit)',
     partial: 'Half swing or drill ball, left out of the numbers'
   };
-  function shotRow(x, idx, kind, film) {
+  function shotRow(x, kind, film) {
     const span = (v) => `<span>${esc(v)}</span>`;
     const main = [x.time, C.isNum(x.carry_yds) ? C.fmtRaw(x.carry_yds) + ' carry' : null, C.isNum(x.total_yds) ? C.fmtRaw(x.total_yds) + ' total' : null,
       C.isNum(x.offline_ft) ? 'offline ' + dirU(x.offline_ft, 'ft') : null].filter(Boolean).map(span).join('');
@@ -14063,7 +14138,26 @@
     ].filter(Boolean).map(span).join('');
     const tag = kind === 'partial' && x.swing ? `${x.swing} wedge swing, left out of the full-swing numbers (it’s in Practice’s wedge matrix)` : SHOT_TAGS[kind];
     return `<div class="shot${tag ? ' ' + kind : ''}"><div class="main">${main}</div>${sub ? `<div class="meta">${sub}</div>` : ''}${tag ? `<p class="shot-tag">${esc(tag)}</p>` : ''}${x.note ? `<p class="shot-note">${esc(x.note)}</p>` : ''}${film ? `<button type="button" class="link-btn shot-film" data-action="fv-kept" data-id="${esc(film)}">${icon('play')}Watch this swing</button>` : ''}
-      ${canChange() ? `<button class="icon-btn" data-action="delete-shot" data-idx="${idx}" aria-label="Delete shot ${esc(x.club)} ${esc(x.time || '')}">×</button>` : ''}</div>`;
+      ${canChange() && x.id ? `<button type="button" class="icon-btn shot-edit" data-action="shot-fix" data-id="${esc(x.id)}" aria-expanded="${ui.fix === x.id}" aria-label="Change the ${esc([C.clubName(x.club, data.clubs), x.time ? 'shot at ' + x.time : 'shot'].join(' '))}">${icon('edit')}</button>` : ''}${canChange() && x.id && ui.fix === x.id ? shotFixHtml(x) : ''}</div>`;
+  }
+  // One of them put right. (ui.fix: its id.) What it was goes with its club, when that still can be: a wedge swing's only a wedge's, and
+  // a drive's only the driver's.
+  function shotFixHtml(x) {
+    const mine = C.sortClubs(Array.from(new Set(knownClubs().concat(x.club, Object.keys((data.equipment && data.equipment.bag) || {})).filter(Boolean)))), rest = C.STANDARD_CLUBS.filter((c) => mine.indexOf(c) < 0), one = (c) => `<option value="${esc(c)}"${c === x.club ? ' selected' : ''}>${esc(C.clubName(c, data.clubs))}</option>`;
+    const was = x.swing || (C.isNum(x.target_yds) ? 't' + x.target_yds : x.partial ? 'half' : ''), opt = [['', 'Full swing']].concat(ballKinds(x.club, combinePlanFor(), true));
+    if (!opt.some((o) => o[0] === was)) opt.push([was, ballKindOld(was, true)]);
+    return `<div class="shot-fix" id="shotFix"><div class="grid2"><div class="field"><label for="fixClub">Club</label><select id="fixClub" data-change="fix-club">${mine.map(one).join('')}${rest.length ? `<optgroup label="Other clubs">${rest.map(one).join('')}</optgroup>` : ''}</select></div>
+      <div class="field"><label for="fixWas">What it was</label><select id="fixWas" data-change="fix-was">${opt.map((o) => `<option value="${esc(o[0])}"${o[0] === was ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select></div></div>
+      <div class="row-actions"><button type="button" class="btn small" data-action="shot-fix" data-id="${esc(x.id)}">Done</button><button type="button" class="btn small ghost danger" data-action="delete-shot" data-id="${esc(x.id)}">Delete it</button></div></div>`;
+  }
+  function shotFixed(more) {
+    const s = getSession(ui.sessionId), x = s && C.sessionShots(s).find((q) => q.id === ui.fix), y = x && changeShot(s.id, x, more(x));
+    if (!y) return;
+    ui.fix = y.id;
+    npFixed(s.id, x, y);
+    refresh();
+    const el = $('#shotFix');
+    if (el) el.scrollIntoView({ block: 'nearest' });
   }
 
   // ----- Enter a shot -----
@@ -15358,9 +15452,10 @@
     syncSessions(true);
   }
 
-  // ----- Shots read off the launch monitor's screen, in practice or the game (lvShots), ready to go in his sessions -----
-  // A day at a time, to look over (the club, what each was, one to leave out) and add as that day's session. His
-  // own, then anybody else's from a game together on this phone, which go on their pages, or to them.
+  // ----- Shots read off the launch monitor's screen, in practice or the game (lvShots), on their way into the sessions -----
+  // A day's go in that day's session, on the page of whoever hit them: his own, one that's shared with him to change, or, for somebody
+  // who's only joined him, to them. That's lvStow's and lvGive's to do, with nothing for him to tap. What's shown on Sessions is the
+  // few that wait for something (lvHeld): which club it was, a look at what somebody else's phone read, or a way to get there.
   function lvSaveHtml() { return Array.from(new Set([playerId].concat(ownPage() ? players.map((p) => p.id).concat(lvGuests()) : []))).map(lvCardHtml).join(''); }
   // How somebody's get there: 'file' (this phone can save it), 'send' (they've joined him: to their own page, to look
   // over and add), or '' when they can't.
@@ -15369,42 +15464,44 @@
   function lvCardId(id) { return 'lvSave' + (id === playerId ? '' : '-' + id); }
   let lvSending = null;   // whose are on their way
   // Which launch monitor it is, for the sessions the shots go in.
-  function lvDevHtml(id) {
+  function lvDevHtml(id, hint) {
     const dev = lvSettings().device || LV_DEVICES[0], other = LV_DEVICES.indexOf(dev) < 0;
-    return `<div class="field"><label for="${id}">Launch monitor</label><select id="${id}" data-change="lv-dev">${LV_DEVICES.concat(other ? [dev] : []).map((d) => `<option${d === dev ? ' selected' : ''}>${esc(d)}</option>`).join('')}<option value="other">Another one…</option></select></div>`;
+    return `<div class="field"><label for="${id}">Launch monitor</label><select id="${id}" data-change="lv-dev">${LV_DEVICES.concat(other ? [dev] : []).map((d) => `<option${d === dev ? ' selected' : ''}>${esc(d)}</option>`).join('')}<option value="other">Another one…</option></select></div>
+      ${/toptracer/i.test(dev) ? `<p class="hint">${hint || 'Every ball goes in by itself, so don’t add a photo of the bay’s All shots list for the same day, or it would count twice.'}</p>` : ''}`;
   }
   function lvCardHtml(id) {
-    const all = lvIdle(id), mine = id === MINE, nm = esc(tgName(id));
+    const all = lvHeld(id), mine = id === MINE, nm = esc(tgName(id)), club = all.some((x) => x.ask === 'club'), from = all.some((x) => x.ask === 'from');
     if (!all.length) return '';
-    const days = Array.from(new Set(all.map((x) => x.date))).sort().reverse(), dev = lvSettings().device || LV_DEVICES[0], way = lvWay(id);
+    const days = Array.from(new Set(all.map((x) => x.date))).sort().reverse(), way = lvWay(id);
     return `<div class="card lv-save" id="${lvCardId(id)}">
-      <div class="card-head"><span class="head-ico">${icon('target')}</span><h3 class="card-title">${mine ? 'Shots read off the screen' : `${nm}’s shots, read off the screen`}</h3></div>
-      <p class="note">${mine ? 'Each ball as you hit it, in practice or in the game. Add them, and they count in your stats like any range session.' : `${all.every((x) => x.net) ? '' : 'From a game together on this phone. '}${way === 'file' ? `Add them, and they count in ${nm}’s stats, on ${nm}’s own page.` : way ? `Send them, and they’re on ${nm}’s own page, on Sessions, ready to add.`
-        : !sendUid(id) ? 'You’ve been signed out, so they wait here until you sign in again.' : frGroup() && !frGroup().at ? 'To send them, this phone has to look up who hit them. That needs a signal.'
-          : pageOf(id) ? `You can look at ${nm}’s page but not change it, so they can’t go on it until ${nm} joins you with your link (Account).` : 'Whoever hit them isn’t playing with you any more, so they can’t be sent.'}`}</p>
-      ${way === 'send' || (!way && sendUid(id)) ? '' : lvDevHtml('lvDev-' + esc(id))}
-      ${way !== 'send' && /toptracer/i.test(dev) ? '<p class="hint">If you’ll add a photo of the bay’s All shots list for that day, throw these away instead, so nothing counts twice.</p>' : ''}
+      <div class="card-head"><span class="head-ico">${icon('target')}</span><h3 class="card-title">${mine ? 'Shots to look over' : `${nm}’s shots, read off the screen`}</h3></div>
+      <p class="note">${[from ? `Somebody else’s phone read ${all.length > 1 ? 'these' : 'this one'} while you played together.` : '', club ? `The reader couldn’t tell which club ${all.length > 1 ? 'some of these were' : 'this was'} hit with, so say which.` : '',
+        mine || way === 'file' ? `Add ${all.length > 1 ? 'them, and they count' : 'it, and it counts'} in ${mine ? 'your' : `${nm}’s`} stats like any range session.` : way ? `They go to ${nm}’s own page by themselves, to look over and add.`
+          : !sendUid(id) ? 'You’ve been signed out, so they wait here until you sign in again.' : frGroup() && !frGroup().at ? 'To send them, this phone has to look up who hit them. That needs a signal.'
+            : pageOf(id) ? `You can look at ${nm}’s page but not change it, so they can’t go on it until ${nm} joins you with your link (Account).` : 'Whoever hit them isn’t playing with you any more, so they can’t be sent.'].filter(Boolean).join(' ')}</p>
+      ${way === 'send' || (!way && sendUid(id)) ? '' : lvDevHtml('lvDev-' + esc(id), 'If you’ll add a photo of the bay’s All shots list for that day, throw these away instead, so nothing counts twice.')}
       ${days.map((d) => lvDayHtml(d, all.filter((x) => x.date === d), id)).join('')}</div>`;
   }
   function lvDayHtml(day, list, who) {
     const mine = who === MINE, D = tgData(who) || BK_NONE, w = ` data-who="${esc(who)}"`, busy = lvSending === who, way = lvWay(who), send = way === 'send' || (!way && !!sendUid(who));
     // (to somebody who's only joined him goes a full or a part swing, and no more: GROUP.shotsText)
     const cp = ui.lvDay === who + day && who === playerId && PLAN ? combinePlanFor() : null, kinds = (c) => [['', 'Full swing']].concat(ballKinds(c, cp, true).slice(0, send ? 1 : 99));
-    const on = list.filter((x) => !x.out), open = ui.lvDay === who + day, clubs = C.sortClubs(Array.from(new Set(on.map((x) => x.r.club))));
+    // (one whose club was a guess has to be told which it was, so those show without a tap)
+    const on = list.filter((x) => !x.out), no = on.filter((x) => x.ask === 'club').length, open = ui.lvDay === who + day || no > 0, clubs = C.sortClubs(Array.from(new Set(on.filter((x) => x.ask !== 'club').map((x) => x.r.club))));
     const row = (x) => {
       const r = x.r, off = C.isNum(r.offline_ft) ? Math.round(Math.abs(r.offline_ft) / 3 * 10) / 10 : null, side = off == null ? '' : Math.round(off) ? `${off} ${off === 1 ? 'yd' : 'yds'} ${r.offline_ft < 0 ? 'left' : 'right'}` : 'straight';
       const nums = [`${C.fmtRaw(r.carry_yds)} carry`, C.isNum(r.total_yds) ? `${C.fmtRaw(r.total_yds)} total` : '', side, C.isNum(r.ball_speed_mph) ? `${C.fmtRaw(r.ball_speed_mph)} mph` : ''].filter(Boolean).map((s) => s.replace(/ /g, '\u00a0')).join(' · ');   // (each in one piece where the line breaks)
       const was = x.swing || (C.isNum(x.target) ? 't' + x.target : x.part ? 'half' : ''), opt = kinds(r.club);
       if (!opt.some((o) => o[0] === was)) opt.push([was, ballKindOld(was, true)]);
       const names = C.sortClubs(Array.from(new Set(Object.keys(D.clubs || {}).concat(r.club, Object.keys((D.equipment && D.equipment.bag) || {}))))).filter((c) => GM_CLUB_RE.test(c));
-      return `<li class="${x.out ? 'out' : ''}"><span class="lv-when">${esc(r.time || '')}</span><select data-change="lv-club" data-id="${esc(x.id)}"${w} aria-label="Club for the ${esc(r.time || '')} shot">${names.map((c) => `<option value="${esc(c)}"${c === r.club ? ' selected' : ''}>${esc(C.clubName(c, D.clubs))}</option>`).join('')}</select>
+      return `<li class="${x.out ? 'out' : ''}"><span class="lv-when">${esc(r.time || '')}</span><select data-change="lv-club" data-id="${esc(x.id)}"${w} aria-label="Club for the ${esc(r.time || '')} shot">${x.ask === 'club' ? '<option value="" selected>Which club?</option>' : ''}${names.map((c) => `<option value="${esc(c)}"${c === r.club && x.ask !== 'club' ? ' selected' : ''}>${esc(C.clubName(c, D.clubs))}</option>`).join('')}</select>
         <span class="lv-nums">${esc(nums)}${x.back ? ' <span class="badge">Taken back in the game</span>' : x.played || x.net ? '' : ' <span class="badge">Not played in the game</span>'}</span>
         <span class="lv-tog"><select data-change="lv-was" data-id="${esc(x.id)}"${w} aria-label="What the ${esc(r.time || '')} shot was">${opt.map((o) => `<option value="${esc(o[0])}"${o[0] === was ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select><button type="button" class="chip" data-action="lv-out" data-id="${esc(x.id)}"${w} aria-pressed="${!!x.out}">Leave out</button></span></li>`;
     };
     return `<section class="lv-day"><p class="lv-day-t"><strong>${esc(C.fmtDate(day))}</strong> · ${plural(on.length, 'shot')}${clubs.length ? ` · ${esc(clubs.join(', '))}` : ''}${list.length > on.length ? ` · ${list.length - on.length} left out` : ''}</p>
       ${open ? `<p class="hint">Check the clubs: it goes by the one that was picked when each was hit. Half swings are kept out of ${mine ? 'your' : 'the'} full-swing numbers, so say which were${send ? '' : ', and which were wedge swings'}. Leave one out only if it was read wrong, or wasn’t ${mine ? 'yours' : `${esc(tgName(who))}’s`}.</p><ul class="plain lv-list">${list.map(row).join('')}</ul>` : ''}
-      <div class="row-actions"><button type="button" class="btn small ghost" data-action="lv-day" data-d="${day}"${w} aria-expanded="${open}">${open ? 'Hide the shots' : 'Look them over'}</button>
-        <button type="button" class="btn small" data-action="lv-save" data-d="${day}"${w}${on.length && !busy && way ? '' : ' disabled'}>${busy ? (send ? 'Sending…' : 'Adding…') : !on.length ? `Nothing to ${send ? 'send' : 'add'}` : `${send ? 'Send' : 'Add'} ${on.length === 1 ? 'it' : `all ${on.length}`} to ${mine ? 'your sessions' : send ? esc(tgName(who)) : `${esc(tgName(who))}’s sessions`}`}</button>
+      <div class="row-actions">${no ? '' : `<button type="button" class="btn small ghost" data-action="lv-day" data-d="${day}"${w} aria-expanded="${open}">${open ? 'Hide the shots' : 'Look them over'}</button>`}
+        <button type="button" class="btn small" data-action="lv-save" data-d="${day}"${w}${on.length && !no && !busy && way ? '' : ' disabled'}>${busy ? 'Sending…' : !on.length ? `Nothing to ${send ? 'send' : 'add'}` : no ? 'Say which club first' : `${send ? 'Send' : 'Add'} ${on.length === 1 ? 'it' : `all ${on.length}`} to ${mine ? 'your sessions' : send ? esc(tgName(who)) : `${esc(tgName(who))}’s sessions`}`}</button>
         <button type="button" class="btn small ghost danger" data-action="lv-toss" data-d="${day}"${w}>Throw away</button></div></section>`;
   }
   // The day's session on the same launch monitor, among these, and a new one for it (taken: whether an id's in use).
@@ -15414,75 +15511,113 @@
     const aims = (l) => l.some((x) => C.isNum(x.target_yds)), two = !!src && aims(src);
     return sessions.find((s) => s.date === day && C.shortDevice(s.device) === C.shortDevice(dev) && s.shot_level_data !== false && !(two && aims(C.sessionShots(s))));
   }
+  const LV_READ = 'The tracker read these off the screen by itself as they were hit, with the club that was picked at the time.';
   function lvSession(day, dev, list, src, taken) {
     const base = `${day}-${slug(C.shortDevice(dev))}`;
     let k = 2, id = base;
     while (taken(id)) id = `${base}-${k++}`;
     const s = { id, date: day, date_note: 'Read off the launch monitor’s screen as they were hit; times are this device’s local times.', device: dev, shot_level_data: true, metrics_not_available: C.notGiven(list.map((x) => x.r)),
-      notes: ['The tracker read these off the screen by itself as they were hit, with the club that was picked at the time.'], coaching_notes: [], shots: [] };
+      notes: [LV_READ], coaching_notes: [], shots: [] };
     src.forEach((x) => s.shots.push(finalizeShot(s, x)));
     return s;
   }
-  function lvSrc(list) { return list.map((x) => Object.assign({}, x.r, x.part ? { partial: true } : {}, x.swing ? { swing: x.swing } : {}, C.isNum(x.target) ? { target_yds: x.target } : {})); }
-  // Somebody else's, onto a page he can change.
-  function lvSaveFor(who, day) {
-    const p = players.find((x) => x.id === who), all = lvIdle(who).filter((x) => x.date === day), his = all.filter((x) => !x.out), dev = lvSettings().device || LV_DEVICES[0], src = lvSrc(his);
-    if (!p || !his.length || lvSending) return;
-    if (upBusy) { toast('Still saving something else. Try again in a moment.'); return; }
-    upBusy = true;
-    lvSending = who;
-    lvSaveDraw(who);
-    saveFile(p, (file) => {
-      const list = Array.isArray(file.sessions) ? file.sessions : [], same = lvSame(list, day, dev, src);
-      if (!same) { const s = lvSession(day, dev, his, src, (id) => list.some((x) => x.id === id)); return C.putSessions(file, [{ id: s.id, date: day, session: s }]); }
-      const cur = { id: same.id, shots: C.sessionShots(same).slice() }, added = src.map((x) => { const q = finalizeShot(cur, x); cur.shots.push(q); return q; });
-      return C.putSessions(file, [{ id: same.id, date: day, edit: { added } }]);
-    }).then(({ saved }) => {
-      saveJSON(LS + '.' + who + '.bundle', saved);
-      lvDrop(who, all);
-      toast(`${plural(his.length, 'shot')} added to ${p.name}’s sessions`);
-    }, (e) => toast('Still on this phone. ' + saveErrorText(e), 5000)).then(() => { upBusy = false; lvSending = null; lvSaveDraw(who); });
+  function lvSrc(list) { return list.map((x) => Object.assign({}, x.r, x.part ? { partial: true } : {}, x.swing ? { swing: x.swing } : {}, C.isNum(x.target) ? { target_yds: x.target } : {}, x.back ? { note: 'Taken back in the game' } : {})); }
+  // A day's onto a page: into that day's session on the same launch monitor, or a new one. L: what's changed on that page here (its
+  // `local`, kept by lvStow); file: its data as this phone last had it; plan: a practice that ran itself has said what each was. → the session's id
+  function lvPutDay(L, file, day, list, plan) {
+    const dev = lvSettings().device || LV_DEVICES[0], src = lvSrc(list), all = C.mergeLocalSessions(file && file.sessions, L).map((x) => x.s), same = lvSame(all, day, dev, src), own = same && L.sessions.find((x) => x.id === same.id);
+    const said = 'Which balls were the warm-up, half swings, wedge swings and the combine’s comes from the practice it ran that day.', put = (s) => { if (plan && C.asList(s.notes).indexOf(said) < 0) s.notes = C.asList(s.notes).concat(said); };
+    if (own) {
+      src.forEach((x) => own.shots.push(finalizeShot(own, x)));
+      if (Array.isArray(own.metrics_not_available)) own.metrics_not_available = own.metrics_not_available.filter((k) => !src.some((x) => C.isNum(x[k])));
+      put(own);
+    } else if (same) {
+      const e = L.edits[same.id] || (L.edits[same.id] = {}), cur = roomFor(same, L);
+      e.added = (e.added || []).concat(src.map((x) => { const q = finalizeShot(cur, x); cur.shots.push(q); return q; }));
+    } else {
+      const s = lvSession(day, dev, list, src, (x) => all.some((y) => y.id === x) || L.hidden.indexOf(x) >= 0 || (!!file && C.asList(file.sessions).some((y) => y && y.id === x)));
+      put(s);
+      L.sessions.push(s);
+      return s.id;
+    }
+    return same.id;
   }
-  // Or to him: the group keeps them for him until his own phone has them (frTake).
-  function lvSendTo(who, day) {
-    const all = lvIdle(who).filter((x) => x.date === day), his = all.filter((x) => !x.out), to = lvTo(who), name = tgName(who);
+  // Somebody's that are ready, onto a page he can change (which: these; otherwise all but the ones that wait for something). They're in as
+  // soon as they're kept here, and go up with whatever else is waiting for that page. If there's no room to keep them, they stay on the
+  // list. → the (last day's) session's id, or ''
+  function lvStow(id, which, plan) {
+    const list = which || lvFree(id), open = id === playerId, at = (k) => LS + '.' + id + '.' + k;
+    if (!list.length || !canChange(id)) return '';
+    const L = open ? local : loadLocal(at('local')), was = open && clone(L), file = open ? bundle : loadJSON(at('bundle')), to = {};
+    let last = '';
+    Object.assign(L, C.reconcileLocal(file && file.sessions, L).local);
+    Array.from(new Set(list.map((x) => x.date))).sort().forEach((d) => { const of = list.filter((x) => x.date === d); last = lvPutDay(L, file, d, of, plan); of.forEach((x) => { to[x.id] = last; }); });
+    if (!saveJSON(at('local'), L)) { if (open) local = was; return ''; }
+    // (marked with where they went, for the page that's showing them: one that can't be marked comes off the list, or it would go in twice)
+    if (!lvShotsKeep(id, lvShots(id).map((x) => { if (to[x.id]) { x.in = to[x.id]; delete x.ask; } return x; }))) lvShotsKeep(id, lvShots(id).filter((x) => !to[x.id]));
+    if (open) data = merge();
+    return last;
+  }
+  // Everybody's that are ready: each time a page is drawn (but not the Game's, because a round's wait until it's over), and at the end of a
+  // round (over). What's in stays on the list for the day, for Practice's page.
+  function lvStowAll(over) {
+    if (mode === 'door' || (ui.tab === 'game' && !over)) return;
+    const went = [], day = todayISO();
+    plTidy();   // (a plan he left going hours ago)
+    players.filter((p) => canChange(p.id)).forEach((p) => {
+      const n = lvFree(p.id).length;
+      if (n && lvStow(p.id)) went.push({ p, n });
+      const all = lvShots(p.id), keep = all.filter((x) => x.date === day || !(x.in || (x.out && !x.ask)));
+      if (keep.length < all.length) lvShotsKeep(p.id, keep);
+    });
+    if (went.length) {
+      leftAt = 0;
+      soonUp();
+      const one = went.length === 1 && went[0].p.id === playerId;
+      if (!over) toast(one ? `${plural(went[0].n, 'ball')} from the launch monitor ${went[0].n === 1 ? 'is' : 'are'} in ${theirs()} sessions now` : `From the launch monitor, in everyone’s sessions now: ${andList(went.map((q) => `${tgName(q.p.id)} ${q.n}`))}`, 5000);
+    }
+    lvGive();
+  }
+  // For somebody who's only joined him, to them: the group keeps them until their own phone has them (frTake). quiet: it's by itself, so it
+  // says nothing when it can't, and tries again in a minute.
+  let lvGaveAt = 0;
+  function lvSendTo(who, day, quiet) {
+    const his = lvIdle(who).filter((x) => x.date === day && !x.out && x.ask !== 'club'), to = lvTo(who), name = tgName(who);
     if (!to || !his.length || lvSending) return;
     lvSending = who;
     lvSaveDraw(who);
     acct.give(to, GROUP.shotsText(his)).then(() => {
-      lvDrop(who, all);
+      lvDrop(who, his.concat(lvIdle(who).filter((x) => x.date === day && x.out)));
+      lvGaveAt = 0;
       toast(`${plural(his.length, 'shot')} sent. ${his.length === 1 ? 'It’s' : 'They’re'} on ${name}’s page, on Sessions, ready to add.`, 5000);
-    }, (e) => toast('Still on this phone. ' + frSays(e), 5000)).then(() => { lvSending = null; lvSaveDraw(who); });
+    }, (e) => { lvGaveAt = Date.now(); if (!quiet) toast('Still on this phone. ' + frSays(e), 5000); }).then(() => { lvSending = null; lvSaveDraw(who); if (!lvGaveAt) lvGive(); });
   }
-  // A day's shots onto the open page: into that day's session on the same launch monitor, or a new one. → its id. plan: a practice
-  // that ran itself has said what each was.
-  function lvPut(day, list, plan) {
-    const dev = lvSettings().device || LV_DEVICES[0], src = lvSrc(list), same = lvSame(data.sessions, day, dev, src);
-    let id;
-    if (same) { id = same.id; addShots(id, src); } else {
-      const s = lvSession(day, dev, list, src, (x) => getSession(x) || local.hidden.indexOf(x) >= 0 || fileSession(x));
-      if (plan) s.notes.push('Which balls were the warm-up, half swings, wedge swings and the combine’s comes from the practice it ran that day.');
-      id = s.id;
-      local.sessions.push(s);
-    }
-    lvDrop(playerId, list);
-    return id;
+  function lvGive() {
+    if (lvSending || !GROUP || meNow().out || navigator.onLine === false || Date.now() - lvGaveAt < 60000) return;
+    const ready = (x) => !x.out && x.ask !== 'club', who = lvGuests().find((id) => lvWay(id) === 'send' && lvIdle(id).some(ready));
+    if (who) lvSendTo(who, lvIdle(who).find(ready).date, true);
   }
-  function lvSave(day) {
-    const all = lvIdle().filter((x) => x.date === day), mine = all.filter((x) => !x.out);
-    if (!mine.length) return;
-    const id = lvPut(day, mine);
-    lvDrop(playerId, all);
+  // The ones he's looked over on Sessions. His own page opens at the session they're in.
+  function lvSave(who, day) {
+    const all = lvHeld(who).filter((x) => x.date === day), his = all.filter((x) => !x.out), id = lvStow(who, his);
+    if (!id) return;
+    lvDrop(who, all.filter((x) => x.out));
     ui.lvDay = null;
+    if (who !== playerId) { leftAt = 0; syncSessions(false); lvSaveDraw(who); toast(`${plural(his.length, 'shot')} added to ${tgName(who)}’s sessions`); return; }
     Object.assign(ui, { sessionsView: 'list', sessionId: id, editNotes: false, addMode: 'enter' });
     freshEntry();
     resetImport();
-    saveLocal();
     refresh();
     pushSession(id);
     window.scrollTo(0, 0);
-    toast(addedSay(mine.length));
+    toast(addedSay(his.length));
     syncSessions(true);
+  }
+  // To the session they're in.
+  function lvSee(id) {
+    if (!id || !getSession(id)) return;
+    Object.assign(ui, { tab: 'sessions', sessionsView: 'list', sessionId: id, editNotes: false, addMode: null, fix: null });
+    freshEntry(); resetImport(); hideTip(); render(); window.scrollTo(0, 0);
   }
   // The Sessions tab's card again, keeping the page where it is.
   function lvSaveDraw(who) { const id = who || playerId, el = $('#' + lvCardId(id)); if (!el) return; const spot = focusSpot(document.activeElement), tmp = document.createElement('div'); tmp.innerHTML = lvCardHtml(id); if (tmp.firstElementChild) el.replaceWith(tmp.firstElementChild); else el.remove(); keepFocus(spot); }
@@ -16034,7 +16169,7 @@
       frShare();   // (now it knows which week he joined: wkMine)
       const came = ogCame(games, fr.at);
       return frCopies().then((more) => more || came || JSON.stringify(who) !== was);
-    }).catch((e) => (e && e.code === 'PERMISSION_DENIED' ? frLost(gid) : false)).then((news) => { fr.look = null; if (news) frDraw(); bkGive(); return news; });   // (a card can go once it knows who's there)
+    }).catch((e) => (e && e.code === 'PERMISSION_DENIED' ? frLost(gid) : false)).then((news) => { fr.look = null; if (news) frDraw(); bkGive(); if (ui.tab !== 'game') lvGive(); return news; });   // (a card, or their balls, can go once it knows who's there)
     return fr.look;
   }
   // The copies that have changed since the last look. (Not of anybody whose page he can open: that's all there.)
@@ -16070,7 +16205,7 @@
     acct.given().then((all) => {
       if (!ownPage()) return null;
       const of = (kind) => all.filter((x) => GROUP.kindOf(x.text) === kind), list = of('shots'), cards = dcHave(of('round'));
-      const had = lvShots(), more = [].concat(...list.map((x) => GROUP.readShots(x.text).map((s, i) => Object.assign({ id: `${x.id}-${i}`, played: true }, s)))).filter((x) => !had.some((y) => y.id === x.id));
+      const had = lvShots(), more = [].concat(...list.map((x) => GROUP.readShots(x.text).map((s, i) => Object.assign({ id: `${x.id}-${i}`, played: true }, s, { ask: 'from' })))).filter((x) => !had.some((y) => y.id === x.id));
       if (more.length) lvShotsKeep(playerId, had.concat(more));
       const now = lvShots(), room = !more.some((x) => !now.some((y) => y.id === x.id));   // (no room: they wait where they are)
       const out = (room ? list : []).concat(of('').filter((x) => !(Date.now() - Date.parse(x.made) < FR_OLD))).map((x) => x.id).concat(cards);
@@ -16090,6 +16225,7 @@
     if (ui.tab === 'home' || ui.tab === 'game' || ui.tab === 'account' || bkAsking()) frLook();
     if (FR_GIVES.indexOf(ui.tab) >= 0) frTake();
     bkGive();
+    if (ui.tab !== 'game') lvGive();
   }
   const FR_GIVES = ['home', 'sessions', 'rounds'];   // (where what's sent to him shows)
   // Once his newest data are in, on opening the site.
@@ -18217,11 +18353,11 @@
       window.scrollTo(0, 0);
       const h = $('#plTitle'); if (h) h.focus({ preventScroll: true });
     },
-    // photos or a file he's in the middle of checking, shots read off the launch monitor's screen, or new ones
+    // photos or a file he's in the middle of checking, shots read off a launch monitor that he has to look over, or new ones
     'hm-after'() {
       const how = shotsBy();
       if (pic || fil) { Object.assign(ui, { tab: 'sessions', sessionsView: pic ? 'photos' : 'file', sessionId: null }); render(); window.scrollTo(0, 0); return; }
-      if (lvFree().length) { actions['lv-save-go'](); return; }
+      if (lvHeld().some((x) => !x.out)) { actions['lv-save-go'](); return; }
       if (how === 'file') { filPick(); return; }
       if (!how) { Object.assign(ui, { sessionsView: 'list', sessionId: null, newSession: false }); actions.tab({ dataset: { tab: 'sessions' } }); return; }
       const p = PLAN && !plState().now ? plWaiting() : null;
@@ -18271,12 +18407,8 @@
       plShow();
     },
     'co-more'() { ui.co = null; npRedraw(); npTop(); const t = $('#npTitle'); if (t) t.focus({ preventScroll: true }); },
-    'co-session'() {
-      const id = ui.co && ui.co.id;
-      if (!id) return;
-      Object.assign(ui, { tab: 'sessions', sessionsView: 'list', sessionId: id, editNotes: false, addMode: null });
-      freshEntry(); resetImport(); hideTip(); render(); window.scrollTo(0, 0);
-    },
+    'co-session'() { lvSee(ui.co && ui.co.id); },
+    'np-undo'() { npUndo(); },
     // Your clubs
     'bag-open'() { bagOpen(ui.tab); },
     'bag-cancel'() { bagClose(); },
@@ -18960,7 +19092,7 @@
     // the shot that was on the screen when it started
     'lv-first'() { const rd = lv && lv.first; if (rd) { rd.at = Date.now(); rd.was = true; if (lvFor() === 'net') { npShot(rd); return; } } if (!rd || !gm || gm.busy || gm.phase !== 'aim') return; lv.first = null; lvPlay(rd); },
     'lv-save-go'() {
-      const d = lvFree().map((x) => x.date).sort().pop();
+      const d = lvHeld().map((x) => x.date).sort().pop();
       Object.assign(ui, { tab: 'sessions', sessionsView: 'list', sessionId: null, newSession: false, lvDay: d ? playerId + d : null });
       hideTip();
       render();
@@ -18969,9 +19101,10 @@
     },
     'lv-day'(b) { const k = b.dataset.who + b.dataset.d; ui.lvDay = ui.lvDay === k ? null : k; lvSaveDraw(b.dataset.who); },
     'lv-out'(b) { const w = b.dataset.who, x = lvShots(w).find((q) => q.id === b.dataset.id); if (x) { lvLogSet(w, x.id, { out: !x.out }); lvSaveDraw(w); } },
-    'lv-save'(b) { const w = b.dataset.who; if (w === playerId) lvSave(b.dataset.d); else if (lvWay(w) === 'send') lvSendTo(w, b.dataset.d); else lvSaveFor(w, b.dataset.d); },
+    'lv-save'(b) { const w = b.dataset.who; if (lvWay(w) === 'send') lvSendTo(w, b.dataset.d); else lvSave(w, b.dataset.d); },
+    'lv-see'(b) { lvSee(b.dataset.id); },
     'lv-toss'(b) {
-      const w = b.dataset.who, all = lvIdle(w).filter((x) => x.date === b.dataset.d), n = all.length;
+      const w = b.dataset.who, all = lvHeld(w).filter((x) => x.date === b.dataset.d), n = all.length;
       if (!n || !window.confirm(`Throw away ${n === 1 ? 'this shot' : `these ${n} shots`}? ${n === 1 ? 'It hasn’t' : 'They haven’t'} been added to ${w === playerId ? 'your' : `${tgName(w)}’s`} sessions.`)) return;
       lvDrop(w, all);
       lvSaveDraw(w);
@@ -19745,7 +19878,7 @@
     'new-session'() { ui.newSession = true; renderSessions(); const d = $('#nsDate'); if (d) d.focus(); },
     'cancel-new-session'() { ui.newSession = false; renderSessions(); },
     'create-session'() { createSession(); },
-    'open-session'(b) { Object.assign(ui, { sessionsView: 'list', sessionId: b.dataset.id, editNotes: false, addMode: null }); freshEntry(); resetImport(); renderSessions(); pushSession(b.dataset.id); window.scrollTo(0, 0); },
+    'open-session'(b) { Object.assign(ui, { sessionsView: 'list', sessionId: b.dataset.id, editNotes: false, addMode: null, fix: null }); freshEntry(); resetImport(); renderSessions(); pushSession(b.dataset.id); window.scrollTo(0, 0); },
     'close-session'() { if (pushedSession() === ui.sessionId) { history.back(); return; } ui.sessionId = null; ui.editNotes = false; renderSessions(); window.scrollTo(0, 0); },
     'session-sync'() { seError = ''; syncSessions(true); },
     'delete-session'() {
@@ -19798,10 +19931,18 @@
       $$('[data-action="entry-swing"]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
     },
     'save-shot'() { saveShot(); },
+    'shot-fix'(b) {
+      const id = b.dataset.id, open = ui.fix !== id;
+      ui.fix = open ? id : null;
+      $('#shotCard').innerHTML = shotCardHtml(getSession(ui.sessionId));
+      const el = open ? $('#fixClub') : $(`.shot-edit[data-id="${CSS.escape(id)}"]`);
+      if (el) { el.focus({ preventScroll: true }); (open ? $('#shotFix') : el).scrollIntoView({ block: 'nearest' }); }
+    },
     'delete-shot'(b) {
-      const s = getSession(ui.sessionId), idx = +b.dataset.idx;
-      const x = s && s.shots && s.shots[idx];
+      const s = getSession(ui.sessionId), x = s && C.sessionShots(s).find((q) => q.id === b.dataset.id);
       if (!x || !confirm(`Delete this ${x.club} shot${C.isNum(x.carry_yds) ? ` (${C.fmtRaw(x.carry_yds)} yds)` : ''}?`)) return;
+      ui.fix = null;
+      npFixed(s.id, x, null);
       removeShot(s.id, x);
       toast('Shot deleted');
     },
@@ -19889,6 +20030,8 @@
     },
     'gm-club'(el) { actions['gm-club']({ dataset: { club: el.value } }); },   // (the list on the picture)
     // a unit it read wrong off the screen: his choice stands in for it from then on
+    'fix-club'(el) { const c = el.value; shotFixed((x) => Object.assign({ club: c }, x.swing && !C.WEDGES.test(c) ? { swing: null } : {}, C.isNum(x.target_yds) && (c === 'Driver') !== (x.club === 'Driver') ? { target_yds: null } : {})); },
+    'fix-was'(el) { const k = el.value, swing = C.SWING_LENGTHS.indexOf(k) >= 0 ? k : null; shotFixed(() => ({ partial: k === 'half' || swing ? true : null, swing, target_yds: k[0] === 't' ? +k.slice(1) : null })); },
     'lv-unit-of'(el) {
       const u = Object.assign({}, lvSettings().units, { [el.dataset.id]: el.value });
       lvKeep({ units: u });
@@ -19902,12 +20045,13 @@
       if (d) lvKeep({ device: d });
       players.forEach((p) => lvSaveDraw(p.id));
       npRedraw();
+      lvRender();
     },
     // (what it was goes with it, when that still can be: a wedge swing's only a wedge's, and a drive's only the driver's)
     'lv-club'(el) {
       const w = el.dataset.who, x = lvShots(w).find((q) => q.id === el.dataset.id), c = el.value;
-      if (!x) return;
-      const more = { r: Object.assign({}, x.r, { club: c }) };
+      if (!x || !c) return;
+      const more = Object.assign({ r: Object.assign({}, x.r, { club: c }) }, x.ask === 'club' ? { ask: 'told' } : {});
       if (x.swing && !C.WEDGES.test(c)) more.swing = '';
       if (C.isNum(x.target) && (c === 'Driver') !== (x.r.club === 'Driver')) more.target = null;
       lvLogSet(w, x.id, more);

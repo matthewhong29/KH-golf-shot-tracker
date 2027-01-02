@@ -788,6 +788,12 @@
     if (!a || !b || (a.club || null) !== (b.club || null) || (normTime(a.time) || null) !== (normTime(b.time) || null)) return false;
     return METRICS.every(function (m) { var x = a[m.key], y = b[m.key]; return isNum(x) || isNum(y) ? isNum(x) && isNum(y) && Math.abs(x - y) < 1e-9 : true; });
   }
+  // Two that only share an id, because each was numbered on a phone of its own: most of their numbers aren't the same. (One
+  // that's had a number put right since is still the same shot.)
+  function otherShot(a, b) {
+    var both = ROW_KEYS.filter(function (k) { return isNum(a[k]) && isNum(b[k]); }), same = both.filter(function (k) { return Math.abs(a[k] - b[k]) < 1e-9; }).length;
+    return both.length > 0 && same < both.length / 2 && (both.length > 2 || (normTime(a.time) || '') !== (normTime(b.time) || ''));
+  }
   // The next shot id for a session, continuing its sequence ("2026-11-01-049" after "-048");
   // a session whose ids don't share one pattern numbers on from "{session id}-".
   function nextShotId(s) {
@@ -801,17 +807,32 @@
     do { id = prefix + String(n).padStart(width, '0'); n++; } while (ids.has(id));
     return id;
   }
-  // A file session with this device's changes on top.
+  // A file session with this device's changes on top, its shots in time order.
   function applyEdits(s, e) {
     if (emptyEdit(e)) return s;
     var gone = new Set(e.gone || []), have = new Set();
-    var shots = sessionShots(s).filter(function (x) { return !(x.id && gone.has(x.id)); });
-    shots.forEach(function (x) { if (x.id) have.add(x.id); });
+    sessionShots(s).forEach(function (x) { if (x.id && !gone.has(x.id)) have.add(x.id); });
     var added = (e.added || []).filter(function (x) { return x && typeof x === 'object' && !(x.id && have.has(x.id)); });
-    var out = Object.assign({}, s, { shots: shots.concat(added) });
+    var out = Object.assign({}, s, { shots: editedShots(sessionShots(s), gone, added) });
     if (Array.isArray(e.notes)) out.coaching_notes = e.notes.slice();
     if (added.length && out.shot_level_data === false) out.shot_level_data = true;
+    hasNow(out, added);
     return out;
+  }
+  // A session's shots without the ones that are gone, and with the ones added, in time order. One that's been put right is the old one
+  // gone and a copy of it added, which goes where that was: there can be a few in a minute.
+  function editedShots(shots, gone, added) {
+    var left = added.slice(), out = [];
+    shots.forEach(function (x) {
+      var copy = x.id && gone.has(x.id) ? ballIn(x, left) : x;
+      if (copy && copy !== x) left.splice(left.indexOf(copy), 1);
+      if (copy) out.push(copy);
+    });
+    return added.length ? inTimeOrder(out.concat(left)) : out;
+  }
+  // (shots added to a session can have a number that none of its others did)
+  function hasNow(s, add) {
+    if (add.length && Array.isArray(s.metrics_not_available)) s.metrics_not_available = s.metrics_not_available.filter(function (k) { return !add.some(function (x) { return isNum(x[k]); }); });
   }
   // What a whole copy of a file session (the way older versions of the page kept a change, or
   // an imported session) changed, as an edit: its coaching notes when they differ, the shots it
@@ -820,17 +841,16 @@
   // gained since the copy was made, so it shows. A shot in both keeps the file's numbers: the page
   // can't change a shot's numbers, so a difference is a fix made in the file. null: no change.
   function sessionDiff(fileS, copy) {
-    var fs = sessionShots(fileS), cs = sessionShots(copy);
-    var cIds = new Set(cs.map(function (x) { return x.id; }).filter(Boolean));
-    var fIds = new Set(fs.map(function (x) { return x.id; }).filter(Boolean));
-    var last = -1;
-    fs.forEach(function (x, i) { if (x.id && cIds.has(x.id)) last = i; });
-    var e = {};
+    var fs = sessionShots(fileS), cs = sessionShots(copy), fBy = {}, cBy = {}, last = -1, e = {};
+    fs.forEach(function (x) { if (x.id) fBy[x.id] = x; });
+    cs.forEach(function (x) { if (x.id) cBy[x.id] = x; });
+    function inBoth(x, by) { return !!x.id && !!by[x.id] && !otherShot(x, by[x.id]); }
+    fs.forEach(function (x, i) { if (inBoth(x, cBy)) last = i; });
     var fn = asList(fileS && fileS.coaching_notes), cn = asList(copy && copy.coaching_notes);
     if (JSON.stringify(fn) !== JSON.stringify(cn)) e.notes = cn;
-    var gone = fs.filter(function (x, i) { return x.id && !cIds.has(x.id) && i < last; }).map(function (x) { return x.id; });
+    var gone = fs.filter(function (x, i) { return x.id && !inBoth(x, cBy) && i < last; }).map(function (x) { return x.id; });
     if (gone.length) e.gone = gone;
-    var added = cs.filter(function (x) { return !x.id || !fIds.has(x.id); }).map(cloneJSON);
+    var added = newRows(fs.filter(function (x) { return !inBoth(x, cBy); }), cs.filter(function (x) { return !inBoth(x, fBy); })).map(cloneJSON);
     if (added.length) e.added = added;
     return emptyEdit(e) ? null : e;
   }
@@ -888,7 +908,10 @@
         if (x.id) ids.add(x.id);
         added.push(x);
       });
-      if (added.length) out.added = added;
+      // (one that went in the file as another number, and the answer never came back)
+      var left = newRows(fileShots.filter(function (x) { return !(x.id && gone.indexOf(x.id) >= 0); }), added);
+      if (left.length !== added.length) changed = true;
+      if (left.length) out.added = left;
       if (emptyEdit(out)) { delete edits[id]; changed = true; } else edits[id] = out;
     });
     return { local: Object.assign({}, local, { sessions: sessions, edits: edits }), changed: changed };
@@ -1005,8 +1028,9 @@
       var kept = sessionShots(f).filter(function (x) { return !(x.id && gone.has(x.id)); }), add = newRows(kept, e.added);
       next = Object.assign({}, f);
       if (add.length || kept.length !== sessionShots(f).length) {
-        next.shots = inTimeOrder(withIds({ id: f.id, shots: kept }, add));
+        next.shots = inTimeOrder(editedShots(sessionShots(f), gone, withIds({ id: f.id, shots: kept }, add).slice(kept.length)));
         if (add.length && next.shot_level_data === false) next.shot_level_data = true;
+        hasNow(next, add);
       }
       if (Array.isArray(e.notes) && JSON.stringify(asList(f.coaching_notes)) !== JSON.stringify(e.notes)) next.coaching_notes = e.notes.slice();
       if (JSON.stringify(next) !== JSON.stringify(f)) { list[i] = next; changed = true; }
