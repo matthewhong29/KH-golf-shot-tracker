@@ -1023,7 +1023,9 @@ const CHECKS = {
     ok(marks.length >= 3 && marks.slice(0, 3).join() === cards.map(mark).join(), 'on the card, a circle round a birdie and a square round a bogey, two past that', [marks, cards.map(mark)]);
     // onto each player's own page, from this phone (they've shared theirs with him)
     const all = () => holds(onPage(h, 'gus'), a) && holds(onPage(h, 'nate'), b) && holds(onPage(h, 'leo'), c);
-    ok(await g.until(all, 20000) && h.puts.length === 3 && h.puts.every((x) => x.by === 'gus') && ['gus', 'nate', 'leo'].every((id) => !trouble(onPage(h, id))), 'and each of them has every one in their own account, with its own numbers', [h.puts, ['gus', 'nate', 'leo'].map((id) => trouble(onPage(h, id)))]);
+    const three = ['gus', 'nate', 'leo'], saves = (id) => h.puts.filter((x) => x.id === id).length;
+    ok(await g.until(all, 20000) && h.puts.every((x) => x.by === 'gus') && three.every((id) => !trouble(onPage(h, id))), 'and each of them has every one in their own account, with its own numbers', [h.puts, three.map((id) => trouble(onPage(h, id)))]);
+    ok(three.every((id) => (h.file(id).game_rounds || []).length === 1 && h.file(id).game_rounds[0].how.join() === 'live') && three.every((id) => saves(id) >= 1 && saves(id) <= 2), 'and their round, in two saves each at most: it goes first, and the balls once the results are up', [three.map(saves), three.map((id) => h.file(id).game_rounds)]);
     await g.act('lv-see');
     ok(new RegExp(`${a.length} shots?`).test(await g.text('#view-sessions')) && !(await g.has('.lv-save')), 'See yours opens his, and there’s nothing to look over', (await g.text('#view-sessions')).slice(0, 200));
     await g.done();
@@ -1215,8 +1217,9 @@ const CHECKS = {
     await ray.acc.play(id, { over: true });
     ok(await g.until(async () => { await g.p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); return !(await g.big()); }, 9000) && free(await g.itself()) && /Game ended/.test(await g.text('#view-game')), 'Ray ends it: the big screen comes down, and the page says so', [await g.text('#view-game'), await g.itself()]);
     ok(/Ray ended the game/.test(await g.text('#toast')), 'with who did', await g.text('#toast'));
-    const hist = ((await g.kept('u-nate.game')) || {}).history || [];
-    ok(hist.length === 1 && hist[0].holes === 1 && hist[0].with.join() === 'Ray', 'the hole he finished is in his rounds', hist);
+    ok(await g.until(() => (h.file('nate').game_rounds || []).length === 1, 9000), 'the hole he finished goes in his rounds', h.file('nate').game_rounds);
+    const [his] = h.file('nate').game_rounds || [{}];
+    ok(his.scores.length === 1 && his.with.join() === 'Ray' && his.how.join() === 'live', 'with who he played with, and that it was with real balls', his);
     const all = await g.log();
     ok(all.length > 2 && all.every((x) => x.in) && new RegExp(`The ${all.length} balls you hit are in your sessions\\.`).test(await g.text('.gm-lv-over')) && await g.until(() => holds(onPage(h, 'nate'), all), 9000), 'and every ball he hit is in his sessions', [all.length, await g.text('.gm-lv-over'), onPage(h, 'nate').shots.length]);
     await g.done();

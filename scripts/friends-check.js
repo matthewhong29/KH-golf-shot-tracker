@@ -117,6 +117,7 @@ async function marks(p, want, from = 0) {
 const M9 = [[4, 2], [4, 1], [3, 1], [5, 2], [3, 2], [6, 2], [5, 2], [4, 2], [5, 2]], R9 = [[5, 2], [5, 2], [6, 2], [7, 3], [4, 2], [6, 2], [5, 1], [5, 3], [6, 2]], sum = (l, k = 0) => l.reduce((t, x) => t + x[k], 0);
 // What's in his account now: his rounds.
 const saved = async (x) => (JSON.parse((await x.acc.getFile()).text).stat_book_rounds || []);
+const simmed = async (x) => (JSON.parse((await x.acc.getFile()).text).game_rounds || []);   // (and the ones from the Game)
 const scores = (r) => r.cards.filter((c) => BK.holeParts(c).done).map((c) => [BK.scoreOf(c), c.putts]);
 const recs = async (g, what) => (await g.records()).filter((n) => what.test(n));
 const rec = (g, end) => { const d = [...g.docs.entries()].find(([n]) => n.endsWith(end)); return d ? Object.fromEntries(Object.entries(d[1].fields).map(([k, f]) => [k, Object.values(f)[0]])) : null; };
@@ -234,9 +235,9 @@ const CHECKS = {
     await m.click(A('tg-next'));
     ok(await until(() => shown(m, A('tg-again'))) && /Ray wins/.test(await page(m)), 'then the results: Ray by his stroke', await page(m));
     await picture(m, 'one-phone-over');
-    const hist = (await kept(m, 'u-nate', 'game')).history;
-    ok(hist.length === 1 && hist[0].with.join() === 'Ray', 'and it’s in Nate’s rounds', hist);
-    ok(!(await recs(g, /games/)).length, 'none of it went anywhere');
+    ok(/Ray’s round stays on this device, and doesn’t count for records\. Next time it will, if Ray shares a page with you to change/.test(await page(m)), 'Ray’s own round isn’t one this phone can save for him, and it says so', await page(m));
+    ok(await until(async () => (await simmed(nate)).length === 1, 9000) && (await simmed(nate))[0].with.join() === 'Ray', 'Nate’s is in his account', await simmed(nate));
+    ok(!(await recs(g, /games/)).length && !('game_rounds' in JSON.parse((await ray.acc.getFile()).text)), 'and none of it went anywhere else');
     // again: the same two, still picked; then one of the others on their own
     await m.click(A('tg-again'));
     ok((await pressed(m, '#tgBox ' + A('tg-who'))).join() === 'Nate,Ray' && /Ray won/.test(await text(m, '#fold-tg-past > summary')), 'Play again keeps who’s playing, and the game’s among the games together', [await text(m, '#tgBox'), await text(m, '#fold-tg-past > summary')]);
@@ -247,7 +248,7 @@ const CHECKS = {
     await pickUp(m);
     ok(await until(() => shown(m, A('tg-again'))) && /Round over/.test(await page(m)) && /Leo, \+3/.test(await page(m)), 'and his score at the end', await page(m));
     await m.click(A('tg-again')); if (!(await shown(m, '#fold-tg-past .gm-rounds'))) await m.click('#fold-tg-past > summary');
-    ok(/Leo, \+3|Leo/.test(await text(m, '#fold-tg-past .gm-rounds li')) && (await kept(m, 'u-nate', 'game')).history.length === 1 && !(await kept(m, 'u-leo', 'game')), 'it’s among the games on this phone, not in Nate’s rounds', [await text(m, '#fold-tg-past .gm-rounds'), await kept(m, 'u-leo', 'game')]);
+    ok(/Leo/.test(await text(m, '#fold-tg-past .gm-rounds li')) && await until(() => (h.file('leo').game_rounds || []).length === 1, 9000) && (await simmed(nate)).length === 1, 'it’s among the games on this phone, and in Leo’s own rounds (his page is one Nate can change), not in Nate’s', [await text(m, '#fold-tg-past .gm-rounds'), h.file('leo').game_rounds]);
     await m.evaluate((k) => { const t = JSON.parse(localStorage.getItem(k)); t.last.day = '2026-01-01'; localStorage.setItem(k, JSON.stringify(t)); }, LS + '.together');
     await fresh(m, '#game');
     ok((await pressed(m, '#tgBox ' + A('tg-who'))).join() === 'Nate' && await text(m, '#tgGo') === 'Tee off', 'the next day it’s just him again', await text(m, '#tgBox'));
@@ -322,8 +323,9 @@ const CHECKS = {
     // the same on every phone, and in everyone's rounds
     const cards = await Promise.all([m, r, d].map((p) => all(p, '.tg-over .tg-card tbody td')));
     ok(cards.every((x) => x.slice(1).map((t) => t.replace(/\D.*/, '')).sort().join() === cards[0].slice(1).map((t) => t.replace(/\D.*/, '')).sort().join()), 'the same card on all of them', cards);
-    const hist = await Promise.all([[m, 'u-nate'], [r, rid], [d, 'u-gus']].map(async ([p, id]) => ((await kept(p, id, 'game')) || {}).history || []));
-    ok(hist.every((x) => x.length === 1 && x[0].holes === 1 && x[0].with.length === 2), 'and one round each in Your rounds, saying who with', hist);
+    await until(async () => (await Promise.all([nate, ray, gus].map(simmed))).every((x) => x.length === 1), 9000);
+    const hist = await Promise.all([nate, ray, gus].map(simmed));
+    ok(hist.every((x) => x.length === 1 && x[0].scores.length === 1 && x[0].with.length === 2 && x[0].id === hist[0][0].id), 'and one round each in their own accounts, saying who with, all under the one id', hist);
     await d.click(A('tg-again'));
     ok(await shown(d, '#tgBox .tg-setup') && !(await shown(d, '.og')), 'then it’s put away');
     await d.click('#fold-tg-past > summary');
@@ -380,8 +382,9 @@ const CHECKS = {
     // he leaves; the two of them play on, and Nate ends it
     await r.click(A('tg-quit'));
     ok(/Leave the game\? The others play on without you\. Your 2 holes go in Your rounds/.test(r.said.pop()) && await shown(r, '#tgBox .tg-setup') && !(await shown(r, '.og')), 'he leaves it', [r.said, await page(r)]);
-    const left = (await kept(r, rid, 'game')).history;
-    ok(left.length === 1 && left[0].holes === 2 && left[0].label === '2 of Front 9' && await until(() => rec(g, at)['x' + seat] === true), 'his two holes are in his rounds, and the others are told', [left, rec(g, at)]);
+    await until(async () => (await simmed(ray)).length === 1, 9000);
+    const left = await simmed(ray);
+    ok(left.length === 1 && left[0].scores.length === 2 && left[0].holes.length === 9 && await until(() => rec(g, at)['x' + seat] === true), 'his two holes are in his rounds, and the others are told', [left, rec(g, at)]);
     ok(await sees(m, /Ray stopped after 2 holes/), 'Nate’s says he stopped', await page(m));
     await m.click(A('tg-next')); await pickUp(m); await pickUp(m);
     ok(await until(async () => /Hole 2/.test(await text(m, '.gm-title')) && await shown(m, A('tg-next'))) && !/Not there yet/.test(await page(m)), 'they play on', await page(m));
@@ -389,8 +392,9 @@ const CHECKS = {
     ok(/End the game for everyone\? The 2 holes everyone has finished count/.test(m.said.pop()) && /Game ended/.test(await page(m)) && /Nate and Leo tie/.test(await page(m)) && /Ray stopped after 2 holes/.test(await page(m)), 'he ends it: the two of them tie', [m.said, await page(m)]);
     await picture(m, 'share-over');
     ok(await until(() => rec(g, at).over === true), 'for everybody');
-    const his2 = (await kept(m, 'u-nate', 'game')).history;
-    ok(his2.length === 1 && his2[0].holes === 2 && !(await kept(m, 'u-leo', 'game')), 'his two holes are in his rounds, and Leo’s are his own business', his2);
+    await until(async () => (await simmed(nate)).length === 1 && (h.file('leo').game_rounds || []).length === 1, 9000);
+    const his2 = await simmed(nate), leos = h.file('leo').game_rounds || [];
+    ok(his2.length === 1 && his2[0].scores.length === 2 && leos.length === 1 && leos[0].scores.length === 2 && leos[0].id === his2[0].id && (await simmed(ray)).length === 1, 'his two holes are in his rounds, and Leo’s in Leo’s', [his2, leos]);
     await m.close(); await r.close();
   },
 
@@ -416,7 +420,7 @@ const CHECKS = {
   },
 
   async 'taken out, and leaving'(b) {
-    const h = hub(), g = h.g, { gid, people: [nate, gus, ray] } = await together(h, ['nate', 'gus', rays()]), m = await phone(b, h, nate), rid = ray.id;
+    const h = hub(), g = h.g, { gid, people: [nate, gus, ray] } = await together(h, ['nate', 'gus', rays()]), m = await phone(b, h, nate);
     await setup(m, 'front'); await pick(m, ['Gus', 'Nate', 'Ray'], 'own'); await m.click(A('tg-start'));
     ok(await until(() => shown(m, '.og-ready')), 'a game’s on');
     const r = await phone(b, h, ray);
@@ -430,7 +434,7 @@ const CHECKS = {
     await fresh(r);
     ok(await until(async () => !(await r.evaluate(() => Object.keys(localStorage).filter((k) => /pals|\.pal\./.test(k)).length))), 'nothing of theirs stays on his phone', await r.evaluate(() => Object.keys(localStorage)));
     ok(/You’ve been taken out of Nate’s group/.test(await r.evaluate(() => document.body.innerText)) && !(await shown(r, '.og')), 'it tells him', await page(r));
-    ok(((await kept(r, rid, 'game')) || {}).history.length === 1, 'the hole he’d finished is in his rounds', await kept(r, rid, 'game'));
+    ok(await until(async () => (await simmed(ray)).length === 1, 9000), 'the hole he’d finished is in his rounds', await simmed(ray));
     await fresh(r, '#join=' + gid);
     ok(await until(async () => /You’ve been taken out of Nate’s group/.test(await text(r, '.jn'))) && !(await shown(r, A('jn-go'))), 'and the link won’t let him back in', await text(r, '.jn'));
     await r.click('#view-game ' + A('jn-no'));

@@ -131,9 +131,15 @@ ok(!/behavior: 'smooth'/.test(app) && (app.match(/behavior: REDUCED \? 'auto' : 
     'never while hidden or offline, nor within 30 s of the last look, nor while one is loading (unless it’s been stuck a minute), nor with nobody signed in');
   ok(/acct\.look\(id === MINE \? null : playerInfo\(\)\.uid\)\.then\(\(now\) => \{/.test(app) && /if \(now === sha && bundleSha === sha\) \{ syncGoals\(\); syncRounds\(false\); \} else fetchBundle\(true\);/.test(app) && /return \{ saved: next, sha \};/.test(app),
     'the version’s name says whether anything changed (a save keeps the one it made), and the whole file is read only then');
-  ok(/goalsOnly = changed && onlyGoalsDiffer\(d, bundle\)/.test(app) && /refreshWhenFree\(goalsOnly && data\.sessions\.length > 0\)/.test(app)
+  ok(/goalsOnly = changed && onlyDiffers\(d, bundle, 'personal_goals'\)/.test(app) && /refreshWhenFree\(goalsOnly && data\.sessions\.length > 0\)/.test(app)
     && /if \(all\) refresh\(\); else \{ refreshGoals\(\); renderBanner\(\); \}/.test(app) && /if \(!goalsOnly\) refreshAll = true;/.test(app),
     'only the goals bar is drawn again when only the goals changed, unless a full redraw is already waiting');
+  const soon = new Function(`let soon = 0, soonCalm = false, upBusy = true, next = null; const SOON = 3000, SOON_CALM = 60000, sent = [];
+    const setTimeout = (go, ms) => { next = { go, ms }; return 1; }, clearTimeout = () => { next = null; }, syncSessions = () => { sent.push(1); };
+    ${app.slice(app.indexOf('  function soonUp('), app.indexOf('  function loadPlayerState('))}
+    return { up: soonUp, fire: () => next.go(), free: () => { upBusy = false; }, now: () => [sent.length, next && next.ms] };`)();
+  soon.up(); soon.fire(); const during = soon.now(); soon.free(); soon.fire();
+  eq([during, soon.now()], [[0, 3000], [1, null]], 'what’s changed while a save’s still going goes up just after it, not at the next look minutes later');
   ok(/if \(id !== playerId \|\| \(quiet && bundleStatus !== 'missing'\)\) return;/.test(app) && /fetchBundle\(true\)/.test(app), 'a look that doesn’t get through leaves the page as it was');
   ok(/if \(input && typed\) \{ input\.value = typed; \$\('#goalHint'\)\.innerHTML = goalHint\(typed\); \}/.test(app) && /input\.value = ''; \/\/ it's added/.test(app), 'a goal half typed survives the goals bar being drawn again, and adding it empties the box');
 }

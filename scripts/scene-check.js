@@ -78,7 +78,7 @@ async function open(name, o) {
     for (let k = 1; k <= 6; k++) { await pg.mouse.move(x, y + 100 - 130 * k / 6); await pg.waitForTimeout(41); }
     await pg.mouse.up(); await pg.waitForTimeout(60);
   };
-  me.strokes = () => pg.evaluate((id) => { const st = JSON.parse(localStorage.getItem('golfTracker.v3.u-' + id + '.game')), r = st.round || (st.history || [])[0], c = r && r.cards && r.cards[r.idx]; return c ? c.strokes : -1; }, pid);
+  me.strokes = () => pg.evaluate((id) => { const st = JSON.parse(localStorage.getItem('golfTracker.v3.u-' + id + '.game')), r = st.round, c = r && r.cards && r.cards[r.idx]; return c ? c.strokes : -1; }, pid);
   me.gfx = () => pg.evaluate(() => localStorage.getItem('golfTracker.v3.graphics'));
   me.close = async () => { ok(!errs.length, name, 'nothing went wrong on the page', errs.slice(0, 3)); await b.close(); };
   return me;

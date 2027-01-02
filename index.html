@@ -35,12 +35,13 @@
 <script defer src="js/wind.js?v=435cd6da"></script>
 <script defer src="js/courses.js?v=83189c9d"></script>
 <script defer src="js/game.js?v=e3f1d9bb"></script>
+<script defer src="js/records.js?v=88a00136"></script>
 <script defer src="js/group.js?v=18819393"></script>
 <script defer src="js/book.js?v=16d6bb60"></script>
 <script defer src="js/goals.js?v=031ce996"></script>
 <script defer src="js/year.js?v=d0a469e9"></script>
 <script defer src="js/shape.js?v=4a685ab7"></script>
-<script defer src="js/app.js?v=4d5d593e"></script>
+<script defer src="js/app.js?v=94000742"></script>
 <!-- The big ones, which most visits don't use: a browser leaves these alone, and app.js loads each the first time
      it's wanted ("The big parts"). The second hash is of the whole file, so that a page opened before an update
      never runs a newer one. -->
@@ -855,6 +856,13 @@ ul.gp-counts li{display:grid;grid-template-columns:1fr auto 3.6em;gap:10px;align
 .gm-check input{flex:none;width:22px;height:22px}
 .gm-rounds li{display:flex;justify-content:space-between;gap:6px 14px;flex-wrap:wrap}
 .gm-rounds .sc{font-weight:800;font-variant-numeric:tabular-nums}
+.gm-rec li{align-items:baseline;gap:0 14px}
+.gm-rec small{flex:1 0 100%;font-size:16px;color:var(--muted)}
+.gm-rec+.tg-h{margin-top:22px}
+ul.plain.gm-past li{padding:0;border:0}
+.gm-past .session-card{box-shadow:none}
+.gm-past-in{margin:0 2px 22px}
+.gm-past-in .note{margin-top:12px}
 .gm-src{font-size:16px;color:var(--muted);margin-top:14px}
 .gm-src a{display:inline-block;padding:12px 0;margin:-12px 0;color:var(--g700)}
 /* the target game: a target from above, with where each ball came down */

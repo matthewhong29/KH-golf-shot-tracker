@@ -211,7 +211,7 @@ section('Game: playing together (pass the phone, each player with their own club
   const tgData = app.slice(app.indexOf('  function tgData(id) {'), app.indexOf('  function tgHand(id)'));
   ok(tgData.length > 100 && !/saveJSON|saveLocal|setItem/.test(tgData), 'another player’s data is read from this phone, never written');
   ok(/if \(gm\.who && gm\.card\.par === 3 && !gm\.card\.shots\.length\) stroke\.pinFt = /.test(app), 'a par 3’s tee shot keeps how far from the pin it finished, in a game together only');
-  ok(/with: m\.players\.filter\(\(q\) => q !== p\)\.map\(\(q\) => q\.name\)/.test(app) && /' · with ' \+ andList\(w\)/.test(app), 'each player’s rounds say who they played with');
+  ok(/with: m\.players\.filter\(\(q\) => q !== p\)\.map\(\(q\) => q\.name\)/.test(app) && /r\.with \? `\$\{[^}]*\} \$\{andList\(r\.with\)\}`/.test(app), 'each player’s rounds say who they played with');
   // which game shows: the results after a reload, both under way, the course loading, a round alone after one together
   const act = (name) => app.slice(app.indexOf(`    '${name}'(`), app.indexOf('\n    },', app.indexOf(`    '${name}'(`)));
   ok(/tgSave\(t, m\); m\.over = true; \}[\s\S]*?Object\.assign\(ui\.game, \{ card: false, tg: tgTag\(t\) \}\)/.test(act('tg-next')), 'the last hole’s results show even when the game started showing after a reload');
@@ -301,7 +301,11 @@ section('Game: taking turns on every shot');
   ok(/if \(m\) m\.up = u\.who;/.test(fn('smBack')) && /q\.id === u\.who/.test(fn('smBackTo')), 'and one taken back is whoever hit it’s to hit again, even after the turn’s moved on');
   // the setup: just him until he taps somebody, for the day, and by whoever's signed in
   ok(/l\.day === todayISO\(\) && l\.by === tgBy\(\)/.test(fn('tgToday')) && /players: now \? l\.players : \[playerId\], how: now && l\.how === 'own' \? 'own' : 'one'/.test(fn('tgToday')), 'it’s just him, on this screen, until he taps somebody, and his picks are for the day');
-  ok(/if \(!cards\.length \|\| p\.id !== playerId\) return;/.test(fn('tgKeep')) && /const won = m\.players\.length < 2 \? \[\] : /.test(fn('tgSave')), 'only his own go in his rounds: one of the others alone is in the games on this phone, with nobody the winner');
+  ok(/gmRoundKeep\(p\.id, RC\.keep\(p\.round, /.test(fn('tgKeep')) && /if \(!RC \|\| !r \|\| !canChange\(id\)\) return false;/.test(fn('gmRoundKeep')) && /at = LS \+ '\.' \+ id \+ '\.local', L = open \? local : loadLocal\(at\)/.test(fn('gmRoundKeep')),
+    'each one’s round goes on his own page, when it’s one this phone can change, and on nobody else’s');
+  ok(/const won = m\.players\.length < 2 \? \[\] : /.test(fn('tgSave')), 'one of the others alone is in the games on this phone, with nobody the winner');
+  ok(/const calm = onlyDiffers\(saved, bundle, 'game_rounds'\);/.test(app) && /if \(calm\) \{ data = merge\(\); gmPastDraw\(\); gmRecDraw\(\); \} else refreshWhenFree\(\);/.test(app),
+    'a round going up doesn’t draw the page again under somebody who’s over a ball in the next one');
   ok(!/\b(draw|fade|slice|hook|curv)/i.test([fn('smPassHtml'), fn('smWhoHtml'), fn('gmTurnHtml'), fn('tgUpSay')].join().replace(/gm(Draw|FT)\w*/g, '')), 'and nothing between turns says a word about anybody’s shape');
   ok(/smCanBack\(\)/.test(fn('smPassHtml')) && !/sm-stay/.test(fn('smPassHtml')), 'between turns there’s no waiting to ask for: the next ball is the next player’s whenever it’s hit');
 }

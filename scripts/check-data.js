@@ -16,6 +16,7 @@ const GolfCore = require('../js/core.js');
 const Courses = require('../js/courses.js');
 const Plan = require('../js/plan.js');
 const Short = require('../js/short.js');
+const Records = require('../js/records.js');
 const PEOPLE = require('../tests/people.js');
 const CLUB_RE = /^(Driver|[2-9]w|[2-7]hy|[2-9]i|PW|GW|SW|LW|\d{2}°)$/;
 const CORE_KEYS = ['carry_yds', 'total_yds', 'ball_speed_mph', 'launch_deg', 'apex_ft', 'landing_deg', 'hang_time_s', 'curve_ft', 'offline_ft'];
@@ -239,6 +240,25 @@ function checkPlayerFile(file) {
       tests = data.short_game_tests.length;
     }
   }
+  // game_rounds: what he's played in the Game, oldest first, [{ id, date, time, course, tee, holes, scores, par, how,
+  // drives, pins, … }] (js/records.js). The page writes them.
+  let sims = 0;
+  if (data.game_rounds != null) {
+    if (!Array.isArray(data.game_rounds)) {
+      errors.push('"game_rounds" must be an array (the page writes it; use [] for none)');
+    } else {
+      const simIds = new Set();
+      data.game_rounds.forEach((r, i) => {
+        const w = `round in the Game ${r && r.id ? r.id : '#' + (i + 1)}`, why = Records.trouble(r), at = !why && Courses.get(r.course);
+        if (why) { errors.push(`${w}: ${why}`); return; }
+        if (simIds.has(r.id)) errors.push(`${w}: duplicate id`);
+        simIds.add(r.id);
+        if (!at) warnings.push(`${w}: there's no course called "${r.course}"`);
+        else if (r.par !== r.holes.slice(0, r.scores.length).reduce((n, h) => n + at.holes.find((x) => x.n === h).par, 0)) errors.push(`${w}: its par isn't that of the holes he finished`);
+      });
+      sims = data.game_rounds.length;
+    }
+  }
   // equipment (optional): { note, hand ("L" or "R"), bag: { "7i": { "model": "Ping G430", "loft_deg": 33 }, ... } }
   // The page sets each club's launch target from its loft (loft_deg may be null when unknown).
   if (data.equipment != null) {
@@ -361,7 +381,7 @@ function checkPlayerFile(file) {
       reviews = data.swing_reviews.length;
     }
   }
-  return { errors, warnings, sessions: sessionIds.size, shots: shotIds.size, goals, reviews, chartClubs, realRounds, plans, tests, name: data.player && data.player.name };
+  return { errors, warnings, sessions: sessionIds.size, shots: shotIds.size, goals, reviews, chartClubs, realRounds, plans, tests, sims, name: data.player && data.player.name };
 }
 
 function report(label, res) {
@@ -369,7 +389,7 @@ function report(label, res) {
   for (const e of res.errors) console.log(`✗ ${label}: ${e}`);
 }
 function summary(res) {
-  return `${res.sessions} sessions, ${res.shots} shots, ${res.goals} goal${res.goals === 1 ? '' : 's'}${res.reviews ? `, ${res.reviews} swing review${res.reviews === 1 ? '' : 's'}` : ''}${res.chartClubs ? `, a yardage chart of ${res.chartClubs} clubs` : ''}${res.realRounds ? `, ${res.realRounds} round${res.realRounds === 1 ? '' : 's'} on the course` : ''}${res.plans ? `, ${res.plans} range plan${res.plans === 1 ? '' : 's'}` : ''}${res.tests ? `, ${res.tests} short-game test${res.tests === 1 ? '' : 's'}` : ''}${res.warnings.length ? `, ${res.warnings.length} warning(s)` : ''}`;
+  return `${res.sessions} sessions, ${res.shots} shots, ${res.goals} goal${res.goals === 1 ? '' : 's'}${res.reviews ? `, ${res.reviews} swing review${res.reviews === 1 ? '' : 's'}` : ''}${res.chartClubs ? `, a yardage chart of ${res.chartClubs} clubs` : ''}${res.realRounds ? `, ${res.realRounds} round${res.realRounds === 1 ? '' : 's'} on the course` : ''}${res.plans ? `, ${res.plans} range plan${res.plans === 1 ? '' : 's'}` : ''}${res.tests ? `, ${res.tests} short-game test${res.tests === 1 ? '' : 's'}` : ''}${res.sims ? `, ${res.sims} round${res.sims === 1 ? '' : 's'} in the Game` : ''}${res.warnings.length ? `, ${res.warnings.length} warning(s)` : ''}`;
 }
 
 // js/tips.js: each drill's animation must draw, and a video id must look like a YouTube id.

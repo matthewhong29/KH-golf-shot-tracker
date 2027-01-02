@@ -7,6 +7,7 @@
   const PLAN = window.GolfPlan || null;
   const GG = window.GolfGoals || null;
   const SG = window.GolfShort || null;
+  const RC = window.GolfRecords || null;
   const SHAPE = window.GolfShape || null;
   const YR = window.GolfYear || null;
   const HOME = window.GolfHome;
@@ -272,10 +273,11 @@
   function emptyGoals() { return { added: [], edits: {}, removed: [] }; }
   // sessions: the ones added on this device, kept whole; edits: { session id: what this device
   // changed in a session from the data file } (C.applyEdits shows it on top of the file's copy);
-  // plans: the range plans finished here that aren't in it yet (js/plan.js).
+  // plans: the range plans finished here that aren't in it yet (js/plan.js); tests and sims: the same for the short-game
+  // tests and the Game's rounds (js/short.js, js/records.js), and testsGone and simsGone the ones deleted here.
   // sets: whole parts of the file set here ({ my_courses: [...] }), until they're in it.
   const SETS = ['equipment', 'yardage_chart', 'my_courses'];
-  function emptyLocal() { return { sessions: [], edits: {}, hidden: [], player: null, baselineSessionId: null, goals: emptyGoals(), plans: [], tests: [], testsGone: [], sets: {} }; }
+  function emptyLocal() { return { sessions: [], edits: {}, hidden: [], player: null, baselineSessionId: null, goals: emptyGoals(), plans: [], tests: [], testsGone: [], sims: [], simsGone: [], sets: {} }; }
   // This device's edits, checked over, so a corrupt or hand-edited copy can't break the page.
   function loadLocal(k) {
     const d = loadJSON(k || key('local'));
@@ -300,6 +302,8 @@
     l.plans = PLAN ? PLAN.merge(l.plans, []) : [];
     l.tests = SG ? SG.merge(l.tests, []) : Array.isArray(l.tests) ? l.tests : [];
     l.testsGone = strs(l.testsGone) || [];
+    l.sims = RC ? RC.merge(l.sims, []) : Array.isArray(l.sims) ? l.sims : [];
+    l.simsGone = strs(l.simsGone) || [];
     if (!obj(l.player)) l.player = null;
     const sets = obj(l.sets) ? l.sets : {};
     l.sets = {};
@@ -330,15 +334,18 @@
   const SOON = 3000, SOON_CALM = 60000;
   let soonCalm = false;
   function soonUp(calm) { if (calm && soon) return; clearTimeout(soon); soonCalm = !!calm; soon = setTimeout(soonNow, calm ? SOON_CALM : SOON); }
-  function soonNow() { if (!soon) return; clearTimeout(soon); soon = 0; syncSessions(false); }
+  // (one thing's saved at a time. While something else is still going up it looks again in a few seconds: a round's balls go in just after
+  // the round itself, and with a slow signal the players' pages can take longer than that)
+  function soonNow() { if (!soon) return; clearTimeout(soon); soon = 0; if (upBusy) soonUp(); else syncSessions(false); }
   function loadPlayerState() {
     bundle = loadJSON(key('bundle'));
     bundleSha = null;
     bundleStatus = 'loading';
     local = loadLocal();
+    gmApplyReset();
+    gmMoveIn();
     data = merge();
     plTidy();
-    gmApplyReset();
   }
   // The address says which tab (#rounds). It's rewritten in place (the history entry keeps its state, which says when
   // a session's details are open), except on the way out of Home: that's an entry of its own, so Back (or a swipe
@@ -409,6 +416,7 @@
       dataQuality: C.asList(b.data_quality),
       plans: PLAN ? PLAN.merge(b.range_plans, local.plans) : [],
       tests: SG ? SG.merge(b.short_game_tests, local.tests, local.testsGone) : [],
+      sims: RC ? RC.merge(b.game_rounds, local.sims, local.simsGone) : [],
       reviews: (Array.isArray(b.swing_reviews) ? b.swing_reviews : [])
         .filter((r) => r && r.id && Array.isArray(r.frames) && r.frames.length).map(safeReview).filter((r) => r.frames.length)
         .sort((x, y) => String(y.date || '').localeCompare(String(x.date || ''))),
@@ -446,10 +454,11 @@
     renderBanner();
     refreshTimer = setInterval(() => { if (!userBusy()) { clearInterval(refreshTimer); refreshTimer = 0; go(); } }, 700);
   }
-  // Whether two copies of a data file differ only in their goals.
-  function onlyGoalsDiffer(a, b) {
+  // Whether two copies of a data file differ only in one part of it ('personal_goals', say).
+  function onlyDiffers(a, b, part) {
     if (!a || !b) return false;
-    return JSON.stringify(Object.assign({}, a, { personal_goals: null })) === JSON.stringify(Object.assign({}, b, { personal_goals: null }));
+    const less = (x) => { const y = Object.assign({}, x); delete y[part]; return JSON.stringify(y); };
+    return less(a) === less(b);
   }
   function stripUI(s) { const o = Object.assign({}, s); delete o._source; return o; }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -1977,7 +1986,7 @@
     syncOthers();
   }
   // The rest of what's changed on a page: its sessions (new ones, and changes to ones that are in its file), the ones
-  // deleted, the range plans and short-game tests finished here, and his name, clubs, courses and baseline.
+  // deleted, the range plans and short-game tests finished here, the Game's rounds, and his name, clubs, courses and baseline.
   // waitingIn: everything of that kind that's waiting (l: the page's changes on this phone; file: its data as this
   // phone last had it); putIn: the file with it in, or null when it has it all already; wentIn: taken off
   // this phone's list once it's up. (A shot added during the save stays, and goes up next.)
@@ -1989,19 +1998,20 @@
     return clone({
       goals: l.goals, sent: l.sessions.map((s) => ({ id: s.id, session: stripUI(s) }))
         .concat(Object.keys(l.edits).filter((id) => has(id) && !l.sessions.some((s) => s.id === id) && !C.emptyEdit(l.edits[id])).map((id) => ({ id, edit: l.edits[id] }))),
-      plans: l.plans, tests: l.tests, testsGone: l.testsGone, parts, gone: l.hidden
+      plans: l.plans, tests: l.tests, testsGone: l.testsGone, sims: l.sims, simsGone: l.simsGone, parts, gone: l.hidden
     });
   }
   // (goals too: false for the open page, whose goals go up by themselves)
   function anyWaiting(l, file, goals) {
     const w = waitingIn(l, file), g = goals === false ? 0 : w.goals.added.length + Object.keys(w.goals.edits).length + w.goals.removed.length;
-    return g + w.sent.length + (file ? 0 : Object.keys(l.edits).length) + w.plans.length + w.tests.length + w.testsGone.length + Object.keys(w.parts).length + w.gone.length > 0;
+    return g + w.sent.length + (file ? 0 : Object.keys(l.edits).length) + w.plans.length + w.tests.length + w.testsGone.length + w.sims.length + w.simsGone.length + Object.keys(w.parts).length + w.gone.length > 0;
   }
   function putIn(file, w, goals) {
     let next = goals === false ? null : C.applyGoals(file, w.goals);
     if (w.sent.length) next = C.putSessions(next || file, w.sent) || next;
     if (PLAN && w.plans.length) next = PLAN.put(next || file, w.plans) || next;
     if (SG && (w.tests.length || w.testsGone.length)) next = SG.put(next || file, w.tests, w.testsGone) || next;
+    if (RC && (w.sims.length || w.simsGone.length)) next = RC.put(next || file, w.sims, w.simsGone) || next;
     // (a club put in the clubs list by the sessions stays)
     if (Object.keys(w.parts).length || w.gone.length) next = C.putParts(next || file, w.parts.clubs ? Object.assign({}, w.parts, { clubs: Object.assign({}, (next || file).clubs, w.parts.clubs) }) : w.parts, w.gone) || next;
     return next;
@@ -2031,6 +2041,8 @@
     L.plans = L.plans.filter((p) => !w.plans.some((q) => q.id === p.id));
     L.tests = L.tests.filter((t) => !w.tests.some((q) => q.id === t.id));
     L.testsGone = L.testsGone.filter((id) => w.testsGone.indexOf(id) < 0);
+    L.sims = L.sims.filter((r) => !w.sims.some((q) => q.id === r.id));
+    L.simsGone = L.simsGone.filter((id) => w.simsGone.indexOf(id) < 0);
     SETS.forEach((k) => { if (k in w.parts && same(L.sets[k], w.parts[k])) delete L.sets[k]; });
     if (w.parts.player && same(L.player, w.parts.player)) L.player = null;
     if ('baseline_session_id' in w.parts && (L.baselineSessionId || null) === w.parts.baseline_session_id) L.baselineSessionId = null;
@@ -2051,7 +2063,13 @@
       wentIn(L, w, false);
       saveJSON(myKey, L);
       saveJSON(myBundleKey, saved);
-      if (pid === playerId) { bundle = saved; bundleSha = sha; refreshWhenFree(); }
+      if (pid === playerId) {
+        const calm = onlyDiffers(saved, bundle, 'game_rounds');
+        bundle = saved;
+        bundleSha = sha;
+        // (only the Game's rounds: what's on the page stays as it is, because he may be over a ball in the next one)
+        if (calm) { data = merge(); gmPastDraw(); gmRecDraw(); } else refreshWhenFree();
+      }
       if (loud) toast(savedSay(info));
     } catch (e) {
       seError = saveErrorText(e);
@@ -2083,6 +2101,8 @@
     if (pl && ui.trip.done) pl.innerHTML = plSyncHtml(ui.trip.done);
     const sg = $('#sgSync');
     if (sg) sg.innerHTML = sgSyncHtml();
+    const gs = $('#gmSync');
+    if (gs) gs.innerHTML = gmSyncHtml();
     const co = $('#coSync');
     if (co) co.innerHTML = coSyncHtml();
     const np = $('#npSync');
@@ -2266,7 +2286,7 @@
   function hmUsed() {
     const s = hmSeen(), g = gmState(), test = (k) => !SG || data.tests.some((t) => t.test === k), fresh = hmSetup(), bag = (data.equipment && data.equipment.bag) || {};
     return { putt: test('putt'), chip: test('chip'), tracker: !!ltCan() || ltSaved().sessions.length > 0, wind: !!s.wind || (!data.sessions.length && !data.yardageChart), plan: !!s.plan || !GM || (!data.sessions.length && !data.yardageChart),
-      game: !GM || !!g.round || (g.history || []).length > 0, video: !!s.video, combine: !data.sessions.length || C.combines(data.sessions).length > 0, year: !yrNow() || !!s.year, cards: !BK || !tgCan() || bkState().rounds.some((r) => r.group),
+      game: !GM || !!g.round || data.sims.length > 0, video: !!s.video, combine: !data.sessions.length || C.combines(data.sessions).length > 0, year: !yrNow() || !!s.year, cards: !BK || !tgCan() || bkState().rounds.some((r) => r.group),
       // for somebody who's hit on a launch monitor of his own, or had one read in the Game
       targets: !GM || !!trState().game || trPast(trState()).length > 0, net: !!s.net || !lvCan() || !(lvShots().length || data.sessions.some((x) => x.device && C.shortDevice(x.device) !== 'Toptracer')),
       // every club he carries has its loft, and every one he hits is in the bag; and his courses are picked
@@ -4981,9 +5001,12 @@
     return `<details class="more"${sgFold(T.id, 'how', open)}><summary data-action="sg-fold" data-test="${T.id}" data-v="how">How to do it</summary><ol class="sg-how">${li.map((x) => `<li>${x}</li>`).join('')}</ol><p class="hint">${src}</p></details>`;
   }
   // Where the tests are saved: under both of them.
-  function sgSyncHtml() {
-    if (!SG || !(data.tests.length + local.testsGone.length)) return '';
-    if (!(local.tests.length + local.testsGone.length)) return savedOk();
+  function sgSyncHtml() { return SG ? whereSaved(data.tests.length, local.tests.length + local.testsGone.length) : ''; }
+  // Whether things of one kind are in his account: they are, they're on their way, or why not. n: how many there are; left:
+  // how many changes to them haven't gone up.
+  function whereSaved(n, left) {
+    if (!(n + left)) return '';
+    if (!left) return savedOk();
     if (!canSave()) return onlyHere();
     const why = seWhy();
     if (!why) return esc(savingSay());
@@ -8877,7 +8900,7 @@
   // canvas shows it from behind the ball, facing his aim, with a little map in the corner, and
   // follows the shot as television does; otherwise it shows the hole from above for aiming, then the
   // shot from behind the ball. Each stroke is saved as it's hit, so a reload carries on where he was.
-  // Rounds are saved on this phone, for each player.
+  // The round being played is saved on this phone; once it's over it goes in his account (js/records.js).
   const GM = window.GolfGame, COURSES = window.GolfCourses;
   const GM_HOLD = 1.1;      // seconds a finished shot stays on screen before the map comes back
   const GM_POS0 = -0.32;    // the swing meter's left end, past the line
@@ -9000,7 +9023,7 @@
     if (ui.game.tg === 'on' && !many) Object.assign(ui.game, { tg: null, setup: true });
     tgShowing = ui.game.setup ? 0 : many ? 2 : !!one && (ui.game.tg === true || (ui.game.tg == null && together)) ? 1 : 0;
     if (tgShowing) { renderTogether(el, tgShowing === 2 ? ogState() : t, many || one); return; }
-    if (!round || ui.game.setup) { el.innerHTML = gmSetupHtml(st, pools, round); gpMount(); tgFetchAll(); frLook(); return; }
+    if (!round || ui.game.setup) { el.innerHTML = gmSetupHtml(st, pools, round); gpMount(); tgFetchAll(WK_EVERY); frLook(); return; }
     if (round.cards.every((c) => c.done)) { el.innerHTML = gmOverHtml(round); return; }
     if (!COURSES.loaded(round.course) || s3Waiting(round.course)) { gmLoadCourse(el, round.course); return; }
     el.innerHTML = gmPlayHtml(round);
@@ -9131,7 +9154,7 @@
     // Clubs that play the yardage chart (all of them, until he's been to the range).
     const charted = clubs.filter((c) => pools[c].chart), allChart = clubs.length > 0 && charted.length === clubs.length;
     const live = set.mode === 'live' || !clubs.length, mode = live ? 'live' : set.mode, lefty = set.hand === 'L';
-    const t = round ? GM.totals(round) : null, next = round ? round.cards.find((c) => !c.done) : null, past = (st.history || []).find((r) => r && C.isNum(r.strokes));
+    const t = round ? GM.totals(round) : null, next = round ? round.cards.find((c) => !c.done) : null, last = data.sims[data.sims.length - 1];
     const tgs = tgState(), tm = tgMatch(tgs), tgGoing = tm && !tm.over ? tgGoingHtml(tm) : '', ogs = ogCardsHtml();
     const going = round && next ? `<div class="card">
         <div class="card-head"><span class="head-ico">${icon('flag')}</span><h3 class="card-title">Round in progress</h3></div>
@@ -9172,27 +9195,131 @@
       <div class="gm-go" id="tgGo">${tgGoHtml(tgs)}</div></div>
       ${foldsHtml([
         clubs.length && { id: 'plan', ico: 'target', title: 'Plan a tee shot', say: allChart ? 'Your clubs, on any hole' : 'Your real shots, on any hole', html: () => `<div id="gpBox">${gpHtml(set, course, pools)}</div>`, draw: gpMount },
-        past && { id: 'gm-past', ico: 'calendar', title: 'Your rounds', say: `Last one ${past.strokes} (${GM.toParText(past.toPar)}), ${C.fmtDate(past.date, { short: true })}`, html: () => gmHistoryHtml(st, course, round) },
+        RC && { id: 'gm-rec', ico: 'cup', title: 'Course records', say: gmRecSay(course), html: () => gmRecHtml(course) },
+        last && { id: 'gm-past', ico: 'calendar', title: 'Your rounds', say: `Last one ${RC.strokes(last)} (${GM.toParText(RC.toPar(last))}), ${gmDay(last.date)}`, html: () => `<div id="gmPast">${gmPastHtml()}</div>` },
         tgPast(tgs).length && { id: 'tg-past', ico: 'people', title: 'Games together', say: tgPastSay(tgPast(tgs)[0]), html: () => tgPastHtml(tgs) }
       ].filter(Boolean), 3)}
-      ${past ? '' : gmHistoryHtml(st, course, round)}`;
+      ${next && !last ? '<div class="card"><div class="row-actions"><button type="button" class="btn ghost small" data-action="gm-erase">Erase the round in progress</button></div></div>' : ''}`;
   }
-  function gmHistoryHtml(st, course, round) {
-    const hist = (st.history || []).filter((r) => r && C.isNum(r.strokes));
-    const erase = round || hist.length ? `<div class="row-actions"><button class="btn ghost small" data-action="gm-erase">Erase all rounds</button></div>` : '';
-    if (!hist.length) return erase ? `<div class="card">${erase}</div>` : '';
-    // The best 18 at this course from each set of tees, longest tees first.
-    const best = {};
-    hist.forEach((r) => { const k = r.tee || ''; if (r.holes === 18 && r.course === course.id && (!best[k] || r.strokes < best[k].strokes)) best[k] = r; });
-    const bestTees = course.tees.map((x) => x.id).filter((id) => best[id]).concat(Object.keys(best).filter((id) => !course.tees.some((x) => x.id === id)));
-    const known = (r) => COURSES.get(r.course);
-    const MODE_WORDS = { swing: 'real swing', meter: 'swing meter', live: 'from the range' };
-    const modesText = (r) => { const m = Array.isArray(r.modes) && r.modes.length ? r.modes : [r.mode]; return m.length === 1 && m[0] === 'swing' ? '' : ' · ' + m.map((x) => MODE_WORDS[x] || x).join(' and '); };
-    const withText = (r) => { const w = Array.isArray(r.with) ? r.with.filter((x) => typeof x === 'string' && x) : []; return w.length ? ' · with ' + andList(w) : ''; };
-    return `<ul class="plain gm-rounds">${hist.slice(0, 8).map((r) => `<li><span>${esc(C.fmtDate(r.date, { short: true }))} · ${esc(known(r) ? known(r).name : 'Another course')} · ${esc(r.label || plural(r.holes, 'hole'))} · ${esc(known(r) ? gmTeeName(known(r), r.tee) : cap(String(r.tee || '')))}${esc(modesText(r))}${esc(withText(r))}</span>
-      <span class="sc">${r.strokes} (${GM.toParText(r.toPar)})</span></li>`).join('')}</ul>
-      ${bestTees.length ? `<p class="hint">Best 18 holes at ${esc(course.name)}: ${bestTees.map((id) => { const b = best[id]; return `${id ? esc(gmTeeName(course, id)) + ' tees ' : ''}${b.strokes} (${GM.toParText(b.toPar)}) on ${esc(C.fmtDate(b.date, { short: true }))}`; }).join('; ')}.</p>` : ''}${erase}`;
+  // ----- His rounds, and the course's records (js/records.js) -----
+  // What he plays here is in his account (game_rounds), so it's on all his devices: the round he's on stays on this one until
+  // it's over. In a game on one screen everybody's goes on their own page, when it's one he can change; somebody who's only
+  // joined him has it under Games together here, and nowhere else. And from his rounds, and those of everybody whose page he
+  // can open, come each course's records.
+  const GM_SHOWN = 8, GM_MORE = 20;   // how many rounds are on the page to start with, and how many more a tap brings
+  const GM_HOW = { live: 'real balls', swing: 'real swing', meter: 'swing meter' };
+  // One that's over, put with what's waiting to go up for whoever played it. → whether it's been kept.
+  function gmRoundKeep(id, r) {
+    if (!RC || !r || !canChange(id)) return false;
+    const open = id === playerId, at = LS + '.' + id + '.local', L = open ? local : loadLocal(at), was = L.sims;
+    L.sims = RC.merge(was, [r]);
+    if (!saveJSON(at, L)) { L.sims = was; toast('Couldn’t save the round on this phone'); return false; }
+    if (open) data = merge();
+    leftAt = 0;
+    soonUp();
+    return true;
   }
+  // His own, played alone: all of it, or as far as it got. (One in a game together: tgKeep.)
+  function gmOwnKeep(r) { return gmRoundKeep(playerId, RC && RC.keep(r, { date: todayISO(), time: nowHHMM() })); }
+  // The list each phone kept by itself, before his account had them: it goes up with the rest the first time it's opened here,
+  // with the drives of any the phone still has whole. → whether there was one. (After the reset, so nothing it erased comes back.)
+  function gmMoveIn() {
+    const st = gmState(), m = tgState().match;
+    if (!RC || !bundle || !Array.isArray(st.history) || !canChange()) return false;
+    const whole = (st.round && st.round.finished ? [st.round] : []).concat(m && (m.saved || m.over) && Array.isArray(m.players) ? m.players.filter((p) => p && p.id === playerId).map((p) => p.round) : []);
+    const was = local.sims;
+    local.sims = RC.merge(was, RC.before(st.history, whole), local.simsGone);
+    if (!saveJSON(key('local'), local)) { local.sims = was; return false; }
+    delete st.history;
+    gmStore(st);
+    return true;
+  }
+  function gmDay(d) { return C.fmtDate(d, { short: String(d).slice(0, 4) === todayISO().slice(0, 4) }); }
+  function gmPastHtml() {
+    const all = data.sims.slice().reverse(), n = ui.game.pastN || GM_SHOWN;
+    return `<ul class="plain gm-past">${all.slice(0, n).map(gmPastRow).join('')}</ul>
+      ${all.length > n ? `<div class="row-actions"><button type="button" class="btn small ghost" data-action="gm-past-more">Show ${Math.min(GM_MORE, all.length - n)} more</button></div>` : ''}
+      <p class="hint" id="gmSync" aria-live="polite">${gmSyncHtml()}</p>
+      <div class="row-actions"><button type="button" class="btn ghost small" data-action="gm-erase">Erase all rounds</button></div>`;
+  }
+  function gmPastRow(r) {
+    const c = COURSES.get(r.course), p = dateParts(r.date), open = ui.game.past === r.id;
+    const how = [r.how.join() === 'swing' ? '' : cap(andList(r.how.map((x) => GM_HOW[x]))), r.with ? `${r.how.join() === 'swing' ? 'With' : 'with'} ${andList(r.with)}` : ''].filter(Boolean).join(' · ');
+    return `<li><button type="button" class="session-card bk-row" data-action="gm-past" data-id="${esc(r.id)}" aria-expanded="${open}">
+      <span class="sc-cal" aria-hidden="true"><span class="sc-mon">${p ? p.mon : ''}</span><span class="sc-day">${p ? p.day : ''}</span></span>
+      <span class="sc-body"><span class="sc-title">${esc(c ? c.name : 'Another course')}</span><span class="sr">, ${esc(C.fmtDate(r.date))}</span>
+        <span class="sc-meta">${esc(`${RC.label(r)} · ${c ? gmTeeName(c, r.tee) : cap(r.tee)} tees`)}</span>${how ? `
+        <span class="sc-meta">${esc(how)}</span>` : ''}</span>
+      <span class="bk-row-score"><span class="bk-row-v">${RC.strokes(r)}</span><span class="bk-row-p">${GM.toParText(RC.toPar(r))}</span></span>
+    </button>${open ? gmPastIn(r, c) : ''}</li>`;
+  }
+  // One that's opened: its card, with everybody's who played it and whose page he can open, its best tee shots, and a way
+  // to take it off (which is how a record goes that a misread ball set).
+  function gmPastIn(r, c) {
+    const card = (x) => x.holes.map((n, i) => { const o = c.holes.find((y) => y.n === n); return { n, par: o.par, yds: o.yds[x.tee] || '–', shots: [], strokes: 0, done: i < x.scores.length, score: i < x.scores.length ? x.scores[i] : null }; });
+    const mates = !c ? [] : gmEverybody().filter((p) => p.id !== playerId).map((p) => ({ name: tgName(p.id), r: p.rounds.find((x) => x.id === r.id) })).filter((q) => q.r && q.r.holes.join() === r.holes.join());
+    const m = { players: [{ name: tgName(playerId), r }].concat(mates).map((q) => ({ name: q.name, strokes: 0, round: { cards: c ? card(q.r) : [] } })), game: 'stroke', hole: -1, over: true };
+    const b = RC.best(r), says = [b.drive ? `Longest drive ${gmYds(b.drive[1])}, on hole ${b.drive[0]}` : '', !b.pin ? '' : b.pin[1] === 0 ? `A hole in one on hole ${b.pin[0]}` : `Closest to the pin ${gmFtText(b.pin[1])}, on hole ${b.pin[0]}`].filter(Boolean);
+    return `<div class="gm-past-in">${!c ? '' : mates.length ? `<div class="tg-sc">${tgCardHtml(m, GM.matchOf(m.players, c))}</div>` : gmScorecardHtml({ cards: card(r), idx: -1 })}
+      ${says.length ? `<p class="note">${esc(says.join('. '))}.</p>` : ''}
+      <div class="row-actions"><button type="button" class="btn small ghost" data-action="gm-past-del" data-id="${esc(r.id)}">Delete this round</button></div></div>`;
+  }
+  // The list again, where it is.
+  function gmPastDraw() {
+    const el = $('#gmPast');
+    if (!el) return;
+    const spot = focusSpot(document.activeElement);
+    el.innerHTML = gmPastHtml();
+    keepFocus(spot);
+  }
+  function gmSyncHtml() { return RC ? whereSaved(data.sims.length, local.sims.length + local.simsGone.length) : ''; }
+  // Off all his devices, and out of the records: one of them, or all.
+  function gmDrop(ids) {
+    local.simsGone = local.simsGone.concat(ids.filter((id) => local.simsGone.indexOf(id) < 0));
+    local.sims = local.sims.filter((r) => ids.indexOf(r.id) < 0);
+    saveLocal();
+    data = merge();
+  }
+
+  // Everybody whose rounds count for the records here: him, and whoever's shared a page with him.
+  function gmEverybody() { return players.map((p) => ({ id: p.id, rounds: p.id === playerId ? data.sims : (tgData(p.id) || {}).sims || [] })); }
+  function gmTeeIds(course) { return course.tees.map((t) => t.id); }
+  function gmRecs(course) { return RC ? RC.records(gmEverybody(), course.id, gmTeeIds(course)) : []; }
+  function gmRecSay(course) { const x = gmRecs(course)[0]; return x ? `${RC.title(x)}: ${RC.value(x)}` : 'None here yet'; }
+  // Whose it is, when it could be somebody else's: "You", or a name.
+  function gmWhose(id) { return players.length < 2 ? '' : id === playerId ? 'You' : tgName(id); }
+  function gmRecHtml(course) {
+    const all = gmRecs(course);
+    if (!all.length) return `<p class="note">Play ${esc(course.name)}, and the best score, the longest drive and the closest to the pin go up here.</p>`;
+    const row = (x) => `<li><span>${esc(RC.title(x))}</span><span class="sc">${esc(RC.value(x))}</span><small>${esc([x.what === 'score' ? `${gmTeeName(course, x.tee)} tees` : `Hole ${x.n}`, gmWhose(x.who), gmDay(x.round.date)].filter(Boolean).join(' · '))}</small></li>`;
+    return `${[[true, 'With real balls'], [false, 'Swung on the phone']].map(([real, title]) => { const list = all.filter((x) => x.real === real); return list.length ? `<h4 class="tg-h">${title}</h4><ul class="plain gm-rounds gm-rec">${list.map(row).join('')}</ul>` : ''; }).join('')}
+      <p class="hint">A best score is for a whole 18 or nine, from each set of tees. A drive has to finish in the fairway.${players.length > 1 ? ' Everybody whose page you can open is in it.' : ''}</p>`;
+  }
+  // The row and the list again, where they are: somebody's page has come in, or a round's gone up.
+  function gmRecDraw() {
+    const d = $('#fold-gm-rec'), p = foldParts['gm-rec'];
+    if (!d || !p) return;
+    p.say = gmRecSay(gmCourse(gmSettings(gmState(), gmPools()).course));
+    $('.fold-say', d).textContent = p.say;
+    if (d.open) $('.fold-body', d).innerHTML = p.html();
+  }
+  // The ones a round has just set (everybody's in a game together), and what each of them beat.
+  function gmNews(round) { const c = gmCourse(round.course); return RC && c ? RC.news(gmEverybody(), RC.idOf(round), gmTeeIds(c)) : []; }
+  function gmNewsHtml(round) {
+    const c = gmCourse(round.course), all = gmNews(round), who = (x) => gmWhose(x.who);
+    return [true, false].map((real) => {
+      const list = all.filter((x) => x.now.real === real).map(({ now, was }) => `<li>${icon('cup')}<span><strong>${esc(RC.title(now))}${now.what === 'score' ? `, ${esc(gmTeeName(c, now.tee))} tees` : ''}:</strong> ${esc([who(now), RC.value(now)].filter(Boolean).join(', '))}${now.n ? ` on hole ${now.n}` : ''}<small>${was ? `It was ${esc([RC.value(was), who(was), gmDay(was.round.date)].filter(Boolean).join(', '))}` : 'The first one here to beat'}</small></span></li>`);
+      return list.length ? `<h4 class="sum-h">New course record${list.length > 1 ? 's' : ''} ${real ? 'with real balls' : 'swung on the phone'}</h4>${fewHtml('pb', list, real ? 'gm-news-real' : 'gm-news')}` : '';
+    }).join('');
+  }
+  // And anybody's in a game on this screen that only stays on it, because their page isn't one he can change: why they
+  // aren't in those, and what would put them there.
+  function gmStaysHtml(m) {
+    const l = RC ? m.players.filter((p) => tgHere(m, p) && !canChange(p.id)).map((p) => p.name) : [], one = l.length === 1;
+    return !l.length ? '' : `<p class="hint">${esc(`${andList(l.map((n) => n + '’s'))} ${one ? 'round stays' : 'rounds stay'} on this device, and ${one ? 'doesn’t' : 'don’t'} count for records. Next time ${one ? 'it' : 'they'} will, if ${one ? `${l[0]} shares` : 'they share'} ${one ? 'a page' : 'their pages'} with you to change (Account, Share your page).`)}</p>`;
+  }
+  // The same in a line, for a round he ends early, which has no page of its own.
+  function gmNewsSay(round) { const all = gmNews(round); return all.length ? `New course record${all.length > 1 ? 's' : ''}: ${andList(all.map(({ now }) => `${RC.title(now).toLowerCase()} ${RC.value(now)}`))}` : ''; }
   // ----- The hole planner: his real shots with a club, laid on a hole from its tee -----
   // A hole of the course and tees chosen above, a club, and every shot the game plays with it
   // (GolfGame.planShots: his solid shots and his mis-hits from his recent sessions), each played
@@ -9466,7 +9593,7 @@
     if (!day) return false;
     const st = gmState();
     if (st.resetApplied === day) return false;
-    st.history = (st.history || []).filter((r) => r && r.date && r.date > day);
+    if (Array.isArray(st.history)) st.history = st.history.filter((r) => r && r.date && r.date > day);
     if (st.round && !(st.round.started && st.round.started > day)) delete st.round;
     st.resetApplied = day;
     gmStore(st);
@@ -9519,6 +9646,7 @@
     return `<h2>${m && m.ended ? 'Round ended' : 'Round over'}</h2>
       <div class="card"><div class="gm-done"><span class="big">${t.strokes}</span>
         <span class="s">${m ? `${esc(m.players[0].name)}, ` : ''}${GM.toParText(t.toPar)} · ${esc(m ? tgHoles(m, t.played) : round.label || plural(t.holes, 'hole'))} at ${esc(course.name)}, ${esc(gmTeeName(course, round.tee))} tees</span></div>
+        ${gmNewsHtml(round)}${m ? gmStaysHtml(m) : ''}
         ${gmScorecardHtml(round)}
         ${gmSwingSummary([].concat(...round.cards.map((c) => c.shots || [])), 'this round')}
         ${lvOverLine(round.seed, m)}
@@ -12785,15 +12913,6 @@
   }
 
   // ----- The round -----
-  // The ways a round's shots were played, in the order first used: ['swing', 'meter', 'live'].
-  function gmModesOf(r) {
-    const out = [];
-    (r.cards || []).forEach((c) => (c.shots || []).forEach((x) => {
-      const m = x.kind === 'real' ? 'swing' : x.kind === 'meter' || x.kind === 'live' ? x.kind : null;
-      if (m && out.indexOf(m) < 0) out.push(m);
-    }));
-    return out.length ? out : [r.mode];
-  }
   function gmFinish(r) {
     if (r.finished) return;
     r.finished = true;
@@ -12803,9 +12922,7 @@
       if (m && (m.on ? GROUP.allDone(m) : m.players.every((q) => q.round.cards.every((c) => c.done)))) tgSave(gm.st, m);
       return;
     }
-    const t = GM.totals(r);
-    gm.st.history = [{ date: todayISO(), course: r.course, tee: r.tee, holes: t.holes, label: r.label || '', strokes: t.strokes, par: t.par, toPar: t.toPar, mode: r.mode, modes: gmModesOf(r), scores: r.cards.map((c) => c.score) }]
-      .concat(gm.st.history || []).slice(0, 20);
+    gmOwnKeep(r);
   }
   function gmCanvasTap(e) {
     if (!gm) return;
@@ -12827,11 +12944,7 @@
     const old = gmRound(st);
     if (old && !old.finished && old.cards.some((c) => !c.done)) {
       if (!window.confirm('Start a new round? The one you’re playing ends.')) return;
-      if (old.cards.some((c) => c.done)) {
-        const t = GM.totals(old);
-        st.history = [{ date: todayISO(), course: old.course, tee: old.tee, holes: t.played, label: `${t.played} of ${old.label || plural(t.holes, 'hole')}`, strokes: t.strokes, par: t.par, toPar: t.toPar, mode: old.mode, modes: gmModesOf(old), scores: old.cards.filter((c) => c.done).map((c) => c.score) }]
-          .concat(st.history || []).slice(0, 20);
-      }
+      if (old.cards.some((c) => c.done)) gmOwnKeep(old);
     }
     const holes = gmHolesOf(set, course);
     const mode = Object.keys(pools).length ? set.mode : 'live';
@@ -12857,16 +12970,14 @@
     if (!r) return;
     const t = GM.totals(r);
     if (!window.confirm(t.played ? `End this round? Your ${plural(t.played, 'hole')} so far go in Your rounds.` : 'End this round?')) return;
-    if (t.played && !r.finished) {
-      st.history = [{ date: todayISO(), course: r.course, tee: r.tee, holes: t.played, label: `${t.played} of ${r.label || plural(t.holes, 'hole')}`, strokes: t.strokes, par: t.par, toPar: t.toPar, mode: r.mode, modes: gmModesOf(r), scores: r.cards.filter((c) => c.done).map((c) => c.score) }]
-        .concat(st.history || []).slice(0, 20);
-    }
+    const say = t.played && !r.finished && gmOwnKeep(r) ? gmNewsSay(r) : '';
     st.round = null;
     gmStore(st);
     gmStop();
     Object.assign(ui.game, { setup: false, card: false });
     renderGame();
     window.scrollTo(0, 0);
+    if (say) toast(say, 6000);
   }
   function gmResize() {
     if (!gm) return;
@@ -13427,7 +13538,8 @@
     const d = {
       clubs: Object.assign({}, file.clubs || {}, lo.clubs || {}), equipment: own.equipment || null, yardageChart: chartOf(own, sessions),
       sessions, file,
-      tests: SG ? SG.merge(file.short_game_tests, lo.tests, lo.testsGone) : []
+      tests: SG ? SG.merge(file.short_game_tests, lo.tests, lo.testsGone) : [],
+      sims: RC ? RC.merge(file.game_rounds, lo.sims, lo.simsGone) : []
     };
     tgMemo.set(id, { k, b, l, d });
     return d;
@@ -13466,11 +13578,11 @@
     });
   }
   // Once a file comes in: the setup's players again, or the turn of a player whose shots weren't here.
-  function tgFetchAll() {
+  function tgFetchAll(every) {
     players.forEach((p) => tgFetch(p.id, () => {
       if (ui.tab !== 'game') return;
-      if ($('#tgBox')) tgRefresh(); else if ($('#tgMissing') && !gm) renderGame();
-    }));
+      if ($('#tgBox')) { tgRefresh(); gmRecDraw(); } else if ($('#tgMissing') && !gm) renderGame();
+    }, every));
   }
   // His unofficial handicap index from his real rounds (the Rounds tab), or null.
   function tgIndex(id) {
@@ -13632,7 +13744,7 @@
     renderGame();
     gmScrollTop();
   }
-  // The game's holes that everyone has finished go in his rounds, with who he played with, and the
+  // The game's holes that everyone has finished go in each one's rounds, with who he played with, and the
   // game in the games together. Once only.
   function tgSave(t, m) {
     if (m.saved) return;
@@ -13649,15 +13761,9 @@
   }
   // "18 holes", or "7 of 18 holes" when that's as far as it got.
   function tgHoles(m, k) { const all = m.players[0].round.cards.length, name = m.label || plural(all, 'hole'); return k === all ? name : `${k} of ${name}`; }
-  // The holes he finished, in his rounds on this phone. (The others' are in the games together.)
+  // The holes he finished, in his rounds, when his page is one that can be changed here. (Anybody else's are in the games together.)
   function tgKeep(m, p, cards) {
-    if (!cards.length || p.id !== playerId) return;
-    const strokes = cards.reduce((a, c) => a + c.score, 0), par = cards.reduce((a, c) => a + c.par, 0);
-    const entry = { date: todayISO(), course: m.course, tee: m.tee, holes: cards.length, label: tgHoles(m, cards.length), strokes, par, toPar: strokes - par, mode: p.round.mode, modes: gmModesOf(p.round),
-      scores: cards.map((c) => c.score), with: m.players.filter((q) => q !== p).map((q) => q.name) };
-    const gk = LS + '.' + p.id + '.game', g = loadJSON(gk), g2 = g && typeof g === 'object' && !Array.isArray(g) ? g : {};
-    g2.history = [entry].concat(Array.isArray(g2.history) ? g2.history : []).slice(0, 20);
-    saveJSON(gk, g2);
+    if (RC && cards.length) gmRoundKeep(p.id, RC.keep(p.round, { holes: cards.length, date: todayISO(), time: nowHHMM(), with: m.players.filter((q) => q !== p).map((q) => q.name) }));
   }
   function tgEnd() {
     const t = tgNow(), m = tgMatch(t);
@@ -13665,7 +13771,7 @@
     if (m.on) { ogEnd(m); return; }
     const k = tgSum(m).holes.length;
     const one = m.players.length < 2 ? m.players[0].name : '';
-    if (!window.confirm(one ? `End ${one}’s round?${k ? ` The ${plural(k, 'hole')} finished ${k > 1 ? 'go' : 'goes'} under Games together.` : ''}` : k ? `End the game? The ${plural(k, 'hole')} everyone has finished ${k > 1 ? 'go' : 'goes'} in your rounds.` : 'End the game?')) return;
+    if (!window.confirm(one ? `End ${one}’s round?${k ? ` The ${plural(k, 'hole')} finished ${k > 1 ? 'go' : 'goes'} ${canChange(m.players[0].id) ? `in ${one}’s rounds` : 'under Games together'}.` : ''}` : k ? `End the game? The ${plural(k, 'hole')} everyone has finished ${k > 1 ? 'go' : 'goes'} in your rounds.` : 'End the game?')) return;
     gmStop();
     if (k) { tgSave(t, m); Object.assign(m, { over: true, ended: true }); } else t.match = null;
     tgStore(t);
@@ -13826,6 +13932,7 @@
         <span class="s">${esc(tgGameName(m.game))} · ${esc(label)} at ${esc(course.name)}, ${esc(gmTeeName(course, m.tee))} tees</span></div>
         ${sum.holes.length ? `<table class="gp-cmp tg-tab"><thead><tr><th scope="col">Player</th>${skins ? '<th scope="col">Skins</th>' : ''}<th scope="col">Strokes</th>${net ? '<th scope="col">Net</th>' : ''}</tr></thead><tbody>${rows}</tbody></table>` : ''}
         ${best.length ? `<ul class="plain tg-won">${best.map((l) => `<li>${l}</li>`).join('')}</ul>` : ''}
+        ${gmNewsHtml(m.players[0].round)}${gmStaysHtml(m)}
         ${(m.gone || []).length ? `<p class="hint">${esc(ogGoneSays(m).join(' · '))}.</p>` : ''}
         <h4 class="tg-h">Scorecard</h4><div class="tg-sc">${tgCardHtml(m, sum)}</div>
         ${lvOverLine(m.players[0].round.seed, tgAlone(m) ? null : m)}
@@ -15881,7 +15988,8 @@
     out.personal_goals = (data.goals || []).map((g) => ({ id: g.id, text: g.text, source: g.source, added: g.added, done: g.done }));
     out.sessions = data.sessions.map(stripUI);
     const plans = (PLAN && PLAN.put(out, local.plans)) || out;
-    return bkExport((SG && SG.put(plans, local.tests, local.testsGone)) || plans);
+    const tests = (SG && SG.put(plans, local.tests, local.testsGone)) || plans;
+    return bkExport((RC && RC.put(tests, local.sims, local.simsGone)) || tests);
   }
   function exportName(ext) { return `${ownPage() ? 'my' : slug(playerName(), 'a')}-golf-${todayISO()}${ext}`; }
   function exportCSV() {
@@ -15948,6 +16056,10 @@
       }
       if (PLAN) local.plans = PLAN.merge(local.plans, d.range_plans).filter((p) => !PLAN.merge(b.range_plans, []).some((q) => q.id === p.id));
       if (SG) local.tests = SG.merge(local.tests, d.short_game_tests, SG.merge(b.short_game_tests, []).map((t) => t.id));
+      if (RC) {
+        local.sims = RC.merge(local.sims, d.game_rounds, RC.merge(b.game_rounds, []).map((r) => r.id));
+        local.simsGone = local.simsGone.filter((id) => !RC.merge(d.game_rounds, []).some((r) => r.id === id));
+      }
     }
     saveLocal();
     refresh();
@@ -16147,8 +16259,8 @@
     ].filter(Boolean);
   }
   function acDataHtml(m) {
-    return `<p class="note">Your shots, rounds, goals, clubs and tests are kept in your account, so they’re on every phone and computer you sign in on. You can see them, and so can the person who runs this site. Nobody else can, except whoever you’ve given a code for your page, and for what you share to play with people (below).</p>
-      <p class="note">Swing videos, what the live swing tracker sees and rounds in the Game stay on the phone they were made on. Where you’re standing on a course is never saved.</p>
+    return `<p class="note">Your shots, rounds, goals, clubs and tests are kept in your account, and so are the rounds you play in the Game. They’re on every phone and computer you sign in on. You can see them, and so can the person who runs this site. Nobody else can, except whoever you’ve given a code for your page, and for what you share to play with people (below).</p>
+      <p class="note">Swing videos, what the live swing tracker sees, and the Game’s lists of target games and games together stay on the phone they were made on. Where you’re standing on a course is never saved.</p>
       <p class="note">The people you play with can see your name, clubs, range shots, handicap index, your score in the week’s challenge and the games you play with them, and nothing else. Until you’ve joined somebody, nobody can.</p>
       <p class="note">Your email and password are looked after by Google (Firebase). This site never keeps your password.</p>
       <div class="row-actions"><button type="button" class="btn small ghost" data-action="open-data">Save a copy, or bring one in</button></div>
@@ -19293,14 +19405,25 @@
       window.scrollTo(0, 0);
     },
     'gm-new'() { Object.assign(ui.game, { setup: true, tg: null }); gmStop(); renderGame(); window.scrollTo(0, 0); },
+    'gm-past'(b) { ui.game.past = ui.game.past === b.dataset.id ? null : b.dataset.id; gmPastDraw(); },
+    'gm-past-more'() { ui.game.pastN = (ui.game.pastN || GM_SHOWN) + GM_MORE; gmPastDraw(); },
+    'gm-past-del'(b) {
+      const r = data.sims.find((x) => x.id === b.dataset.id), c = r && COURSES.get(r.course);
+      if (!r || !window.confirm(`Delete this round?\n\n${RC.label(r)}${c ? ` at ${c.name}` : ''}, ${C.fmtDate(r.date)}: ${RC.strokes(r)} (${GM.toParText(RC.toPar(r))}).\n\nIt goes from all your devices, and so does any record it holds.`)) return;
+      gmDrop([r.id]);
+      ui.game.past = null;
+      renderGame();
+      toast('Round deleted');
+    },
     'gm-erase'() {
-      if (!window.confirm(`Erase all of ${theirs()} rounds on this phone? The round in progress and every past round are deleted.`)) return;
-      const st = gmState();
-      delete st.round; st.history = [];
+      const st = gmState(), n = data.sims.length, going = gmRound(st) && gmRound(st).cards.some((c) => !c.done);
+      if (!window.confirm(n ? `Erase all of your rounds in the Game? ${n === 1 ? 'It goes' : `All ${n} go`} from all your devices, and so do any course records in ${n === 1 ? 'it' : 'them'}.${going ? ' The round you’re playing goes too.' : ''}` : 'Erase the round you’re playing?')) return;
+      delete st.round;
       gmStop(); gmStore(st);
-      Object.assign(ui.game, { setup: false, card: false });
+      if (n) gmDrop(data.sims.map((r) => r.id));
+      Object.assign(ui.game, { setup: false, card: false, past: null, pastN: 0 });
       renderGame(); window.scrollTo(0, 0);
-      toast('Rounds erased');
+      toast(n ? 'Rounds erased' : 'Round erased');
     },
     'gm-quit'() { gmEndRound(); },
     'gm-card'(b) {
@@ -20715,13 +20838,15 @@
         if (!d || !Array.isArray(d.sessions)) throw Object.assign(new Error('bad'), { code: 'BAD_DATA' });
         if (id === MINE) tidyOld(); else wasHere(info, d);
         if (id !== playerId) return;
-        const changed = JSON.stringify(d) !== JSON.stringify(bundle), goalsOnly = changed && onlyGoalsDiffer(d, bundle);
+        const changed = JSON.stringify(d) !== JSON.stringify(bundle), goalsOnly = changed && onlyDiffers(d, bundle, 'personal_goals');
         bundle = d;
         bundleSha = f.sha;
         bundleStatus = 'fresh';
         bundleError = null;
         saveJSON(key('bundle'), d);
-        if (gmApplyReset() && ui.tab === 'game') refreshWhenFree();
+        const reset = gmApplyReset(), up = gmMoveIn();
+        if (up) data = merge();
+        if ((reset || up) && ui.tab === 'game') refreshWhenFree();
         // Only the goals changed (say, on another phone): only the goals bar is drawn again.
         if (changed || !data.sessions.length) refreshWhenFree(goalsOnly && data.sessions.length > 0); else renderBanner();
         syncGoals(); // upload goal changes made earlier on this phone
