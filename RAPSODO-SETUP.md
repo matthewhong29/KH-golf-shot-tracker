@@ -44,8 +44,9 @@ Start with practice: it's the quickest way to see that the numbers come across.
 2. Click **Share the launch monitor's window** and pick the QuickTime window.
 3. The first time, the Mac asks to let the browser record the screen. Allow it in System Settings → Privacy & Security → Screen & System Audio Recording (just Screen Recording on an older Mac), then reload the page and share the window again.
 4. Once it says **Ready**, hit. **Got it, reading your shot…** comes up as soon as the iPad shows something new, with a soft sound. Wait for that one's numbers before you hit another: they come up big enough to read from the mat. Each one has a green tick when it's good with that club. When it isn't, it says which way it was off and what to aim for.
-5. Each ball goes in your sessions as it's read. **Take that one back** takes the last one out, if it was read wrong or wasn't yours.
-6. **Taking turns with somebody?** Tap their name before they hit, and from then on the balls go in their sessions. If nobody tapped, **It was …'s** under the ball moves it to them. They have to share their page with you first. On their phone it's Account → **Share your page** → **Look and change it** → **Make a code**, and you type that code in on your Account page, under **Pages shared with you**.
+5. **Warming up, or doing a drill?** Tap **Warm-up** or **Drill** first, and **Full swings** when you're done. Those balls are kept, but they stay out of your full-swing numbers.
+6. Each ball goes in your sessions as it's read. **Take that one back** takes the last one out, if it was read wrong or wasn't yours.
+7. **Taking turns with somebody?** Tap their name before they hit, and from then on the balls go in their sessions. If nobody tapped, **It was …'s** under the ball moves it to them. They have to share their page with you first. On their phone it's Account → **Share your page** → **Look and change it** → **Make a code**, and you type that code in on your Account page, under **Pages shared with you**.
 
 **To have it run your practice:** once it says **Ready**, pick one under **Let it run your practice**: your range plan, the combine, or wedge swings. Wedge swings is the quickest to try, with 15 balls. It says what to hit next out loud, counts each ball, goes on by itself, and puts them all in your sessions at the end. Turn the Mac's sound up so you can hear it from the mat. If your phone's filming with Voice on, set **Out loud** to **What's next**, so only the phone says each ball's numbers.
 
@@ -79,6 +80,7 @@ The Mac has to be reading the iPad first (step 3).
 - [ ] Pick another club on the iPad. Does the club on the Mac change too?
 - [ ] Do the green ticks go with the ones that felt good? Note any number that's marked off when it shouldn't be.
 - [ ] In practice, tap somebody else's name and have them hit one. Is it in their sessions, and not in yours?
+- [ ] Tap **Warm-up** and hit a few, then **Full swings** and hit a few more. Are your numbers that day from the full swings only?
 - [ ] On your phone, is each ball under the swing that hit it? About how many seconds after you hit does it come up?
 - [ ] Make a practice swing. Does your phone say **No ball on this one**?
 - [ ] Hit five or more with one club, then close the swing tracker. Are the two side by side really your best ball and your worst?

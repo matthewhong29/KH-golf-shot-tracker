@@ -3202,7 +3202,7 @@
   function rpInfo() {
     const it = rp.item, s = it.shot, tr = rp.cur, pin = rp.c.pin, name = C.clubName(s.club, data.clubs);
     const many = new Set(rp.items.map((i) => i.session.id)).size > 1;
-    const tag = it.kind === 'partial' && s.swing ? `${s.swing} wedge swing` : { mis: 'Likely mis-hit', out: 'Outlier', 'warm-up': 'Warm-up swing', partial: 'Half swing or drill ball' }[it.kind] || '';
+    const tag = it.kind === 'partial' ? partSay(s) : { mis: 'Likely mis-hit', out: 'Outlier', 'warm-up': 'Warm-up swing' }[it.kind] || '';
     const best = ui.rp.best && it.rank;
     $('.rp-what', rp.card).innerHTML = `<span class="t">${esc(name)} · ${best ? `best ${it.rank} of ${it.of}` : `shot ${rp.idx + 1} of ${rp.list.length}`}</span>
       <span class="s">${esc([many ? C.fmtDate(it.session.date, { short: true }) : '', s.time, tag].filter(Boolean).join(' · '))}</span>`;
@@ -5191,7 +5191,7 @@
       <div id="coStep"></div><div id="npNow"></div><div id="coCtl"></div>${live ? read : ''}<div id="coHow"></div><div id="npDay"></div>
       <details class="more pl-all"${ui.trip.all ? ' open' : ''}><summary>The whole plan</summary><div id="coAll"></div></details>${coEndHtml(now)}` : `
       <div class="np-top">${back}<h2 class="bag-h" id="npTitle" tabindex="-1">Practice with a launch monitor</h2></div>
-      ${npWhoHtml()}${hit ? '' : came}${live ? '' : read}<div id="npNow"></div>${hit ? came : ''}${live ? '<div id="coRun"></div>' + read : ''}<div id="npDay"></div>${npSwingHtml()}${npWhoHow()}`}</div>`;
+      ${npWhoHtml()}<div id="npAs"></div>${hit ? '' : came}${live ? '' : read}<div id="npNow"></div>${hit ? came : ''}${live ? '<div id="coRun"></div>' + read : ''}<div id="npDay"></div>${npSwingHtml()}${npWhoHow()}`}</div>`;
     npFill();
     lvThumb();
     if (!COACH) part('screen').then(npRedraw, () => { /* asked for again when he starts it */ });
@@ -5200,7 +5200,7 @@
   function npFill() {
     const now = COACH && coNow(), c = npClub(), live = npLive();
     if (now) coFill(now, c);
-    else { npPut('#npNow', npNowHtml(c, live)); npPut('#coRun', live ? coRunHtml() : ''); npPut('#npDay', npDayHtml(c)); }
+    else { npPut('#npAs', live ? npAsHtml() : ''); npPut('#npNow', npNowHtml(c, live)); npPut('#coRun', live ? coRunHtml() : ''); npPut('#npDay', npDayHtml(c)); }
     npChart(c);
   }
   function npRedraw() {
@@ -5216,7 +5216,7 @@
   function npNowHtml(c, live) {
     const x = npLast();
     if (!live && !x) return '';
-    return `<div class="card np-ball"><div aria-live="polite">${x ? npBallHtml(x, `Ball ${npCount()} today`) : `<p class="np-none">Hit one with your ${esc(plClub(c))}.</p><p class="hint">Its numbers come up here, big enough to read from the mat, and it goes in ${esc(theirs())} sessions by itself.</p>`}</div>${x ? mkTiles(x) + npInHtml(x) : ''}</div>
+    return `<div class="card np-ball"><div aria-live="polite">${x ? npBallHtml(x, x.as ? `${NP_AS[x.as]} ${npList().filter((q) => q.as === x.as).length}` : `Ball ${npCount()} today`) : `<p class="np-none">Hit one with your ${esc(plClub(c))}.</p><p class="hint">Its numbers come up here, big enough to read from the mat, and it goes in ${esc(theirs())} sessions by itself.</p>`}</div>${x ? mkTiles(x) + npInHtml(x) : ''}</div>
       ${live ? `<div class="card np-clubs"><h3 class="card-title" id="npClubsL">${lv.badge ? 'Your next ball' : 'What are you hitting?'}</h3>
         <div class="chips" role="group" aria-labelledby="npClubsL">${npClubs().map((k) => `<button type="button" class="chip" data-action="np-club" data-v="${esc(k)}" aria-pressed="${k === c}" aria-label="${esc(C.clubName(k, data.clubs))}">${esc(k)}</button>`).join('')}</div>
         <p class="hint">${lv.badge ? 'It goes by the club picked in the app. Tap another one here if that’s not what’s in your hands.' : 'Tap the club before you hit it. Each ball counts for the one that’s picked.'}</p></div>` : ''}`;
@@ -5224,7 +5224,7 @@
   // Where the last ball's gone, and a way to take it out again, for one that was read wrong or wasn't his.
   function npInHtml(x) {
     const s = x.in && getSession(x.in);
-    return `<div class="np-in">${s ? `<p>${icon('check')}<span>In ${esc(theirs())} sessions</span></p>` : ''}<button type="button" class="link-btn" data-action="np-undo">Take that one back</button>${npNotHis()}${s ? `<button type="button" class="link-btn" data-action="lv-see" data-id="${esc(s.id)}">See them all</button>` : ''}<p class="np-sync" id="npSync">${npSyncHtml()}</p></div>`;
+    return `<div class="np-in">${s ? `<p>${icon('check')}<span>In ${esc(theirs())} sessions${x.as ? ', not in the full-swing numbers' : ''}</span></p>` : ''}<button type="button" class="link-btn" data-action="np-undo">Take that one back</button>${x.as ? '<button type="button" class="link-btn" data-action="np-full">It was a full swing</button>' : ''}${npNotHis()}${s ? `<button type="button" class="link-btn" data-action="lv-see" data-id="${esc(s.id)}">See them all</button>` : ''}<p class="np-sync" id="npSync">${npSyncHtml()}</p></div>`;
   }
   // (only what stands in its way: signed out, or no signal)
   function npSyncHtml() { const why = canSave() ? (anyWaiting(local, bundle || {}, false) ? seWhy() : '') : ''; return !canSave() ? onlyHere() : why ? `<span class="warn">${esc(notUpSay() + ' ' + why)}</span>` : ''; }
@@ -5240,14 +5240,14 @@
   // One of today's that's been put right, or deleted (y: null), on its session's page: so it has here too.
   function npFixed(id, x, y) {
     const t = lvShots().find((q) => q.in === id && !q.out && C.ballIn(q.r, [x]));
-    if (t) lvLogSet(playerId, t.id, y ? { r: Object.assign({}, t.r, { club: y.club }), part: !!y.partial, swing: y.swing || '', target: C.isNum(y.target_yds) ? y.target_yds : null } : { out: true });
+    if (t) lvLogSet(playerId, t.id, y ? { r: Object.assign({}, t.r, { club: y.club }), part: !!y.partial, as: y.partial ? npAsIn(y.note) : '', swing: y.swing || '', target: C.isNum(y.target_yds) ? y.target_yds : null } : { out: true });
   }
   // A ball: how far and how far off line as big as the page has room for (and its points, at a target), each with whether that was
   // good, and then how it was in a few words. (The rest of its numbers are in mkTiles.) x: it, as it's listed (lvShots). say: what it is, beside its club.
   function npBallHtml(x, say, points) {
     const r = x.r, j = mkJudge(x), side = BALLS ? BALLS.side(r) : '', s = /^(\d+) (left|right)$/.exec(side), y = Math.round(r.carry_yds);
     const big = (v, unit, id) => { const m = id && j ? j.m[id] : null; return `<div class="mk${m && m.mark ? ' ' + m.mark : ''}"><p class="np-n"><b${unit ? '' : ' class="w"'}>${v}</b>${unit ? `<small>${unit}</small>` : ''}</p>${m ? `<p class="mk-s">${mkWord(id, m)}<span class="a">${mkAim(m)}</span></p>` : ''}</div>`; };
-    return `<p class="np-what">${clubBadge(r.club, true, true)}<strong>${esc(C.clubName(r.club, data.clubs))}</strong><span>${esc(say)}</span></p>
+    return `<p class="np-what">${clubBadge(r.club, true, true)}<strong>${esc(C.clubName(r.club, data.clubs))}</strong><span${x.as ? ' class="as"' : ''}>${esc(say)}</span></p>
       <div class="mk-two${C.isNum(points) ? ' three' : ''}">${big(y, `${y === 1 ? 'yd' : 'yds'} carry`, 'carry_yds')}${s ? big(s[1], `${s[1] === '1' ? 'yd' : 'yds'} ${s[2]}`, 'offline_ft') : side ? big('Straight', '', 'offline_ft') : ''}${C.isNum(points) ? big(points, points === 1 ? 'point' : 'points') : ''}</div>
       ${mkSumHtml(j)}`;
   }
@@ -5310,10 +5310,10 @@
   // The club so far today: how many, how far, how straight, and where they'd have landed (a net keeps that to itself).
   function npDayHtml(c) {
     const t = npToday(c), e = t.entry, n = t.n;
-    if (!e || !t.n.balls) return '';
+    if (!e || !t.n.full) return '';
     const of = (label, s) => (s ? kpi({ label, value: s.n, unit: `of ${s.of}` }) : '');
     return `<div class="card np-day"><h3 class="card-title">Your ${esc(plClub(c))} today</h3>
-      <div class="kpis four">${kpi({ label: n.balls === 1 ? 'Ball' : 'Balls', value: n.balls })}${t.typical != null ? kpi({ label: 'Typical carry', value: t.typical, unit: 'yds' }) : ''}${of('On line', n.line)}${of('Solid', n.solid)}</div>
+      <div class="kpis four">${kpi({ label: n.full < n.balls ? (n.full === 1 ? 'Full swing' : 'Full swings') : n.balls === 1 ? 'Ball' : 'Balls', value: n.full < n.balls ? n.full : n.balls })}${t.typical != null ? kpi({ label: 'Typical carry', value: t.typical, unit: 'yds' }) : ''}${of('On line', n.line)}${of('Solid', n.solid)}</div>
       ${mkDayHtml(c, e)}${dispPoints(e).length < NP_FEW ? '' : '<div class="chart" id="npChart"></div>'}${MARKS ? mkHowHtml() : ''}</div>`;
   }
   const NP_FEW = 3; // (a dot or two says nothing the numbers over it don't)
@@ -5324,9 +5324,11 @@
     lv.first = lv.who = null;
     if (!(rd.left && rd.left.length)) lv.note = '';
     if (his && (his.came || rd.at - his.at < NP_SWAP)) { npLate(rd, his); return; }
-    const st = COACH && PLAN ? plState() : null, was = npSwap(rd);
+    const st = COACH && PLAN ? plState() : null, was = npSwap(rd), as = npAsOf(rd.at || Date.now());
+    lv.as = null;
     if (st && st.now) { coShot(st, rd, was); return; }
-    lvLogAs(lv.net, rd, was ? was.club : npClub(), { net: 1 });
+    if (npAs()) npAsKeep(npAs());
+    lvLogAs(lv.net, rd, was ? was.club : npClub(), Object.assign({ net: 1 }, npAsMore(as)));
     lvStow(lv.net);
     soonUp(true);
     npRedraw();
@@ -5336,6 +5338,46 @@
   // about 4½ seconds to come up (USUAL in js/balls.js), so nobody picks a club, hits a ball and has them that fast. → { club (the one before), to (the one he's picked since) }, or null
   const NP_SWAP = 5000;
   function npSwap(rd) { const w = lv.swap; lv.swap = null; return w && rd.at - w.at < NP_SWAP ? w : null; }
+
+  // ----- Practice: a warm-up, or a drill -----
+  // What the balls he's hitting now are: full swings, until he taps one of these. Then they go in his sessions marked with which it
+  // was and stay out of his full-swing numbers, until he taps Full swings. Two people taking turns each have their own (it goes by
+  // the page), and after an hour with nothing hit it's full swings again, so that one he forgot about can't swallow the next practice.
+  const NP_AS = { warm: 'Warm-up', drill: 'Drill' }, NP_IDLE = 3600e3, NP_WARM = 15;
+  function npAs(id) { const k = loadJSON(LS + '.' + (id || playerId) + '.as'); return k && NP_AS[k.as] && Date.now() - k.at < NP_IDLE ? k.as : ''; }
+  function npAsKeep(as) { if (as) saveJSON(key('as'), { as, at: Date.now() }); else try { localStorage.removeItem(key('as')); } catch (e) { /* it's only on this page then */ } }
+  // (a ball that was on its way when he tapped is what he was hitting before: lv.as, { at, as, came })
+  function npAsOf(at) { const w = lv && lv.as; return w && (w.came || at - w.at < NP_SWAP) ? w.as : npAs(); }
+  function npAsMore(as) { return as ? { part: true, as } : {}; }
+  function npAsSet(as) {
+    const was = npAs();
+    if (as === was) return;
+    if (npReads() && lv.on) lv.as = { at: Date.now(), as: was, came: !!lv.came };
+    npAsKeep(as);
+    npRedraw();
+  }
+  // The full swings he's hit today, when those are all there are and it's only a few: a warm-up he's only just thought to say.
+  function npBefore() { const l = npList(); return l.length && l.length <= NP_WARM && npCount() === l.length && l.every((x) => !x.part && !x.swing && !C.isNum(x.target) && !x.plan) ? l : []; }
+  function npAsHtml() {
+    const as = npAs(), n = as === 'warm' ? npBefore().length : 0;
+    return `<div class="np-as"><span class="label" id="npAsL">What are these?</span><div class="chips" role="group" aria-labelledby="npAsL">${[['', 'Full swings']].concat(Object.keys(NP_AS).map((k) => [k, NP_AS[k]])).map(([k, l]) => `<button type="button" class="chip" data-action="np-as" data-v="${k}" aria-pressed="${k === as}">${l}</button>`).join('')}</div>
+      ${as ? `<p class="np-as-on" role="status"><span>These stay out of ${esc(theirs())} full-swing numbers. Tap <strong>Full swings</strong> when you’re done.</span>${n ? `<button type="button" class="link-btn" data-action="np-before">Count the ${n === 1 ? 'one' : n} you’ve hit today as warm-up too</button>` : ''}</p>` : ''}</div>`;
+  }
+  // Some of today's as something else: here, and in the session they're in. as: 'warm', 'drill', or '' for full swings.
+  function npRemark(list, as) {
+    list.forEach((x) => {
+      const s = x.in && getSession(x.in), shot = s && C.ballIn(x.r, C.sessionShots(s));
+      if (shot) { changeShot(s.id, shot, { partial: as ? true : null, note: as ? NP_AS[as] : null }); data = merge(); }
+      lvLogSet(playerId, x.id, { part: !!as, as });
+    });
+    leftAt = 0;
+    soonUp(true);
+    npRedraw();
+    lvRender();
+  }
+  // What one that wasn't a full swing was, as far as that's known (the note it's saved with is NP_AS's own word).
+  function npAsIn(note) { return Object.keys(NP_AS).find((k) => NP_AS[k] === note) || ''; }
+  function partSay(x) { const as = npAsIn(x.note); return x.swing ? `${x.swing} wedge swing` : as === 'warm' ? 'Warm-up' : as ? 'Drill ball' : 'Half swing or drill ball'; }
 
   // ----- Practice: who's hitting -----
   // Anybody whose page he can change can hit into the same launch monitor. He taps the name, and from then on each ball goes on that
@@ -5353,14 +5395,14 @@
     return howHtml('npwho', `${look.length ? `You can only look at ${esc(joinAnd(look.map((n) => `${n}’s`)))} page${look.length > 1 ? 's' : ''}, so balls can’t go there yet. ` : ''}Anybody who lets you change their page can hit here too, and each ball goes in the sessions of whoever hit it. On their own phone they open Account, then <strong>Share your page</strong>, pick <strong>Look and change it</strong> and tap <strong>Make a code</strong>. Type that code in on your Account page, under <strong>Pages shared with you</strong>. Their name’s here from then on, to tap when it’s their turn.`, 'Hitting with somebody else?');
   }
   // lv.who, until the next ball: whose page it was before he tapped another name, and what a ball of theirs that's still on its way would
-  // have been: { at, id, club, near and plan (for a practice that was running there), came (one had been seen and was being read) }.
+  // have been: { at, id, club, near and plan (for a practice that was running there), as (a warm-up or a drill), came (one had been seen and was being read) }.
   function npSwitch(id) {
     if (id === playerId || !canChange(id)) return;
     const was = playerId, by = !!(lv && lv.by && lv.net === was), now = COACH && coNow(), at = $('.np-who'), y = at && at.getBoundingClientRect().top;
     if (by) {
       const old = lv.who && (lv.who.came || Date.now() - lv.who.at < NP_SWAP) ? lv.who : null;
-      lv.who = !lv.on || (old && old.id === id) ? null : old || { at: Date.now(), id: was, club: npClub(), near: now ? coNear(now) : '', plan: now ? now.id : '', came: !!lv.came };
-      Object.assign(lv, { net: id, swap: null, first: null });
+      lv.who = !lv.on || (old && old.id === id) ? null : old || { at: Date.now(), id: was, club: npClub(), near: now ? coNear(now) : '', plan: now ? now.id : '', as: npAsOf(Date.now()), came: !!lv.came };
+      Object.assign(lv, { net: id, swap: null, as: null, first: null });
     }
     coQuiet();
     switchPlayer(id, 'tips', { net: true, npClub: (by && lv.badge) || '' });
@@ -5380,7 +5422,7 @@
   function npLate(rd, w) {
     const at = LS + '.' + w.id + '.trip', st = w.plan && COACH ? loadJSON(at) : null, now = st && st.now && st.now.id === w.plan ? st.now : null;
     lv.swap = null;
-    if (now) { if (coPut(w.id, now, rd, w.near)) saveJSON(at, st); } else { lvLogAs(w.id, rd, w.club, { net: 1 }); lvStow(w.id); }
+    if (now) { if (coPut(w.id, now, rd, w.near)) saveJSON(at, st); } else { lvLogAs(w.id, rd, w.club, Object.assign({ net: 1 }, npAsMore(w.as))); lvStow(w.id); }
     leftAt = 0;
     soonUp(true);
     toast(`That one was hit before you switched, so it’s ${w.id === MINE ? 'yours' : tgName(w.id) + '’s'}`, 5000);
@@ -5393,7 +5435,7 @@
     const now = COACH && coNow(), x = now ? COACH.mine(lvShots(), now).pop() : npLast();
     if (!x || id === playerId || !canChange(id)) return;
     if (now) coUndo(); else npUndo();
-    lvShotsKeep(id, lvShots(id).concat([{ id: x.id, date: x.date, r: x.r, net: 1 }]));
+    lvShotsKeep(id, lvShots(id).concat([Object.assign({ id: x.id, date: x.date, r: x.r, net: 1 }, npAsMore(npAs(id)))]));
     lvStow(id);
     leftAt = 0;
     soonUp(true);
@@ -5455,6 +5497,7 @@
   function coShow(now) {
     Object.assign(ui.trip, { open: false, done: null, ending: false });
     Object.assign(ui, { net: true, co: null });
+    npAsKeep('');
     renderTips();
     npTop();
     const t = $('#npTitle'); if (t) t.focus({ preventScroll: true });
@@ -5523,6 +5566,7 @@
     const now = st.now, s = now.steps[now.at], mine = coMine(now), here = ui.tab === 'tips' && (ui.net || ui.trip.open), came = mine.length ? COACH.came(lvSrc(mine), data.sessions) : null;
     if (!s.to) { if (mine.some((x) => x.step === now.at && !x.extra)) s.to = plClock(); else delete s.from; }
     plFinish(st);
+    npAsKeep('');
     let id = '';
     if (mine.length) id = lvStow(playerId, mine, true);
     lvDrop(playerId, lvShots().filter((x) => x.plan === now.id && x.out));   // (the ones he took back)
@@ -14284,8 +14328,7 @@
   const SHOT_TAGS = {
     mis: 'Likely mis-hit, left out of the numbers',
     out: 'Outlier: far off the usual carry, left out of the numbers but still solid contact',
-    'warm-up': 'Warm-up swing, left out of the numbers (not a mis-hit)',
-    partial: 'Half swing or drill ball, left out of the numbers'
+    'warm-up': 'Warm-up swing, left out of the numbers (not a mis-hit)'
   };
   function shotRow(x, kind, film) {
     const span = (v) => `<span>${esc(v)}</span>`, way = (v, under, over, none) => (Math.abs(v) < 0.05 ? none : `${C.fmtRaw(Math.abs(v))}° ${v < 0 ? under : over}`);
@@ -14307,8 +14350,8 @@
       C.isNum(x.attack_angle_deg) ? 'attack ' + way(x.attack_angle_deg, 'down', 'up', 'level') : null,
       C.isNum(x.target_yds) ? `combine: ${x.club === 'Driver' ? `drive to ${x.target_yds}` : `${x.target_yds}-yd target`}, ${C.combinePoints(x, x.target_yds, x.club === 'Driver')} points` : null
     ].filter(Boolean).map(span).join('');
-    const tag = kind === 'partial' && x.swing ? `${x.swing} wedge swing, left out of the full-swing numbers (it’s in Practice’s wedge matrix)` : SHOT_TAGS[kind];
-    return `<div class="shot${tag ? ' ' + kind : ''}"><div class="main">${main}</div>${sub ? `<div class="meta">${sub}</div>` : ''}${tag ? `<p class="shot-tag">${esc(tag)}</p>` : ''}${x.note ? `<p class="shot-note">${esc(x.note)}</p>` : ''}${film ? `<button type="button" class="link-btn shot-film" data-action="fv-kept" data-id="${esc(film)}">${icon('play')}Watch this swing</button>` : ''}
+    const tag = kind === 'partial' ? `${partSay(x)}, left out of the ${x.swing ? 'full-swing numbers (it’s in Practice’s wedge matrix)' : 'numbers'}` : SHOT_TAGS[kind];
+    return `<div class="shot${tag ? ' ' + kind : ''}"><div class="main">${main}</div>${sub ? `<div class="meta">${sub}</div>` : ''}${tag ? `<p class="shot-tag">${esc(tag)}</p>` : ''}${x.note && !npAsIn(x.note) ? `<p class="shot-note">${esc(x.note)}</p>` : ''}${film ? `<button type="button" class="link-btn shot-film" data-action="fv-kept" data-id="${esc(film)}">${icon('play')}Watch this swing</button>` : ''}
       ${canChange() && x.id ? `<button type="button" class="icon-btn shot-edit" data-action="shot-fix" data-id="${esc(x.id)}" aria-expanded="${ui.fix === x.id}" aria-label="Change the ${esc([C.clubName(x.club, data.clubs), x.time ? 'shot at ' + x.time : 'shot'].join(' '))}">${icon('edit')}</button>` : ''}${canChange() && x.id && ui.fix === x.id ? shotFixHtml(x) : ''}</div>`;
   }
   // One of them put right. (ui.fix: its id.) What it was goes with its club, when that still can be: a wedge swing's only a wedge's, and
@@ -15692,7 +15735,7 @@
     src.forEach((x) => s.shots.push(finalizeShot(s, x)));
     return s;
   }
-  function lvSrc(list) { return list.map((x) => Object.assign({}, x.r, x.part ? { partial: true } : {}, x.swing ? { swing: x.swing } : {}, C.isNum(x.target) ? { target_yds: x.target } : {}, x.back ? { note: 'Taken back in the game' } : {})); }
+  function lvSrc(list) { return list.map((x) => Object.assign({}, x.r, x.part ? { partial: true } : {}, x.swing ? { swing: x.swing } : {}, C.isNum(x.target) ? { target_yds: x.target } : {}, x.back ? { note: 'Taken back in the game' } : x.as && x.part ? { note: NP_AS[x.as] } : {})); }
   // A day's onto a page: into that day's session on the same launch monitor, or a new one. L: what's changed on that page here (its
   // `local`, kept by lvStow); file: its data as this phone last had it; plan: a practice that ran itself has said what each was. → the session's id
   function lvPutDay(L, file, day, list, plan) {
@@ -18582,6 +18625,9 @@
     'co-session'() { lvSee(ui.co && ui.co.id); },
     'np-undo'() { npUndo(); },
     'np-who'(b) { npSwitch(b.dataset.v); },
+    'np-as'(b) { npAsSet(b.dataset.v); },
+    'np-before'() { const l = npBefore(); npRemark(l, 'warm'); toast(`${plural(l.length, 'ball')} ${l.length === 1 ? 'is' : 'are'} warm-up now`); },
+    'np-full'() { const x = npLast(); if (x) { npRemark([x], ''); toast('It counts as a full swing now'); } },
     'np-give'(b) { npGive(b.dataset.v); },
     // Your clubs
     'bag-open'() { bagOpen(ui.tab); },
@@ -20208,7 +20254,7 @@
     'gm-club'(el) { actions['gm-club']({ dataset: { club: el.value } }); },   // (the list on the picture)
     // a unit it read wrong off the screen: his choice stands in for it from then on
     'fix-club'(el) { const c = el.value; shotFixed((x) => Object.assign({ club: c }, x.swing && !C.WEDGES.test(c) ? { swing: null } : {}, C.isNum(x.target_yds) && (c === 'Driver') !== (x.club === 'Driver') ? { target_yds: null } : {})); },
-    'fix-was'(el) { const k = el.value, swing = C.SWING_LENGTHS.indexOf(k) >= 0 ? k : null; shotFixed(() => ({ partial: k === 'half' || swing ? true : null, swing, target_yds: k[0] === 't' ? +k.slice(1) : null })); },
+    'fix-was'(el) { const k = el.value, swing = C.SWING_LENGTHS.indexOf(k) >= 0 ? k : null; shotFixed((x) => Object.assign({ partial: k === 'half' || swing ? true : null, swing, target_yds: k[0] === 't' ? +k.slice(1) : null }, npAsIn(x.note) ? { note: null } : {})); },
     'lv-unit-of'(el) {
       const u = Object.assign({}, lvSettings().units, { [el.dataset.id]: el.value });
       lvKeep({ units: u });

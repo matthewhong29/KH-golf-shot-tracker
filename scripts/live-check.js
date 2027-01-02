@@ -702,6 +702,79 @@ const CHECKS = {
     ok(await until(async () => holds(onPage(h, 'leo'), await all('leo')) && holds(onPage(h, 'gus'), full(await all('gus'))), 12000) && !onPage(h, 'nate').shots.length && !trouble(onPage(h, 'leo')) && !trouble(onPage(h, 'gus')), 'and everybody’s are in his own account', [onPage(h, 'gus').shots.length, onPage(h, 'nate').shots.length, onPage(h, 'leo').shots.length]);
     await g.done();
   },
+  // balls that aren't full swings: kept, marked with what they were, and in none of his full-swing numbers
+  'a warm-up, and a drill': async (browser) => {
+    const h = hub({ share: 'change' }), g = await open(browser, { world: h }), on = () => g.text('.np-as [aria-pressed="true"]'), what = () => g.text('.np-what span:last-child'), as = (v) => g.act('np-as', `[data-v="${v}"]`), last = async () => (await g.log()).pop(), past = () => g.p.waitForTimeout(5300);   // (past NP_SWAP, as above)
+    await g.p.waitForSelector('#players [data-id="u-leo"]', { state: 'attached' });
+    await g.screen('pick', '7i');
+    await g.click('nav.tabs [data-tab="tips"]'); await g.act('np-open');
+    ok(!(await g.has('.np-as')), 'nothing asks what they are before it’s reading', await g.text('#npAs'));
+    await g.watch('screen');
+    await g.until(async () => /^Hit one with your 7 iron\./.test(await g.text('.np-ball')), 20000);
+    ok(/^What are these\? ?Full swings ?Warm-up ?Drill$/.test(await g.text('.np-as')) && await on() === 'Full swings', 'what they are is there to tap, full swings to start with', [await g.text('.np-as'), await on()]);
+    await g.hit(61); await g.hit(74);
+    ok(await what() === 'Ball 2 today' && /In your sessions ?Take/.test(await g.text('.np-in')), 'two go down as full swings', [await what(), await g.text('.np-in')]);
+    // he only says so after the first two
+    await as('warm');
+    ok(await on() === 'Warm-up' && /^These stay out of your full-swing numbers\. Tap Full swings when you’re done\. ?Count the 2 you’ve hit today as warm-up too$/.test(await g.text('.np-as-on')), 'a warm-up says what becomes of them, how to go back, and offers the ones before it', await g.text('.np-as-on'));
+    await g.act('np-before');
+    ok(await what() === 'Warm-up 2' && !(await g.has('.np-day')) && !(await g.has('[data-action="np-before"]')) && /^2 balls are warm-up now$/.test(await g.text('#toast')) && (await g.log()).every((x) => x.part && x.as === 'warm'), 'which count as warm-up too with a tap, and there’s no usual carry from them', [await what(), await g.text('.np-day'), await g.text('#toast'), await g.log()]);
+    await past();
+    const a = await g.hit(82);
+    ok(a && a.part && a.as === 'warm' && await what() === 'Warm-up 3' && !/Short|Long/.test(await g.text('.np-ball')) && !(await g.has('.np-day')), 'the next one’s a warm-up, and its carry isn’t called short', [a, await g.text('.np-ball'), await g.text('.np-day')]);
+    ok(/^In your sessions, not in the full-swing numbers ?Take that one back ?It was a full swing/.test(await g.text('.np-in')), 'it says where that leaves it, with a way to put it right', await g.text('.np-in'));
+    // one that was on its way as he tapped Full swings
+    await g.screen('show', g.ball(88)); await as('');
+    ok(await g.until(async () => (await g.log()).length === 4, 12000) && (await last()).as === 'warm' && await what() === 'Warm-up 4' && await on() === 'Full swings' && !(await g.has('.np-as-on')), 'a ball that was on its way as he tapped Full swings was still a warm-up', [await last(), await what(), await on()]);
+    await past();
+    const b = await g.hit(111); await g.hit(118);
+    ok(b && !b.part && !b.as && await what() === 'Ball 6 today' && /^Full swings ?2 ?Typical carry ?11\d/.test(await g.text('.np-day .kpis')), 'then they count again, and the day’s numbers are the full swings’ alone', [b, await what(), await g.text('.np-day .kpis')]);
+    // a drill, and somebody else hitting in the middle of it
+    await as('drill'); await g.act('np-who', '[data-v="u-leo"]'); await past();
+    const was = await on(), d = await g.hit(121, 'u-leo');
+    ok(was === 'Full swings' && d && !d.part, 'whoever hits next says for himself', [was, d]);
+    await g.act('np-who', '[data-v="u-gus"]'); await past();
+    ok(await on() === 'Drill', 'and he’s still on his drill when he’s up again', await on());
+    const e = await g.hit(57);
+    ok(e && e.part && e.as === 'drill' && await what() === 'Drill 1' && /not in the full-swing numbers/.test(await g.text('.np-in')), 'its balls are drill balls', [e, await what()]);
+    await g.act('np-full');
+    ok(!(await last()).part && await what() === 'Ball 7 today' && await on() === 'Drill' && /^Full swings ?3/.test(await g.text('.np-day .kpis')), 'one that was a full swing after all is, with a tap', [await last(), await what(), await g.text('.np-day .kpis')]);
+    await g.hit(52);
+    for (const [w, hh] of [[320, 640], [390, 844], [844, 390], [1280, 800]]) {
+      await g.p.setViewportSize({ width: w, height: hh }); await g.p.waitForTimeout(300);
+      const x = await g.p.evaluate(audit, w);
+      ok(x.scroll <= 1 && !x.overflow.length && !x.small.length && !x.taps.length && !x.contrast.length, `a drill at ${w}×${hh}: everything fits, is big enough to read and tap, and stands out`, x);
+      if (OUT) await g.p.screenshot({ path: path.join(OUT, `live-drill-${w}.png`), fullPage: true });
+    }
+    // in his account: every ball, each with what it was
+    const mine = () => onPage(h, 'gus'), of = (f) => mine().shots.filter(f).map((x) => Math.floor(x.carry_yds)).sort((x, y) => x - y).join(), n = async () => C.sessionNumbers([mine()]);
+    await g.act('lv-stop');
+    ok(await until(() => mine().shots.length === 8 && of((x) => x.partial && x.note === 'Warm-up') === '61,74,82,88' && of((x) => x.partial && x.note === 'Drill') === '52' && of((x) => !x.partial && !x.note) === '57,111,118', 12000) && !trouble(mine()), 'every ball’s in his account, marked with what it was', mine().shots);
+    ok((await n()).balls === 8 && (await n()).full === 3 && onPage(h, 'leo').shots.length === 1 && !onPage(h, 'leo').shots[0].partial, 'and only the full swings are in his numbers', [await n(), onPage(h, 'leo').shots]);
+    await g.act('lv-see');
+    await g.until(async () => /Warm-up, left out/.test(await g.text('#view-sessions')));
+    const page = await g.text('#view-sessions');
+    ok((page.match(/Warm-up, left out of the numbers/g) || []).length === 4 && (page.match(/Drill ball, left out of the numbers/g) || []).length === 1, 'its session’s page says which they were', page.slice(0, 1500));
+    // put right there, it's a full swing with nothing left to say it wasn't
+    await g.act('shot-fix', `[data-id="${mine().shots.find((x) => /^74/.test(x.carry_yds)).id}"]`); await g.p.selectOption('#fixWas', '');
+    ok(await until(() => mine().shots.length === 8 && of((x) => !x.partial && !x.note) === '57,74,111,118', 12000) && !trouble(mine()), 'the pencil there makes one a full swing, and its note goes', mine().shots);
+    // what he left on doesn't swallow another day's practice
+    await g.click('nav.tabs [data-tab="tips"]'); await g.act('np-open');
+    await g.watch('screen');
+    await g.until(async () => /^Ready.*On the screen now/.test(await g.card()) && await g.has('.np-as'), 20000);   // (one that's there as it starts isn't one he's just hit)
+    ok(await on() === 'Drill', 'a few minutes later he’s still on the drill', await on());
+    await g.p.evaluate(() => { const k = 'golfTracker.v3.u-gus.as', x = JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify(Object.assign(x, { at: x.at - 61 * 60e3 }))); });
+    const q = await g.hit(109);
+    ok(q && !q.part && !q.as && await on() === 'Full swings', 'an hour after his last ball they’re full swings again', [q, await on()]);
+    // a practice that runs itself says for itself
+    await as('warm');
+    await g.act('co-wedges');
+    ok(await g.has('#coAt') && !(await g.has('.np-as')), 'a practice that runs itself says what each ball’s for, so nothing asks', await g.text('#npPage'));
+    await g.act('pl-end'); await g.act('co-finish');
+    ok(await g.until(async () => await on() === 'Full swings'), 'and it’s back to full swings after one', await g.text('#npPage'));
+    await g.act('lv-stop');
+    await g.done();
+  },
   // a wedge's three swings: what to hit next, here and out loud, and each ball counted for its step, to the end
   'practice that runs itself': async (browser) => {
     const h = hub(), g = await open(browser, { world: h }), at = () => g.text('#coAt'), quick = (ms) => g.p.evaluate((x) => { window.GolfCoach.QUICK.club = window.GolfCoach.QUICK.same = x; }, ms), last = async () => (await g.log()).pop();

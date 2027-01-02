@@ -40,7 +40,7 @@
 <script defer src="js/goals.js?v=031ce996"></script>
 <script defer src="js/year.js?v=d0a469e9"></script>
 <script defer src="js/shape.js?v=4a685ab7"></script>
-<script defer src="js/app.js?v=5d4a86d8"></script>
+<script defer src="js/app.js?v=b9c3848b"></script>
 <!-- The big ones, which most visits don't use: a browser leaves these alone, and app.js loads each the first time
      it's wanted ("The big parts"). The second hash is of the whole file, so that a page opened before an update
      never runs a newer one. -->
@@ -2664,6 +2664,8 @@ video.fv-made{width:auto;max-width:100%;max-height:56vh;max-height:56dvh;margin:
 .np-ball{container-type:inline-size}
 .np-what{display:flex;align-items:center;gap:10px;margin:0;font-size:1.25rem;letter-spacing:-.02em}
 .np-what span:last-child{margin-left:auto;font-size:16px;letter-spacing:0;color:var(--ink-2);white-space:nowrap}
+.np-what span.as{padding:5px 14px;border:1px solid var(--nw-border);border-radius:99px;background:var(--nw-bg);color:var(--ink);font-size:18px;font-weight:650}
+@container (max-width:300px){.np-what{flex-wrap:wrap;row-gap:8px}}
 .np-in{display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px;margin-top:14px;padding-top:8px;border-top:1px solid var(--line)}
 .np-in p{margin:0;font-size:17px}
 .np-in p:first-child{display:flex;align-items:center;gap:8px;font-weight:650;color:var(--accent)}
@@ -2717,8 +2719,10 @@ video.fv-made{width:auto;max-width:100%;max-height:56vh;max-height:56dvh;margin:
 .np-none{margin:0;font-size:1.5rem;font-weight:750;letter-spacing:-.025em;line-height:1.25}
 .np-top{display:flex;flex-wrap:wrap;align-items:center;gap:0 18px;margin:14px 0}
 .np-top .back,.np-top .bag-h{margin:6px 0}
-.np-who{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:0 0 16px}
-.np-who .label{margin:0}
+.np-who,.np-as{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:0 0 16px}
+.np-who .label,.np-as .label{margin:0}
+.np-as-on{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;margin:4px 0 0;padding:10px 14px;border:1px solid var(--nw-border);border-radius:12px;background:var(--nw-bg);font-size:17px}
+.np-as-on .link-btn{text-align:left}
 .np-who .chip{min-width:72px}
 .np-clubs .chips{margin-top:12px}
 .np-clubs .chip{min-width:56px;padding:8px 12px}

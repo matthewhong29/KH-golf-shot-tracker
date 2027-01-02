@@ -35,6 +35,14 @@ async function phone(browser, h, { address = '?player=gus', width = 390, at = DA
   await p.waitForSelector('.view:not([hidden])');
   return Object.assign(p, { errors, says, close: async () => { ok(!errors.length, 'no errors on the page', errors); await ctx.close(); } });
 }
+// The page's clock on by half a minute at a time, n times, never while it's waiting for an answer: one still out then would run out of time.
+function halfMinutes(p) {
+  const out = new Set(); let last = 0;
+  p.on('request', (r) => { out.add(r); last = Date.now(); });
+  for (const e of ['requestfinished', 'requestfailed']) p.on(e, (r) => { out.delete(r); last = Date.now(); });
+  const quiet = async () => { await p.waitForTimeout(20); await until(() => !out.size && Date.now() - last > 30); };
+  return async (n) => { for (let i = 0; i < n; i++) { await quiet(); await p.clock.runFor(30000); } await quiet(); };
+}
 const A = (a, o = {}) => `[data-action="${a}"]` + Object.keys(o).map((k) => `[data-${k}="${o[k]}"]`).join('');
 const text = (p, q) => p.locator(q).first().textContent({ timeout: 2500 }).then((t) => t.replace(/\s+/g, ' ').trim()).catch(() => '');
 const all = (p, q) => p.locator(q).allTextContents().then((l) => l.map((t) => t.replace(/\s+/g, ' ').trim()));
@@ -277,7 +285,7 @@ const CHECKS = {
   async 'the week’s challenge, left open and without signal'(b) {
     // somebody's new day comes down by itself, and anybody's that hasn't changed isn't read again
     const h = hub({ share: 'change' }), p = await phone(b, h, { at: '2026-12-29T10:00:00' });
-    const card = () => text(p, '#hmWeek .wk'), pass = async (min) => { for (let i = 0; i < min * 2; i++) { await p.clock.runFor(30000); await p.waitForTimeout(20); } };
+    const card = () => text(p, '#hmWeek .wk'), on = halfMinutes(p), pass = (min) => on(min * 2);
     ok(await until(async () => { await p.clock.runFor(300); return /Nobody’s been yet\./.test(await card()); }), 'nobody’s been', await card());
     const n = h.reads.length;
     await pass(30);
@@ -289,6 +297,7 @@ const CHECKS = {
     // a first visit whose signal goes before the others' shots come: it doesn't say nobody's been
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', isMobile: true, hasTouch: true }), q = await ctx.newPage();
     let some = false;
+    const go = halfMinutes(q);
     await ours(ctx, hub({ share: 'change' }), { on: { lost: (body) => !some && /people\/(nate|leo)\/file/.test(body) } });
     await ctx.route(/fonts\.(googleapis|gstatic)\.com|ytimg/, (r) => r.abort());
     await q.clock.install({ time: new Date('2026-12-29T10:00:00') });
@@ -296,7 +305,7 @@ const CHECKS = {
     const says = () => text(q, '#hmWeek .wk');
     ok(/Leo and Nate haven’t loaded on this phone yet\./.test(await says()) && !/Nobody’s been/.test(await says()) && !(await q.locator(A('wk-text')).count()), 'the others’ not in: it says so, and there’s nothing to text', await says());
     some = true;
-    for (let i = 0; i < 6; i++) { await q.clock.runFor(30000); await q.waitForTimeout(40); }
+    await go(6);
     ok(await until(async () => { await q.clock.runFor(500); return /Nobody’s been yet\./.test(await says()) && await q.locator(A('wk-text')).count() === 1; }), 'and it puts that right by itself once they are', await says());
     await ctx.close();
   },
