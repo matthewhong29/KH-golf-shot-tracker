@@ -1,14 +1,14 @@
 # Rapsodo set-up and first test
 
-For the first dry day: how to put the iPad's numbers on the Mac, hit into the net in practice or on a hole, and have your phone film each swing and show the ball it hit. So far it's only been tried on made-up shots, so this first go is also the test.
+For the first dry day: how to put the iPad's numbers on the Mac, hit into the net in practice or on a hole, and have your phone film each swing and show the ball it hit. It was first used for real on January 1, 2027, and two things came out of that: numbers that were only up for a moment weren't all read, and the iPad's picture stopped now and then. Both have been worked on since, so the next go is the test of that.
 
 **You need:** the MLM2PRO, the net and some balls, the iPad with the Rapsodo app, the iPad's cable (one that fits the Mac), and the Mac. To film your swing as well: your phone, and something to stand it on.
 
-A phone with the Rapsodo app on it works in place of the iPad, with its own cable.
+**A phone in place of the iPad:** put the Rapsodo app on the phone and do the same with it, with its own cable. Everywhere this says iPad, it means the phone too. Your swing is then filmed by another phone, because one phone can't run Rapsodo and the tracker at once.
 
 ## 1. On the iPad
 
-1. Open the Rapsodo app and hold the iPad **upright**. That's the view with four big numbers at the top and the list of balls under them. On its side there's no room for all the numbers.
+1. Open the Rapsodo app and hold the iPad **upright**. That's the view with four big numbers at the top and the list of balls under them. On its side there's no room for all the numbers. (On a phone, use the view that shows the most of them.)
 2. Choose which numbers it shows. Put these first, in this order:
 
    | | Number | What it does in the game |
@@ -22,15 +22,15 @@ A phone with the Rapsodo app on it works in place of the iPad, with its own cabl
 
    Then ball speed, launch angle and club speed, for your sessions. Leave off club path and angle of attack: they don't change where the ball goes.
 3. If the four big numbers can be picked by themselves, put side carry, apex and descent angle up there.
-4. If the iPad's screen goes dark between shots, set Settings → Display & Brightness → Auto-Lock to **Never**.
+4. Set Settings → Display & Brightness → Auto-Lock to **Never** while you hit, so its screen doesn't go dark between shots.
 5. Pick your club in the app as you go. The Mac follows it.
 
 ## 2. Put the iPad on the Mac
 
 1. Plug the iPad into the Mac with its cable, and unlock it. Tap **Trust** if it asks.
 2. On the Mac open **QuickTime Player**, then File → **New Movie Recording**.
-3. Click the little arrow next to the red button and pick the iPad. Its screen comes up in the window. There's no need to record.
-4. Make that window as big as it goes, and keep it behind the tracker. Don't put it in the Dock, and don't let it cover the tracker: a page that's covered can go to sleep.
+3. Click the little arrow next to the red button and pick the iPad. Its screen comes up in the window. There's no need to record. (A phone can be on that list twice: pick the one that shows its screen, not its camera.)
+4. **Leave a strip of the QuickTime window showing.** Make it as tall as it goes, then make the tracker's window a little narrower than the screen, so QuickTime's sticks out beside it. When a Mac can't see any of a program's window it rests the program, and the iPad's picture stops. So don't put it in the Dock or behind the tracker, and don't make either one full screen.
 
 Don't use AirPlay for this. It usually fills the Mac's whole screen, with no room for the tracker.
 
@@ -43,7 +43,7 @@ Start with practice: it's the quickest way to see that the numbers come across.
 1. On the Mac, open the tracker, sign in and go to **Practice** → **With a launch monitor**.
 2. Click **Share the launch monitor's window** and pick the QuickTime window.
 3. The first time, the Mac asks to let the browser record the screen. Allow it in System Settings → Privacy & Security → Screen & System Audio Recording (just Screen Recording on an older Mac), then reload the page and share the window again.
-4. Once it says **Ready**, hit. Each ball's numbers come up big enough to read from the mat.
+4. Once it says **Ready**, hit. **Got it, reading your shot…** comes up as soon as the iPad shows something new, with a soft sound. Wait for that one's numbers before you hit another: they come up big enough to read from the mat.
 5. When you're done, **Add them** puts the balls in your sessions.
 
 **To have it run your practice:** once it says **Ready**, pick one under **Let it run your practice**: your range plan, the combine, or wedge swings. Wedge swings is the quickest to try, with 15 balls. It says what to hit next out loud, counts each ball, goes on by itself, and puts them all in your sessions at the end. Turn the Mac's sound up so you can hear it from the mat. If your phone's filming with Voice on, set **Out loud** to **What's next**, so only the phone says each ball's numbers.
@@ -52,7 +52,7 @@ Start with practice: it's the quickest way to see that the numbers come across.
 
 1. On the Mac, go to **Game**. Pick who's playing, the course and the tees. Under **Shots**, choose **From the range**, then **Tee off**.
 2. Share the window the same way, unless it's being read already.
-3. When it finds the numbers, the hole fills the Mac's screen. Once it says **Ready** at the top right, hit.
+3. When it finds the numbers, the hole fills the tracker's window. Once it says **Ready** at the top right, hit.
 
 **To hit at targets:** on the Mac, go to **Game** → **At targets**. Pick who's playing and **From the range**, then **Start the game**, and share the window the same way. It says out loud what to hit at, and what each ball came to. It's a quick one to try with five balls each.
 
@@ -72,6 +72,8 @@ The Mac has to be reading the iPad first (step 3).
 - [ ] After each of the first five balls, are the numbers on the Mac the same as the ones on the iPad?
 - [ ] Hit one that goes left and one that goes right. Does the ball on the hole go the same way?
 - [ ] Does every ball play once, with none missed and none played twice?
+- [ ] Does **Got it, reading your shot…** come up for every ball, and how long after you hit? How long until the ball plays?
+- [ ] With a strip of QuickTime's window showing, does the iPad's picture keep going for half an hour?
 - [ ] Does a message say there's a number it can't see? Note which one.
 - [ ] Pick another club on the iPad. Does the club on the Mac change too?
 - [ ] On your phone, is each ball under the swing that hit it? About how many seconds after you hit does it come up?
@@ -85,13 +87,14 @@ The Mac has to be reading the iPad first (step 3).
 1. A screenshot of the iPad, upright, with a few real shots on it: at least one that went **left** and one that went **right**.
 2. A screenshot with the list slid all the way over, to the last number.
 3. A screenshot of the place in the app where you choose the numbers.
-4. Anything that went wrong: what the iPad said, what the Mac said, and what your phone said.
+4. A short recording of the iPad's screen while three or four balls come up. The red button in QuickTime makes one, or the iPad's own Screen Recording. It shows what comes up after each ball and for how long.
+5. Anything that went wrong: what the iPad said, what the Mac said, and what your phone said.
 
-The first one matters most. How the app writes left and right hasn't been seen yet.
+The first and the fourth matter most. How the app writes left and right hasn't been seen yet, nor has what comes up over the list.
 
 ## No Mac, or at the range
 
-A phone's camera can watch the iPad instead.
+A phone's camera can watch the iPad instead. (Or a second phone can watch the one that runs Rapsodo.)
 
 1. Turn the iPad's brightness up.
 2. On the phone, go to **Practice** → **With a launch monitor**, or start a round the same way (**Shots** → **From the range** → **Tee off**).
@@ -101,8 +104,8 @@ A phone's camera can watch the iPad instead.
 ## If it doesn't work
 
 - **QuickTime doesn't list the iPad:** unlock the iPad, unplug it and plug it in again. Then close the recording window and open a new one.
+- **It says "The picture has stopped":** click the QuickTime window to wake it, and leave a strip of it showing. If it's still stopped, pick the iPad again from the little arrow by the red button. A ball you hit meanwhile is read once it's going again.
 - **The page can't find the numbers:** make the QuickTime window bigger and check that it isn't in the Dock. After about 9 seconds the page offers **Mark the numbers myself**, to draw a box round each one.
-- **The numbers on the Mac stop changing while the iPad's go on:** put the two windows side by side, so the tracker doesn't cover QuickTime's. Behind it should be fine, but that hasn't been tried on a real Mac yet, so tell Claude.
 - **A ball played that shouldn't have:** press **Take it back** on the big screen.
 - **You're moving balls or taking a break:** press **Pause** (on a hole, close the big screen with the ✕ first). Balls hit while it's paused don't count.
 - **No balls come up on your phone:** check that it's signed in to the same account as the Mac, and has a signal. Leave the tracker open on the Mac, with the window still shared.

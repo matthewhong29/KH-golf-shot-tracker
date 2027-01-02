@@ -7769,8 +7769,8 @@
     } catch (e) { lt.ac = null; }
   }
   // One note, `long` seconds of it from `t` on the sound's own clock. → what to let go of to stop it
-  function ltNote(hz, t, long, loud, kind) {
-    const c = lt.ac, o = c.createOscillator(), g = c.createGain();
+  function ltNote(hz, t, long, loud, kind, c = lt.ac) {
+    const o = c.createOscillator(), g = c.createGain();
     o.type = kind || 'sine';
     o.frequency.value = hz;
     g.gain.setValueAtTime(0.0001, t);
@@ -11186,27 +11186,27 @@
   let lvHow = false;   // (the steps stay open while he tries them)
   function lvHowHtml() {
     const share = lvCanShare(), net = npOn(), list = (steps) => `<ol>${steps.map((s) => `<li>${s}</li>`).join('')}</ol>`;
-    const mirror = `<p class="gm-lv-k">With the iPad mirrored to this computer</p>${list(LV_MAC ? [
-      'Plug the iPad into this Mac with its cable, and tap Trust on the iPad if it asks. (A phone with the app on it works the same way. AirPlay usually fills the Mac’s whole screen, with no room for this page.)',
-      'Open QuickTime Player, choose File, then New Movie Recording, and pick the iPad from the little menu next to the red button. There’s no need to record.',
+    const mirror = `<p class="gm-lv-k">With the iPad or phone that runs the app mirrored to this computer</p>${list(LV_MAC ? [
+      'Plug the iPad, or the phone with the app on it, into this Mac with its cable, and tap Trust on it if it asks. (AirPlay usually fills the Mac’s whole screen, with no room for this page.) On it, set Auto-Lock to Never while you hit: Settings, then Display &amp; Brightness.',
+      'Open QuickTime Player, choose File, then New Movie Recording, and pick the iPad or the phone from the little menu next to the red button. (A phone can be on that menu twice: pick the one that shows its screen, not its camera.) There’s no need to record.',
       'Choose <strong>Share the launch monitor’s window</strong> here and pick the QuickTime window. The first time, the Mac asks to let the browser record the screen: allow it in System Settings, then reload this page.',
-      'Keep that window open, and as big as it goes, but behind this one: not in the Dock, and not covering this page, which can go to sleep when it’s covered. If the numbers here ever stop changing, put the two side by side.'
+      '<strong>Leave a strip of the QuickTime window showing.</strong> Make it as tall as it goes, then make this window a little narrower than the screen, so QuickTime’s sticks out beside it. A Mac rests a program when it can’t see any of its window, and then the iPad’s picture stops. So nothing full screen, and not in the Dock.'
     ] : [
-      'Get an app for this computer that shows an iPad’s screen, such as Reflector or AirServer, and open it.',
-      'With both on the same Wi-Fi, open Control Center on the iPad, tap Screen Mirroring and pick this computer. If the launch monitor needs the iPad’s Wi-Fi for itself, use a phone instead (below).',
+      'Get an app for this computer that shows an iPad’s or a phone’s screen, such as Reflector or AirServer, and open it.',
+      'With both on the same Wi-Fi, open Control Center on the iPad or the phone, tap Screen Mirroring and pick this computer. If the launch monitor needs its Wi-Fi for itself, use a phone’s camera instead (below).',
       'Choose <strong>Share the launch monitor’s window</strong> here and pick that app’s window.',
-      'Keep that window open, but behind this one: not minimized, and not covering this page, which can go to sleep when it’s covered.'
+      'Keep that window open, with a strip of it showing beside this one: not minimized, and not covering this page, which can go to sleep when it’s covered.'
     ])}`;
-    const cam = share ? `<p class="gm-lv-k">With a phone instead</p><p class="hint">Open the tracker on a phone${net ? ', on this same page' : gm && gm.tr ? ' and play the targets there, From the range' : ' and start a round there From the range'}. The phone’s camera watches the iPad, so there’s nothing to plug in.</p>`
-      : `<ol><li>On the iPad, open the launch monitor’s app on the page that shows each shot’s numbers, and turn the brightness up.</li>
-        <li>Stand this phone in front of it, the same way up as the iPad, so the iPad’s screen fills the picture, straight on. Keep lamps and windows from shining off the glass.</li>
+    const cam = share ? `<p class="gm-lv-k">With a phone’s camera instead</p><p class="hint">Open the tracker on a phone${net ? ', on this same page' : gm && gm.tr ? ' and play the targets there, From the range' : ' and start a round there From the range'}. The phone’s camera watches the iPad, or the phone, that runs the app, so there’s nothing to plug in.</p>`
+      : `<ol><li>On the iPad or the other phone, open the launch monitor’s app on the page that shows each shot’s numbers, and turn the brightness up.</li>
+        <li>Stand this phone in front of it, the same way up, so its screen fills the picture, straight on. Keep lamps and windows from shining off the glass.</li>
         <li>Tap <strong>Watch the screen with the camera</strong>. Once it finds the numbers, ${net ? 'each ball you hit comes up here' : gm && gm.tr ? 'the range fills this phone, and each ball you hit counts' : 'the hole fills this phone, and each ball you hit plays on it'}.</li>
         <li>For a bigger picture, mirror this phone to a TV.</li></ol>`;
     return `<details class="more gm-lv-how"${lvHow ? ' open' : ''}><summary>How to set it up</summary>${(share ? mirror : '') + cam}
       <p class="gm-lv-k">Which numbers to show</p>
       <p class="hint">The more of these it can see, the more ${net ? 'there is to go on in your stats' : 'each ball plays like yours did'}:</p>
       <ol>${LV_USE.map(([, name, does, here]) => `<li><strong>${name}</strong>: ${((net || (gm && gm.tr)) && here) || does}</li>`).join('')}</ol>
-      <p class="hint"><strong>In Rapsodo’s app,</strong> keep the iPad upright: on its side there’s no room for them all. If its four big numbers can be picked by themselves, have side carry, apex and descent angle there, because its list shows the rest. If not, put all six first, in this order, then ball speed, launch angle and club speed for your sessions. Pick your club there as you go: this goes by it.</p>
+      <p class="hint"><strong>In Rapsodo’s app,</strong> keep the iPad upright: on its side there’s no room for them all. (On a phone, either way up is read, so pick the one that shows the most of them.) If its four big numbers can be picked by themselves, have side carry, apex and descent angle there, because its list shows the rest. If not, put all six first, in this order, then ball speed, launch angle and club speed for your sessions. Pick your club there as you go: this goes by it.</p>
       <p class="hint">${net ? 'Nothing else says how far left or right a ball went, so have side carry on above all' : 'It works out what isn’t there from the rest, all but left and right: without side carry, each ball plays straight the way it started'}.</p>
       <p class="hint">It reads any launch monitor that shows its numbers with their names: Rapsodo, a Toptracer bay’s screen, Garmin and others. What it sees stays on this ${share ? 'computer' : 'phone'}.</p></details>`;
   }
@@ -11252,12 +11252,13 @@
     if (!lv.on) return { t: cam ? 'Starting the camera…' : 'Starting…', s: cam ? `Allow the camera when ${lvCanShare() ? 'the browser' : 'your phone'} asks.` : 'Pick the window that shows the launch monitor.', k: 'wait' };
     if (lv.asleep) return { t: 'Resting', s: 'It starts again when you’re back.', k: 'wait' };
     if (r.paused()) return { t: 'Paused', s: npOn() ? 'Balls you hit now aren’t counted.' : 'Shots on the screen aren’t played.', k: 'off' };
+    if (lv.still) return { t: 'The picture has stopped', s: lvStillSay(), k: 'look' };
     if (lv.state === 'look') {
       const slow = wait > 9000;
       return { t: lv.last ? 'It can’t see the numbers' : 'Looking for the numbers…', k: 'look',
         s: lv.info.small ? `The words are too small to read: ${lvBigger()}.`
           : cam ? (slow ? 'Fill the picture with the screen, straight on, with no glare. It should be on the page that shows each shot’s carry and ball speed.' : 'Point the phone at the screen so it fills the picture.')
-            : slow ? 'Put the app on the page that shows each shot’s carry and ball speed.' : 'Finding the carry, the ball speed and the rest by their names.' };
+            : slow ? `Put the app on the page that shows each shot’s carry and ball speed.${LV_MAC && lv.found ? ' If that window shows something else, pick the iPad again from the little menu by QuickTime’s red button.' : ''}` : 'Finding the carry, the ball speed and the rest by their names.' };
     }
     if (lv.state === 'wait') return { t: 'Ready for your first shot', s: 'It can see the names; the numbers come up when you hit.', k: 'read' };
     const now = COACH && npOn() && coNow(), aim = now && now.steps[now.at].kind === 'target' ? now.steps[now.at] : null;
@@ -11340,6 +11341,7 @@
       lvDoze();
     }
     lv = null;
+    lvGot();
     if (told) btTell(net);
   }
   function lvOff(msg) {
@@ -11356,13 +11358,14 @@
     if (!lvCan() || (lv && lv.by && !lv.on)) return;
     const net = npOn() ? playerId : (lv && lv.net) || '';
     lvEnd();
-    const me = lv = { by, on: false, face: face || 'environment', reader: null, state: 'look', info: {}, since: Date.now(), last: null, first: null, queued: null, note: '', held: false, net };
+    const me = lv = { by, on: false, face: face || 'environment', reader: null, state: 'look', info: {}, since: Date.now(), last: null, first: null, queued: null, note: '', held: false, net, came: '', still: 0 };
+    lvSound();
     lvRender();
     const got = by === 'camera' ? lvFilm(me.face) : navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 10, max: 15 } }, audio: false }), reader = part('screen').catch((e) => e);
     got.then(async (stream) => {
       const gone = await reader;
       if (lv !== me || gone) { stream.getTracks().forEach((t) => t.stop()); if (gone) throw gone; return; }
-      const r = me.reader = LIVE.reader({ camera: by === 'camera', settle: by === 'camera' ? 500 : 700, onShot: lvShot, onRead: lvRead, onState: lvState, onClub: lvClub, onEnd: () => { if (lv !== me || me.asleep) return; coLost(); lvOff(by === 'camera' ? LV_BAD.gone : 'Sharing stopped.'); }, onError: lvError });
+      const r = me.reader = LIVE.reader({ camera: by === 'camera', settle: by === 'camera' ? 500 : 700, onShot: lvShot, onRead: lvRead, onState: lvState, onClub: lvClub, onSeen: lvCame, onStill: lvStill, onEnd: () => { if (lv !== me || me.asleep) return; coLost(); lvOff(by === 'camera' ? LV_BAD.gone : 'Sharing stopped.'); }, onError: lvError });
       await r.start(stream);
       for (let i = 0; i < 60 && !r.ready(); i++) await new Promise((ok) => setTimeout(ok, 100));
       if (lv !== me) { r.stop(); return; }
@@ -11405,6 +11408,7 @@
   function lvTick() {
     if (!lvOn()) return;
     lvThumb();
+    if (lv.still) lvGot();
     if (btReading() && Date.now() - bt.told > BALLS.EVERY) btTell();
     // the help changes once it's been looking for a while
     if (lv.state === 'look' && !lv.slow && Date.now() - lv.since > 9000) { lv.slow = true; lvRender(); }
@@ -11413,6 +11417,58 @@
     if (sm && !sm.panel && lv.state === 'look' && !lv.asleep && !lv.told && Date.now() - lv.since > 6000 && gm && gm.big) { lv.told = true; smPanel('auto'); }
   }
   function lvError() { if (!lv) return; lv.note = 'Something went wrong reading the screen. Stop it and start again.'; lvRender(); }
+  // ----- It's seen one -----
+  // The moment something new comes up on the launch monitor's screen, and before it's been read, it says so, big and over whatever's
+  // on the page: so he knows his ball has been seen, and doesn't hit another thinking it hasn't. And when the picture in a shared
+  // window has stopped for good (a Mac rests a program when none of its window can be seen, and the iPad's screen in it goes with
+  // it), what to do about that.
+  const LV_STOPPED = 15000;   // (how long it says so this big; the card, and the big screen's line, go on saying it)
+  function lvCame(what) {
+    if (!lv) return;
+    const was = lv.came;
+    lv.came = what;
+    if (what && !was) { lv.cameAt = Date.now(); lvDing(); }
+    lvGot();
+  }
+  function lvStill(on) {
+    if (!lv) return;
+    lv.still = on ? Date.now() : 0;
+    if (on && ((COACH && coNow()) || trReads()) && coHow() !== 'off') coSpeak('The picture from the launch monitor has stopped.');
+    lvRender();
+    lvGot();
+  }
+  function lvStillSay() {
+    return document.fullscreenElement ? 'Full screen has hidden its window, so the computer may have rested it. Press Esc, and leave a strip of that window showing.'
+      : LV_MAC ? 'Click the QuickTime window to wake it, and leave a strip of it showing. If that doesn’t do it, pick the iPad again from the little menu by its red button.'
+        : 'Click the window that shows it to wake it, and leave a strip of it showing.';
+  }
+  function lvGot() {
+    const on = lvOn() && !lv.held && !lv.asleep && lvFor(), left = on && !lv.came && lv.cameAt ? 700 - (Date.now() - lv.cameAt) : 0;
+    let el = $('#lvGot');
+    const say = !on ? null : lv.came || left > 0 ? ['Got it, reading your shot…', 'Don’t hit another one yet.', ''] : lv.still && Date.now() - lv.still < LV_STOPPED ? ['The picture has stopped', lvStillSay(), 'bad'] : null;
+    if (on && left > 0) setTimeout(lvGot, left + 20);   // (long enough to be seen)
+    if (!say) { if (el) el.hidden = true; return; }
+    if (!el) { el = document.createElement('div'); el.id = 'lvGot'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+    el.className = `lv-got ${say[2]}`;
+    const html = `<i aria-hidden="true"></i><span>${esc(say[0])}<small>${esc(say[1])}</small></span>`;
+    if (el.npHtml !== html) { el.npHtml = html; el.innerHTML = html; }
+    el.hidden = false;
+  }
+  // A soft note with it, where his ball's numbers are said out loud. (Made on the tap that starts the reader, because a browser
+  // doesn't let a page make a sound before one.)
+  let lvAc = null;
+  function lvSound() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      lvAc = lvAc || new AC();
+      if (lvAc.state !== 'running') lvAc.resume().catch(() => { /* none, then */ });
+    } catch (e) { lvAc = null; }
+  }
+  function lvDing() {
+    if (!lvAc || lvAc.state !== 'running' || coHow() === 'off' || !(trReads() || lvFor() === 'net')) return;
+    ltNote(660, lvAc.currentTime + 0.01, 0.12, 0.16, 'triangle', lvAc);
+    ltNote(880, lvAc.currentTime + 0.11, 0.16, 0.16, 'triangle', lvAc);
+  }
   // It's found the numbers, or lost them.
   function lvState(state, info) {
     if (!lv || (state === 'look' && info && info.again)) return;   // (a second look at them: nothing to say unless they've gone)
@@ -11447,6 +11503,8 @@
   function lvShot(rd) {
     const on = lvFor();
     rd.at = Date.now();
+    Object.assign(lv, { came: '', cameAt: 0 });
+    lvGot();
     if (on === 'net') npShot(rd);
     if (on !== 'game') return;
     lv.first = null;
@@ -11517,6 +11575,7 @@
     if (want && lv.held) { lv.held = false; lv.reader.hold(false); lv.reader.rebase(); }
     else if (!want && !lv.held) { lv.held = true; lv.reader.hold(true); if (!lv.mark) lv.queued = null; }
     if (lv.held !== was && lv.found) btTell();
+    lvGot();
   }
 
   // ----- Marking the numbers by hand -----
@@ -11784,7 +11843,7 @@
     if (sm || !gm || gm.round.mode !== 'live') return;
     sm = { panel: false };
     if (lv) lv.small = false;
-    smFull(true);
+    if (!smHides()) smFull(true);
     smWear();
     if (!gm.busy) { gmControls(); gmDraw(); }
     gm.box.tabIndex = -1;
@@ -11808,9 +11867,12 @@
   function smAlone(box) {
     $$('[data-sm-off]').forEach((x) => { x.inert = false; x.removeAttribute('data-sm-off'); });
     for (let el = box; el && el !== document.body; el = el.parentElement) {
-      Array.from(el.parentElement.children).forEach((x) => { if (x !== el && !x.inert && !/^(SCRIPT|STYLE|VIDEO|INPUT)$/.test(x.tagName) && !/^(toast|lvMark)$/.test(x.id)) { x.inert = true; x.setAttribute('data-sm-off', ''); } });
+      Array.from(el.parentElement.children).forEach((x) => { if (x !== el && !x.inert && !/^(SCRIPT|STYLE|VIDEO|INPUT)$/.test(x.tagName) && !/^(toast|lvMark|lvGot)$/.test(x.id)) { x.inert = true; x.setAttribute('data-sm-off', ''); } });
     }
   }
+  // Filling the whole screen would hide the window that the launch monitor's numbers are in, and a computer can rest a program it
+  // can't see: so the hole fills this window only, unless he says otherwise (he can have a second screen).
+  function smHides() { return !!lv && lv.by === 'screen'; }
   function smFull(on) {
     const d = document.documentElement, is = !!document.fullscreenElement;
     try { if (on && !is && d.requestFullscreen) d.requestFullscreen({ navigationUI: 'hide' }).catch(() => { /* only from a tap, and not on every phone */ }); else if (!on && is) document.exitFullscreen().catch(() => {}); } catch (e) { /* not on this one */ }
@@ -11931,7 +11993,9 @@
     if (!lvOn()) return lv && lv.by ? ['Starting', 'wait'] : ['Not reading', 'off'];
     if (lv.asleep) return ['Resting', 'wait'];
     if (lv.reader.paused()) return ['Paused', 'off'];
+    if (lv.still) return ['Stopped', 'look'];
     if (lv.state === 'look') return [lv.last ? 'Can’t see it' : 'Looking', 'look'];
+    if (lv.came) return ['Reading', 'read'];
     return gm && (gm.phase === 'aim' || gm.phase === 'pass') && !gm.busy ? ['Ready', 'read'] : ['Reading', 'read'];
   }
   function smPill() {
@@ -11947,6 +12011,7 @@
   function smHint() {
     if (!lvOn()) return lv && lv.by ? 'Starting…' : 'It isn’t reading the screen. Tap the picture up there to start it again.';
     if (lv.asleep || lv.reader.paused()) return 'Shots aren’t played while it’s paused.';
+    if (lv.still) return `The picture has stopped. ${lvStillSay()}`;
     if (lv.state === 'look') return lv.info.small ? `The words are too small to read: ${lvBigger()}.` : lv.by === 'camera' ? 'It can’t see the numbers. Point the phone at the screen so it fills the picture.' : 'It can’t see the numbers. Put the app back on the page that shows each shot.';
     if (lv.note) return lv.note;
     if (lv.first) return `${lvValText('carry', lv.first.carry, lvUnit('carry'))} was already on the screen. Hit your next ball, or:`;
@@ -12005,6 +12070,7 @@
     const full = !document.fullscreenElement && document.documentElement.requestFullscreen, m = gm.who ? tgMatch(gm.st) : null;
     return `<div class="sm-panel" id="smPanel"${sm.panel ? '' : ' hidden'}>${sm.panel ? `${lvHtml()}
       <div class="row-actions">${full ? '<button type="button" class="btn small ghost" data-action="sm-full">Full screen</button>' : ''}<button type="button" class="btn small ghost" data-action="sm-panel">Done</button></div>
+      ${full && smHides() ? '<p class="hint">Full screen needs a second screen, such as a TV: on one, it hides the window this is reading, and that can stop its picture.</p>' : ''}
       ${gm.tr ? trPanelHtml() : `<h3 class="sm-h">Scorecard</h3>${m ? tgCardHtml(tgLive(m), tgSum(tgLive(m))) : gmScorecardHtml(gm.round)}
       <p class="hint sm-keys">On a keyboard: ← and → aim, ↑ and ↓ change the club, Space goes on, Esc closes the big screen.</p>`}` : ''}</div>`;
   }

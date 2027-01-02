@@ -9,6 +9,9 @@
    with no DOM, so the tests run it in node too. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./photo.js'), require('./live-net.js'), require('./flight.js'), require('./wind.js'));
+  // Started as a worker (helper, below), to do the reading without holding up the page: the first message says where the
+  // two files that takes are.
+  else if (typeof document === 'undefined' && typeof importScripts === 'function') root.onmessage = function (e) { importScripts(e.data.photo, e.data.net); factory(root.GolfPhoto, root.GolfLiveNet).work(root); };
   else root.GolfLive = factory(root.GolfPhoto, root.GolfLiveNet, root.GolfFlight, root.GolfWind);
 })(typeof self !== 'undefined' ? self : this, function (PHOTO, WEIGHTS, FL, WIND) {
   'use strict';
@@ -250,6 +253,14 @@
     for (var i = 0; i < n; i++) { var d = Math.abs(a[i] - b[i]); sum += d; if (d > 40) big++; }
     return big / n > 0.02 || sum / n > 6;
   }
+  // How alike two of them are, whatever light either's in: 1 for the same, about 0 for two that have nothing to do with
+  // each other (or nothing in them).
+  function likeness(a, b) {
+    var ab = 0, aa = 0, bb = 0, i;
+    if (a.length !== b.length || a.ink < 2 || b.ink < 2) return 0;
+    for (i = 0; i < a.length; i++) { ab += a[i] * b[i]; aa += a[i] * a[i]; bb += b[i] * b[i]; }
+    return ab / Math.sqrt(aa * bb) || 0;
+  }
   // Feeds on each sample of the places (a little copy of each) and says when the screen has
   // changed and then held still for `settle` ms: the moment to read it. The numbers often
   // flicker or a replay plays over them while the launch monitor works the shot out. Each
@@ -258,14 +269,15 @@
   // Some apps put their numbers over a live picture of him, which never stops moving: a place that's been
   // changing all the time isn't waited for, as long as there's another with something in it to go by.
   function detector(opts) {
-    var settle = (opts && opts.settle) || 700, most = (opts && opts.most) || Infinity, prev = null, still = null, at = 0, from = 0, pending = false, busy = [], off = [];
+    var settle = (opts && opts.settle) || 700, most = (opts && opts.most) || Infinity, prev = null, still = null, at = 0, from = 0, pending = false, busy = [], off = [], share = 0;
     return {
       feed: function (sigs, now) {
         var like = !!prev && prev.length === sigs.length, moves = sigs.map(function (s, i) { return like && changed(prev[i], s); });
         if (!like) busy = off = [];
         busy = sigs.map(function (s, i) { return 0.85 * (busy[i] || 0) + (moves[i] ? 0.15 : 0); });
         off = busy.map(function (v, i) { return v > (off[i] ? 0.25 : 0.6); });
-        var some = sigs.some(function (s, i) { return !off[i] && !(s.ink < 12); }), counts = function (i) { return !some || !off[i]; };
+        var some = sigs.some(function (s, i) { return !off[i] && !(s.ink < 12); }), counts = function (i) { return !some || !off[i]; }, was = still, n = sigs.filter(function (s, i) { return counts(i); }).length;
+        share = was && was.length === sigs.length && n ? sigs.filter(function (s, i) { return counts(i) && changed(was[i], s); }).length / n : 0;
         var moved = !!prev && (!like || moves.some(function (m, i) { return m && counts(i); }));
         if (still && still.length === sigs.length) still = still.map(function (s, i) { return counts(i) ? s : sigs[i]; });
         if (!moved && !pending && still && (still.length !== sigs.length || sigs.some(function (s, i) { return counts(i) && changed(still[i], s); }))) { pending = true; at = from = now; }
@@ -278,7 +290,9 @@
       reset: function () { prev = null; still = null; pending = false; busy = off = []; },
       // what's on the screen as it's being read: from here on, anything else is a change
       keep: function (sigs) { if (!prev || prev.length !== sigs.length) busy = off = []; prev = still = sigs; pending = false; },
-      waiting: function () { return pending; }
+      waiting: function () { return pending; },
+      // how many of them aren't what they were when it last held still, of the ones that are waited for (0 to 1)
+      share: function () { return share; }
     };
   }
 
@@ -1242,7 +1256,8 @@
   // there were none at the last look, up: what the tiles said then, tiled: it knows where they are, book: all the
   // rows there've been }; base: what's there now was hit before. -> { go: 'row' (row: read that one), 'tiles' (they
   // have a ball the list doesn't show), 'wait' (it can't tell yet) or '' (nothing's new), row, end, avg, base,
-  // rows: the balls on it, fresh, sure: the tiles are on this row's ball, so what the list hasn't got can be read off
+  // rows: the balls on it, fresh, also: the rows that came in with it, when there's been more than one ball since the last
+  // look, oldest first, sure: the tiles are on this row's ball, so what the list hasn't got can be read off
   // them, late: they aren't, or it can't tell, and a moment later they can be }
   function whichBall(was, rows, up, base) {
     var all = rows.filter(function (r, i) { return !r.not && !rows.slice(0, i).some(function (q) { return !q.not && alike(q, r); }); }), old = was.rows, avg = was.empty && all.length < 2 ? '' : was.avg || '', found;
@@ -1253,7 +1268,7 @@
     if (was.empty && all.length > 1 && !old.length) base = true;
     var came = cameIn(old, all, was.end, was.empty), shown = null, top = 0, a, at;
     var n = Object.keys(up).filter(function (id) { return up[id].p > 0.7 && (!all.length || all.some(function (r) { return r.of[id]; })); }).length;
-    var out = { go: '', row: null, end: was.end || '', avg: avg, base: base, rows: all, fresh: came.fresh, sure: false, late: false }, on;
+    var out = { go: '', row: null, end: was.end || '', avg: avg, base: base, rows: all, fresh: came.fresh, also: [], sure: false, late: false }, on;
     // (one that's been there before, and is back in sight now he's scrolled it, is no new ball)
     function had(r) { return (was.book || []).some(function (b) { return agree(b.of, r.of).same > 1 && alike(b, r); }); }
     var row = came.row && !had(came.row) ? came.row : null;
@@ -1267,7 +1282,12 @@
     // the tiles are on a row's ball when they've a number of its; or, with none of the list's on them that says
     // otherwise, when they've changed as it came in, or it's the only ball there is
     on = !base && turned(was, up, all);
-    function take(r) { out.go = 'row'; out.row = r; out.sure = r === shown || (!agree(up, r.of).not && (on || (base && all.length === 1))); out.late = !out.sure && !base; return out; }
+    function take(r) { out.go = 'row'; out.row = r; out.sure = r === shown || (!agree(up, r.of).not && (on || (base && all.length === 1))); out.late = !out.sure && !base; out.also = before(r); return out; }
+    // Everything between it and the last ball there was: those are new as well, when that one's still on the list.
+    function before(r) {
+      var l = out.end === 'foot' ? all.slice().reverse() : all, k = l.map(function (q) { return old.some(function (b) { return alike(b, q); }); }).indexOf(true);
+      return base || !out.end || l[0] !== r || k < 2 || l.slice(1, k).some(had) ? [] : l.slice(1, k).reverse();
+    }
     if (base) return shown ? take(shown) : all.length === 1 && n < 2 ? take(all[0]) : Object.assign(out, { go: n ? 'tiles' : '' });
     if (shown) {
       if (!old.some(function (r) { return alike(r, shown); })) {
@@ -1477,7 +1497,7 @@
     if (list) fence(p.of, spots);
     // how tall the words are, as well as they were read: under about 9 pixels is too small to be sure of
     var tiles = Object.assign({}, at), tall = pieces.filter(function (q) { return q.kind === 'word'; }).map(hOf);
-    var got = { W: W, H: H, at: at, labels: labels, waiting: waiting, units: unitsFor(at, labels), side: p.side, list: list, tiles: tiles, spots: spots, named: named, bare: p.of.filter(function (o) { return !o.v; }).map(function (o) { return o.nm; }), nums: nums, names: all.length, tall: tall.length ? middle(tall) : 0, pieces: pieces };
+    var got = { W: W, H: H, at: at, labels: labels, waiting: waiting, units: unitsFor(at, labels), side: p.side, list: list, tiles: tiles, tags: Object.assign({}, labels), spots: spots, named: named, bare: p.of.filter(function (o) { return !o.v; }).map(function (o) { return o.nm; }), nums: nums, names: all.length, tall: tall.length ? middle(tall) : 0, pieces: pieces };
     // (which row's his can be too much to tell from one picture: then the top one, to know there are shots on it)
     return list ? onRow(got, list.last || list.rows.filter(function (r) { return !r.not; })[0]) : got;
   }
@@ -1827,13 +1847,20 @@
       out.places[id] = Object.assign(placeOf({ x0: x - w / 2, x1: x + w / 2, y0: y - h / 2, y1: y + h / 2, slope: n.slope }, W, H), { guess: true });
       out.units[id] = got.labels[id].unit && FIELD[id].units.indexOf(got.labels[id].unit) >= 0 ? got.labels[id].unit : unitOf(id, '');
     });
-    if (g) Object.keys(got.labels).forEach(function (id) {
+    if (g) out.names = namesAt(got.labels, g, W, H);
+    return out;
+  }
+  // Each of these names as it reads at its own place in the picture (g, W by H) it was found in: { id: its place, with
+  // `t`, its letters, and `mx`, `my`, their middle }.
+  function namesAt(labels, g, W, H) {
+    var out = {};
+    Object.keys(labels).forEach(function (id) {
       if (!FIELD[id]) return;
-      var p = placeOf(got.labels[id].words[0].at, W, H), r = rectOf(p, W, H), c = new Uint8ClampedArray(r.w * r.h), y;
+      var p = placeOf(labels[id].words[0].at, W, H), r = rectOf(p, W, H), c = new Uint8ClampedArray(r.w * r.h), y;
       for (y = 0; y < r.h; y++) c.set(g.subarray((r.y + y) * W + r.x, (r.y + y) * W + r.x + r.w), y * r.w);
       p.x = r.x / W; p.y = r.y / H;
       var q = nameAt(c, r.w, r.h, p, W, H, 1);
-      if (q && q.t.length > 2) out.names[id] = Object.assign(p, { t: q.t, mx: q.x, my: q.y });
+      if (q && q.t.length > 2) out[id] = Object.assign(p, { t: q.t, mx: q.x, my: q.y });
     });
     return out;
   }
@@ -1888,9 +1915,32 @@
     var h = p.dh * H, w = p.dw * W + 2.4 * h;
     return rectOf({ x: clamp(p.dx - w / 2 / W, 0, 1), y: clamp(p.dy - 0.62 * p.dh, 0, 1), w: w / W, h: 1.24 * p.dh }, W, H);
   }
-  // A place cut out of a frame, grey, with big digits brought down to about 48 pixels.
+  // Part of a grey picture (r, in its pixels; W across) at another size, w by h: each spot the middle level of all it covers.
+  function sized(g, W, r, w, h) {
+    var kx = r.w / w, ky = r.h / h, out = new Uint8ClampedArray(w * h), line = new Float32Array(w), sum = new Float32Array(w), x0 = [], x1 = [], x, y, i, a, b, s, o, n, k;
+    for (x = 0; x < w; x++) { x0.push(Math.floor(x * kx + 1e-6)); x1.push(Math.max(x0[x] + 1, Math.min(r.w, Math.ceil((x + 1) * kx - 1e-6)))); }
+    for (y = 0; y < h; y++) {
+      a = y * ky; b = a + ky; sum.fill(0); n = 0;
+      for (i = Math.floor(a + 1e-6); i < Math.max(Math.floor(a + 1e-6) + 1, Math.min(r.h, Math.ceil(b - 1e-6))); i++) {
+        o = (r.y + i) * W + r.x; k = Math.max(1e-3, Math.min(b, i + 1) - Math.max(a, i)); n += k;
+        for (x = 0; x < w; x++) {
+          // (the spots at either end count for as much of them as it covers)
+          s = 0;
+          if (x1[x] - x0[x] === 1) s = g[o + x0[x]] * kx; else {
+            s = g[o + x0[x]] * (x0[x] + 1 - x * kx) + g[o + x1[x] - 1] * ((x + 1) * kx - x1[x] + 1);
+            for (var j = x0[x] + 1; j < x1[x] - 1; j++) s += g[o + j];
+          }
+          line[x] = s;
+        }
+        for (x = 0; x < w; x++) sum[x] += k * line[x];
+      }
+      for (x = 0; x < w; x++) out[y * w + x] = sum[x] / n / kx;
+    }
+    return out;
+  }
+  // A place cut out of a frame (a canvas, or the video itself), grey, with big digits brought down to about 48 pixels.
   function cut(frame, p) {
-    var W = frame.width, H = frame.height;
+    var W = frame.videoWidth || frame.width, H = frame.videoHeight || frame.height;
     if (!p.dh) p = roomy(p, W, H);
     var r = rectOf(p, W, H), s = Math.min(1, p.dh ? 48 / (p.dh * H) : 90 / (p.box.h * H)), c = canvas(r.w * s, r.h * s), x = c.getContext('2d', { willReadFrequently: true });
     x.imageSmoothingEnabled = true;
@@ -1898,6 +1948,12 @@
     x.drawImage(frame, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
     // where the cut really starts, to the pixel
     return { g: grey(x.getImageData(0, 0, c.width, c.height).data), w: c.width, h: c.height, s: s, p: Object.assign({}, p, { x: r.x / W, y: r.y / H }) };
+  }
+  // The same, from a picture that's grey already (g, W by H).
+  function cutOf(g, W, H, p) {
+    if (!p.dh) p = roomy(p, W, H);
+    var r = rectOf(p, W, H), s = Math.min(1, p.dh ? 48 / (p.dh * H) : 90 / (p.box.h * H)), w = Math.max(1, Math.round(r.w * s)), h = Math.max(1, Math.round(r.h * s));
+    return { g: sized(g, W, r, w, h), w: w, h: h, s: s, p: Object.assign({}, p, { x: r.x / W, y: r.y / H }) };
   }
   // ----- The club he's picked, off its badge -----
   // Rapsodo's app has the club he's picked in a round badge at the top right: two or three letters in one colour on a disc
@@ -1973,42 +2029,185 @@
     return best && !two && best.p >= BADGE.sure ? best : null;
   }
 
-  // Does some work a slice at a time, so the page stays smooth: step() gives true when it's done.
-  function inSlices(step, done, fail) {
+  // ----- The work, on a thread of its own -----
+  // Going over a whole picture takes a computer half a second or more, and the page has a golf course to draw
+  // meanwhile: done in between, a ball's numbers can have come and gone before it's read them. So a worker does it (this
+  // same file), a job at a time, what's wanted now ahead of what can wait (late), turning from one to the other between
+  // two lines of print. Where there's no worker to be had, the page does it, a slice at a time. Each of these gives a
+  // step to call until it says what came of it.
+  var JOBS = {
+    // a whole picture: what's on it, and where that is, to read it there from now on
+    find: function (m) {
+      var f = finder(m.g, m.w, m.h, 0, m.heads, m.flush);
+      return function () { return f.step() ? foundIn(f.got, m.g) : null; };
+    },
+    // the same, and each number on it that isn't a list's, read where it is
+    flash: function (m) {
+      var f = finder(m.g, m.w, m.h, 0, m.heads, m.flush), out = null, at, l;
+      return function () {
+        if (!out) {
+          if (!f.step()) return null;
+          out = foundIn(f.got, m.g);
+          at = f.got.list ? listParts(f.got).tiles : out.set.places;
+          l = Object.keys(at).filter(function (id) { return f.got.list || !at[id].guess; });
+          out.looks = {}; out.units = f.got.list ? unitsFor(f.got.tiles, f.got.tags) : out.set.units;
+          return l.length ? null : out;
+        }
+        var id = l.shift(), q = cutOf(m.g, m.w, m.h, at[id]);
+        out.looks[id] = readPlace(q.g, q.w, q.h, q.p, m.w, m.h, q.s, id);
+        return l.length ? null : out;
+      };
+    },
+    // a list's own part of one, and what the tiles say (tiles: [{ id, q: the number cut out, nm: its name }], each where it
+    // is in a picture W by H). off: the tiles with another number on them just now
+    list: function (m) {
+      var f = finder(m.g, m.w, m.h, m.reach, m.heads, m.flush), out = { got: null, up: {}, off: [] }, i = 0;
+      return function () {
+        if (!out.got) { if (!f.step()) return null; out.got = slim(f.got); return f.got.list && m.tiles.length ? null : out; }
+        var o = m.tiles[i++], nm = o.nm && nameAt(o.nm.g, o.nm.w, o.nm.h, o.nm.p, m.W, m.H, o.nm.s), v;
+        // (some apps put one number after another up on a tile: it's this one's only while this one's name is there)
+        if (nm && another(nm.t, o.id, o.nm.p.t)) out.off.push(o.id);
+        else { v = readPlace(o.q.g, o.q.w, o.q.h, o.q.p, m.W, m.H, o.q.s, o.id); if (v && v.v && v.p > 0.25) out.up[o.id] = { val: v.v, p: v.p }; }
+        return i < m.tiles.length ? null : out;
+      };
+    },
+    // the numbers at some places: [{ id, q: cut out }]
+    places: function (m) {
+      var out = [];
+      return function () { var o = m.list[out.length]; if (o) out.push(readPlace(o.q.g, o.q.w, o.q.h, o.q.p, m.W, m.H, o.q.s, o.id)); return out.length < m.list.length ? null : { looks: out }; };
+    },
+    // whether some names are still where they were: how far the first two it finds have moved
+    names: function (m) {
+      var at = [], i = 0;
+      return function () { var q = m.list[i++], r = q && readName(q.g, q.w, q.h, q.p, m.W, m.H, q.s); if (r) at.push(r); return i < m.list.length && at.length < 2 ? null : { at: at }; };
+    },
+    badge: function (m) { return function () { return { badge: badgeIn(m.px, m.w, m.h) }; }; }
+  };
+  // (an average of the lot, or how the session went, has the same names on it as a ball)
+  var SUMS = /SUMMARY|AVERAGE|OVERVIEW|STATISTIC|^AVG|^STATS$|^MEDIAN/;
+  function foundIn(got, g) { return { got: slim(got), set: placesFrom(got, g), tags: got.list ? namesAt(got.tags, g, got.W, got.H) : {}, sums: got.pieces.some(function (q) { return q.kind === 'word' && SUMS.test(lettersOf(q.t)); }) }; }
+  // (without the words and numbers it was put together from, which nobody asks for)
+  function slim(got) { return Object.assign({}, got, { pieces: null, nums: null, bare: null }); }
+  // Whether the letters where a number's name was (was: how that read) are another number's: another name, or not a letter of it.
+  function another(t, id, was) {
+    var d = was ? apart(t, was, 20) : 0, q = d > Math.max(1, Math.floor(was.length / 4)) ? nameOf(t) : null;
+    return q ? q.id !== id : d > 0.7 * Math.max(t.length, was ? was.length : 0) && t.length > 2;
+  }
+  // Does the jobs one at a time. slice: how long (ms) to keep at it before seeing whether something else has been asked
+  // for, and rest(go): calls go a moment later.
+  function desk(slice, rest) {
+    var jobs = [], on = false;
     function go() {
-      var t = now();
-      try { while (now() - t < 9) if (step()) { done(); return; } } catch (e) { fail(e); return; }
-      setTimeout(go, 0);
+      var t = Date.now(), j, out, bad;
+      while (jobs.length && Date.now() - t < slice) {
+        j = jobs[0]; out = bad = null;
+        try { if (!j.step) j.step = JOBS[j.m.job](j.m); out = j.step(); } catch (e) { bad = e; }
+        if (!out && !bad) continue;
+        jobs.splice(jobs.indexOf(j), 1);
+        j.then(out, bad);
+      }
+      if (jobs.length) rest(go); else on = false;
     }
-    go();
+    return {
+      ask: function (m, then) {
+        jobs.splice(m.late ? jobs.length : jobs.filter(function (q) { return !q.m.late; }).length, 0, { m: m, then: then, step: null });
+        if (!on) { on = true; rest(go); }
+      },
+      // forgets what it's been asked for (all: what was to be kept, too)
+      drop: function (all) { jobs = all ? [] : jobs.filter(function (q) { return q.m.keep; }); }
+    };
+  }
+  // The worker's half. It needs nothing from the network, and the page's Content Security Policy doesn't reach into a
+  // worker, so its ways out are shut before it's given a picture (js/tracker.js does the same).
+  function work(g) {
+    ['fetch', 'XMLHttpRequest', 'WebSocket', 'WebSocketStream', 'WebTransport', 'EventSource', 'BroadcastChannel', 'Worker', 'SharedWorker', 'importScripts', 'indexedDB', 'caches'].forEach(function (k) {
+      for (var o = g; o; o = Object.getPrototypeOf(o)) if (Object.prototype.hasOwnProperty.call(o, k)) try { delete o[k]; } catch (e) { /* not one it lets go of */ }
+      try { Object.defineProperty(g, k, { value: undefined, configurable: false, writable: false }); } catch (e) { /* the same */ }
+    });
+    var ch = new MessageChannel(), next = null, d = desk(12, function (go) { next = go; ch.port2.postMessage(0); });
+    ch.port1.onmessage = function () { var go = next; next = null; if (go) go(); };
+    g.onmessage = function (e) {
+      var m = e.data;
+      if (m.drop) { d.drop(m.all); return; }
+      d.ask(m, function (out, bad) { g.postMessage(bad ? { id: m.id, bad: String(bad.message || bad) } : { id: m.id, out: out }); });
+    };
+  }
+  // The page's half: ask(job, then(out, bad)).
+  var SRC = typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : '';
+  function helper() {
+    var here = desk(9, function (go) { setTimeout(go, 0); }), w = null, n = 0, asked = {};
+    function src(f) { var s = document.querySelector('script[src*="js/' + f + '.js"]'); return s ? s.src : ''; }
+    // (it never started, or it's stopped: the page does what it had been asked for, and the rest)
+    function fall() { var l = asked; if (w) w.terminate(); w = null; asked = {}; Object.keys(l).forEach(function (k) { here.ask(l[k].m, l[k].then); }); }
+    if (SRC && src('photo') && src('live-net') && typeof Worker === 'function') {
+      try {
+        w = new Worker(SRC);
+        w.onerror = function (e) { if (e.preventDefault) e.preventDefault(); fall(); };
+        w.onmessage = function (e) { var q = asked[e.data.id]; if (!q) return; delete asked[e.data.id]; q.then(e.data.out, e.data.bad ? new Error(e.data.bad) : null); };
+        w.postMessage({ photo: src('photo'), net: src('live-net') });
+      } catch (e) { w = null; }
+    }
+    return {
+      ask: function (m, then) {
+        if (!w) { here.ask(m, then); return; }
+        m.id = ++n;
+        asked[n] = { m: m, then: then, at: now() };
+        w.postMessage(m);
+      },
+      // (one that's been asked and hasn't answered for this long isn't going to)
+      check: function (t) { if (w && Object.keys(asked).some(function (k) { return t - asked[k].at > 20000; })) fall(); },
+      drop: function (all) { Object.keys(asked).forEach(function (k) { if (all || !asked[k].m.keep) delete asked[k]; }); if (w) w.postMessage({ drop: true, all: !!all }); else here.drop(all); },
+      stop: function () { if (w) w.terminate(); w = null; asked = {}; here.drop(true); }
+    };
   }
 
   // The reader. Give it the shared window or the camera (a MediaStream) and it keeps a video of it
   // out of sight. First it looks for the numbers by their names, all over the picture, until it finds
   // them. From then on it takes a little copy of each number four times a second, and when they
   // change and settle, reads them all, twice, and puts the two looks together. A reading that isn't a
-  // shot it's had already goes to onShot. When the names aren't where they were (another screen, or
-  // the camera was knocked), it looks for them again.
+  // shot it's had already goes to onShot.
   // Where they're a list, a ball a row, it watches all of it, looks at it again by itself when it changes, and
   // the row that's come in is what it reads. The same numbers up on big tiles say which row's the last when
-  // the list alone can't, and are read when the list doesn't show the new ball.
+  // the list alone can't, and are read when the list doesn't show the new ball. It looks at the list every few
+  // seconds whether anything seems to have changed or not, so nothing on it goes by for good.
+  // The page they're on is its home, and it stays that. An app can put a ball's numbers up big for a moment, or play the
+  // shot back, over all of it: its names have gone, then (marks), but nothing's forgotten. Each picture that comes up is
+  // kept and read in its turn, even once it's gone (flash), and as soon as the names are back it's the list, or the
+  // tiles, that say what the ball was, with what only came up over them put to it when it's the same ball. When they
+  // don't say, or not yet, what came up does by itself, as long as it was sure. Only a page that stays there is a new home.
+  // The looking and reading are done by a worker (JOBS), so a page that's drawing a golf course holds none of it up.
   // opts: camera (it's a camera looking at the screen), settle (ms), onShot(reading), onRead(reading or
   // null, info: clash has the numbers when it read a carry that doesn't go with them), onState(state:
   // 'look' for the numbers, 'wait' for the first shot, 'read'; info: again when it's a second look at
   // numbers that are there, but that it couldn't read), onClub(club, first) (the club picked on the screen, off its
   // badge, once it's been there at two looks running: first is the one it had when it started, and then it's told each
-  // time another is picked), onEnd(), onError(err).
-  var SIG_W = 32, SIG_H = 12, LIST_W = 96, FIND_W = 2000, SMALL = 9;
+  // time another is picked), onSeen(what) (before it's read: 'change' when something new's come up, 'ball' once there are
+  // numbers in it, '' when that's been played or came to nothing), onStill(on) (a shared window's picture has stopped
+  // for good, having moved all the time before; and false when it goes again), onEnd(), onError(err).
+  var SIG_W = 32, SIG_H = 12, LIST_W = 96, FIND_W = 2000, EYE = 1000, SMALL = 9;
+  // How long a page that isn't its home has to stay there with numbers on it to be the new one, or with nothing it can
+  // read before it says so; how often it looks at the list anyway; how long nothing new comes up before it's all there;
+  // how long the list has to have the ball before it goes by what came up; and how long a picture that always moved
+  // has to have stopped (all ms).
+  var STAYS = 6000, BLANK = 7000, SWEEP = 4000, ALL_UP = 900, OWN = 2500, STOPPED = 8000;
   function reader(opts) {
     opts = opts || {};
-    var video = document.createElement('video'), stream = null, timer = 0, busy = false, held = false, paused = false, quiet = false, gen = 0;
-    var state = 'look', by = null, places = {}, names = {}, units = {}, own = {}, signed = false, texts = {}, had = {};
+    var video = document.createElement('video'), stream = null, timer = 0, held = false, paused = false, quiet = false, boss = helper();
     // (quiet: what's being read came up while it was paused)
-    // a list: where it is (listParts), and { now: its rows at this look, up: what its tiles say, pick: which ball that
-    // makes it (whichBall), tries }; kept: what whichBall needs to know of the look before
+    // busy, since when; gen goes up when all it's asked for is to be forgotten, and run when only what it was reading at home is
+    var busy = false, since = 0, looking = false, asking = false, gen = 0, run = 0, faults = 0;
+    var state = 'look', by = null, places = {}, names = {}, units = {}, own = {}, signed = false, texts = {}, had = {};
+    // a list: where it is (listParts), and { up: what its tiles say, pick: which ball that makes it (whichBall),
+    // tries, tags: how its tiles' names read }; kept: what whichBall needs to know of the look before
     var tab = null, kept = unseen();
-    var spent = 0, tall = 0, det = detector({ settle: opts.settle || 700, most: opts.camera ? 1800 : 6000 }), last = null, seen = [], base = true, again = false, missed = 0, blanks = 0, noCarry = 0, clashed = false, stale = null, nextFind = 0, checked = 0;
-    var sig = canvas(SIG_W, SIG_H), sx = sig.getContext('2d', { willReadFrequently: true }), full = null, small = null, strip = null, crown = null;
+    // marks: home's names, as they look there. away: what's over it now. flash: what came up with a ball, until that's been
+    // played. flashed: the numbers of one that was played by those alone. lastOf: the last ball's numbers as they read.
+    // more: whether the rest of the screen has had more to say as a ball came in on the list. owed: the balls it saw come up and
+    // hadn't read when the next one did. offs: the numbers of the last few played by those alone, as flashed's are
+    var marks = [], away = null, flash = null, flashed = null, lastOf = null, owed = [], offs = [], more = { tries: 0, worth: false }, sign = '', pulse = { sum: 0, at: 0, n: 0, was: 0, still: false };
+    var settle = opts.settle || 700, det = detector({ settle: settle, most: opts.camera ? 1800 : 6000 }), rows = detector({ settle: opts.camera ? 400 : 240, most: opts.camera ? 1800 : 6000 });
+    var spent = 0, tall = 0, last = null, seen = [], base = true, again = false, flashedAt = -1e9, missed = 0, blanks = 0, noCarry = 0, clashed = false, stale = null, nextFind = 0, checked = 0, swept = 0;
+    var full = null, small = null, lens = null, crown = null;
     // the club on its badge: what it was at the last look that could read it, and when; the last one told; when to look next; and when another was picked
     var worn = { club: null, at: 0 }, told = null, nextBadge = 0, picked = -1e9;
     video.muted = true;
@@ -2021,7 +2220,13 @@
     function ids(at) { return FIELDS.map(function (f) { return f.id; }).filter(function (id) { return (at || places)[id]; }); }
     function unit(id) { return unitOf(id, own[id] || units[id]); }
     function say(s, info) { var was = state; state = s; if (opts.onState && (was !== s || info)) opts.onState(s, info || {}); }
-    function fail(e) { busy = quiet = false; if (opts.onError) opts.onError(e); }
+    function tell(s) { if (sign === s || (s === 'change' && sign) || (s && (paused || base))) return; sign = s; if (opts.onSeen) opts.onSeen(s); }
+    // (one look that went wrong is only one look)
+    function fail(e) { busy = quiet = looking = asking = false; if (++faults > 3 && opts.onError) opts.onError(e); }
+    function begin() { busy = true; since = now(); }
+    // Asks for a job: then(what came of it), unless what it was for is over by the time it's done.
+    function ask(m, then) { var me = gen, my = run; boss.ask(m, function (out, bad) { if (me !== gen || my !== run || held) return; if (bad) { fail(bad); return; } faults = 0; then(out); }); }
+    function soon(go, ms) { var me = gen, my = run; setTimeout(function () { if (me === gen && my === run && !held) go(); }, ms); }
     // the whole frame, copied, so every number is read from the same moment
     function grab() {
       if (!ready()) return null;
@@ -2029,118 +2234,152 @@
       full.getContext('2d', { willReadFrequently: true }).drawImage(video, 0, 0);
       return full;
     }
-    // What's watched for a change: the numbers, or with a list, everything under its names (a new ball can come
-    // in anywhere on it) and its numbers' tiles.
-    function sample(from) {
-      var W = from ? from.width : video.videoWidth, H = from ? from.height : video.videoHeight, at = tab ? tab.tiles : places;
-      var out = ids(at).map(function (id) {
-        var r = closeUp(at[id], W, H);
-        sx.drawImage(from || video, r.x, r.y, r.w, r.h, 0, 0, SIG_W, SIG_H);
-        return evened(grey(sx.getImageData(0, 0, SIG_W, SIG_H).data));
-      });
-      if (!tab) return out;
-      var u = rectOf(tab.under, W, H), n = tab.strips, one = LIST_W * SIG_H, x, g;
-      if (!strip || strip.height !== SIG_H * n) strip = canvas(LIST_W, SIG_H * n);
-      x = strip.getContext('2d', { willReadFrequently: true });
+    // A picture (the video, or a copy of it) brought down into c, and that in grey.
+    function down(from, c, k, how) {
+      var W = from.videoWidth || from.width, H = from.videoHeight || from.height, w = Math.max(1, Math.round(W * k)), h = Math.max(1, Math.round(H * k)), x;
+      if (!c || c.width !== w || c.height !== h) c = canvas(w, h);
+      x = c.getContext('2d', { willReadFrequently: true });
       x.imageSmoothingEnabled = true;
-      x.imageSmoothingQuality = 'medium';
-      x.drawImage(from || video, u.x, u.y, u.w, u.h, 0, 0, LIST_W, SIG_H * n);
-      g = grey(x.getImageData(0, 0, LIST_W, SIG_H * n).data);
-      for (var i = 0; i < n; i++) out.push(evened(g.subarray(i * one, (i + 1) * one), 20));
+      x.imageSmoothingQuality = how;
+      x.drawImage(from, 0, 0, w, h);
+      return { c: c, g: grey(x.getImageData(0, 0, w, h).data), w: w, h: h };
+    }
+    function scale(most) { return Math.min(1, most / Math.max(video.videoWidth, video.videoHeight)); }
+    // All of what's there now, as sharp as it needs to be to read. e: its eye, if that's been taken.
+    function picture(e) {
+      if (!ready()) return null;
+      var q = down(video, small, scale(FIND_W), 'high');
+      small = q.c;
+      return { g: q.g, w: q.w, h: q.h, at: now(), e: e || eyeOf() };
+    }
+    // ----- what's watched
+    // A small copy of it all, that whatever's watched for a change is cut from, always the same way: so the video's only
+    // read back once a look.
+    function eyeOf(from) {
+      var q = down(from || video, lens, scale(EYE), 'medium');
+      lens = q.c;
+      return { g: q.g, w: q.w, h: q.h };
+    }
+    function part(e, p, w, h, least) { return evened(sized(e.g, e.w, rectOf(p, e.w, e.h), w, h), least); }
+    // How many strips a part of it makes, one under another, each set to its own light.
+    function strips(e, p, n) {
+      var all = sized(e.g, e.w, rectOf(p, e.w, e.h), LIST_W, SIG_H * n), one = LIST_W * SIG_H, out = [], i;
+      for (i = 0; i < n; i++) out.push(evened(all.subarray(i * one, (i + 1) * one), 20));
       return out;
+    }
+    // The numbers, or with a list its tiles' ones and everything under its names (a new ball can come in anywhere on it).
+    function sample(e) {
+      var at = tab ? tab.tiles : places;
+      return { tiles: ids(at).map(function (id) { return evened(sized(e.g, e.w, closeUp(at[id], e.w, e.h), SIG_W, SIG_H)); }), list: tab ? strips(e, tab.under, tab.strips) : [] };
+    }
+    function keep(e) { var s = sample(e); det.keep(s.tiles); rows.keep(s.list); }
+    // Home's names, as they look now: a list's, or the ones by its numbers.
+    function mark(e) {
+      var at = tab ? tab.heads.map(function (h) { return h.words.reduce(function (b, a) { return { x0: Math.min(b.x0, a.x0), y0: Math.min(b.y0, a.y0), x1: Math.max(b.x1, a.x1), y1: Math.max(b.y1, a.y1) }; }, { x0: 1, y0: 1, x1: 0, y1: 0 }); })
+        : Object.keys(names).map(function (id) { var p = names[id]; return { x0: p.dx - p.dw / 2, y0: p.dy - p.dh / 2, x1: p.dx + p.dw / 2, y1: p.dy + p.dh / 2 }; });
+      marks = at.map(function (b) {
+        var m = 0.25 * (b.y1 - b.y0), x = clamp(b.x0 - m, 0, 1), y = clamp(b.y0 - m, 0, 1), p = { x: x, y: y, w: clamp(b.x1 + m, x, 1) - x, h: clamp(b.y1 + m, y, 1) - y };
+        return { p: p, s: part(e, p, SIG_W, SIG_H) };
+      });
+    }
+    // Whether something's over them: more than half don't look as they did.
+    function gone(e) { return 2 * marks.filter(function (m) { return likeness(m.s, part(e, m.p, SIG_W, SIG_H)) < 0.6; }).length > marks.length; }
+    // A shared window's picture that has a camera's in it never holds still. When it does, for good, whatever mirrors the
+    // iPad has stopped (a Mac rests a program whose window it can't see).
+    function stopped(e, t) {
+      var sum = 0, i;
+      for (i = 0; i < e.g.length; i += 3) sum = (sum * 31 + e.g[i]) | 0;
+      if (sum !== pulse.sum) {
+        pulse.n = pulse.was = 0.98 * pulse.n + 0.02; pulse.sum = sum; pulse.at = t;
+        if (pulse.still) { pulse.still = false; if (opts.onStill) opts.onStill(false); }
+        return;
+      }
+      pulse.n *= 0.98;
+      if (!pulse.still && !opts.camera && !away && pulse.was > 0.7 && t - pulse.at > STOPPED) { pulse.still = true; pulse.n = 1; if (opts.onStill) opts.onStill(true); }
     }
     // ----- the club he's picked
     // One look at its badge, if there is one.
-    function badge() {
-      if (!opts.onClub || !ready()) return;
-      var t = now(), W = video.videoWidth, H = video.videoHeight, w = BADGE.w, h = Math.max(1, Math.round(w * BADGE.y * H / ((1 - BADGE.x) * W))), x, b, first;
+    function badge(then) {
+      if (!opts.onClub || !ready()) { if (then) then(); return; }
+      var t = now(), W = video.videoWidth, H = video.videoHeight, w = BADGE.w, h = Math.max(1, Math.round(w * BADGE.y * H / ((1 - BADGE.x) * W))), x;
       if (!crown || crown.width !== w || crown.height !== h) crown = canvas(w, h);
       x = crown.getContext('2d', { willReadFrequently: true });
       x.imageSmoothingEnabled = true;
       x.imageSmoothingQuality = 'high';
       x.drawImage(video, BADGE.x * W, 0, (1 - BADGE.x) * W, BADGE.y * H, 0, 0, w, h);
-      b = badgeIn(x.getImageData(0, 0, w, h).data, w, h);
-      nextBadge = now() + Math.max(2000, 60 * (now() - t));   // (less often where a look takes long)
-      if (!b) return;
-      if (b.club !== worn.club) {
-        if (worn.club && t - worn.at < 5000) picked = t;
-        worn.club = b.club;
-        nextBadge = now() + 500;
-      } else if (b.club !== told) { first = told === null; told = b.club; opts.onClub(b.club, first); }
-      worn.at = t;
-    }
-    // ----- looking for the numbers
-    // Goes over the whole picture, and hands on what's in it. (`full` stays as it was when it began: a ball that
-    // comes up meanwhile is a change from that.)
-    function whole(then) {
-      if (busy || now() < nextFind || !grab()) return;
-      var W = full.width, H = full.height, k = Math.min(1, FIND_W / Math.max(W, H)), me = gen;
-      if (!small || small.width !== Math.round(W * k) || small.height !== Math.round(H * k)) small = canvas(W * k, H * k);
-      var x = small.getContext('2d', { willReadFrequently: true });
-      x.imageSmoothingEnabled = true;
-      x.imageSmoothingQuality = 'high';
-      x.drawImage(full, 0, 0, small.width, small.height);
-      var g = grey(x.getImageData(0, 0, small.width, small.height).data), f = finder(g, small.width, small.height, 0, heads({ x: 0, y: 0 }, small.width / W), !opts.camera);
-      busy = true;
-      inSlices(f.step, function () {
-        busy = false;
-        nextFind = now() + 450;
-        if (f.got.names) tall = f.got.list ? f.got.list.h : f.got.tall;
-        if (me === gen && !held) then(f.got, g);
-      }, fail);
-    }
-    // The list's names as they've been read so far, for a look at part of the picture (from r, k of its pixels to one).
-    function heads(r, k) {
-      var W = full.width, H = full.height;
-      return (tab ? tab.heads : []).map(function (h) { return Object.assign({}, h, { words: h.words.map(function (a) { return { x0: (a.x0 * W - r.x) * k, y0: (a.y0 * H - r.y) * k, x1: (a.x1 * W - r.x) * k, y1: (a.y1 * H - r.y) * k, slope: a.slope }; }) }); });
-    }
-    // What one of the tiles says, or null. (at: where it is, if not where it's known to be)
-    function tileSays(fr, id, at) {
-      var q = cut(fr, at || tab.tiles[id]), v = readPlace(q.g, q.w, q.h, q.p, fr.width, fr.height, q.s, id);
-      return v && v.v && v.p > 0.25 ? { val: v.v, p: v.p } : null;
-    }
-    function look() {
-      whole(function (got, g) {
-        var l = got.list;
-        if (l && (got.labels.carry && l.rows.length || enough(got))) {
-          // (the first ball on a list that was empty: once all of its numbers are up)
-          var ms = state === 'wait' ? 450 : 0;
-          listAt(got, g);
-          say('read');
-          later(ms);
-        } else if (enough(got)) {
-          var p = placesFrom(got, g);
-          places = p.places; names = p.names; units = p.units; tab = null;
-          // the numbers it had been waiting for are a new shot
-          if (state === 'wait') base = false;
-          det.reset();
-          missed = noCarry = 0;
-          checked = now();
-          say('read');
-          readAll();
-        } else if (expecting(got)) {
-          // nothing hit yet. With an empty list, what's under its names is what's watched, and all of it's gone over
-          // only now and then, in case the first ball comes up on the tiles alone
-          base = quiet = false;
-          kept.empty = true;
-          if (l) { listAt(got, g); nextFind = now() + 2500; } else tab = null;
-          say('wait');
-        } else say('look', { small: got.tall > 0 && got.tall < SMALL, names: got.names });
+      nextBadge = t + 2000;
+      ask({ job: 'badge', px: x.getImageData(0, 0, w, h).data, w: w, h: h }, function (out) {
+        var b = out.badge, first;
+        if (b && b.club !== worn.club) {
+          if (worn.club && t - worn.at < 5000) picked = t;
+          worn.club = b.club;
+          nextBadge = now() + 500;
+        } else if (b && b.club !== told) { first = told === null; told = b.club; opts.onClub(b.club, first); }
+        if (b) worn.at = t;
+        if (then) then();
       });
     }
+    // ----- looking for the numbers
+    // Goes over the whole picture, and hands on what's in it, and the picture. (That's as it was when it began: a ball that
+    // comes up meanwhile is a change from it.) behind: there's other work to get on with, and this is only for when there's none.
+    function whole(job, behind, then) {
+      var q = looking || now() < nextFind ? null : picture();
+      if (!q) return false;
+      looking = true;
+      if (!behind) begin();
+      ask({ job: job, g: q.g, w: q.w, h: q.h, heads: heads({ x: 0, y: 0, w: 1, h: 1 }, q.w, q.h), flush: !opts.camera, late: behind }, function (out) {
+        looking = false;
+        nextFind = now() + 450;
+        if (behind && busy) return;   // (there's been a ball since)
+        busy = false;
+        if (out.got.names) tall = out.got.list ? out.got.list.h : out.got.tall;
+        then(out, q);
+      });
+      return true;
+    }
+    // The list's names as they've been read so far, for a look at part of the picture (r, as fractions of it), w by h.
+    function heads(r, w, h) {
+      return (tab ? tab.heads : []).map(function (q) { return Object.assign({}, q, { words: q.words.map(function (a) { return { x0: (a.x0 - r.x) / r.w * w, y0: (a.y0 - r.y) / r.h * h, x1: (a.x1 - r.x) / r.w * w, y1: (a.y1 - r.y) / r.h * h, slope: a.slope }; }) }); });
+    }
+    function look() { whole('find', false, function (out, q) { if (!homeIs(out, q)) say('look', { small: out.got.tall > 0 && out.got.tall < SMALL, names: out.got.names }); }); }
+    // The page that's to be read from here on, as a look at it all found it; false when it isn't one.
+    function homeIs(out, q) {
+      var got = out.got, l = got.list, first = state === 'wait';
+      // (with no names to know it by, it couldn't tell when it's gone)
+      if (!(l && got.labels.carry && l.rows.length) && !expecting(got) && !(enough(got) && (l || Object.keys(out.set.names).length))) return false;
+      away = null;
+      if (l && got.labels.carry && (l.rows.length || enough(got))) {
+        // (the first ball on a list that was empty: once all of its numbers are up)
+        listAt(out, q);
+        say('read');
+        later(first ? 450 : 0);
+      } else if (enough(got)) {
+        places = out.set.places; names = out.set.names; units = out.set.units; tab = null;
+        // the numbers it had been waiting for are a new shot
+        if (first) base = false;
+        settled(q.e);
+        say('read');
+        readAll();
+      } else {
+        // nothing hit yet. With an empty list, what's under its names is what's watched, and all of it's gone over
+        // only now and then, in case the first ball comes up on the tiles alone
+        base = quiet = false;
+        kept.empty = true;
+        if (l) { listAt(out, q); nextFind = now() + 2500; } else { tab = null; marks = []; }
+        say('wait');
+      }
+      return true;
+    }
+    function settled(e) { mark(e); det.reset(); rows.reset(); keep(e); missed = noCarry = 0; checked = swept = now(); }
     // A list, where a look at it all found it.
-    function listAt(got, g) {
-      var old = tab;
-      tab = Object.assign({ tries: 0, learnt: 0, spare: 0, sought: 0, good: {}, lost: {}, named: got.named, heads: headings(got, { x: 0, y: 0, w: full.width, h: full.height }, full.width, full.height) }, listParts(got));
+    function listAt(out, q) {
+      var got = out.got, old = tab;
+      tab = Object.assign({ tries: 0, learnt: 0, spare: 0, sought: 0, good: {}, lost: {}, off: {}, tags: out.tags, named: got.named, heads: headings(got, { x: 0, y: 0, w: got.W, h: got.H }, got.W, got.H) }, listParts(got));
       // (while the list's where it was, so are the tiles that were found before)
-      if (old && Math.abs(old.box.x - tab.box.x) + Math.abs(old.box.y - tab.box.y) < 0.01) { tab.tiles = Object.assign({}, old.tiles, tab.tiles); tab.named = both(old.named, tab.named); tab.good = old.good; tab.lost = old.lost; }
-      var p = placesFrom(got, g);
-      names = p.names;
-      units = Object.assign({}, units, p.units);
-      det.reset();
-      det.keep(sample(full));
-      missed = noCarry = 0;
-      checked = now();
+      if (old && Math.abs(old.box.x - tab.box.x) + Math.abs(old.box.y - tab.box.y) < 0.01) { tab.tiles = Object.assign({}, old.tiles, tab.tiles); tab.tags = Object.assign({}, old.tags, tab.tags); tab.named = both(old.named, tab.named); tab.good = old.good; tab.lost = old.lost; }
+      names = out.set.names;
+      units = Object.assign({}, units, out.set.units);
+      settled(q.e);
     }
     function both(a, b) { return a.concat(b.filter(function (id) { return a.indexOf(id) < 0; })); }
     // The numbers that are only on its tiles: of all the names seen up there, or of the ones whose places are known.
@@ -2148,110 +2387,142 @@
     // Where its tiles are, when there's been a ball and they aren't all known yet. first: that ball hasn't been read
     // yet, and is once they've been looked for.
     function findTiles(first) {
-      whole(function (got) {
+      var on = whole('flash', !first, function (out, q) {
         if (!tab) return;
-        var t = got.list ? listParts(got).tiles : {}, up = {};
-        if (got.list) tab.named = both(tab.named, got.named);
+        var t = out.got.list ? listParts(out.got).tiles : {}, up = {};
+        if (out.got.list) tab.named = both(tab.named, out.got.named);
         if (Object.keys(t).length) {
           // (one that's been read where it is stays there, unless it's been lost since and can be read where it is now)
-          Object.keys(t).forEach(function (id) { if (!tab.tiles[id] || !tab.good[id] || (tab.lost[id] && tileSays(full, id, t[id]))) tab.tiles[id] = t[id]; });
-          only(Object.keys(t)).forEach(function (id) { units[id] = got.units[id]; });
-          if (!first) ids(tab.tiles).forEach(function (id) { var v = tileSays(full, id); if (v) up[id] = v; });
+          Object.keys(t).forEach(function (id) { var v = out.looks[id]; if (!tab.tiles[id] || !tab.good[id] || (tab.lost[id] && v && v.v && v.p > 0.25)) { tab.tiles[id] = t[id]; if (out.tags[id]) tab.tags[id] = out.tags[id]; } });
+          only(Object.keys(t)).forEach(function (id) { units[id] = out.units[id]; });
+          if (!first) Object.keys(t).forEach(function (id) { var v = out.looks[id]; if (v && v.v && v.p > 0.25) up[id] = { val: v.v, p: v.p }; });
           kept.up = stillUp(kept.up, up);
-          det.keep(sample(full));
+          det.keep(sample(q.e).tiles);
         }
         if (first) readAll();
       });
-      if (first && !busy) later(0);
+      if (first && !on) later(0);
     }
     // ----- reading them
-    // The names are where they were: true, with everything moved along when the picture has moved a
-    // little; false when they've gone, or moved apart (the camera came closer).
-    function inPlace(fr) {
-      if (by === 'hand') return true;
-      var W = fr.width, H = fr.height, got = [], list = ['carry'].concat(ids().slice().reverse(), Object.keys(names)).filter(function (id, i, a) { return names[id] && a.indexOf(id) === i; });
-      for (var i = 0; i < list.length && i < 5 && got.length < 2; i++) { var q = cut(fr, names[list[i]]), m = readName(q.g, q.w, q.h, q.p, W, H, q.s); if (m) got.push(m); }
-      if (!got.length || (got[1] && Math.hypot((got[0].dx - got[1].dx) * W, (got[0].dy - got[1].dy) * H) > 0.4 * names[list[0]].dh * H + 3)) return false;
-      var dx = got.reduce(function (s, m) { return s + m.dx / got.length; }, 0), dy = got.reduce(function (s, m) { return s + m.dy / got.length; }, 0);
-      if (Math.abs(dx) * W > 1.5 || Math.abs(dy) * H > 1.5) {
-        [places, names].concat(tab ? [tab.tiles] : []).forEach(function (o) { Object.keys(o).forEach(function (id) { o[id] = shifted(o[id], dx, dy); }); });
+    // Whether the names are where they were: then(true, whether it's moved), with everything moved along when the picture
+    // has moved a little; then(false) when they've gone, or moved apart (the camera came closer). from: what to see it on.
+    function inPlace(from, then) {
+      var W = from.videoWidth || from.width, H = from.videoHeight || from.height;
+      var list = ['carry'].concat(ids().slice().reverse(), Object.keys(names)).filter(function (id, i, a) { return names[id] && a.indexOf(id) === i; }).slice(0, 5);
+      if (!list.length) { then(false); return; }
+      ask({ job: 'names', list: list.map(function (id) { return cut(from, names[id]); }), W: W, H: H }, function (out) {
+        var got = out.at, dx, dy;
+        if (!got.length || (got[1] && Math.hypot((got[0].dx - got[1].dx) * W, (got[0].dy - got[1].dy) * H) > 0.4 * names[list[0]].dh * H + 3)) { then(false); return; }
+        dx = got.reduce(function (s, m) { return s + m.dx / got.length; }, 0); dy = got.reduce(function (s, m) { return s + m.dy / got.length; }, 0);
+        if (Math.abs(dx) * W <= 1.5 && Math.abs(dy) * H <= 1.5) { then(true, false); return; }
+        [places, names].concat(tab ? [tab.tiles, tab.tags] : []).forEach(function (o) { Object.keys(o).forEach(function (id) { o[id] = shifted(o[id], dx, dy); }); });
         if (tab) {
           ['box', 'under'].forEach(function (k) { var b = tab[k]; tab[k] = { x: clamp(b.x + dx, 0, 1 - b.w), y: clamp(b.y + dy, 0, 0.99), w: b.w, h: 1 - clamp(b.y + dy, 0, 0.99) }; });
           tab.heads.forEach(function (h) { h.words.forEach(function (a) { a.x0 += dx; a.x1 += dx; a.y0 += dy; a.y1 += dy; }); });
         }
-        det.reset();
-      }
-      return true;
+        then(true, true);
+      });
     }
+    // Whether home can be trusted to be there by how its names look: in a window, a list's are on plain ground and never
+    // move. A camera's picture does, and a tile's name can be over a live one: whether those have gone is for reading them to say.
+    function plain() { return !!tab && !opts.camera; }
     function readAll() {
       if (paused) quiet = true;
+      if (away) return;   // (once it's back)
       if (busy) { again = true; return; }
-      var fr = grab();
-      if (!fr) return;
-      if (tab) { det.keep(sample()); glance(fr); return; }
-      if (!inPlace(fr)) { lost(); return; }
-      missed = 0;
-      det.keep(sample());   // (a ball hit while this one's being read is a change from it)
-      readPlaces(fr);
+      if (!grab()) return;
+      var e = eyeOf(full);
+      if (by === 'hand') { keep(e); readPlaces(); return; }
+      if (plain() && gone(e)) { cover(e, now()); return; }
+      begin();
+      if (tab) { keep(e); glance(); return; }
+      inPlace(full, function (ok) {
+        if (!ok) { busy = false; cover(e, now()); return; }
+        mark(e);
+        keep(e);   // (a ball hit while this one's being read is a change from it)
+        readPlaces();
+      });
     }
     // ----- a list of balls
     // Another look at the list, its own part of the picture only, and at its numbers' tiles.
-    function glance(fr) {
-      var W = fr.width, H = fr.height, k = Math.min(1, FIND_W / Math.max(W, H)), r = rectOf(tab.box, W, H), c = canvas(r.w * k, r.h * k), x = c.getContext('2d', { willReadFrequently: true }), me = gen, up = {}, todo = ids(tab.tiles);
+    function glance() {
+      var W = full.width, H = full.height, k = Math.min(1, FIND_W / Math.max(W, H)), r = rectOf(tab.box, W, H), c = canvas(r.w * k, r.h * k), x = c.getContext('2d', { willReadFrequently: true });
       x.imageSmoothingEnabled = true;
       x.imageSmoothingQuality = 'high';
-      x.drawImage(fr, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
-      var g = grey(x.getImageData(0, 0, c.width, c.height).data), f = finder(g, c.width, c.height, listReach(tall, W * k, H * k), heads(r, c.width / r.w), !opts.camera);
-      busy = true;
-      inSlices(function () {
-        if (!f.step()) return false;
-        var id = todo.shift(), v = id && tileSays(fr, id);
-        if (v) up[id] = v;
-        return !todo.length;
-      }, function () {
-        if (me !== gen || held) { busy = false; return; }
-        if (!f.got.list) { busy = false; lost(); return; }
+      x.drawImage(full, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
+      swept = now();
+      ask({
+        job: 'list', g: grey(x.getImageData(0, 0, c.width, c.height).data), w: c.width, h: c.height, reach: listReach(tall, W * k, H * k), heads: heads({ x: r.x / W, y: r.y / H, w: r.w / W, h: r.h / H }, c.width, c.height), flush: !opts.camera, W: W, H: H,
+        tiles: ids(tab.tiles).map(function (id) { return { id: id, q: cut(full, tab.tiles[id]), nm: tab.tags[id] ? cut(full, tab.tags[id]) : null }; })
+      }, function (out) {
+        if (!out.got.list) { busy = false; lost(); return; }
         missed = 0;
-        onList(f.got, r, up);
-      }, fail);
+        onList(out.got, r, out.up, out.off);
+      });
     }
     // Which ball's new, and where its numbers are, to read them properly. got: what a look at the list's part of the
-    // picture found (part: where that is); up: what the tiles say.
-    function onList(got, part, up) {
-      var rows = got.list.rows, W = full.width, H = full.height, at = {}, pick, p, more = listParts(got, part, W, H);
+    // picture found (part: where that is); up: what the tiles say; off: the ones that have another number on them just now.
+    function onList(got, part, up, off) {
+      var rws = got.list.rows, W = full.width, H = full.height, pick, parts = listParts(got, part, W, H), line, n;
       tab.heads = headings(got, part, W, H);
       // (with a name that hadn't been read before, there can be more of it)
-      ['box', 'under'].forEach(function (k) { var a = tab[k], b = more[k], x = Math.min(a.x, b.x); tab[k] = { x: x, y: a.y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: a.h }; });
-      tab.order = more.order;
+      ['box', 'under'].forEach(function (k) { var a = tab[k], b = parts[k], x = Math.min(a.x, b.x); tab[k] = { x: x, y: a.y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: a.h }; });
+      tab.order = parts.order;
+      // (one that's had another number on it time after time isn't this one's any more: it's looked for again)
+      ids(tab.tiles).forEach(function (id) { tab.off[id] = off.indexOf(id) < 0 ? 0 : (tab.off[id] || 0) + 1; if (tab.off[id] > 5) { delete tab.tiles[id]; delete tab.tags[id]; tab.spare = 0; } });
       // a minus by one of them: this app writes left that way, so one with nothing by it went right
-      if (rows.some(function (r) { return ['side', 'sidecarry', 'start', 'axis'].some(function (id) { var v = r.of[id]; return v && v.val && v.val.minus && v.p >= SURE; }); })) signed = true;
-      if (rows.length || Object.keys(up).length) say('read');
+      if (rws.some(function (r) { return ['side', 'sidecarry', 'start', 'axis'].some(function (id) { var v = r.of[id]; return v && v.val && v.val.minus && v.p >= SURE; }); })) signed = true;
+      if (rws.length || Object.keys(up).length) say('read');
       kept.tiled = ids(tab.tiles).length > 1;
-      pick = whichBall(kept, rows, up, base);
+      n = !base && flash && !flash.home && !flash.done ? numbers(flash) : {};
+      // (a list that was empty, and has more than one on it now. They've been seen to come up since, so it's no list of before: the
+      // ones that were played by what came up are the balls it had)
+      if (kept.empty && !kept.rows.length && rws.length > 1 && !base && (offs.length || owed.length || Object.keys(n).length)) {
+        kept = Object.assign({}, kept, { empty: false, rows: rws.filter(function (r) { return offs.some(function (o) { return alike({ of: o }, r); }); }) });
+      }
+      pick = whichBall(kept, rws, up, base);
+      // what came up over it says which row's the ball, when the list and its tiles can't
+      if (pick.go !== 'row' && !pick.base && flash && !flash.done) {
+        if (flash.home) n = numbers(flash);
+        line = pick.rows.filter(function (r) { var a = agree(n, r.of); return a.same > 1 && !a.not && !hit(r); });
+        if (line.length === 1) pick = Object.assign({}, pick, { go: 'row', row: line[0], sure: false, late: false, also: [] });
+      }
+      // (and one that was up before it, and hadn't been read: the last one that had can be off the list by now)
+      if (pick.go === 'row' && !base && owed.length) {
+        line = pick.rows.filter(function (r) { return r === pick.row || pick.also.indexOf(r) >= 0 || (!hit(r) && owed.some(function (o) { var a = agree(o, r.of); return a.same > 1 && !a.not; })); });
+        pick.also = (pick.rows.indexOf(pick.row) ? line : line.reverse()).filter(function (r) { return r !== pick.row; });
+      }
       base = pick.base;
       tab.up = up; tab.pick = pick;
+      if ((pick.go === 'row' || pick.go === 'tiles') && !(flashed && (pick.go === 'tiles' || alike({ of: flashed }, pick.row)))) tell('ball');
       if (pick.go === 'row' && !base && !last && tab.sought < 2 && only(tab.named).some(function (id) { return !tab.tiles[id]; })) {
         // the first ball, on a screen that had none: some of its numbers are only on the tiles, so where those are comes
         // first (with a second look for any that didn't turn up at the first)
         tab.sought++;
         nextFind = 0;
-        busy = false;
+        busy = looking = false;
         findTiles(true);
       } else if (pick.go === 'row' && pick.late && tab.tries < 2 && only(ids(tab.tiles)).length) {
         // the tiles can be a moment behind the list
         tab.tries++;
         later(500);
       } else if (pick.go === 'row') {
-        p = placesFrom(onRow(got, pick.row));
-        ids(p.places).forEach(function (id) { at[id] = inWhole(p.places[id], part, W, H); });
-        units = Object.assign({}, units, p.units);
-        // what the list hasn't got, off its tiles
-        if (pick.sure) ids(tab.tiles).forEach(function (id) { if (!at[id]) at[id] = tab.tiles[id]; });
-        places = at;
-        readPlaces(full);
+        // (and any more that came in with it, oldest first)
+        line = pick.also.concat([pick.row]);
+        (function one() {
+          var r = line.shift(), p = placesFrom(onRow(got, r)), at = {};
+          tab.pick = Object.assign({}, pick, { row: r, sure: pick.sure && r === pick.row });
+          ids(p.places).forEach(function (id) { at[id] = inWhole(p.places[id], part, W, H); });
+          units = Object.assign({}, units, p.units);
+          // what the list hasn't got, off its tiles
+          if (tab.pick.sure) ids(tab.tiles).forEach(function (id) { if (!at[id] && off.indexOf(id) < 0) at[id] = tab.tiles[id]; });
+          places = at;
+          readPlaces(line.length ? one : null);
+        })();
       } else if (pick.go === 'tiles' && tab.tiles.carry) {
         places = Object.assign({}, tab.tiles);
-        readPlaces(full);
+        off.forEach(function (id) { delete places[id]; });
+        readPlaces();
       } else if (pick.go && !base && tab.tries < 2) { tab.tries++; later(500); } else {
         // nothing new: what's there was hit before now
         known(pick.go === 'wait');
@@ -2260,13 +2531,16 @@
         over();
       }
     }
+    // Whether a row (or a ball's numbers, as { of }) has been there before, or been played by what came up.
+    function hit(r) { return kept.rows.concat(kept.book, offs.map(function (o) { return { of: o }; })).some(function (b) { return alike(b, r); }); }
     // Done with this look. (Something changed meanwhile: another.)
     function over() { busy = false; if (again) { again = false; later(250); } else quiet = false; }
-    function later(ms) { var me = gen; busy = false; setTimeout(function () { if (me === gen && !held && state !== 'look') readAll(); }, ms); }
+    function later(ms) { busy = false; soon(function () { if (state !== 'look') readAll(); }, ms); }
     // What's on the list now is what the next look at it is set against (looked), and has been hit.
     function known(open) {
       kept = looked(kept, tab.pick, tab.up, open && !base);
       tab.tries = 0;
+      owed = [];
       kept.rows.forEach(function (r) {
         var o = {}, q;
         ids(r.of).forEach(function (id) { var v = r.of[id], n = v.dash || v.p < 0.8 ? null : fieldValue(id, v.val, unit(id), signed); if (n != null) o[id] = n; });
@@ -2276,35 +2550,38 @@
     }
     // The tiles that have a row's numbers on them, worked out from the ones that are known: side by side, in the
     // list's own order. One counts once it reads the same as its number on the list.
-    function learn() {
-      var T = tab.tiles, of = tab.pick.row.of, o = tab.order, k = o.filter(function (id) { return T[id]; }), a = k[0], b = k[k.length - 1], n = 0;
+    function learn(of) {
+      var T = tab.tiles, o = tab.order, k = o.filter(function (id) { return T[id]; }), a = k[0], b = k[k.length - 1], me = tab, step, list;
       if (k.length < 2 || tab.learnt > 2) return;
       tab.learnt++;
-      var step = (T[b].dx - T[a].dx) / (o.indexOf(b) - o.indexOf(a));
-      o.forEach(function (id) {
-        var x = T[a].dx + step * (o.indexOf(id) - o.indexOf(a)), v = of[id], p, q, r;
-        if (T[id] || !FIELD[id] || !v || v.dash || x < 0.02 || x > 0.98) return;
-        p = shifted(T[a], x - T[a].dx, 0); q = cut(full, p); r = readPlace(q.g, q.w, q.h, q.p, full.width, full.height, q.s, id);
-        if (r && r.v && near(r.v, v.val)) { T[id] = p; tab.up[id] = { val: r.v, p: r.p }; n++; }
+      step = (T[b].dx - T[a].dx) / (o.indexOf(b) - o.indexOf(a));
+      list = o.map(function (id) {
+        var x = T[a].dx + step * (o.indexOf(id) - o.indexOf(a)), v = of[id], p = shifted(T[a], x - T[a].dx, 0);
+        return T[id] || !FIELD[id] || !v || v.dash || x < 0.02 || x > 0.98 ? null : { id: id, p: p, q: cut(full, p) };
+      }).filter(Boolean);
+      if (list.length) ask({ job: 'places', list: list.map(function (q) { return { id: q.id, q: q.q }; }), W: full.width, H: full.height, late: true }, function (out) {
+        var n = 0;
+        if (tab !== me) return;
+        out.looks.forEach(function (r, i) { var q = list[i], up = {}; if (r && r.v && near(r.v, of[q.id].val)) { T[q.id] = q.p; up[q.id] = { val: r.v, p: r.p }; kept.up = stillUp(kept.up, up); n++; } });
+        if (n && ready()) det.keep(sample(eyeOf()).tiles);
       });
-      if (n) det.keep(sample(full));
     }
     // ----- the numbers themselves
-    function readPlaces(fr) {
-      var list = ids(), me = gen, looks = {}, turn = 0, todo = [], t0 = 0, W = fr.width, H = fr.height;
+    // then: there's another ball to read after this one
+    function readPlaces(then) {
+      var list = ids(), looks = {}, turn = 0, t0 = 0, W = full.width, H = full.height;
       if (!list.length) { busy = quiet = false; return; }
-      busy = true;
+      begin();
       list.forEach(function (id) { looks[id] = []; });
-      function take(which, then) {
+      function take(which, next) {
+        var todo = which.map(function (id) { return { id: id, q: cut(full, places[id]) }; });
         t0 = now();
-        todo = which.map(function (id) { return { id: id, q: cut(full, places[id]) }; });
         // (one that isn't clear on the list after two looks: with what its tile says, too)
         if (turn > 2 && tab && tab.pick.sure) which.forEach(function (id) { if (tab.tiles[id] && tab.tiles[id] !== places[id]) todo.push({ id: id, q: cut(full, tab.tiles[id]) }); });
-        inSlices(function () {
-          var o = todo.shift();
-          if (o) { var r = readPlace(o.q.g, o.q.w, o.q.h, o.q.p, W, H, o.q.s, o.id); looks[o.id].push(r); texts[o.id] = r ? r.t : ''; }
-          return !todo.length;
-        }, then, fail);
+        ask({ job: 'places', list: todo, W: W, H: H }, function (out) {
+          out.looks.forEach(function (r, i) { looks[todo[i].id].push(r); texts[todo[i].id] = r ? r.t : ''; });
+          next();
+        });
       }
       function value(id) {
         var o = settleLooks(looks[id]);
@@ -2315,7 +2592,6 @@
       var two = ['carry', 'speed', 'total', 'side', 'sidecarry', 'launch'].filter(function (id) { return places[id] && last && isNum(last[id]); }).slice(0, 2);
       if (opts.camera && two.length === 2 && !base && !tab) {
         take(two, function () {
-          if (me !== gen || held) { busy = false; return; }
           if (two.every(function (id) { var v = value(id); return isNum(v) && Math.abs(v - last[id]) < 0.05; })) { over(); return; }
           two.forEach(function (id) { looks[id] = []; });
           turn = 1;
@@ -2325,35 +2601,49 @@
       // a second look at them all, from a frame a moment later; then only at what isn't sure yet, and longest at how far
       // left or right it went: nothing else on the screen says that, and what's behind it on a tile can be moving
       function next() {
-        if (me !== gen || held) { busy = false; return; }
         var open = turn < 2 ? list : list.filter(function (id) {
           var o = settleLooks(looks[id]), side = id === 'side' || id === 'sidecarry';
           return !o.sure && turn < (id === 'carry' || (side && !o.v) ? 4 : side ? 6 : 3) && (o.v || had[id] || side);
         });
         if (!open.length) { done(); return; }
-        setTimeout(function () { if (me !== gen || held || !grab()) { busy = false; return; } turn++; take(open, next); }, Math.max(0, 170 - (now() - t0)));
+        soon(function () {
+          if (!grab()) { busy = false; return; }
+          var e = plain() ? eyeOf(full) : null;
+          if (e && gone(e)) { cover(e, now()); return; }   // (from the start, once it's back)
+          turn++;
+          take(open, next);
+        }, Math.max(0, 170 - (now() - t0)));
       }
       function done() {
-        var got = {}, unsure = [], blank = [];
+        var got = {}, raw = {}, unsure = [], blank = [], plus;
         list.forEach(value);   // (a minus by any of them says how this screen writes left, for the others)
         list.forEach(function (id) {
+          var o = settleLooks(looks[id]);
+          if (o.v) raw[id] = { val: o.v, p: o.p };
           got[id] = value(id);
           if (got[id] != null) return;
-          if (settleLooks(looks[id]).v) unsure.push(id); else if (had[id]) blank.push(id);
+          if (o.v) unsure.push(id); else if (had[id]) blank.push(id);
         });
+        // (what came up over it is still being read, and can have more to say of this one)
+        if (waitsFor(got)) { soon(done, 120); return; }
+        if (!base) plus = withMore(got, raw);
+        if (plus) { got = plus; unsure = unsure.filter(function (id) { return got[id] == null; }); }
         var rd = checkReading(got), clash = !rd && isNum(got.carry) ? got : null;
         // the shot on the screen when it starts isn't played. When it couldn't read that one, a shot with other
         // numbers than those it could is a new one.
         var first = base && !(rd && stale && !sameReading(bare(rd), bare(stale)));
         if (base && !rd) stale = got;
-        // (a row that's just come in on a list is another ball, even one that went as far)
-        var came = tab && tab.pick.go === 'row' && tab.pick.fresh.indexOf(tab.pick.row) >= 0, same = !!rd && ((!came && sameShot(rd, last)) || seen.some(function (s) { return sameReading(rd, s); }));
+        // (a row that's just come in on a list is another ball, even one that went as far; but not when it's the one that
+        // was played by what came up)
+        var came = tab && tab.pick.go === 'row' && tab.pick.fresh.indexOf(tab.pick.row) >= 0, was = !!rd && !!flashed && alike({ of: flashed }, { of: raw });
+        var same = !!rd && (was || (!came && (sameShot(rd, last) || (!tab && !!lastOf && alike({ of: lastOf }, { of: raw })))) || seen.some(function (s) { return sameReading(rd, s); }));
         // the numbers can come up one after another: it waits a moment for one the last shot had
         if (rd && !first && !same && blank.length && blanks < 2) { blanks++; later(700); return; }
         // a ball that's only on the tiles so far can be a moment from being on the list, with more to it there; and
         // one it can't read off the list gets another look or two
         if (tab && !first && (rd ? !same && tab.pick.go === 'tiles' : true) && tab.tries < 3) { tab.tries++; later(600); return; }
         blanks = 0;
+        if (was) flashed = null;
         if (tab) {
           // (what was read off the tiles is what they said, however it looked at a glance; one that couldn't be read
           // may not be where it was thought to be)
@@ -2361,9 +2651,8 @@
             var o = places[id] === tab.tiles[id] && settleLooks(looks[id]);
             if (o && o.sure) { tab.up[id] = { val: o.v, p: o.p }; tab.good[id] = true; delete tab.lost[id]; } else if (o && rd) tab.lost[id] = true;
           });
-          if (rd && tab.pick.sure) learn();
           tab.spare = 0;
-          known(!rd && tab.pick.go === 'tiles');
+          if (!then) { known(!rd && tab.pick.go === 'tiles'); if (rd && tab.pick.sure) learn(tab.pick.row.of); }
           base = false;
         }
         if (rd) {
@@ -2373,14 +2662,17 @@
           rd.left = rd.left.concat(unsure.filter(function (id) { return rd.left.indexOf(id) < 0; }));
           list.forEach(function (id) { if (isNum(got[id])) { had[id] = true; delete places[id].guess; } });
           // the shot on the screen while it's paused is taken as played
-          if (first || paused || quiet || !same) { last = rd; seen = seen.concat([rd]).slice(-60); }
+          if (first || paused || quiet || !same) { last = rd; lastOf = raw; seen = seen.concat([rd]).slice(-60); }
+          if (flash && (first || flash.home || agree(numbers(flash), raw).same > 1)) flash.done = true;
         }
         if (opts.onRead) opts.onRead(rd, { first: first, same: same, texts: texts, paused: paused || quiet, unsure: unsure, clash: clash });
         if (rd && !first && !same && !paused && !quiet && opts.onShot) opts.onShot(rd);
+        if (then) { then(); return; }
+        if (rd) tell('');
         // no carry where it was, twice: look for it again. One that doesn't go with the other numbers gets that
         // once, in case its place was cut short; after that it's left until something on the screen changes.
         if (!rd && by !== 'hand' && !tab && !(clash && clashed)) {
-          if (++noCarry >= 2) { noCarry = 0; clashed = !!clash; nextFind = now() + 600; busy = false; again = false; say('look', { again: true }); return; }
+          if (++noCarry >= 2) { noCarry = 0; clashed = !!clash; nextFind = now() + 600; busy = false; again = false; marks = []; say('look', { again: true }); return; }
           again = true;
         }
         over();
@@ -2388,38 +2680,252 @@
     }
     // Not where they were. One look can catch the screen halfway through changing; twice, and it's gone.
     function lost() {
-      if (++missed < 2) { det.reset(); again = false; setTimeout(function () { if (state !== 'look' && !busy && !held) readAll(); }, 500); return; }
+      if (++missed < 2) { det.reset(); rows.reset(); again = false; soon(function () { if (state !== 'look' && !busy) readAll(); }, 500); return; }
       missed = 0;
       again = false;
       nextFind = 0;
+      marks = [];
       say('look');
     }
+    // ----- what comes up over it
+    // Something's over home: the ball he's just hit, more often than not, big, for a moment or two. Each picture of it that
+    // holds still is kept to read, and a few of one that doesn't.
+    function cover(e, t) {
+      var s = strips(e, { x: 0, y: 0, w: 1, h: 1 }, 16), moved = !away || away.was.some(function (q, i) { return changed(q, s[i]); }), f = flash, pic, room;
+      if (!away) {
+        away = { at: t, was: s, pic: null, n: 0, calm: 0 };
+        // (whatever it was reading there is read again when it's back)
+        run++;
+        boss.drop();
+        if (busy && tab && !base && tab.pick && tab.pick.go === 'row') owed.push(tab.pick.row.of);
+        busy = looking = asking = again = false;
+        if (f && !f.done && !f.home && f.back && t - f.back > 1500 && !base && !playOff(f, t)) owed.push(numbers(f));
+        if (!f || f.done || f.home || (f.back && t - f.back > 1500)) f = flash = flashOf(t);
+        f.back = 0;
+        // (but for what's left of the one that's only just been played)
+        if (!opts.camera && !(flashed && t - flashedAt < 3000)) tell('change');
+      }
+      // (another, with one ball played off it already: when it goes on moving, there can be a few of these that come to nothing)
+      if (!f || (moved && f.done)) { f = flash = flashOf(t); if (++away.n > 3) f.most = 1; }
+      away.was = s;
+      pic = away.pic;
+      room = f.todo.length < 8 && f.pics.length < 40;
+      if (moved) {
+        if (pic && !pic.sent && f.loose < f.most + (t - f.at) / 2000) { f.loose++; send(pic, false); }
+        away.pic = room && f.loose < f.most + (t - f.at) / 2000 ? picture(e) : null;
+        away.calm = 0;
+      } else if (!away.calm++) {
+        if (!away.pic && room) away.pic = picture(e);
+        if (away.pic && !away.pic.sent) send(away.pic, true);
+      }
+      // a page that stays there with its numbers on is the one to read now; and one with none isn't one it can
+      pic = f.top;
+      if (t - away.at > STAYS && pic && (enough(pic.out.got) || expecting(pic.out.got)) && !pic.out.sums && (pic.again || (!moved && pic.q === away.pic))) { f.done = true; homeIs(pic.out, pic.q); return; }
+      if (t - away.at > BLANK && state !== 'look' && (f.not || !f.pics.some(function (p) { return Object.keys(p.of).length; }))) { tell(''); say('look'); }
+      alone(t);
+    }
+    // todo: pictures to be read; pics: what the ones that have been said; news: when the last one with anything new in it was
+    // taken, seen: when the last one that's been read was; back: when home was to be seen again; not: it's no ball; most, loose: how
+    // many that don't hold still are kept to start with (and then one every two seconds), and how many have been
+    function flashOf(t) { return { at: t, most: 3, loose: 0, pics: [], todo: [], on: false, back: 0, news: t, seen: t, top: null, home: false, not: false, done: false, quiet: paused }; }
+    function send(q, still) { q.sent = true; q.still = still; flash.todo.push(q); pump(); }
+    // Reads the pictures it's kept, one after another.
+    function pump() {
+      var f = flash, q = f && !f.on && f.todo.shift(), me = gen;
+      if (!q) return;
+      f.on = true;
+      boss.ask({ job: 'flash', g: q.g, w: q.w, h: q.h, heads: [], flush: !opts.camera, late: true, keep: true }, function (out, bad) {
+        var k, l = out && out.got.list;
+        f.on = false;
+        if (me !== gen || held) return;
+        if (bad) { fail(bad); pump(); return; }
+        // (where its carry is, or its list: in the same spot twice, it's one page, however much is moving round it)
+        k = q.home ? '' : l ? 'list ' + Math.round(40 * l.names[0].y0 / out.got.H) : out.set.places.carry ? Math.round(40 * out.set.places.carry.dx) + ' ' + Math.round(40 * out.set.places.carry.dy) : '';
+        if (!q.home) f.top = { out: out, q: q, k: k, again: !!k && !!f.top && f.top.k === k };
+        // home itself, somewhere else: the iPad's been turned, the list slid across, or the camera knocked
+        if (away && !q.home && (q.still || f.top.again) && (l ? !!out.got.labels.carry : opts.camera && !tab && moving(out))) { f.done = true; homeIs(out, q); return; }
+        heard(f, q, out);
+        if (flash === f) pump();
+      });
+    }
+    // Whether it's the same page of numbers, for a camera: most of the same names, about the size they were.
+    function moving(out) {
+      var was = Object.keys(names), is = out.set.names, l = was.filter(function (id) { return is[id] && is[id].dh < 1.4 * names[id].dh && is[id].dh > 0.7 * names[id].dh; });
+      return was.length > 1 && l.length >= 0.7 * was.length;
+    }
+    // What one of them said.
+    function heard(f, q, out) {
+      var p = { home: !!q.home, still: q.still, of: {}, units: out.units }, was = numbers(f), is, n;
+      Object.keys(out.looks).forEach(function (id) { var r = out.looks[id]; if (r && r.v) p.of[id] = { val: r.v, p: r.p }; });
+      n = Object.keys(p.of).length;
+      // (an average of the lot, or how the session went, is no ball)
+      if (!q.home && out.sums) f.not = true;
+      f.pics.push(p);
+      f.seen = q.at;
+      // (the last one's numbers, still up: he's been told of that one)
+      if (!q.home && n && !f.not) { if (!(lastOf && alike(p, { of: lastOf }))) tell('ball'); } else if (!q.home && q.still && !f.pics.some(function (x) { return Object.keys(x.of).length; })) tell('');
+      is = numbers(f);
+      if (Object.keys(is).some(function (id) { return !was[id] || !near(was[id].val, is[id].val); })) f.news = q.at;
+      // (too late for the one that's been played: but now it's known that there's more to see)
+      if (q.home && lastOf && f.done) worth(numbers(f, lastOf));
+    }
+    // The numbers that came up, the ones it's sure of: for each, the last thing it said, for as long as it went on saying it
+    // (they can count up to what they are). of: a ball's. What was up on home's own page has to be that one's to count.
+    function numbers(f, of) {
+      var all = {}, out = {};
+      f.pics.forEach(function (p) {
+        var a = p.home ? agree(p.of, of || {}) : null;
+        if (a && (!a.same || a.not)) return;
+        Object.keys(p.of).forEach(function (id) { if (p.of[id].p > 0.5) (all[id] = all[id] || []).push({ v: p.of[id].val, p: p.of[id].p, still: p.still, unit: p.units[id] }); });
+      });
+      Object.keys(all).forEach(function (id) {
+        var l = all[id], i = l.length, end = l[i - 1], o;
+        while (i > 0 && near(l[i - 1].v, end.v) && l[i - 1].v.dir === end.v.dir) i--;
+        o = settleLooks(l.slice(i));
+        if (o.sure && (l.length - i > 1 || end.still)) out[id] = { val: o.v, p: o.p, unit: end.unit };
+      });
+      return out;
+    }
+    function inGame(n) {
+      var out = {};
+      if (Object.keys(n).some(function (id) { return n[id].val.minus && FIELD[id].dir; })) signed = true;
+      Object.keys(n).forEach(function (id) { var v = fieldValue(id, n[id].val, unitOf(id, own[id] || units[id] || n[id].unit), signed); if (v != null) out[id] = v; });
+      return out;
+    }
+    // Whether to give it a moment more before a ball's played, for what else came up with it: got, its numbers so far. Not when
+    // all that's been read of what came up is on home too.
+    function waitsFor(got) {
+      var f = flash, t = now();
+      if (!f || f.done || base || !(f.on || f.todo.length)) return false;
+      if (f.home) return more.worth && t - f.at < 2500;
+      return t - f.back < 1500 && (!f.pics.length || f.pics.some(function (p) { return Object.keys(p.of).some(function (id) { return got[id] == null; }); }));
+    }
+    // A ball's numbers with the ones home hasn't got, or couldn't read, off what came up with it: null when there are none, or when
+    // what came up was another ball's.
+    function withMore(got, raw) {
+      var n = flash && !flash.done ? numbers(flash, raw) : {}, a = agree(n, raw), v = inGame(n), out = Object.assign({}, got), add = Object.keys(v).filter(function (id) { return got[id] == null; });
+      if (!a.same || a.same <= 2 * a.not || !add.length) return null;
+      add.forEach(function (id) { out[id] = v[id]; });
+      worth(n);
+      return checkReading(out) ? out : null;
+    }
+    // Whether the rest of the screen had numbers that are nowhere else, as a ball came in on the list: then the next one
+    // waits a moment for them.
+    function worth(n) { if (tab && flash.home && Object.keys(n).some(function (id) { return tab.order.indexOf(id) < 0 && !tab.tiles[id]; })) { more.worth = true; more.tries = 0; } }
+    // The ball off what came up, by itself: it's sure of it, nothing more has come up for a moment, and home hasn't got it yet.
+    function alone(t) {
+      var f = flash;
+      if (!f || f.done || f.not || f.home || busy || base || (f.on || f.todo.length ? f.seen : t) - f.news < ALL_UP || (!away && (!f.back || t - f.back < OWN))) return;
+      if (!playOff(f, t) && !away) f.done = true;
+    }
+    // (false when it isn't sure enough)
+    function playOff(f, t) {
+      var n = numbers(f), rd = !f.not && n.carry && Object.keys(n).length > 2 ? checkReading(inGame(n)) : null;
+      if (!rd) return false;
+      f.done = true;
+      // (one it's had: he's looking at it again)
+      if (hit({ of: n }) || (lastOf && alike({ of: lastOf }, { of: n })) || seen.some(function (s) { return sameReading(rd, s); })) { tell(''); return true; }
+      last = rd; lastOf = flashed = n; flashedAt = t;
+      offs = offs.concat([n]).slice(-8);
+      seen = seen.concat([rd]).slice(-60);
+      if (opts.onRead) opts.onRead(rd, { first: false, same: false, texts: texts, paused: paused || f.quiet, unsure: [], clash: null });
+      if (!paused && !f.quiet && opts.onShot) opts.onShot(rd);
+      tell('');
+      return true;
+    }
+    // ----- four times a second
     function tick() {
-      if (!ready() || held || busy) return;
-      if (state !== 'look' && now() > nextBadge) badge();
-      if (state === 'look' || (state === 'wait' && !tab)) { look(); return; }
+      var t = now(), e;
+      if (!ready() || held) return;
+      boss.check(t);
+      // (whatever went wrong, it never waits for good)
+      if (busy && t - since > 25000) { run++; busy = looking = asking = again = false; }
+      if (by !== 'hand' && !marks.length) { if (!busy) look(); return; }
       if (!tab && !ids().length) return;
-      if (det.feed(sample(), now())) {
+      e = eyeOf();
+      stopped(e, t);
+      if (by === 'hand' || !gone(e)) { atHome(e, t); return; }
+      if (plain()) { cover(e, t); return; }
+      if (asking) return;
+      asking = true;
+      inPlace(video, function (ok, moved) {
+        asking = false;
+        if (!ok) { cover(e, t); return; }
+        mark(e);
+        if (moved) { det.reset(); rows.reset(); }
+        if (moved && !away && !busy) readAll(); else atHome(e, t);
+      });
+    }
+    // Home's there to be seen: has anything on it changed?
+    function atHome(e, t) {
+      var s, a, b, q, f = flash;
+      if (away) {
+        // what was over it has gone, and the ball's on it, or will be in a moment
+        away = null;
+        if (f) f.back = t;
+        if (state === 'look') say(tab && kept.empty && !kept.rows.length ? 'wait' : 'read');
+        checked = t;
+        readAll();
+        return;
+      }
+      // (the club on its badge is wanted before the first ball is, and that takes two looks)
+      if (busy) { if (told === null && t > nextBadge) badge(); return; }
+      if (state === 'look') say('read');
+      s = sample(e); a = rows.feed(s.list, t); b = det.feed(s.tiles, t);
+      if (a || b) {
+        checked = t; clashed = false;
+        if (paused) quiet = true;
+        // (some apps put more up on the rest of the screen for a moment, as a ball comes in on the list)
+        if (a && !opts.camera && !base && (more.worth || more.tries < 4) && (!f || f.done) && (q = picture(e))) {
+          more.tries++;
+          if (more.tries > 4) more.worth = false;
+          flash = flashOf(t);
+          flash.home = q.home = true;
+          send(q, true);
+        }
         // Another club picked can change the list to that club's balls, and none of those has only just been hit: nobody
         // picks one and hits it in the same breath. So what comes up with it only sets what's on the screen.
-        badge();
-        if (now() - picked < 2500) base = true;
-        checked = now(); clashed = false; readAll(); return;
+        begin();
+        badge(function () { if (now() - picked < 2500) base = true; busy = false; readAll(); });
+        return;
       }
-      if (tab && !det.waiting() && now() - checked > 700 && now() > nextFind) {
+      if (t > nextBadge) badge();
+      // (but not for the one that's been played by what came up)
+      if (!opts.camera && !base && !(flashed && t - flashedAt < 6000) && (tab ? rows.waiting() : det.waiting() && det.share() > 0.5)) tell('change');
+      if (tab && !det.waiting() && !rows.waiting() && t - checked > 700 && t > nextFind && !looking) {
         if (state === 'wait') { look(); return; }
-        if (kept.rows.length && (ids(tab.tiles).length < 2 || only(tab.named).some(function (id) { return !tab.tiles[id] || tab.lost[id]; })) && tab.spare < 2 && spent < 12) { tab.spare++; spent++; findTiles(); return; }
+        if (kept.rows.length && (ids(tab.tiles).length < 2 || only(tab.named).some(function (id) { return !tab.tiles[id] || tab.lost[id]; })) && tab.spare < 2 && spent < 12) { tab.spare++; spent++; findTiles(); }
       }
+      // whatever it hadn't noticed on the list, it sees all the same
+      if (tab && state === 'read' && t - swept > (opts.camera ? 2 : 1) * SWEEP && !rows.waiting()) { readAll(); return; }
       // a camera can be knocked with nothing on the screen changing
-      if (opts.camera && by !== 'hand' && !det.waiting() && now() - checked > 2500) { checked = now(); var fr = grab(); if (fr && !inPlace(fr)) lost(); else missed = 0; }
+      if (opts.camera && by !== 'hand' && !det.waiting() && t - checked > 2500 && !asking) {
+        checked = t; asking = true;
+        inPlace(video, function (ok, moved) { asking = false; if (!ok) { cover(e, t); return; } mark(e); if (moved) { det.reset(); rows.reset(); readAll(); } });
+      }
+      alone(t);
+      if (f && !f.done && t - (f.home ? f.at : f.back) > 6000) f.done = true;
+      // nothing came of it
+      if (sign && !busy && !rows.waiting() && !det.waiting() && (!f || f.done || f.home || t - f.back > OWN + 800)) tell('');
     }
-    function fresh() { gen++; busy = again = clashed = quiet = false; stale = null; missed = blanks = noCarry = 0; nextFind = 0; det.reset(); }
+    function fresh() {
+      gen++; run++;
+      boss.drop(true);
+      busy = looking = asking = again = clashed = quiet = false;
+      stale = away = flash = flashed = null;
+      owed = []; offs = [];
+      missed = blanks = noCarry = 0;
+      nextFind = 0;
+      det.reset(); rows.reset();
+      tell('');
+    }
     // a reading without its carry
     function bare(r) { return Object.assign({}, r, { carry: 0 }); }
     return {
       // start with the stream: the shared window, or the camera
       start: function (s) {
         stream = s;
+        pulse = { sum: 0, at: now(), n: 0, was: 0, still: false };
         if (!video.isConnected) document.body.appendChild(video);
         video.srcObject = s;
         var tr = s.getVideoTracks()[0];
@@ -2430,6 +2936,7 @@
       },
       stop: function () {
         gen++;
+        boss.stop();
         if (timer) clearInterval(timer);
         timer = 0;
         if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
@@ -2454,7 +2961,7 @@
       setBoxes: function (b, u) {
         fresh();
         by = b && okBox(b.carry) ? 'hand' : null;
-        places = {}; names = {}; units = {}; had = {}; own = u || {}; last = null; seen = []; base = true; tab = null; kept = unseen();
+        places = {}; names = {}; units = {}; had = {}; own = u || {}; last = lastOf = null; seen = []; base = true; tab = null; kept = unseen(); marks = [];
         if (by) { Object.keys(b).forEach(function (id) { if (FIELD[id] && okBox(b[id])) places[id] = { x: b[id].x, y: b[id].y, w: b[id].w, h: b[id].h }; }); state = 'read'; if (opts.onState) opts.onState('read'); setTimeout(function () { if (!busy && !held && state === 'read') readAll(); }, 0); } else { state = 'look'; if (opts.onState) opts.onState('look'); }
       },
       byHand: function () { return by === 'hand'; },
@@ -2468,12 +2975,14 @@
       // the names are too small in the picture to be sure of every number
       small: function () { return tall > 0 && tall < SMALL; },
       // the next reading only sets what's on the screen now: it isn't played
-      rebase: function () { base = true; det.reset(); if (state === 'look' || (state === 'wait' && !tab)) return; if (!busy && !held && ready()) readAll(); else again = true; },
+      rebase: function () { base = true; flash = null; det.reset(); rows.reset(); if (state === 'look' || (state === 'wait' && !tab)) return; if (!busy && !held && ready()) readAll(); else again = true; },
       // (going on again, it looks there and then: a ball that came up a moment ago was hit while it was paused)
-      pause: function (on) { if (paused && !on) tick(); if (paused && det.waiting()) quiet = true; paused = !!on; },
+      pause: function (on) { if (paused && !on) tick(); if (paused && (det.waiting() || rows.waiting())) quiet = true; paused = !!on; },
       // no reading while the page is somewhere else, or boxes are being marked
       hold: function (on) { held = !!on; fresh(); },
       paused: function () { return paused; },
+      // whether its picture has stopped (onStill)
+      stopped: function () { return pulse.still; },
       // a copy of the screen right now, for marking the boxes
       still: function () { var fr = grab(); if (!fr) return null; var c = canvas(fr.width, fr.height); c.getContext('2d').drawImage(fr, 0, 0); return c; },
       // reads one marked box from a still, for showing what it reads while marking
@@ -2488,7 +2997,7 @@
         x.fillStyle = '#000';
         x.fillRect(0, 0, W, H);
         x.drawImage(video, ox, oy, w, h);
-        if (state !== 'read') return;
+        if (state !== 'read' || away) return;
         x.strokeStyle = '#9be3b9';
         x.lineWidth = Math.max(1.5, W / 130);
         ids().forEach(function (id) { if (places[id].guess) return; var r = closeUp(places[id], w, h); x.strokeRect(ox + r.x, oy + r.y, r.w, r.h); });
@@ -2504,6 +3013,6 @@
     look: look, stripOf: stripOf, beam: beam, alignAt: alignAt, readLine: readLine, valuesOf: valuesOf,
     nameOf: nameOf, piecesOf: piecesOf, findNames: findNames, findNumbers: findNumbers, pair: pair, unitsFor: unitsFor, listOf: listOf, onTiles: onTiles, onRow: onRow, near: near, lineUp: lineUp, cameIn: cameIn, averageAt: averageAt, turned: turned, whichBall: whichBall, looked: looked, unseen: unseen, lightOf: lightOf, strokesOf: strokesOf, paper: paper, finder: finder, find: find, layOut: layOut,
     placeOf: placeOf, roomy: roomy, placesFrom: placesFrom, listParts: listParts, inWhole: inWhole, headings: headings, remembered: remembered, listReach: listReach, shifted: shifted, readPlace: readPlace, nameAt: nameAt, readName: readName, rectOf: rectOf, settleLooks: settleLooks, enough: enough, expecting: expecting, cut: cut,
-    boxFrom: boxFrom, okBox: okBox, BADGE: BADGE, discsIn: discsIn, clubOn: clubOn, badgeIn: badgeIn, reader: reader
+    boxFrom: boxFrom, okBox: okBox, BADGE: BADGE, discsIn: discsIn, clubOn: clubOn, badgeIn: badgeIn, likeness: likeness, sized: sized, cutOf: cutOf, namesAt: namesAt, another: another, JOBS: JOBS, desk: desk, work: work, reader: reader
   };
 });

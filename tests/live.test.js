@@ -296,7 +296,7 @@ function film(f, o) {
 {
   // rows as a look at the list gives them: a ball's carry, ball speed, launch and total, ? after one it isn't sure of
   const row = (t, k) => ({ d: 60 + 40 * k, h: 14, of: Object.fromEntries(t.split(' ').map((v, i) => [['carry', 'speed', 'launch', 'total'][i], { val: L.valueOf(v.replace('?', '')), p: /\?/.test(v) ? 0.5 : 0.99 }])) });
-  const A = '146.3 111.0 19.8 152.1', B = '151.7 113.8 18.6 158.0', X = '129.4 103.1 16.4 137.5', Y = '138.2 107.3 17.9 144.9', Z = '142.8 109.0 20.4 147.7';
+  const A = '146.3 111.0 19.8 152.1', B = '151.7 113.8 18.6 158.0', X = '129.4 103.1 16.4 137.5', Y = '138.2 107.3 17.9 144.9';
   // looks one after another, [its rows, what the tiles say]: the carry it reads at each, 'tiles', 'wait' or '' for
   // nothing. (Numbers it's had are never another ball: the reader sees to that.)
   const trip = (looks, base) => {
@@ -449,6 +449,71 @@ function film(f, o) {
   const ink = (im) => { const b = L.blobsOf(im.ink, W, H).filter((q) => q.n > 3); return b.map((q) => [q.x0, q.x1, q.y0, q.y1].join(' ')).join(' / '); };
   eq([ink(L.strokesOf(g, W, H, 11, true)), ink(L.strokesOf(dark, W, H, 11, false))], ['10 49 16 20', '10 49 16 20'], 'a stroke across the edge of a patch of light is all there is, whichever way round it stands out');
 }
+// ----- what its worker does, a job at a time -----
+// Going over a picture takes half a second or more, so a worker does it while the page goes on drawing.
+{
+  const end = (m) => { const go = L.JOBS[m.job](m); for (let k = 0; k < 1e5; k++) { const out = go(); if (out) return out; } return null; };
+  const whole = (job, f) => end({ job, g: f.g, w: f.W, h: f.H, heads: [], flush: true }), said = (o) => sorted(Object.fromEntries(Object.keys(o.looks).filter((id) => o.looks[id] && o.looks[id].p >= L.SURE).map((id) => [id, r2(L.fieldValue(id, o.looks[id].v, o.units[id], false))])));
+  const text = (r) => ['carry', 'total', 'speed', 'launch', 'start'].map((id) => { const v = r.of[id]; return v ? `${v.val.v.toFixed(v.val.dec)}${v.dir || v.val.dir}` : '-'; }).join(' ');
+  const f2 = png('live-balls-2.png'), more = png('live-more-1.png'), rows = ['138.2 144.9 107.3 17.9 1.2L', '151.7 158.0 113.8 18.6 2.1R', '129.4 137.5 103.1 16.4 0.7R', '146.3 152.1 111.0 19.8 3.4L'];
+  eq([Array.from(L.sized(Uint8ClampedArray.from([10, 20, 30, 40, 50, 60, 70, 80]), 4, { x: 0, y: 0, w: 4, h: 2 }, 2, 1)), Array.from(L.sized(Uint8ClampedArray.from([30, 60, 90]), 3, { x: 0, y: 0, w: 3, h: 1 }, 2, 1)), Array.from(L.sized(Uint8ClampedArray.from([1, 2, 3, 4, 5, 6, 7, 8, 9]), 3, { x: 1, y: 1, w: 2, h: 2 }, 2, 2))],
+    [[35, 55], [40, 80], [5, 6, 8, 9]], 'part of a picture, smaller: each spot is the middle of all it covers, a piece of one counting for as much as it covers');
+  const at = L.placesFrom(L.find(one.g, one.W, one.H), one.g).places, rd = (q, id) => { const r = L.readPlace(q.g, q.w, q.h, q.p, one.W, one.H, q.s, id); return r && r.t; };
+  eq(Object.keys(at).map((id) => rd(L.cutOf(one.g, one.W, one.H, at[id]), id)), Object.keys(at).map((id) => rd(cut(one, at[id]), id)), 'a number cut out of a picture it’s kept reads as it did when it was on the screen');
+  const whole1 = whole('flash', one), whole2 = whole('flash', more), found = whole('find', f2);
+  eq(said(whole1), sorted(T1), 'every number on a page that came and went, read off the one picture of it');
+  eq([said(whole2), whole2.got.list.rows.length], [sorted({ apex: 74, carry: 128.7, descent: 46.3, sidecarry: 20.4 }), 1], 'on a page with a list on it, the big ones, and the list as it is');
+  eq([found.got.list.rows.map(text), found.got.pieces, found.sums], [rows, null, false], 'where everything is, with every ball on its list, and none of the words nobody asks for');
+  // the list's own part of it, with what the tiles say; and one whose tile has gone on to another number
+  const parts = L.listParts(found.got), r = L.rectOf(parts.box, f2.W, f2.H), g = new Uint8ClampedArray(r.w * r.h), tag = (id) => L.cutOf(f2.g, f2.W, f2.H, found.tags[id]), tile = (id, nm) => ({ id, q: L.cutOf(f2.g, f2.W, f2.H, parts.tiles[id]), nm });
+  for (let y = 0; y < r.h; y++) g.set(f2.g.subarray((r.y + y) * f2.W + r.x, (r.y + y) * f2.W + r.x + r.w), y * r.w);
+  const job = { job: 'list', g, w: r.w, h: r.h, reach: 0.09 * f2.H, heads: [], flush: true, W: f2.W, H: f2.H }, a = end(Object.assign({ tiles: ['carry', 'total'].map((id) => tile(id, tag(id))) }, job));
+  const turned = Object.assign({}, tag('total')); turned.p = Object.assign({}, turned.p, { t: found.tags.carry.t });
+  const b = end(Object.assign({ tiles: [tile('carry', turned), tile('total', tag('total'))] }, job));
+  eq([a.got.list.rows.map(text), Object.keys(a.up).map((id) => `${id} ${a.up[id].val.v}`), a.off, Object.keys(b.up), b.off], [rows, ['carry 146.3', 'total 152.1'], [], ['total'], ['carry']], 'a look at the list by itself; and a big number that’s somebody else’s for now, going by the name over it, isn’t taken for its own');
+  eq([L.another('TOTAL', 'carry', 'CARRY'), L.another('CARPY', 'carry', 'CARRY'), L.another('CARRY', 'carry', 'CARRY'), L.another('SMASH', 'speed', 'BALL SPEED'), L.another('XKQWZ', 'carry', 'CARRY'), L.another('', 'carry', 'CARRY')], [true, false, false, true, true, false], 'another name, or not a letter of its own: a letter misread, or a name it can’t read, isn’t one');
+  const names = Object.keys(L.placesFrom(L.find(one.g, one.W, one.H), one.g).names).slice(0, 4), where = L.placesFrom(L.find(one.g, one.W, one.H), one.g).names;
+  const still = end({ job: 'names', list: names.map((id) => cut(two, where[id])), W: two.W, H: two.H }), left = end({ job: 'names', list: names.map((id) => cut({ g: new Uint8ClampedArray(two.g.length).fill(20), W: two.W, H: two.H }, where[id])), W: two.W, H: two.H });
+  ok(still.at.length === 2 && still.at.every((m) => Math.abs(m.dx) * two.W < 1.5 && Math.abs(m.dy) * two.H < 1.5) && !left.at.length, 'the names are where they were, the first two it can read; or they’ve gone');
+  eq(end({ job: 'places', list: ['carry', 'side'].map((id) => ({ id, q: cut(two, at[id]) })), W: two.W, H: two.H }).looks.map((q) => `${q.v.v}${q.v.dir}`), ['98.6', '11.7L'], 'the numbers at some places, one after another');
+
+  // the jobs take turns: what's wanted now first, then what can wait, and what it's told to forget isn't done
+  const log = [], later = [], d = L.desk(1e9, (go) => later.push(go)), then = (n) => (out, bad) => log.push(bad ? `${n} ${bad.message}` : n), run = () => { while (later.length) later.shift()(); };
+  L.JOBS.nap = (m) => { let n = m.n; return () => { if (m.bad) throw new Error('broke'); return --n > 0 ? null : { n: m.n }; }; };
+  d.ask({ job: 'nap', n: 2, late: true }, then('late')); d.ask({ job: 'nap', n: 3 }, then('one')); d.ask({ job: 'nap', n: 1, bad: true }, then('two')); d.ask({ job: 'nap', n: 1, late: true, keep: true }, then('kept'));
+  eq(later.length, 1, 'it’s only woken once'); run();
+  d.ask({ job: 'nap', n: 2 }, then('gone')); d.ask({ job: 'nap', n: 2, late: true, keep: true }, then('kept too')); d.drop(); run();
+  d.ask({ job: 'nap', n: 2, keep: true }, then('gone as well')); d.drop(true); run();
+  eq(log, ['one', 'two broke', 'late', 'kept', 'kept too'], 'what’s wanted now comes before what can wait; one that breaks is said to have; and what’s dropped is never done, but for what was to be kept');
+  // and one that's asked for in the middle of a long one that can wait goes first
+  let t = 0; const was = Date.now; Date.now = () => (t += 5);
+  const order = [], slow = L.desk(12, (go) => later.push(go));
+  slow.ask({ job: 'nap', n: 9, late: true }, () => order.push('slow')); later.shift()(); slow.ask({ job: 'nap', n: 1 }, () => order.push('now')); run();
+  Date.now = was;
+  delete L.JOBS.nap;
+  eq(order, ['now', 'slow'], 'a long one is put down for it, and gone on with');
+
+  // this same file, as a worker: it brings in the two files it needs, shuts its ways out, and answers
+  const SHUT = ['fetch', 'XMLHttpRequest', 'WebSocket', 'WebTransport', 'EventSource', 'importScripts', 'indexedDB', 'caches', 'Worker'], turns = [], posted = [], brought = [];
+  const me = { importScripts: (...f) => { brought.push(...f); me.GolfPhoto = require('../js/photo.js'); me.GolfLiveNet = require('../js/live-net.js'); }, postMessage: (m) => posted.push(m), MessageChannel: function () { const p = this.port1 = {}; this.port2 = { postMessage: () => turns.push(() => p.onmessage({})) }; } };
+  SHUT.forEach((k) => { if (k !== 'importScripts') me[k] = () => { throw new Error('out'); }; });
+  new Function('self', 'module', 'document', 'importScripts', 'MessageChannel', src)(me, undefined, undefined, (...f) => me.importScripts(...f), me.MessageChannel);
+  me.onmessage({ data: { photo: 'js/photo.js', net: 'js/live-net.js' } });
+  me.onmessage({ data: { id: 1, job: 'flash', g: one.g, w: one.W, h: one.H, heads: [], flush: true } });
+  me.onmessage({ data: { id: 2, job: 'nothing' } });
+  while (turns.length) turns.shift()();
+  eq([brought, SHUT.filter((k) => me[k] !== undefined), posted.map((m) => m.id), said(posted[0].out), !!posted[1].bad], [['js/photo.js', 'js/live-net.js'], [], [1, 2], sorted(T1), true], 'as a worker it reads the same, with no way left to send anything');
+}
+// what's watched for, and two balls between looks
+{
+  const sig = (f, p) => L.evened(L.sized(f.g, f.W, L.rectOf(p, f.W, f.H), 32, 12)), names = L.placesFrom(L.find(one.g, one.W, one.H), one.g).names, box = (id) => { const p = names[id]; return { x: p.dx - p.dw / 2, y: p.dy - p.dh / 2, w: p.dw, h: p.dh }; }, dim = { g: one.g.map((v) => 40 + 0.6 * v), W: one.W, H: one.H };
+  ok(L.likeness(sig(one, box('carry')), sig(two, box('carry'))) > 0.95 && L.likeness(sig(one, box('carry')), sig(dim, box('carry'))) > 0.95 && L.likeness(sig(one, box('carry')), sig(one, box('speed'))) < 0.6 && L.likeness(sig(one, box('carry')), L.evened(new Uint8ClampedArray(384).fill(20))) === 0, 'a name that’s still there is told from another one and from bare ground, dimmed or not');
+  const flat = (v) => new Float32Array(384).fill(v), d = L.detector({ settle: 500 }), feed = (l, t) => { d.feed(l.map(flat), t); return d.share(); };
+  eq([feed([40, 40, 40, 40], 0), feed([40, 40, 40, 90], 250), feed([90, 90, 90, 90], 500)], [0, 0.25, 1], 'how much of what’s watched has changed: one number of four can be a flicker, and all of them is a ball');
+  const row = (t, k) => ({ d: 60 + 40 * k, h: 14, of: Object.fromEntries(t.split(' ').map((v, i) => [['carry', 'speed', 'launch', 'total'][i], { val: L.valueOf(v), p: 0.99 }])) }), A = '146.3 111.0 19.8 152.1', B = '151.7 113.8 18.6 158.0', X = '129.4 103.1 16.4 137.5', Y = '138.2 107.3 17.9 144.9';
+  const after = (end, was, now) => { const p = L.whichBall({ rows: was.map(row), end, avg: '', empty: false, up: null, tiled: false, book: was.map(row) }, now.map(row), {}, false); return [p.go, p.row && p.row.of.carry.val.v].concat(p.also.map((r) => r.of.carry.val.v)); };
+  eq([after('top', [A], [X, B, A]), after('foot', [A], [A, B, X]), after('top', [B, A], [Y, X]), after('top', [A], [B, A])], [['row', 129.4, 151.7], ['row', 129.4, 151.7], ['', null], ['row', 151.7]], 'two that came in between looks are both new, oldest first, while the last one it knew is still there to count from');
+}
 // ----- names it can't be sure of -----
 {
   const P = (kind, t, x0, y0, x1, y1, more) => Object.assign({ kind, t, x0, y0, x1, y1, p: 1 }, more), num = (t, x0, y0, x1, y1, more) => P('num', t, x0, y0, x1, y1, Object.assign({ val: L.valueOf(t), gx0: x0, gx1: x1 }, more));
@@ -521,7 +586,9 @@ function film(f, o) {
 }
 // ----- what he was told -----
 {
-  ok(!/fetch\(|XMLHttpRequest|sendBeacon|WebSocket|importScripts|toDataURL|toBlob/.test(src), 'the reader has no way to send or save a picture');
+  // (its worker brings in the two files it reads with, and the names of the ways out are there to be shut: tests/site.test.js)
+  const shut = src.indexOf("['fetch'"), own = src.slice(0, shut) + src.slice(src.indexOf('].forEach', shut));
+  ok(shut > 0 && !/fetch\(|XMLHttpRequest|sendBeacon|WebSocket|toDataURL|toBlob/.test(own) && (own.match(/importScripts\(/g) || []).length === 1 && /importScripts\(e\.data\.photo, e\.data\.net\)/.test(own), 'the reader has no way to send or save a picture');
   const part = app.slice(app.indexOf('// ----- Reading the launch monitor'), app.indexOf('// ----- The big screen: hands free'));
   ok(part.length > 20000 && !/fetch\(|toDataURL|toBlob|MediaRecorder/.test(part), 'nor has the page around it: what the camera sees stays on the phone');
   ok(/getUserMedia\(\{ audio: false/.test(part) && /getDisplayMedia\(\{[^)]*audio: false/.test(part), 'and it never asks for sound');

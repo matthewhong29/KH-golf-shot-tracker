@@ -175,6 +175,7 @@ ok(/if \(!bundle && bundleStatus === 'loading'\) \{\s*el\.innerHTML = `<div clas
   const club = fs.readFileSync(path.join(root, 'js', 'shaft.js'), 'utf8'), outs = (s, a, b) => (s.slice(s.indexOf(a), s.indexOf(b, s.indexOf(a))).match(/'[A-Za-z]+'(?=, |\])/g) || []).sort();
   ok(!/fetch\(|XMLHttpRequest\(|sendBeacon|https?:/.test(club) && club.indexOf("['fetch'") < club.indexOf('new OffscreenCanvas') && club.indexOf("['fetch'") > club.indexOf('function work(g)'), 'js/shaft.js, which finds his club in the pictures, fetches and sends nothing');
   eq(outs(club, "['fetch'", '].forEach'), outs(js, "['fetch'", '].forEach'), 'and its worker shuts the same ways out');
+  eq(outs(fs.readFileSync(path.join(root, 'js', 'live.js'), 'utf8'), "['fetch'", '].forEach'), outs(js, "['fetch'", '].forEach'), 'and so does the one that reads the launch monitor’s screen (tests/live.test.js runs it)');
   ok(mine.length > 20000 && !/fetch\(|XMLHttpRequest|sendBeacon|WebSocket|indexedDB|gh[A-Z]\w*\(|saveLocal|\blocal\./.test(mine), 'the page’s part of it sends nothing, and puts nothing with his shots, goals and rounds');
   ok(/getUserMedia\(\{ audio: false,/.test(mine) && (mine.match(/getUserMedia\(\{/g) || []).length === 1, 'it never asks for the microphone');
   ok(!/vendor\/mediapipe/.test(html) && /var BASE = 'vendor\/mediapipe\/'/.test(js) && !/BODY\.start/.test(app.replace(mine, '')), 'its 13 MB come only when he starts the camera');
