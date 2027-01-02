@@ -32,6 +32,24 @@
     return 3 * (off / 3 - Math.tan(dir * DEG) * (C + 0.6 * R)) / (1 + 1.2 * R / C);
   }
 
+  // ----- How far a ball runs on after it lands -----
+  // On level, mown ground (yds), from how fast (mph) and how steeply (deg) it comes down: fitted to 773 real Toptracer
+  // shots, half of them to within a yard.
+  function rolls(speed, land) { return 35.5 * Math.pow(Math.max(0, speed) / 50, 1.38) * Math.exp(-Math.pow(Math.max(0, land) / 33.4, 2.92)); }
+  // How fast it's going as it lands (mph), from what a launch monitor shows: ball, how fast it left the club (mph, or null);
+  // carry and apex, how far and how high it went (yds); land, how steeply it came down (deg). One that falls from a height
+  // comes down at about three quarters of the speed it'd have with no air to slow it. One that hardly got up has only lost
+  // some of what it left with. In between, some of each. (Both fitted to the same shots, flown by js/wind.js.)
+  function landSpeed(ball, carry, apex, land) {
+    var fall = 0.766 * Math.sqrt(2 * 9.81 * 0.9144 * Math.max(0.1, apex)) / 0.44704 / Math.sin(clamp(land, 1, 90) * DEG);
+    if (!(ball > 0)) return Math.min(fall, 200);
+    var high = clamp((land - 8) / 12, 0, 1);
+    return (1 - high) * ball * Math.exp(-0.0045 * carry) + high * Math.min(fall, 0.95 * ball);
+  }
+  // Both together: how far a ball with these numbers runs on, on a level fairway (yds). up: how much the ground it comes
+  // down on tilts up at it (deg, − away from it). A screen's landing angle reads about a degree under what it was.
+  function runOn(ball, carry, apex, land, up) { return rolls(landSpeed(ball, carry, apex, land), land + 1 + (up || 0)); }
+
   // trajectory(shot, opts) → null without a carry, else
   //   { carry, total, apex, launch, landing, hang, roll, rollT, duration, land, rest, apexPoint,
   //     estimated: [numbers worked out because the screen didn't give them],
@@ -87,7 +105,7 @@
     }
 
     var T = num(shot.total_yds), R;
-    if (T == null) { R = C * (wedge ? 0.03 : kind === 'iron' ? 0.06 : 0.09); est.push('total'); }
+    if (T == null) { R = runOn(num(shot.ball_speed_mph), C, A, D); est.push('total'); }
     else R = T - C;
 
     // The roll carries on 60% of the way the ball was heading as it landed (the slope of
@@ -1226,7 +1244,7 @@
     return out;
   }
   return {
-    trajectory: trajectory, curveOf: curveOf, keyPoints: keyPoints, solveK: solveK,
+    trajectory: trajectory, rolls: rolls, landSpeed: landSpeed, runOn: runOn, curveOf: curveOf, keyPoints: keyPoints, solveK: solveK,
     camera: camera, project: project, inside: inside, horizonY: horizonY, fitTee: fitTee, fitSide: fitSide, fitGreen: fitGreen, VIEWS: VIEWS,
     course: course, rng: rng, FAIRWAY_HALF: FAIRWAY_HALF,
     drawCourse: drawCourse, drawShot: drawShot, drawFrame: drawFrame, COL: COL,

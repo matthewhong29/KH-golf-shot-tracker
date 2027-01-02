@@ -15,12 +15,12 @@ For the first dry day: how to put the iPad's numbers on the Mac, hit into the ne
    |---|---|---|
    | 1 | **Carry** | How far it flew. It has to have this one |
    | 2 | **Side carry** | How far left or right it landed. Without it, every ball flies straight |
-   | 3 | **Apex** | How high it went, over the trees or into them |
-   | 4 | **Descent angle** | How steeply it came down |
+   | 3 | **Apex** | How high it went, over the trees or into them, and how hard it lands |
+   | 4 | **Descent angle** | How steeply it came down, which says most about how far it runs on |
    | 5 | **Launch direction** | Which way it started. With side carry, that's its curve |
-   | 6 | **Total** | How far it rolled |
+   | 6 | **Total** | How far it ran on, on a level fairway |
 
-   Then ball speed, launch angle and club speed. They don't change where the ball goes, but in practice every number is marked good or off, and those three say how well you hit it. If your Rapsodo plan has spin, spin axis, club path and angle of attack, they're marked too.
+   Then ball speed, launch angle and club speed. Ball speed helps with how far a low one runs on. The other two don't change where the ball goes, but in practice every number is marked good or off, and those three say how well you hit it. If your Rapsodo plan has spin, spin axis, club path and angle of attack, they're marked too.
 3. If the four big numbers can be picked by themselves, put side carry, apex and descent angle up there.
 4. Set Settings → Display & Brightness → Auto-Lock to **Never** while you hit, so its screen doesn't go dark between shots.
 5. Pick your club in the app as you go. The Mac follows it.

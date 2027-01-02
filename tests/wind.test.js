@@ -92,7 +92,7 @@ eq([seven.ball, seven.launch], [88, 23], 'with the ball speed and the launch it 
 // without the height, or the ball speed too: the club's usual flight, to the same carry
 const chart = W.match({ club: '7i', carry: 153, ball: 107 }), bare = W.match({ club: '7i', carry: 153 });
 near(W.fly(chart).carry, 153, 0.3, 'a yardage chart’s 7 iron');
-eq([chart.ball, chart.launch, chart.spin], [107, 19, 6700], 'at its ball speed, with a usual launch and spin');
+eq([chart.ball, chart.launch, Math.round(chart.spin)], [107, 19, Math.round(6700 * 107 / 120)], 'at its ball speed, with a usual launch, and the spin a 7 iron hit that hard has (a tour player’s is 120 mph)');
 near(W.fly(bare).carry, 153, 0.3, 'a carry and nothing else');
 near(bare.ball, 110, 4, 'takes a believable ball speed');
 near(W.effect(chart, { along: -10 }).carry, W.effect(bare, { along: -10 }).carry, 2, 'and the wind does about the same to both');

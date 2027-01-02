@@ -182,7 +182,7 @@
   // The reading as a shot for the game (offline_ft: negative is left), with what the screen didn't show worked out
   // from the rest.
   function toShot(r, club) {
-    var C = r.carry, R = isNum(r.total) ? r.total - C : 0.06 * C, dir = isNum(r.start) ? Math.tan(r.start * Math.PI / 180) : null, land = isNum(r.sidecarry) ? r.sidecarry / 3 : null, cY = 0, s = shown(r, club), f;
+    var C = r.carry, R, dir = isNum(r.start) ? Math.tan(r.start * Math.PI / 180) : null, land = isNum(r.sidecarry) ? r.sidecarry / 3 : null, cY = 0, s = shown(r, club), f;
     s.offline_ft = isNum(r.side) ? r1(r.side) : 0;
     s.curve_ft = null;
     // How it left, from how high it went. (On the real shots in the tests half are within 3°, and by what the club
@@ -201,6 +201,7 @@
       return s;
     }
     if (land == null && dir == null) return s;
+    R = isNum(r.total) ? r.total - C : (FL.trajectory(s, { club: club }) || { roll: 0 }).roll;
     // or where it landed, the same way: then it rolls on the way it was heading. With only the direction, it bends as far
     // as its spin's axis would bend it, or not at all when that isn't there either
     if (land == null) cY = isNum(r.axis) ? clamp(WIND.bend({ club: club, carry: C, ball: r.speed, launch: r.launch, apex: r.apex, spin: r.spin }, r.axis), -50, 50) : 0;

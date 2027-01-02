@@ -23,7 +23,6 @@
   'use strict';
   var RAD = Math.PI / 180;
   function isNum(v) { return typeof v === 'number' && isFinite(v); }
-  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function sum(list, f) { return list.reduce(function (t, x) { return t + f(x); }, 0); }
 
   // What a ball can lie on, as numbers.
@@ -41,9 +40,9 @@
     // 25 to 50, and about 3 strokes in all from inside 50.
     near: 50, base: 2.5, per: 0.0165, add: [-0.08, 0.05, 0.55, 0.45],
     // What a lie costs from farther out, on top of the distance and the spread it takes (GolfGame.LIE): sand and trees more
-    // than the game's own numbers do. It comes to about 0.1 of a stroke for the rough and half a one for sand or trees, as club
-    // golfers' rounds show (Arccos, Shot Scope).
-    toll: [0, 0, 0.25, 0.1]
+    // than the game's own numbers do. They're set so that it all comes to about 0.1 of a stroke for the rough and half a one for
+    // sand or trees, as club golfers' rounds show (Arccos, Shot Scope): when the game's own numbers change, set them again by that.
+    toll: [0, 0, 0.25, 0.3]
   };
 
   // ---------------------------------------------------------------------------
@@ -70,24 +69,52 @@
     q.forEach(function (x, i) {
       q.forEach(function (y, j) { var l = 1 + 1.1 * y * ASSUME.len; out.solid.push({ c: l, t: l, a: 1.1 * x * ASSUME.off * RAD, b: 0.02 * x * ((i + j) % 2 ? 1 : -1), s: null, K: 0 }); });
     });
-    [[0.04, 0.22, 0], [0.5, 0.55, 5], [0.55, 0.95, -4], [0.72, 0.88, 9], [0.45, 0.6, -9]].forEach(function (r) { out.mis.push({ c: r[0], t: r[1], a: r[2] * RAD, b: 0, s: null, K: 0 }); });
+    // (the topped one and the thin one come off low)
+    [[0.04, 0.22, 0, 4], [0.5, 0.55, 5], [0.55, 0.95, -4, 8], [0.72, 0.88, 9], [0.45, 0.6, -9]].forEach(function (r) { out.mis.push({ c: r[0], t: r[1], a: r[2] * RAD, b: 0, s: null, K: 0, low: r[3] }); });
     return out;
   }
-  // A shot with this club made from a row: its own usual carry (K) and total (T), missed the way the row was.
-  function shotOf(club, K, T, r, mis) {
-    var c = Math.max(1, r.c * K), t = Math.max(c, r.t * T), from = mis && r.s;
-    return { club: club, carry_yds: c, total_yds: t, offline_ft: 3 * t * Math.tan(r.a), curve_ft: 3 * r.b * t,
-      launch_deg: from ? r.s.launch_deg : mis && c < 0.2 * K ? 4 : null, landing_deg: from ? r.s.landing_deg : null, apex_ft: from && isNum(r.s.apex_ft) ? r.s.apex_ft * K / r.K : null };
+  // How a club's shots usually fly: the launch, the height (ft, for every yd of carry) and how steeply they come down; null for
+  // what nothing says.
+  function wayOf(pool) {
+    function mid(f) { var v = pool.ranked.map(f).filter(isNum); return v.length ? C.median(v) : null; }
+    return { launch: mid(function (s) { return s.launch_deg; }), high: mid(function (s) { return isNum(s.apex_ft) ? s.apex_ft / s.carry_yds : null; }), land: mid(function (s) { return s.landing_deg; }) };
   }
-  // A flight as the plan plays it: carry (C) and roll (R), how far to the side it lands and stops (lc, lr; turned by `turn`,
-  // so that the club's middle is where he aims), how steeply it comes down, and its height (h) and side (l) every GAP yds.
+  // A shot with this club made from a row: its own usual carry (K) and total (T), flown as it usually flies (way), and missed the
+  // way the row was. A mis-hit flies as that one did.
+  function shotOf(club, K, T, r, mis, way) {
+    var c = Math.max(1, r.c * K), t = Math.max(c, r.t * T), s = mis && r.s, k = s ? K / r.K : 0;
+    return { club: club, carry_yds: c, total_yds: t, offline_ft: 3 * t * Math.tan(r.a), curve_ft: 3 * r.b * t, ball_speed_mph: s && isNum(s.ball_speed_mph) ? s.ball_speed_mph * Math.sqrt(k) : null,
+      launch_deg: s ? s.launch_deg : r.low || way.launch, landing_deg: s ? s.landing_deg : r.low ? null : way.land, apex_ft: s ? (isNum(s.apex_ft) ? s.apex_ft * k : null) : r.low || !isNum(way.high) ? null : way.high * c };
+  }
+  // A flight as the plan plays it: carry (C) and roll (R, as its total says), how far to the side it lands and stops (lc, lr;
+  // turned by `turn`, so that the club's middle is where he aims) and how far to the side it goes for each yd it runs (slip);
+  // how steeply it comes down (D, deg, and its tan) and how fast (v, mph); where it'd run to on a green (G); its height (h) and
+  // side (l) every GAP yds. And as a punch from under the trees (GolfGame.LIE: shorter, and low), for a full swing: pD, ptan, pv
+  // and pR, its run.
   var GAP = 4;
   function flightOf(shot, equip, turn) {
     var tr = FL.trajectory(shot, GM.flightOpts(shot.club, equip));
     if (!tr) return null;
-    var n = Math.max(1, Math.floor(tr.carry / GAP)), h = new Float32Array(n), l = new Float32Array(n);
+    var n = Math.max(1, Math.floor(tr.carry / GAP)), h = new Float32Array(n), l = new Float32Array(n), ball = shot.ball_speed_mph, P = GM.lieFactor(shot.club, 'trees'), q = Math.sqrt(P.dist);
     for (var i = 0; i < n; i++) { var s = (i + 1) * tr.carry / (n + 1); h[i] = tr.height(s); l[i] = tr.lateral(s) - s * turn; }
-    return { C: tr.carry, R: tr.roll, lc: tr.lateral(tr.carry) - tr.carry * turn, lr: tr.rest.x - (tr.carry + tr.roll) * turn, tan: Math.tan(tr.landing * RAD), n: n, h: h, l: l };
+    var f = { C: tr.carry, R: tr.roll, lc: tr.lateral(tr.carry) - tr.carry * turn, lr: tr.rest.x - (tr.carry + tr.roll) * turn, slip: 0.6 * tr.start + 1.2 * tr.curveY / tr.carry - turn,
+      D: tr.landing, tan: Math.tan(tr.landing * RAD), v: FL.landSpeed(ball, tr.carry, tr.apex, tr.landing), n: n, h: h, l: l };
+    f.G = f.C + (f.R <= -1 ? f.R : GM.GREEN_RUN * runOf(f, GREEN, 1, false, 0, 1));
+    f.pD = f.D * P.low; f.ptan = Math.tan(f.pD * RAD); f.pv = FL.landSpeed(isNum(ball) ? ball * q : ball, f.C * P.dist, tr.apex * P.dist * P.low, f.pD) / q;
+    f.pR = runOf(f, FAIR, P.dist, true, 0, 1) / P.dist;
+    return f;
+  }
+  // How far a flight runs on once it's down, as yds of level fairway: GolfGame.runFrom (and adjustShot, for a punch), done
+  // quickly. lie, up: what it comes down on, and its slope; kr: the share of its full swing; low: a punch; air: how much farther
+  // it goes up there. − when it spins back.
+  function runOf(f, lie, kr, low, up, air) {
+    var q = Math.sqrt(kr), own = f.R * kr, D = (low ? f.pD : f.D) + 1, v = (low ? f.pv : f.v) * q, by;
+    if (!low && own * air <= -1) return own * air;
+    if (lie === GREEN) return FL.rolls(v, D);
+    own = Math.max(0, own);
+    if (low) { by = FL.rolls(v, D); own = Math.max(0, own + by - FL.rolls(f.v * q, f.D + 1)); }
+    if (Math.abs(up) <= 0.01) return own * air;
+    return Math.max(0, own * air + FL.rolls(v, D + Math.atan(up) / RAD) - (low ? by : FL.rolls(v, D)));
   }
   // Fewer shots that stand for them all: `solid` of the solid ones and `mis` of the mis-hits, evenly from the ones farthest left
   // to the ones farthest right, each kind with the share it had, and the solid ones as long as they all were on average.
@@ -95,12 +122,13 @@
     function some(isMis, k) {
       var list = shots.filter(function (f) { return f.mis === isMis; }).sort(function (a, b) { return a.a - b.a || a.t - b.t; }), w = sum(list, function (f) { return f.w; }), out = [], at = 0;
       if (list.length <= k) return list;
-      list.forEach(function (f) { at += f.w; while (out.length < k && at >= (out.length + 0.5) * w / k - 1e-9) out.push(Object.assign({}, f, { w: w / k })); });
+      list.forEach(function (f) { at += f.w; while (out.length < k && at >= (out.length + 0.5) * w / k - 1e-9) out.push({ ...f, w: w / k }); });
       if (!isMis) { var m = sum(list, function (f) { return f.w * f.t; }) / w, o = sum(out, function (f) { return f.t; }) / out.length; out.forEach(function (f) { f.len = m / o; }); }
       return out;
     }
     return some(false, solid).concat(some(true, mis));
   }
+  // (A shot's copied by spreading it, which stays quick to read: a hole's plan reads these a hundred thousand times.)
   // Each shot three times, a little left, right, longer and shorter, so that one tree or one bunker doesn't decide a hole. The
   // spread stays as wide as it was.
   var SMOOTH = 0.35, WAYS = [[-1.22, 0.7], [0, -1.41], [1.22, 0.7]];
@@ -110,12 +138,13 @@
     shots.forEach(function (f) {
       WAYS.forEach(function (v) {
         var turn = f.mis ? SMOOTH * v[0] * sa : (k - 1) * f.a + k * SMOOTH * v[0] * sa, len = f.mis ? 1 : (mid + k * (f.t - mid) + k * SMOOTH * v[1] * sl) / f.t;
-        out.push(Object.assign({}, f, { w: f.w / WAYS.length, turn: Math.tan(turn), len: len * (f.len || 1) }));
+        out.push({ ...f, w: f.w / WAYS.length, turn: Math.tan(turn), len: len * (f.len || 1) });
       });
     });
     return out;
   }
-  // bag(pools, all, equip) → his clubs, shortest first: [{ club, T, K (its usual total and carry), kind, n (shots of its own to
+  // bag(pools, all, equip) → his clubs, shortest first: [{ club, T, K (its usual total and carry), G (how far it usually goes to
+  // stop on a green), P (and as a punch from under the trees), kind, n (shots of its own to
   // go by), bad (how many of them were mis-hits), chart (its distance is from his yardage chart), mis (the share the plan has it
   // mis-hit), few, some, many (its shots, as flightOf's with a share each, w: after the tee shot, for the picture, and off the tee) }].
   //   pools: the clubs as the site plays them (GolfGame.playPools); all: every shot of his, club by club (GolfGame.clubPools of
@@ -131,12 +160,12 @@
     if (!ours.mis.length) ours.mis = ordinary().mis;
     var usual = ours.n ? ours.m / (ours.n + ours.m) : ASSUME.mis;
     return GM.clubList(pools).map(function (p) {
-      var K = GM.planCarry(p), T = GM.planYds(p), own = p.chart ? rows[p.club] || rowsOf(p) : rowsOf(p), real = !p.chart, shots = [];
+      var K = GM.planCarry(p), T = GM.planYds(p), own = p.chart ? rows[p.club] || rowsOf(p) : rowsOf(p), real = !p.chart, way = wayOf(p), shots = [];
       var share = (own.m + MIS_N * usual) / (own.n + own.m + MIS_N), short = Math.max(0, ENOUGH - own.solid.length), bad = Math.max(0, MIS_FEW - own.mis.length);
       function add(mine, theirs, need, part, mis) {
         var list = mine.map(function (r) { return [r, 1, real]; }).concat(need ? theirs.map(function (r) { return [r, need / theirs.length, false]; }) : []), w = sum(list, function (x) { return x[1]; });
         list.forEach(function (x) {
-          var f = flightOf(x[2] ? x[0].s : shotOf(p.club, K, T, x[0], mis), equip, x[2] ? Math.tan(own.mean) : 0);
+          var f = flightOf(x[2] ? x[0].s : shotOf(p.club, K, T, x[0], mis, way), equip, x[2] ? Math.tan(own.mean) : 0);
           if (f) { f.w = part * x[1] / w; f.mis = mis; f.a = x[0].a; f.t = x[0].t; shots.push(f); }
         });
       }
@@ -145,7 +174,7 @@
       var w = sum(shots, function (f) { return f.w; });
       shots.forEach(function (f) { f.w /= w; });
       var some = fewer(shots, MOST - 12, 12);
-      return { club: p.club, T: T, K: K, kind: C.clubKind(p.club), chart: !!p.chart, n: own.n + own.m, bad: own.m, mis: share, few: fewer(shots, FEW - 5, 5), some: some, many: smoothed(some) };
+      return { club: p.club, T: T, K: K, G: GM.goes(p, 'tee', 'green'), P: GM.goes(p, 'trees'), kind: C.clubKind(p.club), chart: !!p.chart, n: own.n + own.m, bad: own.m, mis: share, few: fewer(shots, FEW - 5, 5), some: some, many: smoothed(some) };
     });
   }
 
@@ -195,16 +224,16 @@
   // ---------------------------------------------------------------------------
   // One shot on it
   // ---------------------------------------------------------------------------
-  // How far a ball that lands on each rolls, against the fairway, and how much of its roll it keeps going onto it (what
-  // GolfGame.rollOut's costs come to).
-  var LANDS = [1, 0.5 / 2.6, 0, 0.35 / 4, 1, 0, 0], RUNS = [1, 1 / 2.6, 0, 1 / 4, 1, 0, 0];
+  // What each kind of ground leaves of a run that comes down in it (none: it stops there), and what a yard of rolling over it
+  // takes, against the fairway: GolfGame.rollOut's own.
+  var HELD = [1, GM.LAND_ROLL.rough, GM.LAND_ROLL.bunker, GM.LAND_ROLL.trees, 1, 0, 0], COST = [1, GM.ROLL_COST.rough, 1, GM.ROLL_COST.trees, GM.ROLL_COST.green, 1, 1];
   // Where the ball stopped, or where he drops: pen is the penalty stroke, tree whether one stopped it. One of these for every
   // shot, so read it before the next.
   var end = { x: 0, z: 0, lie: 0, pen: 0, tree: false };
   // Plays a flight from (x, z), the ground there h0 yds up, along the heading with sine sn and cosine cs: GolfGame.playShot
-  // done quickly (the tests check that the two agree). k, spray, low, roll: what the lie and an easier swing do to it
+  // done quickly (the tests check that the two agree). k, spray, low: what the lie and an easier swing do to it
   // (GolfGame.lieFactor); air: how much farther it goes up there; skip: yds before a tree can stop it.
-  function hit(M, f, x, z, h0, sn, cs, k, spray, low, roll, air, skip) {
+  function hit(M, f, x, z, h0, sn, cs, k, spray, low, air, skip) {
     var kc = k * (f.len || 1) * air, turn = f.turn || 0, gap = f.C / (f.n + 1), i, s, l, px, pz;
     end.pen = 0; end.tree = false;
     for (i = 0; i < f.n; i++) {
@@ -226,19 +255,29 @@
     }
     // Down to the ground, sooner uphill and later downhill.
     var Cy = f.C * kc, lc = (f.lc * spray + f.C * turn) * kc, up = M.height(x + Cy * sn + lc * cs, z + Cy * cs - lc * sn) - h0;
-    if (up) { var c2 = Math.max(0.3 * Cy, Cy - up / f.tan); lc *= c2 / Cy; Cy = c2; }
+    if (up) { var c2 = Math.max(0.3 * Cy, Cy - up / (low < 1 ? f.ptan : f.tan)); lc *= c2 / Cy; Cy = c2; }
     px = x + Cy * sn + lc * cs; pz = z + Cy * cs - lc * sn;
-    var lie = M.lie(px, pz);
-    if (LANDS[lie] && f.R) {
-      var up1 = lie === GREEN ? 0 : (M.height(px + 3 * sn, pz + 3 * cs) - M.height(px - 3 * sn, pz - 3 * cs)) / 6;
-      var R = f.R * kc * roll * LANDS[lie] * (f.R > 0 ? clamp(1 - 3 * up1, 0.5, 1.6) * GM.ROLL_MU / clamp(GM.ROLL_MU + up1, 0.06, 0.6) : 1), slip = ((f.lr - f.lc) * spray + f.R * turn) / f.R;
-      var left = Math.abs(R), way = R < 0 ? -1 : 1, on = lie, gone = 0, qx = px, qz = pz;
-      while (left > 0.25) {
-        var step = Math.min(GAP, left);
-        gone += step; left -= step;
-        px = qx + way * gone * (sn + slip * cs); pz = qz + way * gone * (cs - slip * sn); lie = M.lie(px, pz);
-        if (!RUNS[lie]) break;
-        if (lie !== on) { left *= RUNS[lie] / RUNS[on]; on = lie; }
+    var lie = M.lie(px, pz), held = HELD[lie];
+    if (held) {
+      up = lie === GREEN ? 0 : (M.height(px + 3 * sn, pz + 3 * cs) - M.height(px - 3 * sn, pz - 3 * cs)) / 6;
+      var R = runOf(f, lie, kc / air, low < 1, up, air), slip = f.slip * spray + turn, ax = sn + slip * cs, az = cs - slip * sn;
+      if (R < 0) { px += R * held * ax; pz += R * held * az; lie = M.lie(px, pz); }
+      else {
+        // a few hops, and then it rolls (`roll`: how far it still would on a level fairway), a step at a time
+        var hops = R * GM.HOPS * held, roll = R * (1 - GM.HOPS) * held, most = 6 * R + GAP, h1 = M.height(px, pz), on = lie;
+        for (var gone = 0; gone < most; gone += GAP) {
+          var qx = px + GAP * ax, qz = pz + GAP * az, l2 = M.lie(qx, qz), air1 = Math.min(1, hops / GAP), flat = on === GREEN || l2 === GREEN, h2 = flat ? h1 : M.height(qx, qz);
+          if (hops > 0 && HELD[l2] && HELD[l2] < HELD[on]) { hops *= HELD[l2] / HELD[on]; roll *= HELD[l2] / HELD[on]; }
+          var takes = (1 - air1) * (GAP * (HELD[l2] ? (COST[on] + COST[l2]) / 2 : COST[on]) + (flat ? 0 : (h2 - h1) / GM.ROLL_MU));
+          if (takes >= roll) {
+            var part = air1 + (1 - air1) * (takes > 0 ? roll / takes : 1);
+            px += part * GAP * ax; pz += part * GAP * az; lie = M.lie(px, pz);
+            break;
+          }
+          px = qx; pz = qz; lie = l2; h1 = h2;
+          if (!HELD[lie]) break;
+          roll -= takes; hops -= air1 * GAP; on = lie;
+        }
       }
     }
     end.x = px; end.z = pz; end.lie = lie;
@@ -265,6 +304,8 @@
   function onGreen(d) { return putts(3 * Math.hypot(d, 6)); }
   function nearby(d, lie) { return ASSUME.base + ASSUME.per * d + ASSUME.add[lie]; }
 
+  // How far a full swing goes from a lie, to stop on a fairway, or on a green.
+  function goes(b, lie, green) { return lie === TREES ? b.P : (green ? b.G : b.T) * GM.lieFactor(b.club, LIES[lie]).dist; }
   // The clubs worth trying d yds out from a lie: [{ b, p (the share of a full swing), gets (it reaches) }]: the shortest that
   // gets there and an easy swing with the next two, and the longest that doesn't, or his longest few with nothing that does.
   // The driver's only for the tee, and no woods from sand or the trees.
@@ -272,7 +313,7 @@
   function choices(clubs, d, lie) {
     var list = clubs.filter(function (b) { return b.kind !== 'driver' && !(lie >= SAND && b.kind === 'wood'); }), gets = [], falls = [], out = [], i;
     if (!list.length) list = clubs;
-    function far(b) { return b.T * GM.lieFactor(b.club, LIES[lie]).dist; }
+    function far(b) { return goes(b, lie, true); }
     list.forEach(function (b) { (far(b) >= d - 4 ? gets : falls).push(b); });
     gets.slice(0, 3).forEach(function (b, j) { var p = d / far(b); if (!j || p > EASY) out.push({ b: b, p: Math.min(1, p), gets: true }); });
     falls.reverse();
@@ -294,7 +335,7 @@
         choices(clubs, d, lie).forEach(function (c) {
           var f = GM.lieFactor(c.b.club, name), k = c.p * f.dist, e = 1;
           c.b.few.forEach(function (s) {
-            var l = s.lr * k * f.spray, r = Math.hypot(d - (s.C + s.R * (f.roll || 1)) * k * (s.len || 1), l), side = Math.abs(l);
+            var end = lie === TREES ? s.C + s.pR : c.gets ? s.G : s.C + s.R, l = (s.lc + s.slip * (end - s.C)) * k * f.spray, r = Math.hypot(d - end * k * (s.len || 1), l), side = Math.abs(l);
             e += s.w * (r <= GREEN_R ? onGreen(r) : r <= ASSUME.near ? nearby(r, ROUGH) : (r = Math.min(r, d - 3), side < 15 ? at(r, FAIR) : side < 32 ? at(r, ROUGH) : (at(r, ROUGH) + at(r, TREES)) / 2));
           });
           best = Math.min(best, e);
@@ -340,7 +381,7 @@
       if (!on.i) { on.i = 0; on.e = 1; on.ob = 0; }
       for (; on.i < shots.length; on.i++) {
         var s = shots[on.i];
-        hit(M, s, x, z, h0, sn, cs, p * f.dist, f.spray, f.low || 1, f.roll || 1, air, lie === TREES ? 14 : 5);
+        hit(M, s, x, z, h0, sn, cs, p * f.dist, f.spray, f.low || 1, air, lie === TREES ? 14 : 5);
         if (end.lie === OB) on.ob += s.w; else on.e += s.w * (end.pen + left(end.x, end.z, end.lie, d0));
       }
       return (on.e + on.ob) / Math.max(0.2, 1 - on.ob);
@@ -352,7 +393,7 @@
       var h0 = M.height(x, z), w = going.get(key);
       if (!w) going.set(key, w = { all: choices(clubs, GM.playsLike(d, gh - h0, 46) / air, lie), turn: lie === TREES ? [-70, -45, -25, 25, 45, 70] : [-12, 12], i: 0, j: 0, top: null, least: Infinity, on: {} });
       for (; w.i < w.all.length; w.i++, w.on = {}) {
-        var c = w.all[w.i], y = c.b.T * GM.lieFactor(c.b.club, LIES[lie]).dist * air, aim = c.gets || y > d - 25 ? g : ahead(H, x, z, y, 0), e = value(c.b, c.b.few, c.p, x, z, h0, lie, aim, d, w.on);
+        var c = w.all[w.i], y = goes(c.b, lie, c.gets) * air, aim = c.gets || y > d - 25 ? g : ahead(H, x, z, y, 0), e = value(c.b, c.b.few, c.p, x, z, h0, lie, aim, d, w.on);
         if (e < w.least) { w.least = e; w.top = { b: c.b, p: c.p, aim: aim }; }
       }
       for (var top = w.top; w.j < w.turn.length; w.j++, w.on = {}) {
@@ -439,7 +480,7 @@
     function tally(t) {
       var hd = Math.atan2(t.aim.x - st.x, t.aim.z - st.z), sn = Math.sin(hd), cs = Math.cos(hd), w = [0, 0, 0, 0, 0, 0, 0], leave = 0, n = 0;
       t.b.many.forEach(function (s) {
-        hit(S.M, s, st.x, st.z, S.h0, sn, cs, t.p, 1, 1, 1, H.air || 1, 5);
+        hit(S.M, s, st.x, st.z, S.h0, sn, cs, t.p, 1, 1, H.air || 1, 5);
         w[end.lie === OB ? OB : end.pen ? WATER : end.lie] += s.w;
         if (!s.mis && !end.pen && end.lie !== SAND && end.lie !== TREES) { leave += s.w * S.dTo(end.x, end.z); n += s.w; }
       });
@@ -454,7 +495,7 @@
   function dots(H, x) {
     var M = groundOf(H), st = H.start, h0 = M.height(st.x, st.z), hd = Math.atan2(x.aim.x - st.x, x.aim.z - st.z);
     return x.b.some.map(function (s) {
-      hit(M, s, st.x, st.z, h0, Math.sin(hd), Math.cos(hd), x.p, 1, 1, 1, H.air || 1, 5);
+      hit(M, s, st.x, st.z, h0, Math.sin(hd), Math.cos(hd), x.p, 1, 1, H.air || 1, 5);
       return { x: end.x, z: end.z, lie: end.lie === OB ? OB : end.pen ? WATER : end.lie, mis: s.mis, w: s.w };
     });
   }

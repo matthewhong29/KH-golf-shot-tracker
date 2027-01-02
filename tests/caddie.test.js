@@ -39,7 +39,7 @@ section('game plan: a shot played the quick way');
     const H = holeOf(course.id, k), M = CD.groundOf(H), st = { x: H.start.x, z: H.start.z, lie: 'tee' }, h0 = M.height(st.x, st.z);
     shots.forEach(([s, eq2]) => {
       const aim = GM.planAim(H, GM.totalOf(s), 0), r = GM.playShot(H, st, aim, s, { equip: eq2, rnd: () => 0.5 }), f = CD.flightOf(s, eq2, 0), hd = GM.headingTo(st, aim);
-      CD.hit(M, f, st.x, st.z, h0, Math.sin(hd), Math.cos(hd), 1, 1, 1, 1, H.air || 1, 5);
+      CD.hit(M, f, st.x, st.z, h0, Math.sin(hd), Math.cos(hd), 1, 1, 1, H.air || 1, 5);
       const a = CD.end.pen && CD.end.lie !== CD.OB ? CD.WATER : CD.end.lie, b = r.result === 'tree' && !r.penalty ? CD.TREES : LIE[r.lie];
       n++; same += a === b; trees[0] += r.result === 'tree'; trees[1] += CD.end.tree;
       if (a < 5 && b < 5) gaps.push(Math.hypot(CD.end.x - r.rest.x, CD.end.z - r.rest.z));
@@ -84,6 +84,9 @@ section('game plan: the strokes left');
     ok(v.every((l) => l.every((x, i) => !i || x > l[i - 1])) && far.every((_, i) => v[1][i] > v[0][i] && v[2][i] > v[1][i] && v[3][i] > v[0][i]), `${id}: more strokes from farther out, and from a worse lie`, v);
     ok(v[0][0] > 2.8 && v[0][0] < 3.8 && v[0][4] > v[0][1] + 1 && v[0][4] < 7, `${id}: about ${v[0][0].toFixed(1)} from 100 yds, and ${v[0][4].toFixed(1)} from 450`);
   });
+  // what a worse lie costs on the whole, which the plan's toll is set for (CD.ASSUME.toll)
+  const from = Array.from({ length: 40 }, (_, i) => 60 + 10 * i), costs = [1, 2, 3].map((lie) => sum(Object.values(WHO), (g) => sum(from, (d) => g.flat(d, lie) - g.flat(d, 0))) / from.length / 3);
+  ok(Math.abs(costs[0] - 0.1) < 0.05 && costs.slice(1).every((c) => Math.abs(c - 0.5) < 0.08), `off the fairway costs what club golfers’ rounds show: ${costs[0].toFixed(2)} of a stroke in the rough, ${costs[1].toFixed(2)} in sand, ${costs[2].toFixed(2)} under trees`, costs);
 }
 
 const PLANS = [];
@@ -145,7 +148,7 @@ section('game plan: is it right? Holes played out by the game’s own engine');
         if (d <= CD.ASSUME.near) return n + CD.ASSUME.base + CD.ASSUME.per * d + CD.ASSUME.add[NEAR[ball.lie] || 0];
         const key = Math.round(ball.x / 5) + ',' + Math.round(ball.z / 5) + ball.lie;
         if (!memo[key]) {
-          const up = (GM.heightAt(H.ground, pin.x, pin.z) - GM.heightAt(H.ground, ball.x, ball.z)) / 3, cl = GM.suggestClub(g.pools, GM.playsLike(d, up, 46), ball.lie), reach = GM.planYds(g.pools[cl]) * GM.lieFactor(cl, ball.lie).dist, q = GM.aimFor(H, ball, pin, reach, 46);
+          const up = (GM.heightAt(H.ground, pin.x, pin.z) - GM.heightAt(H.ground, ball.x, ball.z)) / 3, cl = GM.suggestClub(g.pools, GM.playsLike(d, up, 46), ball.lie), reach = GM.goes(g.pools[cl], ball.lie), q = GM.aimFor(H, ball, pin, reach, 46);
           memo[key] = { cl, q, p: Math.min(1, Math.hypot(q.x - ball.x, q.z - ball.z) / reach) };
         }
         c = memo[key].cl; aim = memo[key].q; power = memo[key].p;
@@ -173,7 +176,7 @@ section('game plan: what’s assumed hardly matters');
 {
   // his short game half a stroke better or worse, and trouble twice as bad: what following the changed plan would cost by the first one
   const g = WHO.nate, was = JSON.parse(JSON.stringify(CD.ASSUME)), holes = [['poplar-creek', 13], ['sharp-park', 5], ['harding-park', 13]], first = holes.map(([c, n]) => plan(g, c, n));
-  [['a worse short game', { base: 2.9, per: 0.02 }], ['a better one', { base: 2.2, per: 0.012 }], ['trouble that costs more', { toll: [0, 0, 0.5, 0.35] }]].forEach(([what, o]) => {
+  [['a worse short game', { base: 2.9, per: 0.02 }], ['a better one', { base: 2.2, per: 0.012 }], ['trouble that costs more', { toll: [0, 0, 0.5, 0.6] }]].forEach(([what, o]) => {
     Object.assign(CD.ASSUME, o);
     const flat = CD.plain(g.clubs), cost = holes.map(([c, n], i) => { const pick = CD.hole(holeOf(c, n), g.clubs, flat).list[0].club, x = first[i].list.find((y) => y.club === pick); return x.e - first[i].least; });
     Object.assign(CD.ASSUME, was);

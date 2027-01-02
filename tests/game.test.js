@@ -64,8 +64,8 @@ section('Game: the hole planner (his real shots laid on a hole from its tee)');
   // water and sand stop it; the rough slows it
   const H18 = GG.buildHole(level, 18, 'white'), wet = GG.planShots(H18, one(80, 88, 0), GG.planAim(H18, 80, 0)).shots[0];
   ok(wet.lie === 'water' && GG.dist(wet, wet.land) < 1e-9, 'the 18th’s drive carries the water: 80 yds lands in it and stays there');
-  const H2 = GG.buildHole(level, 2, 'white'), sand = GG.planShots(H2, one(205, 235, -45, 'Driver'), GG.planAim(H2, 205, 0)).shots[0];
-  ok(GG.lieAt(H2, sand.land.x, sand.land.z) === 'fairway' && sand.lie === 'bunker' && GG.dist(H2.start, sand) < 230, `one that lands in the fairway and rolls into a bunker stops in it, short of its total (${GG.dist(H2.start, sand).toFixed(0)} of 235)`);
+  const H2 = GG.buildHole(level, 2, 'white'), sand = GG.planShots(H2, one(205, 250, -45, 'Driver'), GG.planAim(H2, 205, 0)).shots[0];
+  ok(GG.lieAt(H2, sand.land.x, sand.land.z) === 'fairway' && sand.lie === 'bunker' && GG.dist(H2.start, sand) < 230, `one that lands in the fairway and rolls into a bunker stops in it, short of its total (${GG.dist(H2.start, sand).toFixed(0)} of 250)`);
   const rough = GG.planShots(H2, one(200, 230, -75, 'Driver'), GG.planAim(H2, 200, 0)).shots[0], rl = GG.dist(rough, rough.land);
   ok(GG.lieAt(H2, rough.land.x, rough.land.z) === 'rough' && rl > 1 && rl < 15, `one that lands in the rough rolls ${rl.toFixed(0)} of its 30 yds, as the game’s rough slows it`);
   // a tree it hits: in the trees, wherever it drops

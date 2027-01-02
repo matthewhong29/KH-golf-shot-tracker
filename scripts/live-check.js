@@ -1243,7 +1243,7 @@ const CHECKS = {
     // (what the last ball did can take a line more than this one, and on a phone on its side there's little room)
     await g.p.setViewportSize({ width: 844, height: 390 }); await g.p.waitForTimeout(300);
     const low = await g.p.evaluate(() => {
-      document.querySelector('.sim>.gm-msg').lastElementChild.textContent = 'Here it carried 113, from the rough and 13 ft uphill, and rolled on 12 more.';
+      document.querySelector('.sim>.gm-msg').lastElementChild.textContent = 'Here it carried 113, from the rough and 13 ft uphill. It came down at about 41° on the fairway, into an upslope, and ran on 12 yds.';
       return ['.gm-msg', '.gm-hit', '.gm-src'].map((s) => Math.round(document.querySelector('.sim>' + s).getBoundingClientRect().bottom));
     });
     ok(low[0] < low[1] && low[1] < low[2] && low[2] <= 391, 'on its side, a longer message still leaves the map’s credits on the screen', low);

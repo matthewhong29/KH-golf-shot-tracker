@@ -567,7 +567,7 @@ const top3w = FL.trajectory({ club: '3w', carry_yds: 65, total_yds: 145, ball_sp
 ok(top3w.hang >= 65 / (115 * 1760 / 3600) && peakOf(top3w) * 3 <= 2.01 && top3w.rest.z === 145, 'topped 3 wood: low, never faster than it left the club, runs out to 145');
 const bare = FL.trajectory({ club: 'PW', carry_yds: 90 }, { kind: 'iron' });
 eq(bare.estimated, ['launch', 'apex', 'landing', 'total', 'curve', 'offline', 'hang'], 'only a carry: everything else estimated');
-ok(near(bare.launch, 30, 1e-9) && near(bare.rest.z, 90 * 1.03, 1e-9) && bare.land.x === 0, 'wedge defaults: 30° launch, 3% roll, on line');
+ok(near(bare.launch, 30, 1e-9) && near(bare.rest.z, 90 + FL.runOn(null, 90, bare.apex, bare.landing), 1e-9) && bare.rest.z > 90 && bare.rest.z < 94 && bare.land.x === 0, 'wedge defaults: 30° launch, on line, and it runs on as one that comes down like that does');
 const back = FL.trajectory({ club: 'SW', carry_yds: 60, total_yds: 57, launch_deg: 34, apex_ft: 50, landing_deg: 50, curve_ft: 0, offline_ft: 0 }, { kind: 'iron' });
 ok(back.rest.z === 57 && back.at(back.duration).z === 57, 'spins back to a total shorter than the carry');
 eq([FL.trajectory({ club: '7i' }), FL.trajectory({ club: '7i', carry_yds: 0 })], [null, null], 'no replay without a carry');
@@ -1089,7 +1089,8 @@ eq([half.carry_yds, half.total_yds, half.offline_ft, half.curve_ft, half.apex_ft
 const rough = GG.adjustShot(base, 1, 'rough');
 eq([rough.carry_yds, Math.round(rough.offline_ft * 100) / 100], [108, 31.05], 'from the rough: 10% shorter, 15% wider');
 const punch = GG.adjustShot(base, 1, 'trees');
-ok(punch.carry_yds === 72 && punch.apex_ft < 30 && Math.abs(punch.total_yds - punch.carry_yds - 8 * 0.6 * 1.6) < 1e-9, 'from the trees: a low punch that runs');
+const punchRun = punch.total_yds - punch.carry_yds, lowRun = (low) => FL.runOn(90 * Math.sqrt(0.6), 72, 70 / 3 * 0.6 * low, 44 * low);
+ok(punch.carry_yds === 72 && punch.apex_ft < 30 && Math.abs(punchRun - (8 * 0.6 + lowRun(0.4) - lowRun(1))) < 1e-9 && punchRun > 25, `from the trees: a low punch that runs on ${punchRun.toFixed(0)} yds`);
 const drv = { club: 'Driver', carry_yds: 160, total_yds: 170, offline_ft: 20 };
 eq([GG.adjustShot(drv, 1, 'tee').carry_yds, Math.round(GG.adjustShot(drv, 1, 'fairway').carry_yds * 10) / 10], [160, 147.2], 'a driver off the turf goes a little shorter');
 eq(base.carry_yds, 120, 'the real shot is left as it was');
@@ -1150,7 +1151,7 @@ const landSpot = { x: bk.x - Math.sin(toBk) * (edge + 1.5), z: bk.z - Math.cos(t
 const intoSand = GG.playShot(H2f, tee2, bk, { club: '5hy', carry_yds: c2, total_yds: c2 + 12, apex_ft: 70, offline_ft: 0, curve_ft: 0 }, { pin: GG.pinFor(H2f, 3), rnd: FL.rng(1) });
 ok(intoSand.result === 'ok' && intoSand.lie === 'bunker' && GG.dist(intoSand.land, intoSand.rest) < 5, 'a ball rolling into a fairway bunker on the 2nd stays in it');
 const nearPin = { x: pin1.x - Math.sin(GG.headingTo(tee1, pin1)) * 30, z: pin1.z - Math.cos(GG.headingTo(tee1, pin1)) * 30, lie: 'fairway' };
-const chip = GG.playShot(H1, nearPin, pin1, { club: 'SW', carry_yds: 27, total_yds: 31, offline_ft: 0, curve_ft: 0 }, { pin: pin1, rnd: FL.rng(1) });
+const chip = GG.playShot(H1, nearPin, pin1, { club: 'SW', carry_yds: 27, total_yds: 31, offline_ft: 0, curve_ft: 0, greens: true }, { pin: pin1, rnd: FL.rng(1) });
 eq([chip.result, chip.lie, chip.next], ['holed', 'holed', undefined], 'rolling over the hole slowly: in!');
 ok(GG.dist(chip.rest, pin1) < GG.CUP, '…and it stops in the cup');
 
@@ -1246,8 +1247,8 @@ function botRound(d, pools, seed) {
         continue;
       }
       const club = GG.suggestClub(pools, dd, ball.lie), pool = pools[club];
-      const aim = GG.aimFor(H, ball, pin, GG.planYds(pool) * GG.lieFactor(club, ball.lie).dist);
-      const pw = Math.max(0.05, Math.min(1, GG.powerFor(pool, GG.dist(ball, aim), ball.lie) + gauss() * 0.035));
+      const aim = GG.aimFor(H, ball, pin, GG.goes(pool, ball.lie)), on = GG.lieAt(H, aim.x, aim.z);
+      const pw = Math.max(0.05, Math.min(1, GG.powerFor(pool, GG.dist(ball, aim), ball.lie, null, on) + gauss() * 0.035));
       const res = GG.playShot(H, ball, aim, GG.adjustShot(GG.pickShot(pool, gauss() * 0.5, r).shot, pw, ball.lie), { pin, equip: d.equipment, rnd: r });
       strokes += 1 + res.penalty;
       if (res.result === 'holed') return strokes;
@@ -1382,7 +1383,7 @@ function swingRound(d, pools, seed) {
         continue;
       }
       const club = GG.suggestClub(pools, dd, ball.lie), pool = pools[club];
-      const target = GG.aimFor(H, ball, pin, GG.planYds(pool) * GG.lieFactor(club, ball.lie).dist), power = GG.powerFor(pool, GG.dist(ball, target), ball.lie);
+      const target = GG.aimFor(H, ball, pin, GG.goes(pool, ball.lie)), power = GG.powerFor(pool, GG.dist(ball, target), ball.lie, null, GG.lieAt(H, target.x, target.z));
       const side = GG.shapeAllowance(pool, power, ball.lie).side, aim = Math.abs(side) >= 3 ? FL.offsetPoint(target.x, target.z, GG.headingTo(ball, target), 0, -side) : target;
       const res = GG.playShot(H, ball, aim, GG.swingShot(pool, swipe(power, false), { lie: ball.lie, rnd: r }).shot, { pin, equip: d.equipment, rnd: r });
       strokes += 1 + res.penalty;

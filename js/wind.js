@@ -18,9 +18,9 @@
  * Plain numbers in and out, no DOM: tests/wind.test.js loads it in node.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.GolfWind = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./flight.js'));
+  else root.GolfWind = factory(root.GolfFlight);
+})(typeof self !== 'undefined' ? self : this, function (FL) {
   'use strict';
 
   var MPH = 0.44704, YD = 0.9144, FT = 0.3048, RPM = Math.PI / 30, DEG = Math.PI / 180;
@@ -77,20 +77,26 @@
     Driver: [13, 2650], w: [11.5, 3600], hy: [13, 4500], '3i': [13, 4600], '4i': [14, 4800], '5i': [15, 5100], '6i': [17, 5900], '7i': [19, 6700], '8i': [21, 7500], '9i': [24, 7700],
     PW: [26, 8400], GW: [28, 8700], AW: [28, 8700], SW: [31, 9000], LW: [34, 9200]
   };
-  function usual(club) {
-    var c = String(club || ''), k = /w$/.test(c) ? 'w' : /hy$/.test(c) ? 'hy' : /^[12]i$/.test(c) ? '3i' : c;
-    return USUAL[k] || USUAL['7i'];
+  function kindOf(club) {
+    var c = String(club || ''), d = /^(\d{2})°$/.exec(c);
+    return d ? (d[1] < 49 ? 'PW' : d[1] < 54 ? 'GW' : d[1] < 58 ? 'SW' : 'LW') : /w$/.test(c) ? 'w' : /hy$/.test(c) ? 'hy' : /^[12]i$/.test(c) ? '3i' : c;
   }
+  function usual(club) { return USUAL[kindOf(club)] || USUAL['7i']; }
+  // The spin of an iron or a wedge that left at `ball` mph: a slower swing spins it less, about in proportion on the real
+  // shots in the tests (with the woods, the hybrids and the driver it makes no odds). TOUR_BALL is how fast a tour player's
+  // leaves, which USUAL's spin goes with: TrackMan's averages down to the pitching wedge, and carried on from there.
+  var TOUR_BALL = { '3i': 142, '4i': 137, '5i': 132, '6i': 127, '7i': 120, '8i': 115, '9i': 109, PW: 102, GW: 97, AW: 97, SW: 90, LW: 84 };
+  function spinAt(club, ball) { var t = TOUR_BALL[kindOf(club)], s = usual(club)[1]; return t && ball > 0 ? s * clamp(ball / t, 0.3, 1.2) : s; }
 
   // The flight that does what the club does in still air.
   //   n: { club, carry (yds), ball (mph), launch (deg), apex (ft), spin (rpm) }, null for any the screen didn't show
   // → { ball, launch, spin, drag }, or null without a carry. With the first four numbers it finds the spin
   // and the drag that give his own height and carry. Without the height, or with the spin measured, that spin (or
-  // the club's usual one) and the drag that gives the carry; without the ball speed too, the ball speed that does.
+  // the club's usual one at that speed: spinAt) and the drag that gives the carry; without the ball speed too, the ball speed that does.
   var SPIN = [150, 14000], DRAG = [0.4, 2.6];
   function match(n) {
     if (!n || !isNum(n.carry) || n.carry <= 0) return null;
-    var u = usual(n.club), launch = isNum(n.launch) && n.launch > 0 && n.launch < 70 ? n.launch : u[0], ball = isNum(n.ball) && n.ball > 0 ? n.ball : null, spun = isNum(n.spin) && n.spin > 0, spin = spun ? n.spin : u[1];
+    var u = usual(n.club), launch = isNum(n.launch) && n.launch > 0 && n.launch < 70 ? n.launch : u[0], ball = isNum(n.ball) && n.ball > 0 ? n.ball : null, spun = isNum(n.spin) && n.spin > 0, spin = spun ? n.spin : spinAt(n.club, ball);
     if (ball && !spun && isNum(n.launch) && isNum(n.apex) && n.apex > 0) {
       var both = matchBoth(ball, launch, n.apex, n.carry);
       if (both) return both;
@@ -99,8 +105,9 @@
       var drag = between(function (d) { return -fly({ ball: ball, launch: launch, spin: spin, drag: d }).carry; }, -n.carry, DRAG[0], DRAG[1]);
       if (drag !== null) return { ball: ball, launch: launch, spin: spin, drag: drag };
     }
-    var speed = between(function (b) { return fly({ ball: b, launch: launch, spin: spin, drag: 1 }).carry; }, n.carry, 10, 230);
-    return speed === null ? null : { ball: speed, launch: launch, spin: spin, drag: 1 };
+    function at(b) { return { ball: b, launch: launch, spin: spun ? spin : spinAt(n.club, b), drag: 1 }; }
+    var speed = between(function (b) { return fly(at(b)).carry; }, n.carry, 10, 230);
+    return speed === null ? null : at(speed);
   }
   // Where a rising f reaches want, between a and b, or null when it never does.
   function between(f, want, a, b) {
@@ -132,9 +139,8 @@
     return z && z.carry > 1 ? z.side / z.carry * n.carry : 0;
   }
 
-  // How far a ball runs on after it lands (yds), from how fast (mph) and how steeply (deg) it comes
-  // down: fitted to 773 real Toptracer shots, half of them to within a yard.
-  function rolls(speed, land) { return 35.5 * Math.pow(Math.max(0, speed) / 50, 1.38) * Math.exp(-Math.pow(Math.max(0, land) / 33.4, 2.92)); }
+  // How far a ball runs on after it lands (yds), from how fast (mph) and how steeply (deg) it comes down.
+  var rolls = FL.rolls;
 
   // What a wind does to a flight, against the same ball in still air:
   // { carry, roll (yds more or less), side (yds it's pushed), still, blown (the two flights) }.

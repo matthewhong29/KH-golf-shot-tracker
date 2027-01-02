@@ -1,5 +1,5 @@
-// GolfGame: play a real course with your own shots (the Game tab). Needs js/flight.js
-// (GolfFlight) and js/core.js (GolfCore); the node tests load it too.
+// GolfGame: play a real course with your own shots (the Game tab). Needs js/flight.js (GolfFlight),
+// js/core.js (GolfCore) and js/wind.js (GolfWind); the node tests load it too.
 //
 // Every swing-meter shot is one of the player's real range shots with that club. The
 // timing picks which: right on the line gives one of his best, a little off one of his
@@ -11,9 +11,9 @@
 // Hole coordinates are yards, the same as GolfFlight's: x is east, z north and y up, all
 // from the middle of the course, so every hole sits on the same ground.
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./flight.js'), require('./core.js'));
-  else root.GolfGame = factory(root.GolfFlight, root.GolfCore);
-})(typeof self !== 'undefined' ? self : this, function (FL, C) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./flight.js'), require('./core.js'), require('./wind.js'));
+  else root.GolfGame = factory(root.GolfFlight, root.GolfCore, root.GolfWind);
+})(typeof self !== 'undefined' ? self : this, function (FL, C, W) {
   'use strict';
 
   function isNum(v) { return typeof v === 'number' && isFinite(v); }
@@ -512,11 +512,29 @@
   // The shots each club can hit: his own
   // ---------------------------------------------------------------------------
   function isWedge(club) { return /^(PW|GW|AW|SW|LW|\d{2}°)$/.test(String(club)); }
-  // A shot's total; without one, the carry plus the roll GolfFlight would estimate.
+  // A shot's total; without one, the carry and how far it'd run on by how it came down (GolfFlight.runOn).
   function totalOf(s) {
     if (isNum(s.total_yds)) return s.total_yds;
-    var k = C.clubKind(s.club);
-    return s.carry_yds * (1 + (isWedge(s.club) ? 0.03 : k === 'iron' ? 0.06 : 0.09));
+    var t = FL.trajectory(s, flightOpts(s.club));
+    return t ? t.total : s.carry_yds;
+  }
+  // Where it'd finish on a green, which it's the way a ball comes down that decides (runFrom), whatever its total says.
+  function greenOf(s) {
+    if (isNum(s.total_yds) && s.total_yds - s.carry_yds <= -1) return s.total_yds;
+    var t = isNum(s.apex_ft) && isNum(s.landing_deg) ? { carry: s.carry_yds, apex: s.apex_ft / 3, landing: s.landing_deg } : FL.trajectory(s, flightOpts(s.club));
+    return t ? t.carry + GREEN_RUN * FL.runOn(s.ball_speed_mph, t.carry, t.apex, t.landing) : s.carry_yds;
+  }
+  // A shot that's only a carry, and perhaps a total and a ball speed (off a yardage chart, or typed in), with how it'd
+  // have launched, how high it'd have gone and how steeply it'd have come down: by the site's own ball flight, with the
+  // launch and the spin the club usually has. Not a driver's, which varies more from golfer to golfer than GolfFlight's
+  // rule of thumb is out by.
+  var flownAt = {};
+  function asUsual(shot) {
+    if (shot.club === 'Driver' || !isNum(shot.carry_yds) || isNum(shot.launch_deg) || isNum(shot.apex_ft) || isNum(shot.landing_deg)) return shot;
+    var key = [shot.club, shot.carry_yds, shot.ball_speed_mph].join(), f;
+    if (!(key in flownAt)) { f = W.match({ club: shot.club, carry: shot.carry_yds, ball: shot.ball_speed_mph }); flownAt[key] = f ? { launch: f.launch, z: W.fly(f) } : null; }
+    f = flownAt[key];
+    return f ? Object.assign({}, shot, { launch_deg: f.launch, apex_ft: f.z.apex, landing_deg: f.z.land }) : shot;
   }
   // How much it curved (ft): measured, or worked out from the direction it started in. null when neither's there.
   function curveOf(s) { return FL.curveOf(s, totalOf(s) - s.carry_yds); }
@@ -548,7 +566,7 @@
   //   the club that were mis-hits; full: how far a good swing goes (the middle total of
   //   the best third), carry: the same for carry; typical, typCarry: how far it usually
   //   goes (the middle total and carry of all his solid shots), which the game plans with
-  //   (planYds); spread: { off, offSd, lenSd } in yds, for the landing zone on the map
+  //   (planYds); green: the same when it comes down on a green; spread: { off, offSd, lenSd } in yds, for the landing zone on the map
   //   (outliers are left out, as in the averages).
   function clubPools(sessions, equip) {
     var entries = C.clubData(sessions), out = {};
@@ -565,7 +583,7 @@
         mis: e.mis.filter(function (s) { return isNum(s.carry_yds) && s.carry_yds > 0; }),
         misRate: e.shots.length ? e.mis.length / e.shots.length : 0,
         full: C.median(top.map(totalOf)), carry: C.median(top.map(function (s) { return s.carry_yds; })),
-        typical: C.median(tots), typCarry: C.median(ranked.map(function (s) { return s.carry_yds; })),
+        typical: C.median(tots), typCarry: C.median(ranked.map(function (s) { return s.carry_yds; })), green: C.median(ranked.map(greenOf)),
         landing: C.median(top.map(function (s) { return s.landing_deg; }).filter(isNum)) || landingOf(club),
         spread: { off: offs.length ? offs.reduce(function (t, v) { return t + v; }, 0) / offs.length : 0, offSd: sdOf(offs), lenSd: sdOf(tots) }
       };
@@ -584,11 +602,11 @@
     Object.keys(chart.clubs).forEach(function (club) {
       var c = chart.clubs[club], carry = C.chartMid(c.carry_yds), total = C.chartMid(c.total_yds);
       if (!isNum(carry) || carry <= 0) return;
-      var shot = { id: null, chart: true, club: club, time: null, carry_yds: carry, total_yds: isNum(total) && total >= carry ? total : null,
-        ball_speed_mph: C.chartMid(c.ball_speed_mph), launch_deg: null, apex_ft: null, landing_deg: null, hang_time_s: null, curve_ft: 0, offline_ft: 0 };
+      var shot = asUsual({ id: null, chart: true, club: club, time: null, carry_yds: carry, total_yds: isNum(total) && total >= carry ? total : null,
+        ball_speed_mph: C.chartMid(c.ball_speed_mph), launch_deg: null, apex_ft: null, landing_deg: null, hang_time_s: null, curve_ft: 0, offline_ft: 0 });
       var full = totalOf(shot);
       out[club] = {
-        club: club, chart: true, ranked: [shot], pure: carry, pureSpeed: shot.ball_speed_mph, curve: 0, mis: [], misRate: 0, full: full, carry: carry, typical: full, typCarry: carry,
+        club: club, chart: true, ranked: [shot], pure: carry, pureSpeed: shot.ball_speed_mph, curve: 0, mis: [], misRate: 0, full: full, carry: carry, typical: full, typCarry: carry, green: greenOf(shot),
         landing: landingOf(club), spread: { off: 0, offSd: carry * Math.tan(PRIOR.start * RAD), lenSd: 0.04 * full }
       };
     });
@@ -623,6 +641,13 @@
   // gets there and a pure strike flies past, as on the course. planCarry: the same for carry.
   function planYds(pool) { return isNum(pool.typical) ? pool.typical : pool.full; }
   function planCarry(pool) { return isNum(pool.typCarry) ? pool.typCarry : pool.carry; }
+  // How far it usually goes from a lie with a full swing, to finish on a fairway, or on a green (on): what its reach and the
+  // power for a distance come from. A punch from under the trees is short in the air and runs on a long way.
+  function goes(pool, lie, on) {
+    var f = lieFactor(pool.club, lie);
+    if (f.low) return pool.punch || (pool.punch = C.median(pool.ranked.map(function (s) { return totalOf(adjustShot(s, 1, lie)); })));
+    return (on === 'green' && isNum(pool.green) ? pool.green : planYds(pool)) * f.dist;
+  }
   // A real ball hit at something well short of what its club usually carries (usual), and that came down well short of that
   // too, was a part swing: one of those says nothing about how far the club goes. (A full one that flew over it isn't.)
   function partSwing(yds, carry, usual) { return usual > 0 && yds < 0.85 * usual && carry < 0.9 * usual; }
@@ -773,36 +798,43 @@
   var LIE = {
     tee: { dist: 1, spray: 1 }, fairway: { dist: 1, spray: 1 }, fringe: { dist: 1, spray: 1 }, green: { dist: 1, spray: 1 },
     rough: { dist: 0.9, spray: 1.15 }, bunker: { dist: 0.8, spray: 1.25 },
-    trees: { dist: 0.6, spray: 0.8, low: 0.4, roll: 1.6 }
+    trees: { dist: 0.6, spray: 0.8, low: 0.4 }
   };
   // A shot's numbers after the power (0–1 of a full swing) and the lie: everything scales
   // with the distance, so a smaller swing flies the same shape, shorter. Ball speed and
-  // hang time scale with its square root, as a ball's flight does. A driver hit off the
-  // ground instead of a tee goes a little shorter and sprays more (DECK).
+  // hang time scale with its square root, as a ball's flight does. A punch is kept low, so it
+  // comes down flatter and runs on farther, by as much as that makes a ball run. A driver hit
+  // off the ground instead of a tee goes a little shorter and sprays more (DECK).
   var DECK = { dist: 0.92, spray: 1.25 };
   // How the lie changes a shot with this club: LIE, and DECK for a driver off the turf.
   function lieFactor(club, lie) {
     var f = LIE[lie] || LIE.fairway;
     if (club !== 'Driver' || lie === 'tee') return f;
-    return { dist: f.dist * DECK.dist, spray: f.spray * DECK.spray, low: f.low, roll: f.roll };
+    return { dist: f.dist * DECK.dist, spray: f.spray * DECK.spray, low: f.low };
   }
   function adjustShot(shot, power, lie) {
     var p = clamp(isNum(power) ? power : 1, 0.01, 1), f = lieFactor(shot.club, lie), k = p * f.dist;
-    var C0 = shot.carry_yds, out = {};
+    var C0 = shot.carry_yds, out = {}, R = isNum(shot.total_yds) ? (shot.total_yds - C0) * k : null, t = f.low ? FL.trajectory(shot, flightOpts(shot.club)) : null;
     Object.keys(shot).forEach(function (key) { out[key] = shot[key]; });
     function sc(key, m) { out[key] = isNum(shot[key]) ? shot[key] * m : null; }
     out.carry_yds = C0 * k;
-    out.total_yds = isNum(shot.total_yds) ? out.carry_yds + (shot.total_yds - C0) * k * (f.roll || 1) : null;
-    sc('apex_ft', k * (f.low || 1));
+    out.total_yds = R === null ? null : out.carry_yds + R;
+    sc('apex_ft', k);
     var bend = curveOf(shot);
     out.curve_ft = isNum(bend) ? bend * k * f.spray : null;
     sc('offline_ft', k * f.spray);
     sc('ball_speed_mph', Math.sqrt(k));
     sc('hang_time_s', Math.sqrt(k) * (f.low ? Math.sqrt(f.low) : 1));
-    sc('launch_deg', f.low || 1);
-    sc('landing_deg', f.low || 1);
+    if (!t) return out;
+    // (the flight's own numbers, so one the screen didn't give is low too)
+    Object.assign(out, { launch_deg: t.launch * f.low, apex_ft: 3 * t.apex * k * f.low, landing_deg: t.landing * f.low });
+    if (R !== null) out.total_yds = out.carry_yds + rerun(Math.max(0, R), runOn(out, t.apex * k, t.landing), runOn(out, t.apex * k * f.low, t.landing * f.low));
     return out;
   }
+  // How far a shot would run on by how it comes down: its carry and ball speed, from this high (yds), at this angle (deg).
+  function runOn(shot, apex, land, up) { return FL.runOn(shot.ball_speed_mph, shot.carry_yds, apex, land, up); }
+  // A run of R yds by a ball that now comes down another way: longer or shorter by as much as that makes a ball run.
+  function rerun(R, was, now) { return Math.max(0, R + now - was); }
 
   // ---------------------------------------------------------------------------
   // The real swing: drag back, swipe through
@@ -1299,6 +1331,7 @@
     out.carry_yds = Cy;
     out.total_yds = Cy + R;
     if (isNum(shot.launch_deg)) out.launch_deg = Math.max(1, shot.launch_deg + ls.launch);
+    if (isNum(shot.landing_deg)) out.landing_deg = clamp(shot.landing_deg + ls.launch, 1, 80);
     if (isNum(shot.apex_ft)) out.apex_ft = shot.apex_ft * (1 + 0.02 * ls.up) * ls.carry;
     if (fp) {
       var face = fp.face + h * ls.face, path = fp.path + h * ls.path, start = law.face * face + (1 - law.face) * path, cY = law.curve * Cy * (face - path);
@@ -1345,7 +1378,7 @@
     low: { name: 'Low', launch: -5, landing: -10, apex: 0.55, carry: 0.9, roll: 1.9, curve: 0.7, q: 0.05, say: 'Ball back, hands ahead, a short finish: under branches and running on.' },
     spinner: { name: 'Spinner', launch: 1.5, landing: 4, apex: 1.1, carry: 0.97, spin: 0.04, q: 0.15, say: 'A crisp, full wedge that lands and stops: struck pure from a clean lie it checks up, and off a fast swing it spins back.' },
     pitch: { name: 'Pitch', say: 'Your usual short shot: in the air most of the way, a little roll.' },
-    punch: { name: 'Punch', say: 'Ball back, hands ahead, a short finish: low under the branches, and it runs. The trees take about 40% off.' },
+    punch: { name: 'Punch', say: 'Ball back, hands ahead, a short finish: low under the branches. It flies about 40% shorter, then runs on.' },
     chip: { name: 'Chip', launch: -8, landing: -14, apex: 0.35, carry: 0.55, run: true, curve: 0.5, q: -0.15, strokeYds: 50, say: 'A bump-and-run: low, landing just on the green and rolling like a putt. A full stroke is your biggest chip, about waist high.' },
     flop: { name: 'Flop', launch: 18, landing: 20, apex: 2.4, carry: 0.45, roll: 0.2, curve: 0.4, q: 0.35, say: 'Face open, a long swing for a short shot: very high, landing soft over trouble. Risky: skulled, it flies the green; chunked, it goes nowhere.' },
     splash: { name: 'Splash', launch: 10, landing: 10, apex: 1.6, carry: 0.5, roll: 0.4, curve: 0.4, q: -0.05, say: 'Open the face and hit the sand an inch or two behind the ball; let it splash out. The sand takes half the power.' }
@@ -1449,10 +1482,12 @@
   }
   // A shot's flight changed for a shot type. lie: where it's hit from (no spin from the
   // rough: it comes out "hot" and runs); q: how well it was struck (a spinner needs a pure
-  // strike to bite). → the shot, with .spun when it spins back.
+  // strike to bite). → the shot, with .spun when it spins back, and .greens when its roll is what it does on a green (a
+  // chip's ratios, a spinner's bite), not on a fairway.
   function typeFlight(out, type, lie, q) {
     var t = SHOTS[type];
     if (plainShot(type)) return out;
+    if (t.run || type === 'spinner') out.greens = true;
     var C0 = out.carry_yds, R0 = (isNum(out.total_yds) ? out.total_yds : totalOf(out)) - C0, Cy = C0 * (t.carry || 1), R;
     if (type === 'spinner') {
       var slow = isNum(out.ball_speed_mph) && out.ball_speed_mph < SPIN.back;
@@ -1675,7 +1710,7 @@
     out.total_yds = Cy + R;
     if (isNum(out.launch_deg)) out.launch_deg = Math.max(1, out.launch_deg + 0.35 * open + (ls ? ls.launch : 0));
     if (isNum(out.apex_ft)) out.apex_ft = out.apex_ft * (1 + 0.03 * open) * Cy / C0;
-    if (isNum(out.landing_deg)) out.landing_deg = clamp(out.landing_deg + 0.4 * open, 1, 80);
+    if (isNum(out.landing_deg)) out.landing_deg = clamp(out.landing_deg + 0.4 * open + (ls ? ls.launch : 0), 1, 80);
     var cY = law.curve * Cy * spin * (mis ? MIS_CURVE[mis] : 1) * (ty.curve || 1), sl = Math.tan(start * RAD);
     out.curve_ft = 3 * cY;
     out.offline_ft = 3 * (sl * (Cy + 0.6 * R) + cY * (1 + 1.2 * R / Cy));
@@ -1816,37 +1851,56 @@
   // A shot on the hole
   // ---------------------------------------------------------------------------
   var CUP = 0.06;  // the hole's radius (yds): 2¼ in
-  var ROLL_COST = { fairway: 1, green: 1, fringe: 1.2, rough: 2.6, trees: 4 };
-  var ROLL_MU = 0.15; // a fairway's rolling resistance, as a grade: a ball rolls R yds on level fairway
-  var LAND_ROLL = { rough: 0.5, trees: 0.35, bunker: 0 };
+  // What a ball runs over (README, "How far a ball runs on"). ROLL_MU: a fairway's rolling resistance, as a grade. ROLL_COST:
+  // each kind of ground's against that: a green rolling 9 ft on a Stimpmeter slows a ball 0.087 of a yard for every yard,
+  // 0.58 as much as a fairway. HOPS: the share of a run that's the first few hops, which the grass doesn't slow. LAND_ROLL: what
+  // long grass leaves of a run that comes down in it. GREEN_RUN: how far a ball runs on a green against a fairway, by all that.
+  var ROLL_MU = 0.15, ROLL_COST = { fairway: 1, green: 0.58, fringe: 1.2, rough: 2.6, trees: 4 }, HOPS = 0.5;
+  var LAND_ROLL = { rough: 0.5, trees: 0.35, bunker: 0 }, GREEN_RUN = HOPS + (1 - HOPS) / ROLL_COST.green;
   var STOPS = { water: 1, penalty: 1, ob: 1 };
   function flightOpts(club, equip) {
     var win = C.launchWindow(club, equip);
     return { kind: C.clubKind(club), club: club, launch: win ? (win[0] + win[1]) / 2 : null };
   }
-  // How far a ball that lands at `land` and would roll R yds along `dir` on level fairway
-  // really rolls, and where it stops: { d, lie, end }. It's a ball rolling to a stop: what
-  // it has left to spend (R × ROLL_MU, less after landing in the rough or the trees) goes on
-  // the grass it rolls over (more in the rough, ROLL_COST) and on climbing; going downhill
-  // gives some back. A side slope turns it downhill, more as it slows. The greens are
-  // level, as they putt (the heights are too coarse for a green's slopes). It stops in a
-  // bunker and goes into water or out of bounds.
+  // How far a shot runs on from where it comes down, as yds of level fairway (rollOut then has it run over what's really
+  // there). tr: its flight; lie and grade: the ground it comes down on, and its slope along the shot (+ up in its face).
+  // On a level fairway that's what its total says, or without one, by how it came down: how fast and how steeply, which is
+  // where the club, the ball speed and the height come in. A slope is met that much steeper, or flatter. On a green it's
+  // all in how it came down: a total is for a fairway, and a wedge that stops on a green can have one that runs on.
+  function runFrom(shot, tr, lie, grade) {
+    var R = tr.roll;
+    if (R < 0 && (shot.spun || R <= -1)) return LAND_ROLL[lie] != null ? R * LAND_ROLL[lie] : R;   // it spun back
+    if (shot.greens) return Math.max(0, R) / GREEN_RUN;
+    var by = FL.runOn(shot.ball_speed_mph, tr.carry, tr.apex, tr.landing);
+    if (lie === 'green') return by;
+    return rerun(Math.max(0, R), by, grade ? FL.runOn(shot.ball_speed_mph, tr.carry, tr.apex, tr.landing, Math.atan(grade) / RAD) : by);
+  }
+  // How far a ball that lands at `land` and would run R yds along `dir` on level fairway really goes, and where it stops:
+  // { d, lie, end }. The first half of that is a few hops (HOPS), and then it's a ball rolling to a stop: what it has left
+  // to spend goes on the grass it rolls over (less on a green, more in the rough: ROLL_COST) and on climbing; going downhill
+  // gives some back. Long grass takes a share of whatever it has left as it comes down in it (LAND_ROLL). A side slope turns
+  // it downhill, more as it slows. The greens are level, as they putt (the heights are too coarse for a green's slopes).
+  // It stops in a bunker and goes into water or out of bounds.
   function rollOut(H, land, dir, R) {
-    var lie = lieAt(H, land.x, land.z);
-    if (STOPS[lie] || R <= 0.05) return { d: 0, lie: lie, end: { x: land.x, z: land.z } };
-    var G = H.ground, E = R * ROLL_MU * (LAND_ROLL[lie] != null ? LAND_ROLL[lie] : 1), step = 0.5;
-    var x = land.x, z = land.z, dx = dir.x, dz = dir.z, d = 0, h = heightAt(G, x, z) / 3, maxD = 4 * R + 5;
+    var lie = lieAt(H, land.x, land.z), held = function (l) { return LAND_ROLL[l] != null ? LAND_ROLL[l] : 1; }, hold = held(lie);
+    if (STOPS[lie] || R <= 0.05 || !hold) return { d: 0, lie: lie, end: { x: land.x, z: land.z } };
+    // hops: the yds of them it has left; E: what it has left to spend rolling
+    var G = H.ground, hops = R * HOPS * hold, E = R * (1 - HOPS) * ROLL_MU * hold, step = 0.5;
+    var x = land.x, z = land.z, dx = dir.x, dz = dir.z, d = 0, h = heightAt(G, x, z) / 3, maxD = 6 * R + 5;
     for (var guard = 0; E > 1e-6 && guard < 4000 && d < maxD; guard++) {
       var nx = x + dx * step, nz = z + dz * step, l = lieAt(H, nx, nz);
       if (STOPS[l]) return { d: d + step, lie: l, end: { x: nx, z: nz } };
-      if (l === 'bunker') { var e = Math.min(0.8, E / (2 * ROLL_MU)); return { d: d + step + e, lie: 'bunker', end: { x: nx + dx * e, z: nz + dz * e } }; }
-      var flat = l === 'green', h2 = heightAt(G, nx, nz) / 3, use = step * ROLL_MU * (ROLL_COST[l] || 1) + (flat ? 0 : h2 - h);
-      if (use >= E) { var f = use > 0 ? E / use : 1; x += dx * step * f; z += dz * step * f; d += step * f; break; }
+      if (l === 'bunker') { var e = Math.min(0.8, (E / ROLL_MU + hops) / 2); return { d: d + step + e, lie: 'bunker', end: { x: nx + dx * e, z: nz + dz * e } }; }
+      if (hops > 0 && held(l) < hold) { hops *= held(l) / hold; E *= held(l) / hold; }   // it hops into the long grass
+      hold = held(l);
+      var flat = l === 'green', h2 = heightAt(G, nx, nz) / 3, air = Math.min(step, hops), on = 1 - air / step, use = on * (step * ROLL_MU * (ROLL_COST[l] || 1) + (flat ? 0 : h2 - h));
+      hops -= air;
+      if (use >= E) { var f = air / step + on * (use > 0 ? E / use : 1); x += dx * step * f; z += dz * step * f; d += step * f; break; }
       E -= use;
       x = nx; z = nz; d += step; h = h2;
       if (G.elev && !flat) {
         var rx = dz, rz = -dx, side = (heightAt(G, x + rx, z + rz) - heightAt(G, x - rx, z - rz)) / 3 / 2;
-        var turn = clamp(-side * step / (2 * Math.max(E, 0.03)), -0.15, 0.15), c = Math.cos(turn), sn = Math.sin(turn);
+        var turn = clamp(-side * step / (2 * Math.max(E + hops * ROLL_MU, 0.03)), -0.15, 0.15), c = Math.cos(turn), sn = Math.sin(turn);
         var ndx = dx * c + rx * sn, ndz = dz * c + rz * sn;
         dx = ndx; dz = ndz;
       }
@@ -1928,8 +1982,6 @@
     if (isNum(shot.hang_time_s)) out.hang_time_s = timeAt(tr, s);
     return out;
   }
-  // Landing on a slope: an upslope stops the first bounce short, a downslope kicks it on.
-  function rollOnLanding(R, grade) { return R > 0 ? R * clamp(1 - 3 * grade, 0.5, 1.6) : R; }
   // A flight that hits a tree: it flies to the tree, then drops to the ground below.
   function cutAtTree(placed, hit, drop) {
     var p0 = placed.at(hit.t), fall = clamp(Math.sqrt(2 * Math.max(0.2, p0.y) / FL.G_YDS), 0.3, 1.4), tEnd = hit.t + fall;
@@ -1980,6 +2032,14 @@
     if (ft >= 2) why.push(ft + ' ft ' + (rise > 0 ? 'uphill' : 'downhill'));
     if (air > 1.02) why.push('in the thin air');
     return 'Here it carried ' + c + (why.length ? ', ' + why.join(why.length > 2 ? ', ' : ' and ') : '') + '.';
+  }
+  // And what it did once it was down (playShot's run): how steeply it came down, on what, and how far it went from there.
+  var ON = { fairway: 'on the fairway', fringe: 'on the fringe', green: 'on the green', rough: 'in the rough', trees: 'under the trees', tee: 'on a tee' };
+  function ranSays(res) {
+    var r = res.run, y = r ? Math.round(r.yds) : 0;
+    if (!r || !ON[r.on] || !/^(ok|holed)$/.test(res.result)) return '';
+    return 'It came down at about ' + Math.round(r.land) + '° ' + ON[r.on] + (Math.abs(r.grade) < 0.05 ? '' : r.grade > 0 ? ', into an upslope,' : ', on a downslope,') +
+      ' and ' + (y < 1 ? 'stopped' : (r.back ? 'spun back ' : 'ran on ') + y + '\u00a0yd' + (y === 1 ? '' : 's')) + '.';
   }
   // Where to drop after going into water or a penalty area. The reference point is where it
   // went in, 2 yds back along its path. The map's water is the water's surface, and the
@@ -2033,7 +2093,8 @@
   //   { traj: the flight on the hole for drawing, heading, land, rest, lie (where it
   //     finished), result: 'ok' | 'holed' | 'tree' | 'water' | 'penalty' | 'ob',
   //     penalty: penalty strokes, next: { x, z, lie } (where the next shot is from),
-  //     carry, total (yds, as flown), tree: the tree it hit, track: [[x, z], …] (its path, for the map) }
+  //     carry, total (yds, as flown), tree: the tree it hit, track: [[x, z], …] (its path, for the map),
+  //     run: { yds, back (it spun back), land (deg), on (the lie it came down on), grade }, or null off a tree }
   function playShot(H, from, aim, shot, opts) {
     opts = opts || {};
     shot = thinAir(shot, H.air);
@@ -2041,16 +2102,14 @@
     var tr0 = FL.trajectory(shot, fo);
     if (!tr0) return null;
     // On the real ground: the flight comes down where it meets it (sooner uphill, later
-    // downhill), and the first bounce goes with the slope it lands on.
+    // downhill), and runs on by how it comes down, and on what (runFrom).
     var G = H.ground, h0 = heightAt(G, from.x, from.z) / 3, tr = tr0, fs = { kind: fo.kind, club: fo.club, launch: fo.launch, start: tr0.start };
-    if (G.elev) {
-      var meet = groundMeet(G, tr0, from, heading, h0), mp = FL.offsetPoint(from.x, from.z, heading, meet.s, tr0.lateral(meet.s));
-      // The greens are level (the heights are too coarse for one): no slope to bounce off.
-      if (lieAt(H, mp.x, mp.z) === 'green') meet.grade = 0;
-      if (Math.abs(meet.s - tr0.carry) > 0.25 || Math.abs(meet.grade) > 0.01) {
-        shot = landedAt(shot, tr0, meet.s, rollOnLanding(tr0.roll, meet.grade));
-        tr = FL.trajectory(shot, fs) || tr0;
-      }
+    var meet = G.elev ? groundMeet(G, tr0, from, heading, h0) : { s: tr0.carry, grade: 0 }, mp = FL.offsetPoint(from.x, from.z, heading, meet.s, tr0.lateral(meet.s));
+    // The greens are level (the heights are too coarse for one): no slope to bounce off.
+    var on = lieAt(H, mp.x, mp.z), grade = on === 'green' || Math.abs(meet.grade) <= 0.01 ? 0 : meet.grade, run = runFrom(shot, tr0, on, grade);
+    if (Math.abs(meet.s - tr0.carry) > 0.25 || Math.abs(run - tr0.roll) > 0.05) {
+      shot = landedAt(shot, tr0, meet.s, run);
+      tr = FL.trajectory(shot, fs) || tr0;
     }
     var trueY = G.elev ? function (s) { return s <= tr0.carry ? tr0.height(s) : -Math.tan(tr0.landing * Math.PI / 180) * (s - tr0.carry); } : null;
     var placed = FL.place(tr, from.x, from.z, heading), result = 'ok', holed = false, treeOf = null;
@@ -2092,6 +2151,7 @@
     var track = groundTrack(placed), out = {
       traj: placed, heading: heading, land: { x: placed.land.x, z: placed.land.z }, rest: { x: rest.x, z: rest.z },
       lie: lie, result: result, penalty: 0, carry: placed.carry, total: placed.carry + (placed.roll || 0), tree: treeOf,
+      run: hit ? null : { yds: Math.hypot(rest.x - placed.land.x, rest.z - placed.land.z), back: run < 0, land: tr0.landing, on: on, grade: grade },
       track: track.filter(function (p, i) { return i % 2 === 0 || i === track.length - 1; }).map(function (p) { return [Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10]; })
     };
     if (lie === 'water' || lie === 'penalty') {
@@ -2161,7 +2221,7 @@
     if (!list.length) return null;
     var sure = list.filter(surely);
     if (!sure.length) sure = list;
-    for (var i = 0; i < sure.length; i++) if (planYds(sure[i]) * lieFactor(sure[i].club, lie).dist >= d - 3) return sure[i].club;
+    for (var i = 0; i < sure.length; i++) if (goes(sure[i], lie) >= d - 3) return sure[i].club;
     return sure[sure.length - 1].club;
   }
   // Where to aim with a club that goes `reach` yds: the pin if it's in range and nothing's
@@ -2201,7 +2261,8 @@
   // landing: the club's landing angle (an iron's 46° when not given), for how far a spot
   // plays with the climb to it.
   function aimFor(H, ball, pin, reach, landing) {
-    var low = ball.lie === 'trees', G = H.ground, hb = heightAt(G, ball.x, ball.z) / 3, best = null, cost = Infinity;
+    // (a punch from under the trees is in the air for about 70% of how far it goes)
+    var low = ball.lie === 'trees', flies = (low ? 0.72 : 1) * reach, G = H.ground, hb = heightAt(G, ball.x, ball.z) / 3, best = null, cost = Infinity;
     function far(q) { return (G.elev ? playsLike(dist(ball, q), heightAt(G, q.x, q.z) / 3 - hb, landing || 46) : dist(ball, q)) / (H.air || 1); }
     var dPin = far(pin);
     // What a spot costs: the hole it leaves to play (along the line of play, or to the pin
@@ -2212,7 +2273,7 @@
       var wet = 0;
       for (var k = 1; k < 12; k++) if (wetAt(H, ball.x + (q.x - ball.x) * k / 12, ball.z + (q.z - ball.z) * k / 12)) wet = k / 12;
       var left = Math.max(toHole(H, q.x, q.z).g, dist(q, pin));
-      return left + AIM_COST[l] + Math.abs(da) * 0.15 + (wet ? Math.max(0, 45 - (0.93 * reach * (H.air || 1) - wet * dq)) * 3 : 0) + TREE_COST * treesInWay(H, ball, q, reach, low);
+      return left + AIM_COST[l] + Math.abs(da) * 0.15 + (wet ? Math.max(0, 45 - (0.93 * flies * (H.air || 1) - wet * dq)) * 3 : 0) + TREE_COST * treesInWay(H, ball, q, flies, low);
     }
     if (dPin <= reach + 5) {
       cost = costOf(pin, 'green', 0, dPin * (H.air || 1));
@@ -2236,18 +2297,18 @@
     }
     return best || { x: pin.x, z: pin.z, pin: true };
   }
-  // The share of a full swing to send this club `d` yds from this lie, with this shot type,
-  // when it's struck the way he usually strikes it (planYds).
-  function powerFor(pool, d, lie, type) {
-    var k = type && type !== 'normal' ? planReach(type, pool) : 1;
-    return clamp(d / (planYds(pool) * lieFactor(pool.club, lie).dist * k), 0.1, 1);
+  // How far a full swing with this shot type goes from here (goes), to finish on a fairway or on a green (on). A chip's and a
+  // spinner's numbers are for a green as they are.
+  function typeGoes(pool, lie, type, on) {
+    var t = type && type !== 'normal' ? SHOTS[type] : null;
+    return goes(pool, lie, t && (t.run || type === 'spinner') ? '' : on) * (t ? planReach(type, pool) : 1);
   }
+  // The share of a full swing to send this club `d` yds from this lie, with this shot type,
+  // when it's struck the way he usually strikes it, and stops on this ground (on: 'green', or a fairway's when left out).
+  function powerFor(pool, d, lie, type, on) { return clamp(d / typeGoes(pool, lie, type, on), 0.1, 1); }
   // How far back to take it for d yds: the power, on the shot type's own stroke (a chip's
   // full stroke is its biggest chip), from a twentieth of the stroke to all of it.
-  function strokeFor(pool, d, lie, type) {
-    var k = type && type !== 'normal' ? planReach(type, pool) : 1;
-    return clamp(d / (planYds(pool) * lieFactor(pool.club, lie).dist * k * strokeScale(type, pool)), ownStroke(type) ? 0.05 : 0.1, 1);
-  }
+  function strokeFor(pool, d, lie, type, on) { return clamp(d / (typeGoes(pool, lie, type, on) * strokeScale(type, pool)), ownStroke(type) ? 0.05 : 0.1, 1); }
 
   function scoreName(score, par) {
     if (score === 1) return 'Hole in one';
@@ -2369,10 +2430,10 @@
   }
 
   return {
-    buildHole: buildHole, groundOf: groundOf, madeBoxes: madeBoxes, treesNear: treesNear, elevOf: elevOf, heightAt: heightAt, slopeAt: slopeAt, hereSays: hereSays, playsLike: playsLike, landingOf: landingOf,
-    groundMeet: groundMeet, landedAt: landedAt, rollOnLanding: rollOnLanding, localOf: localOf, ROLL_MU: ROLL_MU, toHole: toHole, lieAt: lieAt, pinFor: pinFor, LIE_WORDS: LIE_WORDS, FRINGE: FRINGE, inPoly: inPoly, centroidOf: centroidOf, grow: grow, rounded: rounded, PATH_W: PATH_W, AIR_K: AIR_K, thinAir: thinAir, treeHit: treeHit, wetAt: wetAt,
+    buildHole: buildHole, groundOf: groundOf, madeBoxes: madeBoxes, treesNear: treesNear, elevOf: elevOf, heightAt: heightAt, slopeAt: slopeAt, hereSays: hereSays, ranSays: ranSays, playsLike: playsLike, landingOf: landingOf,
+    groundMeet: groundMeet, landedAt: landedAt, runFrom: runFrom, localOf: localOf, ROLL_MU: ROLL_MU, ROLL_COST: ROLL_COST, LAND_ROLL: LAND_ROLL, HOPS: HOPS, GREEN_RUN: GREEN_RUN, toHole: toHole, lieAt: lieAt, pinFor: pinFor, LIE_WORDS: LIE_WORDS, FRINGE: FRINGE, inPoly: inPoly, centroidOf: centroidOf, grow: grow, rounded: rounded, PATH_W: PATH_W, AIR_K: AIR_K, thinAir: thinAir, treeHit: treeHit, wetAt: wetAt,
     autoPutts: autoPutts, autoPutt: autoPutt,
-    rankShots: rankShots, clubPools: clubPools, chartPools: chartPools, playPools: playPools, clubList: clubList, planYds: planYds, planAim: planAim, planOff: planOff, planShots: planShots, PLAN_TROUBLE: PLAN_TROUBLE, RECENT_SOLID: RECENT_SOLID, planCarry: planCarry, partSwing: partSwing, planReach: planReach, totalOf: totalOf,
+    rankShots: rankShots, clubPools: clubPools, chartPools: chartPools, playPools: playPools, clubList: clubList, planYds: planYds, planAim: planAim, planOff: planOff, planShots: planShots, PLAN_TROUBLE: PLAN_TROUBLE, RECENT_SOLID: RECENT_SOLID, planCarry: planCarry, partSwing: partSwing, planReach: planReach, goes: goes, typeGoes: typeGoes, asUsual: asUsual, totalOf: totalOf,
     METER: METER, timingOf: timingOf, meterBackTime: meterBackTime, meterDownSpeed: meterDownSpeed, timingWord: timingWord, pickShot: pickShot, dropPoint: dropPoint, LIE: LIE, adjustShot: adjustShot,
     LAW: LAW, clubLaw: clubLaw, facePathOf: facePathOf, swingProfile: swingProfile, SWIPE: SWIPE, tempoTarget: tempoTarget, powerOfDepth: powerOfDepth,
     readSwing: readSwing, SWING: SWING, strikeOf: strikeOf, swingShot: swingShot, shapeOf: shapeOf, shapeSides: shapeSides, shapeName: shapeName, MIS_SHANK: MIS_SHANK,

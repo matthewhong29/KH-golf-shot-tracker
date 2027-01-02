@@ -19,7 +19,7 @@
    (reads use caches.match with its name, which never creates it): an old worker still answering
    during an update writes only to the shared caches, so it can't bring back one that's dropped. */
 'use strict';
-const VERSION = 'a3bbda43';
+const VERSION = 'bce651ae';
 const SHELL = [
   'index.html',
   'js/core.js?v=0cc82eb6',
@@ -32,23 +32,23 @@ const SHELL = [
   'js/week.js?v=e3a5fc45',
   'js/drillart.js?v=ddcc3cab',
   'js/review.js?v=c7bf5c85',
-  'js/flight.js?v=1ad60c76',
+  'js/flight.js?v=f97302b6',
+  'js/wind.js?v=435cd6da',
   'js/courses.js?v=83189c9d',
-  'js/game.js?v=acdb9acd',
+  'js/game.js?v=e3f1d9bb',
   'js/group.js?v=18819393',
   'js/book.js?v=3ecb9f44',
   'js/goals.js?v=031ce996',
   'js/year.js?v=d0a469e9',
-  'js/wind.js?v=afa09bbe',
   'js/shape.js?v=4a685ab7',
-  'js/app.js?v=6aa9892e',
+  'js/app.js?v=5d4a86d8',
   'js/scene.js?v=b87b3c20',
   'js/club.js?v=8e4a6c81',
   'js/photo-net.js?v=9256c559',
   'js/photo.js?v=800d5322',
   'js/files.js?v=57c67780',
   'js/live-net.js?v=1ae5328d',
-  'js/live.js?v=d5795b3e',
+  'js/live.js?v=0942be3a',
   'js/balls.js?v=fb3cf7c3',
   'js/marks.js?v=e1cbeb0b',
   'js/coach.js?v=21e546c1',
@@ -60,7 +60,7 @@ const SHELL = [
   'js/tracker.js?v=90de2881',
   'js/pairs.js?v=097ffa05',
   'js/movie.js?v=0977ed8c',
-  'js/caddie.js?v=b57923df',
+  'js/caddie.js?v=2dd22054',
   'js/targets.js?v=cc057b11'
 ];
 

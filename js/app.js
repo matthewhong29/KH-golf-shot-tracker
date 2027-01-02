@@ -9572,9 +9572,13 @@
     return C.sortClubs(Array.from(all).filter((c) => GM_CLUB_RE.test(c)));
   }
   function gmReach(club) {
-    const p = gm.pools[club], f = GM.lieFactor(club, gmLie()).dist;
-    return (p ? GM.planYds(p) : GM_GUESS[club] || 120) * f;
+    const p = gm.pools[club];
+    return p ? GM.goes(p, gmLie()) : (GM_GUESS[club] || 120) * gmGuess(club);
   }
+  // (with no shots to go by: what the lie takes off; a punch from the trees runs most of the way it doesn't fly)
+  function gmGuess(club) { return gmLie() === 'trees' ? 0.85 : GM.lieFactor(club, gmLie()).dist; }
+  // What a ball aimed here stops on: a green's run comes from how a shot comes down, a fairway's from its total (GolfGame.goes).
+  function gmOn(at) { return !gm.tr && GM.lieAt(gm.H, at.x, at.z) === 'green' ? 'green' : ''; }
   // The real ground: how much higher a spot is than the ball (yds, + uphill), how far it
   // plays with this club (its landing angle), and the slope of the lie facing it.
   function gmRise(at) { const G = gm.H.ground; return (GM.heightAt(G, at.x, at.z) - GM.heightAt(G, gm.ball.x, gm.ball.z)) / 3; }
@@ -9598,7 +9602,7 @@
     if (c) return c;
     // From the range with no shots yet: the shortest club that gets there by the usual distances.
     const byGuess = list.slice().sort((a, b) => (GM_GUESS[a] || 0) - (GM_GUESS[b] || 0));
-    return byGuess.find((x) => (GM_GUESS[x] || 0) * (GM.LIE[gmLie()] || GM.LIE.fairway).dist >= d - 3) || byGuess[byGuess.length - 1] || null;
+    return byGuess.find((x) => (GM_GUESS[x] || 0) * gmGuess(x) >= d - 3) || byGuess[byGuess.length - 1] || null;
   }
   // Where this club's shot wants to finish from here (GolfGame.aimFor), whatever the shot
   // type: worked out once for each club and spot.
@@ -9651,7 +9655,7 @@
     if (gm.round.mode !== 'swing' || !pool || gmPutting()) return null;
     const type = gmShotType(), d = gmPlays(at), k = gm.club + ':' + type + '@' + gm.ball.x.toFixed(1) + ',' + gm.ball.z.toFixed(1) + ':' + Math.round(d) + ':' + Math.round(GM.headingTo(gm.ball, at) * 20) + ':' + gmHand() + (gm.round.easy ? 'e' : '');
     gm.shapes = gm.shapes || new Map();
-    if (!gm.shapes.has(k)) gm.shapes.set(k, GM.shapeAllowance(pool, GM.strokeFor(pool, d, gmLie(), type), gmLie(), { hand: gmHand(), easy: gm.round.easy, equip: gmD().equipment, slope: gmSlopeTo(at), type }));
+    if (!gm.shapes.has(k)) gm.shapes.set(k, GM.shapeAllowance(pool, GM.strokeFor(pool, d, gmLie(), type, gmOn(at)), gmLie(), { hand: gmHand(), easy: gm.round.easy, equip: gmD().equipment, slope: gmSlopeTo(at), type }));
     return gm.shapes.get(k);
   }
   // A new spot for the ball (a new hole, or after a shot): pick the club and the view.
@@ -9867,7 +9871,7 @@
     if (!pool) return [];
     const key = [gm.club, gmShotType(), gm.round.mode, !!gm.round.easy, gmHand(), aim.x.toFixed(2), aim.z.toFixed(2), b.x.toFixed(2), b.z.toFixed(2)].join('|');
     if (!gm.zone || gm.zone.key !== key) {
-      const hd = GM.headingTo(b, aim), lie = gmLie(), f = GM.lieFactor(gm.club, lie), p = GM.powerFor(pool, gmPlays(aim), lie, gmShotType()), k = p * f.dist, sp = pool.spread;
+      const hd = GM.headingTo(b, aim), lie = gmLie(), f = GM.lieFactor(gm.club, lie), p = GM.powerFor(pool, gmPlays(aim), lie, gmShotType(), gmOn(aim)), k = p * f.dist, sp = pool.spread;
       const shape = gmShapeAt(aim), fly = gm.tr ? GM.planCarry(pool) / GM.planYds(pool) : 1;   // (at a target it's where they land)
       const c = FL.offsetPoint(aim.x, aim.z, hd, 0, (shape ? shape.side : sp.off * k * f.spray) * fly);
       const rx = Math.max(2, 1.5 * sp.offSd * k * f.spray * fly), rz = Math.max(2, 1.5 * sp.lenSd * k), pts = [];
@@ -10302,7 +10306,7 @@
   }
   function gmLiveHtml() {
     const lie = gmLie(), f = GM.LIE[lie], dir = ui.game.dir;
-    const lieNote = f && f.dist < 1 ? ` From the ${lie === 'trees' ? 'trees it’s a low punch, about 40%' : lie === 'bunker' ? 'sand it goes about 20%' : 'rough it goes about 10%'} shorter than on the range.` : '';
+    const lieNote = f && f.dist < 1 ? ` From the ${lie === 'trees' ? 'trees it’s a low punch: it flies about 40% shorter than on the range, then runs on' : `${lie === 'bunker' ? 'sand it goes about 20%' : 'rough it goes about 10%'} shorter than on the range`}.` : '';
     const typed = `<p class="hint">Hit your ${esc(C.clubName(gm.club, gmD().clubs).toLowerCase())} at the range, then type in what the screen shows.${lieNote}</p>
       <div class="grid2">
         <div class="field"><label for="gmCarry">Carry (yds)</label><input id="gmCarry" type="number" inputmode="decimal" min="1"></div>
@@ -10414,7 +10418,7 @@
     let sub = '';
     if (gm.round.mode === 'live') sub = pool ? `Your ${C.clubName(gm.club, gmD().clubs).toLowerCase()} usually goes about ${Math.round(GM.planYds(pool) * air)}` : `Tap the ${gmEye() ? 'view' : 'map'} to aim`;
     else if (pool) {
-      const type = gmShotType(), sc = GM.strokeScale(type, pool), p = GM.strokeFor(pool, plays, gmLie(), type), full = gmReach(gm.club) * (type === 'normal' ? 1 : GM.planReach(type, pool)) * sc;
+      const type = gmShotType(), on = gmOn(aim), p = GM.strokeFor(pool, plays, gmLie(), type, on), full = GM.typeGoes(pool, gmLie(), type, on) * GM.strokeScale(type, pool);
       const what = GM.ownStroke(type) ? GM.SHOTS[type].name.toLowerCase() + ' stroke' : 'swing';
       // Out of reach only when it's the pin or a spot he picked: the spot the game picks is
       // within a normal full swing, and a shot that goes shorter (a fade, a high one) just
@@ -10458,7 +10462,7 @@
     const m = old || { kind, phase: 'ready', t0: 0, t1: 0, power: 0, raf: 0 };
     if (kind === 'swing') {
       const cfg = gmSwingCfg(), pool = gm.pools[gm.club];
-      m.target = pool ? GM.strokeFor(pool, gmPlays(gmAimPoint()), gmLie(), gmShotType()) : 1;
+      m.target = pool ? GM.strokeFor(pool, gmPlays(gmAimPoint()), gmLie(), gmShotType(), gmOn(gmAimPoint())) : 1;
       m.win = cfg.win;
       if (m.phase === 'ready') m.backT = GM.meterBackTime(m.target, gm.round.easy);
       const z0 = gmPct('swing', -cfg.win), z1 = gmPct('swing', cfg.win);
@@ -10858,7 +10862,7 @@
   function gmPadTarget(kind) {
     if (kind === 'putt') return gmClamp(GM.puttDepth(GM.dist(gm.ball, gm.pin) * 3, gm.round.easy), 0.05, 1.25);
     const pool = gm.pools[gm.club];
-    return pool ? GM.strokeFor(pool, gmPlays(gmAimPoint()), gmLie(), gmShotType()) : 1;
+    return pool ? GM.strokeFor(pool, gmPlays(gmAimPoint()), gmLie(), gmShotType(), gmOn(gmAimPoint())) : 1;
   }
   function gmPuttTickDepth(ft) { const c = GM.PUTT_SWING.normal; return Math.pow(ft / c.full, 1 / c.exp); }
   function gmPadSetup(kind) {
@@ -11331,7 +11335,7 @@
     const shot = { club: gm.club, carry_yds: carry, total_yds: total, offline_ft: off ? (ui.game.dir === 'L' ? -Math.abs(off) : Math.abs(off)) : 0, curve_ft: null,
       ball_speed_mph: null, launch_deg: null, apex_ft: null, landing_deg: null, hang_time_s: null };
     ui.game.dir = null;
-    gmPlay(GM.slopeShot(GM.adjustShot(shot, 1, gmLie()), gmLieSlope(), gmHand()), { kind: 'live', rnd: gmRnd(), lie: gmLie(), hit: shot });
+    gmPlay(GM.slopeShot(GM.adjustShot(GM.asUsual(shot), 1, gmLie()), gmLieSlope(), gmHand()), { kind: 'live', rnd: gmRnd(), lie: gmLie(), hit: shot });
   }
 
   // ----- Reading the launch monitor's screen -----
@@ -11397,10 +11401,10 @@
   const LV_USE = [
     ['carry', 'Carry', 'how far it flew. It has to have this one.'],
     ['sidecarry', 'Side carry', 'how far left or right it landed.'],
-    ['apex', 'Apex', 'how high it went: over the trees, or into them.', 'how high it went.'],
-    ['descent', 'Descent angle', 'how steeply it came down, which counts on a hill.', 'how steeply it came down.'],
+    ['apex', 'Apex', 'how high it went: over the trees, or into them, and how hard it lands.', 'how high it went.'],
+    ['descent', 'Descent angle', 'how steeply it came down, which says most about how far it runs on.', 'how steeply it came down.'],
     ['start', 'Launch direction', 'which way it started. With side carry, that’s its curve.'],
-    ['total', 'Total', 'how far it rolled.']
+    ['total', 'Total', 'how far it ran on, on a level fairway.', 'how far it rolled.']
   ];
   // In practice the rest of what's free is marked too (js/marks.js), so those are asked for as well.
   const LV_NET = [['speed', 'Ball speed', 'how well it was struck.'], ['club', 'Club speed', 'with ball speed, how much of the swing got into the ball.'], ['launch', 'Launch angle', 'how high it came out.']];
@@ -12004,7 +12008,7 @@
   // Whether it was meant to go short, of a target or where he was aiming, and did (he can say otherwise on its session's page).
   function lvPart(carry) {
     const p = gm.pools[gm.club];
-    return !!p && GM.partSwing(gm.tr ? gm.tr.t.yds : GM.dist(gm.ball, gmAimPoint()) / GM.lieFactor(gm.club, gmLie()).dist, carry, GM.planCarry(p));
+    return !!p && GM.partSwing(gm.tr ? gm.tr.t.yds : GM.dist(gm.ball, gmAimPoint()) * GM.planYds(p) / GM.goes(p, gmLie()), carry, GM.planCarry(p));
   }
   // Onto somebody's list, and on its way to the swing that hit it. aim: the yards to the target, when it was hit at one.
   function lvLogAs(id, rd, club, more, aim) {
@@ -12261,7 +12265,7 @@
     if (lv.first) return `${lvValText('carry', lv.first.carry, lvUnit('carry'))} was already on the screen. Hit your next ball, or:`;
     const look = lv.reader.small() ? ` The screen’s words look small: ${lvBigger()}.` : '';
     if (gm.tr) return `${gm.who.own ? 'Hit' : `${gm.who.name}, hit`} your ${trClubName(gm.club, gm.who)} at the ${gm.tr.t.yds}.${look}`;
-    const lie = gmLie(), f = GM.LIE[lie], short = f && f.dist < 1 ? ` From the ${lie === 'trees' ? 'trees it’s a low punch, about 40%' : lie === 'bunker' ? 'sand it goes about 20%' : 'rough it goes about 10%'} shorter.` : '';
+    const lie = gmLie(), f = GM.LIE[lie], short = f && f.dist < 1 ? ` From the ${lie === 'trees' ? 'trees it’s a low punch: it flies about 40% shorter, then runs on' : `${lie === 'bunker' ? 'sand it goes about 20%' : 'rough it goes about 10%'} shorter`}.` : '';
     return `${gmTurns() ? `${gm.who.name}, hit` : 'Hit'} your ${C.clubName(gm.club, gmD().clubs).toLowerCase()}.${short}${look}`;
   }
   // The last shot's numbers, big enough to read from where he's standing.
@@ -12666,7 +12670,7 @@
       sub = info.pick.made ? `${GM_MADE[info.pick.made][0]} with your ${name.toLowerCase()}${how ? ` (${how})` : ''}: ${GM_MADE[info.pick.made][1]}.`
         : real.chart ? `It flew like your ${name.toLowerCase()} on your yardage chart: ${C.fmtRaw(Math.round(real.carry_yds))} yds carry${how ? `. This one was ${how}` : ''}.${turned}`
         : `${wasMis ? 'A mis-hit, like' : 'It flew like'} your ${name.toLowerCase()}${sess ? ` on ${C.fmtDate(sess.date, { short: true })}` : ''}${real.time ? ` at ${real.time}` : ''}: ${C.fmtRaw(real.carry_yds)} yds carry${side}${how ? `. This one was ${how}` : ''}.${turned}`;
-    } else sub = (hit && GM.hereSays(hit, res, info.lie, gmRise(res.land), gm.H.air || 1)) || (GM_FROM[info.lie] ? `Played ${GM_FROM[info.lie]}.` : '');
+    } else sub = [(hit && GM.hereSays(hit, res, info.lie, gmRise(res.land), gm.H.air || 1)) || (GM_FROM[info.lie] ? `Played ${GM_FROM[info.lie]}.` : ''), GM.ranSays(res)].filter(Boolean).join(' ');
     if (card.done && card.picked) line = `${line ? line + ' ' : ''}That’s double par, so you pick up.`;
     // The shot he planned, and whether it came off.
     const v = info.type ? GM.shotVerdict({ type: info.type, curve: (shot.curve_ft || 0) / 3, carry: shot.carry_yds, hand: gmHand(), spun: !!shot.spun, checked: !!shot.checked, lie: info.lie, mis: info.pick && info.pick.grade === 'mishit' ? 'mis' : null }) : null;
