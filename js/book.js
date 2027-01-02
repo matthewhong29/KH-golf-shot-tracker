@@ -14,6 +14,8 @@
 //   putting       putts over two (a chip-in's saving counts to the chip, not the putter)
 // A score said outright (one phone keeping everyone's cards: setScore) can be more than the marks
 // explain. Those strokes are kept apart (unsaid), never put down to a part of the game nobody marked.
+//
+// By itself, his numbers against what golfers of a handicap average (against), from published figures (PEERS).
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.GolfBook = factory();
@@ -317,6 +319,7 @@
     out.missedGreen = missed;
     out.scramble = out.gir ? null : score <= par;
     out.sandSave = sand > 0 ? sand === 1 && chips === 0 && putts <= 1 : null;
+    out.upDown = chips + sand > 0 ? chips + sand + putts <= 2 : null;   // holed out in two from his first chip or bunker shot
     out.threePutt = putts >= 3;
     out.onePutt = putts === 1;
     // only a score and putts, nothing marked of how he got to the green
@@ -372,6 +375,8 @@
     S.scramble = { made: sc.filter(function (h) { return h.scramble; }).length, of: sc.length };
     var ss = holes.filter(function (h) { return h.sandSave !== null; });
     S.sand = { saved: ss.filter(function (h) { return h.sandSave; }).length, of: ss.length };
+    var ud = holes.filter(function (h) { return h.upDown !== null; });
+    S.upDowns = { made: ud.filter(function (h) { return h.upDown; }).length, of: ud.length };
     S.threePutts = holes.filter(function (h) { return h.threePutt; }).length;
     S.onePutts = holes.filter(function (h) { return h.onePutt; }).length;
     // putts per green hit: a holed tee shot or approach (0 putts) isn't a green putted on
@@ -417,11 +422,114 @@
   // Which rounds say how he's playing lately, newest first: the last 5 of 9 holes or more (one given up after a
   // hole or two would pull the averages down), or just the newest while there's none that long.
   var LONG = 9, LATELY = 5;
+  function held(r) { return ((r && r.cards) || []).filter(function (c) { return holeParts(c).done; }).length; }
+  function newestFirst(rounds) { return (rounds || []).filter(held).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1; }); }
+  function longOnes(rounds) { return newestFirst(rounds).filter(function (r) { return held(r) >= LONG; }); }
   function lately(rounds) {
-    var held = function (r) { return ((r && r.cards) || []).filter(function (c) { return holeParts(c).done; }).length; };
-    var list = (rounds || []).filter(held).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1; });
-    var long = list.filter(function (r) { return held(r) >= LONG; });
-    return long.length ? long.slice(0, LATELY) : list.slice(0, 1);
+    var long = longOnes(rounds);
+    return long.length ? long.slice(0, LATELY) : newestFirst(rounds).slice(0, 1);
+  }
+
+  // ----- His rounds against golfers of a handicap -----
+  // What golfers of each handicap average on the course: Shot Scope's figures, as Golf Monthly and MyGolfSpy have
+  // published them (README, "How you compare", links each one). Never change one, or add one, without a source.
+  // greens: greens hit in regulation (%); upDowns: chips and bunker shots from inside 50 yds holed out in two (%);
+  // putts: a round of 18; par3, par4, par5: the average score; doubles: holes of double bogey or worse, a round.
+  var PEER_AT = [0, 5, 10, 15, 20, 25];
+  var PEERS = {
+    greens: [59, 41, 32, 21, 14, 9], upDowns: [54, 47, 39, 34, 31, 25], putts: [29.9, 30.3, 31.2, 32.1, 33.4, 34.3],
+    par3: [3.2, 3.4, 3.7, 3.9, 4, 4.2], par4: [4.2, 4.5, 4.8, 5.1, 5.4, 5.9], par5: [4.8, 5.3, 5.6, 6, 6.3, 7],
+    doubles: [0.27, 1.44, 2.88, 4.68, 6.66, 9.18]
+  }, PEER_FAIRWAYS = 47;   // (fairways hit, %: within a point or three of it at every handicap, so they don't tell golfers apart)
+  // What golfers of handicap h average: along a straight line between the published ones, and no further than they go.
+  function peerAvg(id, h) {
+    var t = PEERS[id], x = Math.max(0, Math.min(25, h)) / 5, i = Math.min(4, Math.floor(x));
+    return t[i] + (t[i + 1] - t[i]) * (x - i);
+  }
+  // The other way round: the handicap whose golfers average v, from 0 to 25.
+  function peerLike(id, v) {
+    var t = PEERS[id], up = t[5] > t[0];
+    if (up ? v <= t[0] : v >= t[0]) return 0;
+    for (var i = 0; i < 5; i++) if (up ? v <= t[i + 1] : v >= t[i + 1]) return 5 * (i + (v - t[i]) / (t[i + 1] - t[i]));
+    return 25;
+  }
+  // Luck: where his real number is, 19 times in 20, from what a few rounds show. For a share of n tries that's Wilson's
+  // sums. An average is out by how much one hole varies, over √n: a score by 0.65 for a scratch golfer up to 1.1 for a 25
+  // (that's how far apart the same figures' birdies, pars, bogeys and doubles are), and a hole's putts by 0.65 (a one-putt in three or so, and a three-putt in ten).
+  // Golfers of one handicap aren't far apart to begin with, so after a round or two most of what looks like a difference
+  // is luck all the same: nobody's called ahead or behind before 54 holes, as many as an index takes.
+  var SURE = 1.96, PUTTS_VARY = 0.65, SCORES_VARY = [0.65, 0.82, 0.92, 1, 1.05, 1.1], ENOUGH = 54;
+  function scoresVary(h) { var x = h / 5, i = Math.min(4, Math.floor(x)); return SCORES_VARY[i] + (SCORES_VARY[i + 1] - SCORES_VARY[i]) * (x - i); }
+  function shareOf(k, n) {
+    var z = SURE * SURE, p = k / n, mid = (p + z / (2 * n)) / (1 + z / n), half = SURE * Math.sqrt(p * (1 - p) / n + z / (4 * n * n)) / (1 + z / n);
+    return [Math.max(0, mid - half), Math.min(1, mid + half)];
+  }
+  // His numbers over some rounds (S: what stats makes of them), each against golfers of handicap h:
+  //   [{ id, k (how many of them, where it's a share), n (holes, or chips and bunker shots), you, avg, like (the handicap that
+  //      averages his), lo, hi (the handicaps it could be, with luck: lo the better end), past ('under' a scratch golfer's,
+  //      'over' a 25's, or ''), is }]
+  // is: 'better' or 'worse' when luck can't explain it; 'same' when he's within 3 handicaps of it and luck couldn't put him
+  // far off; else, and before 54 holes, 'early'. One with too little to go by is left out.
+  var VAGUE = 15, NEAR = 3;
+  function against(S, h) {
+    var out = [];
+    function add(id, k, n, you, a, b) {
+      var t = PEERS[id], up = t[5] > t[0], avg = peerAvg(id, h), l = [peerLike(id, a), peerLike(id, b)], lo = Math.min(l[0], l[1]), hi = Math.max(l[0], l[1]);
+      out.push({ id: id, k: k, n: n, you: you, avg: avg, like: peerLike(id, you), lo: lo, hi: hi, past: (up ? you < t[0] : you > t[0]) ? 'under' : (up ? you > t[5] : you < t[5]) ? 'over' : '',
+        is: S.holes < ENOUGH ? 'early' : (up ? b < avg : a > avg) ? 'better' : (up ? a > avg : b < avg) ? 'worse' : hi - lo > VAGUE || Math.abs(peerLike(id, you) - h) > NEAR ? 'early' : 'same' });
+    }
+    function share(id, k, n, per) { var r = shareOf(k, n); add(id, k, n, per * k / n, per * r[0], per * r[1]); }
+    function mean(id, n, avg, vary, per) { var e = SURE * vary / Math.sqrt(n); add(id, null, n, per * avg, per * (avg - e), per * (avg + e)); }
+    if (!(S.holes >= LONG)) return out;
+    share('greens', S.greens.hit, S.greens.of, 100);
+    if (S.upDowns.of >= 3) share('upDowns', S.upDowns.made, S.upDowns.of, 100);
+    mean('putts', S.holes, S.putts / S.holes, PUTTS_VARY, 18);
+    [3, 4, 5].forEach(function (p) { var q = S.byPar[p]; if (q && q.n >= 2) mean('par' + p, q.n, q.avg, scoresVary(peerLike('par' + p, q.avg)), 1); });
+    share('doubles', S.kinds.double + S.kinds.worse, S.holes, 18);
+    return out;
+  }
+  // Which rounds to go by, newest first: as many as a handicap index does, of 9 holes or more.
+  function peerRounds(rounds) { return longOnes(rounds).slice(0, HCP.last); }
+  // Whose numbers to set his against when he hasn't picked: golfers of his own handicap index, or until he has one, of
+  // the handicap that would take as many strokes as he has on the same par 3s, 4s and 5s.
+  // → { h (a whole number, 0 to 25), own (it's his index), over (he's past 25) }, or null with no holes to go by.
+  function peerOf(S, index) {
+    if (isNum(index)) return { h: Math.max(0, Math.min(25, Math.round(index))), own: true, over: index >= 25.5 };
+    var ps = [3, 4, 5].filter(function (p) { return S.byPar && S.byPar[p]; }), a = 0, b = 25;
+    if (!(S.holes >= LONG) || !ps.length) return null;
+    var took = ps.reduce(function (t, p) { return t + S.byPar[p].n * S.byPar[p].avg; }, 0), by = function (h) { return ps.reduce(function (t, p) { return t + S.byPar[p].n * peerAvg('par' + p, h); }, 0); };
+    for (var i = 0; i < 20; i++) { var m = (a + b) / 2; if (by(m) < took) a = m; else b = m; }
+    return { h: Math.round((a + b) / 2), own: false, over: by(25) < took };
+  }
+  // ----- and in words (part: whose drills would help) -----
+  var PEER_SAYS = {
+    greens: { name: 'Greens hit', short: 'Greens', at: 'at hitting greens', part: 'approach' }, upDowns: { name: 'Up and downs', short: 'Up and downs', at: 'at getting up and down', part: 'short' },
+    putts: { name: 'Putts', short: 'Putting', at: 'at putting', unit: ' a round', part: 'putting' }, par3: { name: 'Par 3s', short: 'Par 3s', at: 'on the par 3s' }, par4: { name: 'Par 4s', short: 'Par 4s', at: 'on the par 4s' },
+    par5: { name: 'Par 5s', short: 'Par 5s', at: 'on the par 5s' }, doubles: { name: 'Doubles', short: 'Doubles', at: 'at keeping doubles off the card', unit: ' a round' }
+  };
+  function peerName(h) { return h <= 0 ? 'a scratch golfer' : (h === 8 || h === 11 || h === 18 ? 'an ' : 'a ') + h; }
+  function peerNum(id, v) { return id === 'greens' || id === 'upDowns' ? Math.round(v) + '%' : v.toFixed(1); }
+  // "like a 24", "like scratch or better", "like a 25 or higher"
+  function peerIs(r) { return r.past === 'under' ? 'like scratch or better' : r.past === 'over' ? 'like a 25 or higher' : 'like ' + peerName(Math.round(r.like)); }
+  // The two that say most: { worst, best } (rows, or null).
+  function peerMost(rows, h) {
+    var far = function (is) { return rows.filter(function (r) { return r.is === is; }).sort(function (a, b) { return Math.abs(b.like - h) - Math.abs(a.like - h); })[0] || null; };
+    return { worst: far('worse'), best: far('better') };
+  }
+  // In a few words, for the row it's folded behind. S: what stats makes of the rounds the rows came from.
+  function peerBrief(rows, h, S) {
+    var m = peerMost(rows, h), r = m.worst || m.best;
+    return S.holes < ENOUGH ? S.holes + ' of the ' + ENOUGH + ' holes it takes' : r ? PEER_SAYS[r.id].short + ' ' + peerIs(r) : 'Much like ' + peerName(h);
+  }
+  // In a sentence or two: what he's behind them at, and ahead.
+  function peerLead(rows, h, S) {
+    var m = peerMost(rows, h), who = peerName(h), from = 'Over your last ' + S.rounds + ' rounds';
+    if (S.holes < ENOUGH) return 'After ' + ENOUGH + ' holes it says where you’re ahead of ' + who + ' and where you’re behind. You’ve ' + S.holes + ' so far, and luck still moves every one of these a long way.';
+    var gap = function (r) { return PEER_SAYS[r.id].at + ' (' + peerNum(r.id, r.you) + (PEER_SAYS[r.id].unit || '') + ' to their ' + peerNum(r.id, r.avg) + ')'; };
+    if (m.worst && m.best) return from + ' you’re behind ' + who + ' ' + gap(m.worst) + ', and ahead ' + gap(m.best) + '.';
+    if (m.worst) return from + ' you’re behind ' + who + ' ' + gap(m.worst) + '.';
+    if (m.best) return from + ' you’re ahead of ' + who + ' ' + gap(m.best) + '.';
+    return rows.some(function (r) { return r.is === 'early'; }) ? from + ' nothing’s clearly better or worse than ' + who + '’s yet.' : from + ' you’ve played like ' + who + ' all round: nothing’s clearly better or worse.';
   }
 
   // The part of his game that cost the most, in plain words, or null when nothing stands out.
@@ -980,7 +1088,7 @@
 
   return { FAIRWAY: FAIRWAY, MISS: MISS, SIDE_AT: SIDE_AT, PART_NAMES: PART_NAMES, driveZone: driveZone, greenZone: greenZone, missParts: missParts, newRound: newRound, fixHole: fixHole, courseHoles: courseHoles,
     autoScore: autoScore, scoreOf: scoreOf, ownExtra: ownExtra, againShot: againShot, unsaid: unsaid, leastScore: leastScore, settle: settle, setScore: setScore, setPutts: setPutts, clearScore: clearScore, stepScore: stepScore, setGreen: setGreen,
-    newGroup: newGroup, okGroup: okGroup, together: together, setTees: setTees, appYds: appYds, teePen: teePen, setTeePen: setTeePen, setSec: setSec, setPar: setPar, holeParts: holeParts, stats: stats, lately: lately, LONG: LONG, weakness: weakness, callouts: callouts, check: check, pct: pct,
+    newGroup: newGroup, okGroup: okGroup, together: together, setTees: setTees, appYds: appYds, teePen: teePen, setTeePen: setTeePen, setSec: setSec, setPar: setPar, holeParts: holeParts, stats: stats, lately: lately, LONG: LONG, PEER_AT: PEER_AT, PEERS: PEERS, PEER_FAIRWAYS: PEER_FAIRWAYS, PEER_SAYS: PEER_SAYS, peerAvg: peerAvg, peerLike: peerLike, peerRounds: peerRounds, peerOf: peerOf, against: against, PEER_HOLES: ENOUGH, peerMost: peerMost, peerName: peerName, peerNum: peerNum, peerIs: peerIs, peerBrief: peerBrief, peerLead: peerLead, weakness: weakness, callouts: callouts, check: check, pct: pct,
     cleanRound: cleanRound, okRound: okRound, mergeRounds: mergeRounds, applyRounds: applyRounds, cardOf: cardOf, sameCard: sameCard,
     HCP: HCP, HCP_TABLE: HCP_TABLE, okRating: okRating, okSlope: okSlope, okHcp: okHcp, okNine: okNine, ninesAddUp: ninesAddUp, teeRate: teeRate, nineRate: nineRate,
     courseHandicap: courseHandicap, playedHcp: playedHcp, strokesOn: strokesOn, adjustedScore: adjustedScore,

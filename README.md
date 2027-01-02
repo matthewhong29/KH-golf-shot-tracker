@@ -149,7 +149,7 @@ scripts/photo-check.js       checks adding shots from photos end to end in a bro
 scripts/list-check.js        checks adding shots from pictures of any other launch monitor's screen end to end in a browser, with made-up ones
 scripts/file-read.js         reads a launch monitor's file the way the page does, and says what it made of it and what the page will ask; it changes nothing
 scripts/file-check.js        checks adding shots from a file end to end in a browser, with made-up files
-scripts/cards-check.js       checks one phone keeping everyone's cards for a round end to end in a browser
+scripts/cards-check.js       checks one phone keeping everyone's cards for a round, and how his rounds compare, end to end in a browser
 scripts/yards-check.js       checks what a shot plays on a real hole end to end in a browser: a pretend position on six holes, the wind's dial, plain yards
 scripts/caddie-check.js      checks the game plan end to end in a browser: every row against the plan worked out by itself, a hole opened, from a round's set-up and on a hole's page, plain yards, no signal, and that nothing about it is kept or sent
 scripts/short-check.js       checks the short-game tests end to end in a browser
@@ -770,6 +770,31 @@ The part that cost the most, when it clearly stands out (a stroke or more ahead 
 
 **Every phone has every round.** A round is saved in his account (`stat_book_rounds`) when it's finished: when he taps Finish the round on the last hole, or End the round here. The round being played stays on the phone till then, so nothing is sent from the course mid-round. Changing a hole of a finished round (**Change a hole**, then **Done changing holes**) saves the change, and **Delete the round** deletes it on every phone. Every phone reads the rounds each time it opens. With no signal, they wait and go up later (**Try again**, or by themselves when the phone is back online). If a round is changed on two phones, the later change wins, and a delete is kept with its time (`stat_book_deleted`), so a delete and a change on two phones also go to whichever came later. Round ids carry a random part, so two phones starting rounds the same day can't clash. **Save a copy** downloads them with everything else of his, and **Bring in a copy** (Data & backup) merges rounds from one by id.
 
+### How you compare
+
+On the Rounds tab, under **Where your strokes go**: his own numbers beside what golfers of his handicap average, so he can see which part of his game is behind the rest (`against` in `js/book.js`; `bkVs…` in `js/app.js`). It opens from a row that says the one that stands out, "Greens like a 24".
+
+- **Whose:** golfers of his own handicap index, to the nearest whole number, or any other he taps, from scratch to 25. Until he has an index it's golfers who'd take as many strokes as he has on the same par 3s, 4s and 5s (`peerOf`).
+- **Which rounds:** his last 20 of 9 holes or more, as for the index. A hole with only a score and putts marked still counts for its green, its putts and its score.
+- **Each number** has a line from a 25 handicap on the left to scratch on the right: a dot where he is now, a mark where he's set against, and a pale bar where his real number could be.
+- **Luck** moves a few rounds a long way: one round of 18 can't tell a 10 handicap's greens from a 20's. So the bar is where his real number is 19 times in 20 ([Wilson's sums](https://en.wikipedia.org/wiki/Binomial_proportion_confidence_interval#Wilson_score_interval) for a share of his tries; for an average, how much one hole varies, over the square root of how many there are), and he's only ever called ahead or behind when all of it is on one side, and never before 54 holes, as many as an index takes. Golfers of one handicap aren't far apart to begin with, so without that, about one in six of the differences it found after a single round would be the wrong way round; with it, it's about one in 14 after three rounds, one in 20 after five and one in 40 after ten (1,200 made-up golfers whose real level is known; `tests/rounds.test.js` plays a mix of them). **Much the same** means within 3 handicaps of it, with a bar that isn't wide; otherwise it says it's too early to tell.
+
+The averages are real golfers' real rounds: Shot Scope's, by handicap, as published (`PEERS`). Between two of them it goes by a straight line, and past 25 it stays at 25.
+
+| Handicap | Scratch | 5 | 10 | 15 | 20 | 25 | Published by |
+|---|---|---|---|---|---|---|---|
+| Greens hit in regulation | 59% | 41% | 32% | 21% | 14% | 9% | [Golf Monthly](https://www.golfmonthly.com/features/how-many-greens-in-regulation-5-10-and-15-handicap-golfers) |
+| Up and down, from inside 50 yds | 54% | 47% | 39% | 34% | 31% | 25% | [Golf Monthly](https://www.golfmonthly.com/features/short-game-2026-amateur-data), [MyGolfSpy](https://mygolfspy.com/news-opinion/how-good-is-your-short-game-performance-chart-by-handicap/) |
+| Putts a round | 29.9 | 30.3 | 31.2 | 32.1 | 33.4 | 34.3 | [Golf Monthly](https://golfmonthly.com/features/how-many-putts-does-the-average-golfer-take-per-18-holes), [MyGolfSpy](https://mygolfspy.com/news-opinion/instruction/how-many-putts-should-you-have-per-round-based-on-your-handicap/) |
+| Average score on a par 3 | 3.2 | 3.4 | 3.7 | 3.9 | 4.0 | 4.2 | [Golf Monthly](https://golfmonthly.com/features/average-amateur-golfer-score-par-3-par-4-par-5) |
+| On a par 4 | 4.2 | 4.5 | 4.8 | 5.1 | 5.4 | 5.9 | the same |
+| On a par 5 | 4.8 | 5.3 | 5.6 | 6.0 | 6.3 | 7.0 | the same |
+| Doubles or worse a round | 0.27 | 1.44 | 2.88 | 4.68 | 6.66 | 9.18 | [Golf Monthly](https://golfmonthly.com/features/how-many-birdies-do-golfers-make-per-round) |
+
+They agree with each other: on a par 72 those scores make a 15 handicap 18 or 19 over, and [golfers of 15 average 18 over](https://www.golfmonthly.com/features/what-qualifies-as-a-good-round-of-golf). An index goes by his best rounds, so his average round is always further over par than it.
+
+What's left out, and why: **fairways**, because every handicap hits about 47% of them ([MyGolfSpy](https://mygolfspy.com/news-opinion/shot-scope-case-study-percentage-of-fairways-hit/)), so they say nothing (the page says that, with his own); **three-putts**, because the published figures disagree by a factor of two ([MyGolfSpy](https://mygolfspy.com/shot-scope-case-study/) against [Golf Monthly](https://golfmonthly.com/features/data-reveals-how-many-3-putts-amateur-golfers-make-per-round)); sand saves and penalties, because there are too few in a round to say anything. And nobody publishes how hard the courses were, so a hard one makes all of his look worse.
+
 ### Yardages and wind
 
 The Rounds tab's second page (**Stat book | Yardages & wind | Game plan** at the top; **Yardages** on a hole's page, which goes back to the hole; and a link under Practice's "Your yardages"). For every player at once, or one at a time:
@@ -1200,7 +1225,7 @@ node scripts/live-check.js     # hitting real balls, end to end in a browser, wi
 node scripts/photo-check.js    # adding shots from photos, and a range plan marking them, end to end, with made-up photos
 node scripts/list-check.js     # adding shots from pictures of any other launch monitor's screen, end to end, with made-up ones (about a minute)
 node scripts/file-check.js     # adding shots from a launch monitor's file, end to end, with made-up files (a few seconds)
-node scripts/cards-check.js    # one phone keeping everyone's cards for a round, end to end
+node scripts/cards-check.js    # one phone keeping everyone's cards for a round, and how his rounds compare, end to end
 node scripts/yards-check.js    # what a shot plays on a real hole: its hill, the wind's dial and plain yards, with a pretend position
 node scripts/caddie-check.js   # the game plan for a real round, end to end, against the plan worked out by itself (under half a minute)
 node scripts/short-check.js    # the short-game tests, end to end

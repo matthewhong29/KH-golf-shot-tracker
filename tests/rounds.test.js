@@ -760,3 +760,83 @@ section('Rounds: how he’s been playing lately');
   eq(dates(six.slice(0, 2).concat(on('2026-11-01', 3))), ['2026-06-01', '2026-05-01'], 'one he gave up after three holes doesn’t count while there are longer ones');
   eq([dates([on('2026-11-01', 3), on('2026-11-08', 4)]), dates([on('2026-11-08', 0)]), dates([]), dates(null)], [['2026-11-08'], [], [], []], 'with none that long, just the newest; with nothing on a card, nothing');
 }
+
+// How he compares: his numbers against golfers of a handicap.
+section('how he compares');
+{
+  // the published averages, as they were published (README, "How you compare"): a changed one has to come with its source
+  eq(B.PEERS, { greens: [59, 41, 32, 21, 14, 9], upDowns: [54, 47, 39, 34, 31, 25], putts: [29.9, 30.3, 31.2, 32.1, 33.4, 34.3], par3: [3.2, 3.4, 3.7, 3.9, 4, 4.2], par4: [4.2, 4.5, 4.8, 5.1, 5.4, 5.9], par5: [4.8, 5.3, 5.6, 6, 6.3, 7], doubles: [0.27, 1.44, 2.88, 4.68, 6.66, 9.18] }, 'the averages are the published ones');
+  const doc = require('fs').readFileSync(require('path').join(__dirname, '../README.md'), 'utf8').split('### How you compare')[1].split('\n### ')[0], ROWS = { greens: 'Greens hit in regulation', upDowns: 'Up and down', putts: 'Putts a round', par3: 'Average score on a par 3', par4: 'On a par 4', par5: 'On a par 5', doubles: 'Doubles or worse' };
+  Object.keys(ROWS).forEach((id) => { const line = doc.split('\n').find((x) => x.startsWith('| ' + ROWS[id])) || ''; eq(line.split('|').slice(2, 8).map(parseFloat), B.PEERS[id], `and so are the README's: ${id}`); });
+  const way = (id) => (B.PEERS[id][5] > B.PEERS[id][0] ? 1 : -1);
+  ok(Object.keys(B.PEERS).every((id) => B.PEERS[id].length === B.PEER_AT.length && B.PEERS[id].every((v, i, l) => !i || (v - l[i - 1]) * way(id) > 0)), 'each gets worse the higher the handicap, so a number has one handicap');
+  eq([B.peerAvg('greens', 15), B.peerAvg('greens', 12.5), B.peerAvg('putts', 0), B.peerAvg('putts', 40)], [21, 26.5, 29.9, 34.3], 'between two it’s along a line, and past 25 it stays there');
+  ok(Object.keys(B.PEERS).every((id) => [0, 3, 7.5, 12, 18, 24, 25].every((h) => Math.abs(B.peerLike(id, B.peerAvg(id, h)) - h) < 1e-9)), 'and back again: the handicap that averages a number');
+  eq([B.peerLike('greens', 80), B.peerLike('greens', 2), B.peerLike('doubles', 0), B.peerLike('doubles', 12)], [0, 25, 0, 25], 'a number past the ends is the end’s');
+  // a 15 handicap's averages come to what 15s shoot on a par 72, 18 or 19 over
+  const shoots = (h) => 4 * B.peerAvg('par3', h) + 10 * B.peerAvg('par4', h) + 4 * B.peerAvg('par5', h) - 72;
+  ok(shoots(15) > 18 && shoots(15) < 19 && B.PEER_AT.every((h) => shoots(h) >= h), `the scores add up to what each handicap shoots: ${B.PEER_AT.map((h) => shoots(h).toFixed(1))}`);
+
+  // an up and down: in two from the first chip or bunker shot, whether or not it saved par
+  const ud = (o) => B.holeParts(hole(Object.assign({ app: { to: 'short' } }, o))).upDown;
+  eq([ud({ chips: 1, putts: 1 }), ud({ chips: 1, putts: 2 }), ud({ chips: 1, putts: 0 }), ud({ chips: 2, putts: 0 }), ud({ chips: 2, putts: 1 }), ud({ chips: 0, sand: 1, putts: 1 }), ud({ chips: 1, sand: 1, putts: 1 }), ud({ chips: 1, putts: 1, extra: 1 })], [true, false, true, true, false, true, false, true], 'up and downs');
+  eq(B.holeParts(hole({ app: { to: 'green' }, chips: 0, putts: 2 })).upDown, null, 'with no chip there wasn’t one to make');
+
+  // made-up golfers: one who does what h's average, hole after hole
+  const PARS = [4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 4, 3, 5, 4, 4, 3, 4, 5], of = (n, o) => Object.assign({ holes: 18 * n, rounds: n, putts: 0, byPar: {}, kinds: { double: 0, worse: 0 }, greens: { hit: 0, of: 18 * n }, upDowns: { made: 0, of: 0 }, fairways: { hit: 0, of: 0 } }, o);
+  const like = (h, n, but) => { const a = Object.assign({ greens: h, upDowns: h, putts: h, par3: h, par4: h, par5: h, doubles: h }, but), k = Math.round(12 * n), d = Math.round(B.peerAvg('doubles', a.doubles) * n); return of(n, { putts: B.peerAvg('putts', a.putts) * n, greens: { hit: Math.round(B.peerAvg('greens', a.greens) * 0.18 * n), of: 18 * n }, upDowns: { made: Math.round(B.peerAvg('upDowns', a.upDowns) / 100 * k), of: k }, kinds: { double: d, worse: 0 }, byPar: { 3: { n: 4 * n, avg: B.peerAvg('par3', a.par3) }, 4: { n: 10 * n, avg: B.peerAvg('par4', a.par4) }, 5: { n: 4 * n, avg: B.peerAvg('par5', a.par5) } } }); };
+  const is = (rows) => rows.map((x) => `${x.id} ${x.is}`).join();
+  ok([2, 8, 14, 20, 24].every((h) => [3, 20].every((n) => B.against(like(h, n), h).every((x) => x.is === 'same' || (n === 3 && x.is === 'early')))), 'a golfer who does just what his handicap’s do is never ahead or behind: ' + [3, 20].map((n) => is(B.against(like(14, n), 14))).join(' · '));
+  eq(B.against(like(14, 20, { greens: 24 }), 14).filter((x) => x.is !== 'same').map((x) => [x.id, x.is, Math.round(x.like)]), [['greens', 'worse', 24]], 'over 20 rounds a 14 who hits greens like a 24 is behind at that, and only that');
+  eq(B.against(like(14, 20, { putts: 4 }), 14).filter((x) => x.is !== 'same').map((x) => [x.id, x.is]), [['putts', 'better']], 'and one who putts like a 4 is ahead at that');
+  eq(B.against(like(14, 20), 5).map((x) => x.is), Array(7).fill('worse'), 'set against a 5 he’s behind at everything');
+  eq(B.against(like(14, 20), 24).filter((x) => x.is !== 'better').map((x) => x.id), [], 'and ahead of a 24 at everything');
+  ok([1, 2].every((n) => B.against(like(14, n, { greens: 25, putts: 0 }), 5).every((x) => x.is === 'early')) && B.against(like(14, 3, { greens: 25 }), 5).some((x) => x.is === 'worse'), 'nobody’s called ahead or behind before 54 holes, however far off he is');
+  eq(B.against(of(3, { greens: { hit: 7, of: 54 }, putts: 95 }), 14).find((x) => x.id === 'greens').is, 'early', 'and 13% against 23% isn’t much the same, only not sure yet');
+  const wide = (n) => B.against(like(14, n), 14).map((x) => x.hi - x.lo), w = [1, 3, 10, 20].map(wide);
+  ok(w[0].every((x, i) => x >= w[1][i] && w[1][i] >= w[2][i] && w[2][i] >= w[3][i]), 'the more rounds, the less luck can move it');
+  ok(B.against(like(14, 5), 14).every((x) => x.lo <= x.like && x.like <= x.hi && x.lo >= 0 && x.hi <= 25), 'and his own number is always inside where luck could put it');
+  eq([B.against(like(14, 0.25), 14).length, B.against({ holes: 0 }, 14).length, B.against(of(1, { greens: { hit: 3, of: 18 }, putts: 33, upDowns: { made: 1, of: 2 }, byPar: { 4: { n: 17, avg: 5 }, 3: { n: 1, avg: 4 } } }), 14).map((x) => x.id).join()], [0, 0, 'greens,putts,par4,doubles'], 'nine holes before it says anything, three chips or bunker shots, and two holes of a par');
+
+  // luck, played out: of the times it calls him ahead or behind, how often it’s the wrong way round
+  let seed = 11; const rnd01 = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }, norm = () => Math.sqrt(-2 * Math.log(1 - rnd01())) * Math.cos(2 * Math.PI * rnd01());
+  let said = 0, wrong = 0, held = 0, all = 0;
+  for (let i = 0; i < 2400; i++) {
+    const n = [1, 3, 5, 10, 20, 6, 4, 8][i % 8], h = 4 + 18 * rnd01(), real = Math.max(0, Math.min(25, h + 4 * norm())), g = B.peerAvg('greens', real) / 100, u = B.peerAvg('upDowns', real) / 100;
+    const S = of(n, { putts: 32 * n }); for (let k = 0; k < 18 * n; k++) { const hit = rnd01() < g; S.greens.hit += hit; if (!hit) { S.upDowns.of++; S.upDowns.made += rnd01() < u; } }
+    B.against(S, h).filter((x) => x.id === 'greens' || x.id === 'upDowns').forEach((x) => { all++; if (real >= x.lo - 0.01 && real <= x.hi + 0.01) held++; if (x.is === 'better' || x.is === 'worse') { said++; if ((x.is === 'better') !== (real < h)) wrong++; } });
+  }
+  ok(said > 200 && wrong / said < 0.05, `when it says he’s ahead or behind it’s right at least 19 times in 20: ${said} times, ${wrong} wrong`);
+  ok(held / all > 0.93 && held / all < 0.985, `and the bar holds his real number about 19 times in 20: ${(100 * held / all).toFixed(1)}%`);
+
+  // whose numbers to start from
+  eq([B.peerOf(like(14, 3), 13.6), B.peerOf(like(14, 3), 31.2), B.peerOf(like(14, 3), -1.4)], [{ h: 14, own: true, over: false }, { h: 25, own: true, over: true }, { h: 0, own: true, over: false }], 'his own index, to a whole number, as far as the averages go');
+  eq([5, 12, 21].map((h) => B.peerOf(like(h, 3), null)), [5, 12, 21].map((h) => ({ h, own: false, over: false })), 'with no index, whoever takes as many strokes on the same holes');
+  eq(B.peerOf(of(2, { byPar: { 4: { n: 36, avg: 8 } } }), null), { h: 25, own: false, over: true }, 'as far as 25');
+  eq([B.peerOf(of(0.25, { byPar: { 4: { n: 4, avg: 5 } } }), null), B.peerOf({ holes: 0, byPar: {} }, null)], [null, null], 'and nobody before nine holes');
+
+  // from his own cards, and only the rounds his index goes by
+  const card = (par, app, putts, chips) => ({ par, app: { to: app }, putts, chips: chips || 0, set: { chips: 1 } });
+  const nine = [card(4, 'green', 2), card(4, 'short', 2, 1), card(3, 'green', 2), card(5, 'left', 1, 1), card(4, 'green', 3), card(4, 'right', 2, 2), card(3, 'short', 1, 1), card(4, 'green', 2), card(5, 'green', 2)];
+  const S9 = B.stats([rnd(nine)]), rows9 = B.against(S9, 14);
+  eq(rows9.map((x) => [x.id, x.k, x.n, Math.round(10 * x.you) / 10]), [['greens', 5, 9, 55.6], ['upDowns', 2, 4, 50], ['putts', null, 9, 34], ['par3', null, 2, 3], ['par4', null, 5, 4.8], ['par5', null, 2, 5], ['doubles', 1, 9, 2]], 'nine holes off a card');
+  const many = Array.from({ length: 24 }, (q, i) => rnd(nine, { id: 'r-' + i, date: `2026-${String(1 + Math.floor(i / 2)).padStart(2, '0')}-${i % 2 ? '20' : '10'}` })).concat([rnd(nine.slice(0, 5), { id: 'short', date: '2026-12-25' })]);
+  const last = B.peerRounds(many);
+  ok(last.length === 20 && last[0].id === 'r-23' && last[19].id === 'r-4' && !last.some((x) => x.id === 'short'), 'his last 20 of nine holes or more, newest first');
+
+  // every sentence there can be
+  const SAID = [], say = (S, h) => { const rows = B.against(S, h); SAID.push(B.peerLead(rows, h, S), B.peerBrief(rows, h, S)); rows.forEach((x) => SAID.push(B.peerIs(x), B.peerNum(x.id, x.you))); return B.peerLead(rows, h, S); };
+  eq(say(like(14, 20, { greens: 24, putts: 4 }), 14), 'Over your last 20 rounds you’re behind a 14 at hitting greens (10% to their 23%), and ahead at putting (30.2 a round to their 31.9).', 'behind at one thing, ahead at another');
+  eq(say(like(8, 20, { par5: 22 }), 8), 'Over your last 20 rounds you’re behind an 8 on the par 5s (6.6 to their 5.5).', 'behind');
+  eq(say(like(18, 20, { upDowns: 2 }), 18), 'Over your last 20 rounds you’re ahead of an 18 at getting up and down (51% to their 32%).', 'ahead');
+  eq(say(like(14, 20), 14), 'Over your last 20 rounds you’ve played like a 14 all round: nothing’s clearly better or worse.', 'much the same');
+  eq(say(like(14, 1), 14), 'After 54 holes it says where you’re ahead of a 14 and where you’re behind. You’ve 18 so far, and luck still moves every one of these a long way.', 'one round');
+  ok(/^Over your last 3 rounds nothing’s clearly better or worse than a 14’s yet\.$/.test(say(like(14, 3), 14)), 'three');
+  [0, 5, 8, 11, 14, 18, 25].forEach((h) => [1, 3, 20].forEach((n) => [{}, { greens: 25 }, { greens: 0, putts: 25 }, { doubles: 25, par4: 2 }, { upDowns: 0 }].forEach((but) => say(like(h, n, but), h))));
+  say(of(20, { greens: { hit: 340, of: 360 }, putts: 500, kinds: { double: 0, worse: 0 } }), 3); say(of(20, { greens: { hit: 0, of: 360 }, putts: 800, kinds: { double: 300, worse: 0 } }), 20);
+  const bad = SAID.filter((x) => typeof x !== 'string' || /undefined|NaN|null|\ba (8|11|18)\b|\ban (?!8|11|18|easy)|  |\.\.|'/.test(x) || x.length > 190);
+  eq(bad, [], `all ${SAID.length} of its sentences read right`);
+  ok(SAID.includes('like scratch or better') && SAID.includes('like a 25 or higher') && SAID.every((x) => !/scratch golfer or|25 or 26/.test(x)), 'past the ends it says so');
+  eq([[14, 20, { greens: 24 }], [14, 20], [14, 20, { putts: 0 }], [14, 2]].map(([h, n, but]) => { const S = like(h, n, but); return B.peerBrief(B.against(S, h), h, S); }), ['Greens like a 24', 'Much like a 14', 'Putting like a scratch golfer', '36 of the 54 holes it takes'], 'and in a few words, for its row');
+  ok(Object.keys(B.PEERS).every((id) => B.PEER_SAYS[id] && B.PEER_SAYS[id].name && B.PEER_SAYS[id].at) && PARS.length === 18, 'each has its words');
+}

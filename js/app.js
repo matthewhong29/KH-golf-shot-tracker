@@ -1446,7 +1446,7 @@
   const LOOK_TAPS = ('tab player fold ac-open reload-data hm-last goals-go goals-all goal-open focus-club disp-club shape-club shape-recent stat-club '
     + 'rp-play rp-step rp-club rp-best rp-all rp-speed rp-view art-step art-play play-video practice-club practice-view check-dir check-unit check-shot check-clear '
     + 'rv-frame rv-marks goto-tip prog-club prog-num prog-cmp prog-day prog-round lz-club gap-view yr-year yr-make yr-share yr-save dy-make dy-share dy-save dy-shut '
-    + 'sg-open sg-fold all-sessions open-session close-session bk-home bk-open bk-back bk-fam bk-fam-back bk-card-of wy-open wy-close wy-dir wy-mph wy-who '
+    + 'sg-open sg-fold all-sessions open-session close-session bk-home bk-open bk-back bk-vs bk-fam bk-fam-back bk-card-of wy-open wy-close wy-dir wy-mph wy-who '
     + 'cp-open cp-back cp-pick cp-set cp-hole cp-club cp-retry crs-more').split(' ');
   const LOOK_SETS = ['scope', 'lz-cmp', 'check', 'crs-q'];
   function mayUse(name) { return canChange() || LOOK_TAPS.indexOf(name) >= 0 || LOOK_SETS.indexOf(name) >= 0; }
@@ -16919,6 +16919,7 @@
       ${bkStrokesHtml(S, recent.length > 1 ? `Your last ${recent.length} rounds` : 'Your round')}
       ${bkKpisHtml(S)}
       ${full.length && full.length < done.length ? `<p class="hint">Rounds of fewer than ${BK_MIN_HOLES} holes aren’t in these numbers.</p>` : ''}
+      ${foldsHtml([bkVsPart(done)].filter(Boolean), 3)}
       <h2>Handicap index</h2>
       ${bkHcpHtml(done)}
       ${bkClubYdsHtml(s.rounds.filter((r) => bkPlayed(r) > 0))}
@@ -16975,6 +16976,37 @@
     const kind = SG ? { putting: 'putt', short: 'chip' }[w.key] : '', test = kind ? `<button type="button" class="btn small ghost" data-action="sg-open" data-test="${kind}">${SG.testOf(kind).name} ${icon('chevron')}</button>` : '';
     return `<div class="bk-work"><p><strong>Work on it:</strong> ${esc(TIPS.focus.find((x) => x.id === BK_FOCUS[w.key]).title)}.</p>
       <button class="btn small ghost" data-action="goto-tip" data-goto="${BK_FOCUS[w.key]}">See the drills ${icon('chevron')}</button>${test}</div>`;
+  }
+  // How he compares: each of his numbers against what golfers of a handicap average (BK.against has the figures, and says when
+  // it's too early to tell). His own handicap to start with, or one he taps (ui.book.vs). It's over the rounds his index goes by.
+  function bkVsPart(done) {
+    const list = BK.peerRounds(done), S = BK.stats(list), p = BK.peerOf(S, BK.handicap(done).index);
+    return p && { id: 'peers', ico: 'people', title: 'How you compare', say: BK.peerBrief(BK.against(S, p.h), p.h, S), html: () => bkVsHtml(S, p) };
+  }
+  function bkVsHtml(S, p) {
+    const at = C.isNum(ui.book.vs) ? ui.book.vs : p.h, rows = BK.against(S, at), who = BK.peerName(at), n = S.rounds || 1, f = S.fairways;
+    const x = (h) => Math.round(10 * (98 - 3.84 * h)) / 10;   // (25 at the left of a track, scratch at its right)
+    const pick = (v, label) => bkPick('bk-vs', v, label, C.isNum(ui.book.vs) ? ui.book.vs === v : v === '');
+    const row = (r) => {
+      const says = BK.PEER_SAYS[r.id], of = says.unit || (r.k !== null ? ` (${r.k} of ${r.n})` : ` (${plural(r.n, 'hole')})`), drills = r.is === 'worse' && BK_FOCUS[says.part];
+      return `<li class="vs-row ${r.is}">
+          <p class="vs-top"><strong class="vs-n">${says.name}</strong><span class="vs-is">${r.is === 'better' ? `${icon('check')}Ahead, ${BK.peerIs(r)}` : r.is === 'worse' ? `${icon('alert')}Behind, ${BK.peerIs(r)}` : r.is === 'early' ? 'Too early to say' : 'Much the same'}</span></p>
+          <div class="vs-t" aria-hidden="true"><i class="b" style="left:${x(r.hi)}%;right:${Math.round(10 * (100 - x(r.lo))) / 10}%"></i><i class="l" style="left:${x(at)}%"></i><i class="d" style="left:${x(r.like)}%"></i></div>
+          <p class="vs-w"><span>You: <strong>${BK.peerNum(r.id, r.you)}</strong>${of}</span> <span>${esc(cap(who))}: <strong>${BK.peerNum(r.id, r.avg)}</strong></span></p>
+          ${drills ? `<button type="button" class="link-btn" data-action="goto-tip" data-goto="${drills}">See the drills</button>` : ''}</li>`;
+    };
+    return `<div class="vs" id="bkVs">
+        <p class="bk-lead">${esc(BK.peerLead(rows, at, S))}</p>
+        <div class="vs-pick"><span class="label" id="bkVsL">Set against</span><div class="chips" role="group" aria-labelledby="bkVsL">${pick('', p.own ? `Your handicap (${p.over ? '25+' : p.h})` : `Scores like yours (${p.over ? '25+' : p.h})`)}${BK.PEER_AT.map((h) => pick(h, h ? String(h) : 'Scratch')).join('')}</div></div>
+        ${p.own ? '' : `<p class="hint">You haven’t got a handicap index yet (it’s below), so this starts from a golfer who’d take as many strokes as you on the same holes: ${BK.peerName(p.h)}${p.over ? ', which is as far as the averages go' : ''}.</p>`}
+        <p class="vs-key" aria-hidden="true"><span><i class="d"></i>You</span><span><i class="b"></i>Give or take luck</span><span><i class="l"></i>${esc(cap(who))}</span></p>
+        <div class="vs-ax" aria-hidden="true"><b>Handicap</b><em>Better →</em><p>${BK.PEER_AT.map((h) => `<span style="left:${x(h)}%">${h}</span>`).join('')}</p></div>
+        <ul class="vs-rows">${rows.map(row).join('')}</ul>
+        ${f.of ? `<p class="hint">Fairways aren’t here because they don’t tell golfers apart: every handicap hits about ${BK.PEER_FAIRWAYS}% of them. You’ve hit ${BK.pct(f.hit, f.of)}% (${f.hit} of ${f.of}).</p>` : ''}
+        ${howHtml('bkvs', `It’s from your ${n > 1 ? `last ${n} rounds` : 'round'} of 9 holes or more (up to ${BK.HCP.last}, like a handicap index). Greens hit means on in regulation, with two putts left for par. An up and down is holed out in two from your first chip or bunker shot. Par 3s, 4s and 5s are your average score on them, and doubles are double bogeys or worse.
+          Each line runs from a 25 handicap on the left to scratch (0) on the right. The dot is you.
+          The pale bar is where your real number is, 19 times in 20, because luck moves a few rounds a long way: it gets shorter as you add more. You’re only called ahead or behind once you’ve ${BK.PEER_HOLES} holes, and when that whole bar is on one side of the line.
+          The averages are from real rounds: Shot Scope’s golfers at each handicap, every 5 from scratch to 25, as published by Golf Monthly and MyGolfSpy. Nobody says how hard their courses were, and a hard one makes all of yours look worse.`)}</div>`;
   }
   function bkKpisHtml(S) {
     if (!S.holes) return '';
@@ -18956,6 +18988,15 @@
       if (team.length > 1) Object.assign(ui.book, { fam: r.group, from: null }); else ui.book.open = r.id;
       renderRounds();
       window.scrollTo(0, 0);
+    },
+    // whose numbers to set his against: his own handicap's, or one he taps
+    'bk-vs'(b) {
+      ui.book.vs = b.dataset.v === '' ? null : +b.dataset.v;
+      const box = $('#bkVs'), p = foldParts.peers;
+      if (!box || !p) return;
+      box.outerHTML = p.html();
+      const on = $('#bkVs [data-action="bk-vs"][aria-pressed="true"]');
+      if (on) on.focus({ preventScroll: true });
     },
     'bk-open'(b) { Object.assign(ui.book, { open: b.dataset.id, fam: null, from: null }); renderRounds(); window.scrollTo(0, 0); },
     // the practice log's calendar: a range day opens that session in Stats, a round its card in Rounds

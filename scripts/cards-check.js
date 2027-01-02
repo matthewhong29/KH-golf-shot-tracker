@@ -2,8 +2,8 @@
 // Checks one phone keeping everyone's cards for a round (the Rounds tab), end to end in a browser
 // with a pretend Firebase, for people who've shared their pages with him: everyone's page, a player's
 // own page, a card added or stopped once the round's going, finishing (each card in its own player's
-// account), no signal, a finished round changed meanwhile, deleting, a course typed in, and a round
-// alone as before. Needs Playwright
+// account), no signal, a finished round changed meanwhile, deleting, a course typed in, a round
+// alone as before, and how his rounds compare with golfers of his handicap. Needs Playwright
 // (preinstalled in Claude's cloud sessions). Usage: node scripts/cards-check.js [dir for
 // screenshots]   (PORT=8816 to choose the port, ONLY=part of a check's name for just that one)
 'use strict';
@@ -13,7 +13,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const BK = require('../js/book.js'), COURSES = require('../js/courses.js');
-const { hub: world, until, ours } = require('./hub.js');
+const { hub: world, until, ours } = require('./hub.js'), { audit } = require('./ui-check.js');
 const PORT = +process.env.PORT || 8900 + Math.floor(Math.random() * 90);
 const BASE = `http://localhost:${PORT}/`, OUT = process.argv[2] || '', DAY = '2026-12-27';
 let bad = 0, good = 0;
@@ -318,6 +318,57 @@ const CHECKS = {
     await p.selectOption('.bk-whos select[data-id="u-leo"]', 'gold');
     const G = HP.tees.find((t) => t.id === 'gold'), g = (await book(p, 'leo')).rounds.pop();
     ok(g.rating === G.rating && g.slope === G.slope && g.cards[0].yds === HP.holes[0].yds.gold, 'moved to the Gold ones: their numbers and yards', [g.rating, g.cards[0].yds]);
+    await p.close();
+  },
+
+  // his own numbers beside what golfers of a handicap average: after one round, after four, and for somebody who can only look
+  async 'how he compares'(b) {
+    // (a golfer who hits one green a round, gets up and down a third of the time, and never makes worse than a double)
+    const PARS = [4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 4, 3, 5, 4, 4, 3, 4, 5], round = (r) => ({
+      v: 2, id: `r-2026120${r + 1}-1-cmp${r}`, date: `2026-12-0${r + 1}`, course: 'sharp-park', name: 'Sharp Park', tee: 'white', teeName: 'White', holes: 'all', updated: 1, rating: 70.6, slope: 120,
+      cards: PARS.map((par, i) => { const hit = (i + r) % 18 === 4, up = (i + r) % 3 === 0; return Object.assign({ n: i + 1, par, hcp: i + 1, yds: par === 3 ? 150 : par === 4 ? 350 : 480, app: { to: hit ? 'green' : 'short' }, chips: hit ? 0 : 1, set: { chips: 1 }, putts: hit || !up ? 2 : 1 }, par > 3 ? { tee: { to: i % 2 ? 'left' : 'fairway' } } : {}); })
+    });
+    const rows = (p) => p.evaluate(() => Array.from(document.querySelectorAll('#bkVs .vs-row'), (x) => x.innerText.replace(/\s+/g, ' ').trim())), line = (p) => p.evaluate(() => document.querySelector('#bkVs .vs-t .l').style.left), squash = (x) => x.replace(/\s+/g, ' ');
+    const h = hub(), a = [round(0)];
+    h.change('gus', (f) => { f.stat_book_rounds = a; });
+    let p = await phone(b, h);
+    ok(await until(async () => /^How you compare ?18 of the 54 holes it takes$/.test(await text(p, '#fold-peers summary'))), 'after one round its row says how many holes it takes', await text(p, '#fold-peers summary'));
+    await p.click('#fold-peers summary');
+    ok(/^After 54 holes it says where you’re ahead of an? \d+ and where you’re behind\. You’ve 18 so far/.test(await text(p, '#bkVs .bk-lead')) && (await rows(p)).length === 7 && (await rows(p)).every((x) => /Too early to say/.test(x)) && /You haven’t got a handicap index yet/.test(await text(p, '#bkVs')) && /^Scores like yours \(\d+\)$/.test(await text(p, '#bkVs [aria-pressed="true"]')), 'and nobody’s ahead or behind: his numbers and theirs, from golfers who score like him', [await text(p, '#bkVs .bk-lead'), await rows(p)]);
+    await p.close();
+    for (let i = 1; i < 4; i++) a.push(round(i));
+    h.change('gus', (f) => { f.stat_book_rounds = a; });
+    p = await phone(b, h);
+    const S = BK.stats(BK.peerRounds(a)), at = BK.peerOf(S, BK.handicap(a).index), now = BK.against(S, at.h), who = BK.peerName(at.h);
+    ok(at.own && now.find((x) => x.id === 'greens').is === 'worse' && now.some((x) => x.is !== 'worse'), '(he has an index, and hits fewer greens than his handicap does)', [at, now]);
+    ok(await until(async () => await text(p, '#fold-peers summary') === 'How you compare' + BK.peerBrief(now, at.h, S)) && /like a 2\d/.test(await text(p, '#fold-peers summary')), 'after four it says what stands out', await text(p, '#fold-peers summary'));
+    await p.click('#fold-peers summary');
+    const own = await rows(p), g = now.find((x) => x.id === 'greens');
+    ok(await text(p, '#bkVs .bk-lead') === BK.peerLead(now, at.h, S) && await text(p, '#bkVs [aria-pressed="true"]') === `Your handicap (${at.h})`, 'in a sentence, against his own handicap', [await text(p, '#bkVs .bk-lead'), await text(p, '#bkVs .chips')]);
+    ok(own[0] === `Greens hit Behind, ${BK.peerIs(g)} You: ${BK.peerNum('greens', g.you)} (${g.k} of 72) ${who[0].toUpperCase() + who.slice(1)}: ${BK.peerNum('greens', g.avg)} See the drills` && own.every((x, i) => x.startsWith(BK.PEER_SAYS[now[i].id].name)), 'a row for each number: his, theirs, and the drills for one he’s behind at', own);
+    ok(/every handicap hits about 47% of them\. You’ve hit \d+%/.test(await text(p, '#bkVs')) && /Shot Scope’s golfers/.test(await text(p, '#bkVs details')), 'why fairways aren’t there, and where the averages are from', await text(p, '#bkVs'));
+    for (const w of [320, 390, 1280]) {
+      await p.setViewportSize({ width: w, height: 844 }); await p.waitForTimeout(150);
+      const x = await p.evaluate(audit, w), off = await p.evaluate(() => Array.from(document.querySelectorAll('#bkVs .vs-t, #bkVs .vs-ax p'), (t) => { const r = t.getBoundingClientRect(); return Array.from(t.children, (c) => { const q = c.getBoundingClientRect(); return q.left < r.left - 9 || q.right > r.right + 9; }).some(Boolean); }).some(Boolean));
+      ok(x.scroll <= 1 && !x.overflow.length && !x.small.length && !x.taps.length && !x.contrast.length && !off, `it fits at ${w} px, is big enough to read and tap, and every mark’s on its line`, [x, off]);
+      await picture(p, 'compare-' + w);
+    }
+    const was = await line(p);
+    await p.click(A('bk-vs', { v: 10 }));
+    ok(await pressed(p, A('bk-vs', { v: 10 })) === 'true' && await p.evaluate(() => document.activeElement.dataset.v === '10') && (await rows(p))[0].includes(' A 10: 32%') && await line(p) !== was && await text(p, '#bkVs .bk-lead') === BK.peerLead(BK.against(S, 10), 10, S), 'against any other handicap with a tap, and the keyboard stays on it', [await rows(p), was, await line(p)]);
+    await p.click(A('bk-vs', { v: '' }));
+    ok(squash((await rows(p)).join()) === squash(own.join()), 'and back to his own');
+    await p.click('#bkVs .vs-row [data-action="goto-tip"]');
+    ok(await until(() => p.evaluate(() => !document.querySelector('#view-tips').hidden && document.querySelector('#view-rounds').hidden)), 'the drills are a tap away');
+    await p.close();
+    // somebody he's only let look
+    const l = world({ share: 'look' });
+    l.change('gus', (f) => { f.stat_book_rounds = a; });
+    p = await phone(b, l, { player: 'nate' });
+    await p.click(A('player', { id: 'u-gus' }));
+    ok(await until(() => p.locator('#fold-peers').count()), 'it’s on a page that’s only to look at too');
+    await p.click('#fold-peers summary'); await p.click(A('bk-vs', { v: 20 }));
+    ok(await pressed(p, A('bk-vs', { v: 20 })) === 'true' && (await rows(p))[0].includes(' A 20: 14%'), 'with every handicap to tap', await rows(p));
     await p.close();
   }
 };
