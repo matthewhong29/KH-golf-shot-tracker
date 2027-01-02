@@ -264,13 +264,18 @@ async function pickOnline(g, him, ids) {
 // Whose turn it is, by the name on the picture.
 const NAMES = { 'u-gus': 'Gus', 'u-nate': 'Nate', 'u-leo': 'Leo' };
 const whose = async (g) => { const n = (await g.text('.gm-status')).split(' ·')[0]; return Object.keys(NAMES).find((k) => NAMES[k] === n) || n; };
-// Plays on, a shot each, until it says `end`: whoever's up hits what's left, a little short. Who hit, in order.
+// Who has the farthest to go in a game together, of those still playing the hole: on the tee, everybody has all of it.
+const furthest = (m) => m.players.map((p) => { const c = p.round.cards[m.hole], s = c.shots[c.shots.length - 1]; return { id: p.id, done: c.done, far: s ? s.left : 1e9 }; }).filter((x) => !x.done).reduce((a, b) => (b.far > a.far ? b : a), { id: '', far: -1 });
+// Plays on, a shot each, until it says `end`: whoever's up hits what's left, a little short. Who hit, in order, and
+// whoever's turn it was when somebody else had farther to go (past the tee, there should be nobody).
 async function playOn(g, end) {
-  const order = [];
+  const order = []; order.nearer = [];
   for (let k = 0; k < 24; k++) {
-    await g.until(async () => { const s = await g.foot(); if (/up next|Next: /.test(s)) { await g.act('sm-go'); await g.run(2); await g.skip(); } return /Hit your/.test(s) || end.test(s); }, 24000);
+    await g.until(async () => { const s = await g.foot(); if (/up next|goes again|Next: /.test(s)) { await g.act('sm-go'); await g.run(2); await g.skip(); } return /hit your/i.test(s) || end.test(s); }, 24000);
     if (end.test(await g.foot())) return order;
     order.push(await whose(g));
+    const m = await g.match(), far = m && furthest(m);
+    if (far && far.far < 1e9 && far.id !== order[k]) order.nearer.push([order[k], far]);
     if (!(await g.hit(Math.max(6, Math.min(230, (await g.left()) - 6)), order[k]))) return order;
     await g.down();
   }
@@ -311,7 +316,7 @@ const CHECKS = {
     ok(/Share the launch monitor’s window.*Watch the screen with this computer’s camera/.test(await g.card()), 'a computer offers sharing the window first, then its camera', await g.card());
     await g.watch('screen');
     ok(await g.until(g.big, 15000), 'the hole fills the screen by itself, before there’s a shot on it');
-    ok(/Hit your/.test(await g.foot()), 'and it asks for his club', await g.foot());
+    ok(/hit your/i.test(await g.foot()), 'and it asks for his club', await g.foot());
     ok(await g.p.evaluate(() => [...document.querySelectorAll('nav.tabs')].every((e) => e.closest('[inert]'))), 'nothing behind it can be reached');
     const one = await g.hit(178.4); await g.down();
     let r = await g.round();
@@ -387,7 +392,7 @@ const CHECKS = {
     await g.snap('camera-lost');
     ok(await g.hit(45) && (await g.has('#smPanel[hidden]')), 'back with a new shot on it, that plays and the picture goes away');
     // (from a tee, in case that hole's over)
-    await g.until(async () => { await g.act('sm-go'); return /Hit your/.test(await g.foot()); }, 20000);
+    await g.until(async () => { await g.act('sm-go'); return /hit your/i.test(await g.foot()); }, 20000);
     // out of sight, the camera's let go; a ball hit meanwhile counts as played
     const n = (await g.log()).length, hide = (v) => g.p.evaluate((x) => { Object.defineProperty(document, 'hidden', { value: x, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, v);
     await hide(true); await g.p.waitForTimeout(300);
@@ -481,7 +486,7 @@ const CHECKS = {
     const g = await open(browser, { list: 'more', last: { holes: 'front' } });
     await g.begin();
     await g.watch('screen');
-    ok(await g.until(g.big, 20000) && /Hit your/.test(await g.foot()), 'it’s found with nothing on it yet', await g.foot());
+    ok(await g.until(g.big, 20000) && /hit your/i.test(await g.foot()), 'it’s found with nothing on it yet', await g.foot());
     let last;
     for (const [yds, side] of [[171, 'R'], [119, 'L'], [64, 'R'], [41, 'L']]) { last = await g.hit(yds, 'u-gus', 25000, side); ok(last, `one that lands ${side === 'L' ? 'left' : 'right'} plays`); await g.down(); }
     ok((await g.log()).length === 4, 'each once', (await g.log()).length);
@@ -526,7 +531,7 @@ const CHECKS = {
     const g = await open(browser, { list: 'foot', size: [640, 1386], cols: ['carry', 'club', 'speed', 'launch'], flash: 'replay', flashFor: 3000, computer: 'MacIntel', last: { holes: 'front' } }), got = () => g.text('#lvGot:not([hidden])');
     await g.begin();
     await g.watch('screen');
-    ok(await g.until(g.big, 20000) && /Hit your/.test(await g.foot()), 'a phone’s screen is found with nothing on it yet', await g.foot());
+    ok(await g.until(g.big, 20000) && /hit your/i.test(await g.foot()), 'a phone’s screen is found with nothing on it yet', await g.foot());
     for (const yds of [158, 84]) { ok(await g.hit(yds, 'u-gus', 25000), 'a ball plays'); await g.down(); }
     ok((await g.log()).length === 2, 'each once, the second hit before the list had shown the first', (await g.log()).length);
     await g.p.waitForTimeout(12000);   // (one that's moved for a quarter of a minute is one that always does)
@@ -545,7 +550,7 @@ const CHECKS = {
     const g = await open(browser, { list: true, w: 390, h: 844, share: false, last: { holes: 'back' } });
     await g.begin();
     await g.watch('camera');
-    ok(await g.until(g.big, 20000) && /Hit your/.test(await g.foot()), 'it’s found with nothing on it yet', await g.foot());
+    ok(await g.until(g.big, 20000) && /hit your/i.test(await g.foot()), 'it’s found with nothing on it yet', await g.foot());
     for (const [yds, side] of [[166, 'R'], [101, 'L']]) { ok(await g.hit(yds, 'u-gus', 25000, side), `one that starts ${side === 'L' ? 'left' : 'right'} plays`); await g.down(); }
     ok((await g.log()).length === 2, 'each once', (await g.log()).length);
     await g.done();
@@ -858,20 +863,26 @@ const CHECKS = {
     await g.done();
   },
 
-  // Gus, Nate and Leo in front of one screen, a shot each: every ball is the next one's
+  // Gus, Nate and Leo in front of one screen, a shot each: off the tee in order, then whoever's furthest from the hole
   'a game together, a shot each': async (browser) => {
-    const g = await open(browser, { step: true, last: { one: 3 }, full: false }), on = () => g.text('.sm-who [aria-pressed="true"] .n'), up = async (id) => (await whose(g)) === id && /Hit your/.test(await g.foot());
-    const card = async (id) => (await g.match()).players.find((p) => p.id === id).round.cards[0];
+    const g = await open(browser, { step: true, last: { one: 3 }, full: false }), on = () => g.text('.sm-who [aria-pressed="true"] .n'), up = async (id) => (await whose(g)) === id && /hit your/i.test(await g.foot());
+    const card = async (id) => (await g.match()).players.find((p) => p.id === id).round.cards[0], far = async () => furthest(await g.match()).id, names = () => g.text('.sm-who'), name = (id) => NAMES[id];
+    const turn = async (id) => { if (!(await up(id))) { await g.until(async () => new RegExp(`${name(id)}(’s up next| goes again)`).test(await g.foot())); await g.act('sm-go'); await g.run(2); } return g.until(() => up(id)); };
     await pickHere(g, ['u-nate', 'u-leo']);
-    ok(/a shot each: Gus, then Nate, then Leo\./.test(await g.text('#tgBox')) && (await g.text('#tgGo')) === 'Tee off together', 'picked, it says who goes in what order', [await g.text('#tgBox'), await g.text('#tgGo')]);
+    ok(/a shot each: Gus, then Nate, then Leo off the tee, then whoever’s furthest from the hole\./.test(await g.text('#tgBox')) && (await g.text('#tgGo')) === 'Tee off together', 'picked, it says who goes in what order', [await g.text('#tgBox'), await g.text('#tgGo')]);
     await g.act('tg-start');
     await g.p.waitForSelector('#game', { timeout: 30000 }); await g.skip(); await g.run(2);
     await g.watch('screen');
     ok(await g.until(g.big, 15000), 'the big screen opens for the first player');
-    ok((await whose(g)) === 'u-gus' && (await on()) === 'Gus' && (await g.text('.sm-who')) === 'GusOn teeNateOn teeLeoOn tee', 'Gus’s up, with everybody’s name on it', [await g.text('.gm-status'), await g.text('.sm-who')]);
+    ok((await up('u-gus')) && /^Gus, hit your/.test(await g.foot()) && !(await g.has('.sm-who')) && (await g.text('[data-action="sm-who"]')) === 'Switch player', 'Gus’s up, with a button to switch to somebody else', [await g.text('.gm-status'), await g.foot()]);
     await sizes(g, 'whose turn it is');
+    await g.act('sm-who');
+    ok((await on()) === 'Gus' && (await names()) === 'GusOn teeNateOn teeLeoOn tee', 'which has everybody’s name on it', await names());
+    await sizes(g, 'everybody’s names');
+    await g.act('sm-who');
+    ok(!(await g.has('.sm-who')) && (await up('u-gus')), 'another tap puts them away, and it’s still Gus’s turn', await g.foot());
     await g.hit(90, 'u-gus'); await g.down();
-    ok(await g.until(async () => /Nate’s up nextOn the tee\. The next ball is Nate’s\./.test(await g.foot())) && (await on()) === 'Nate' && /Gus1 stroke/.test(await g.text('.sm-who')) && !(await g.has('.sm-foot [data-action="sm-stay"]')), 'his ball down, it says who’s next', await g.foot());
+    ok(await g.until(async () => /Nate’s up nextOn the tee\. The next ball is Nate’s\./.test(await g.foot())) && (await on()) === 'Nate' && /Gus\d+ yds · 1 stroke/.test(await names()) && !(await g.has('.sm-foot [data-action="sm-stay"]')), 'his ball down, it says who’s next, and how far he has left', await g.foot());
     await sizes(g, 'between turns');
     // one taken back is hit again by the same player
     await g.act('sm-back'); await g.run(2);
@@ -879,31 +890,45 @@ const CHECKS = {
     await g.hit(90, 'u-gus'); await g.down();
     const t = await g.until(() => up('u-nate'), 12000);
     ok(t > 2500 && t < 9000 && (await g.big()), 'then it’s Nate’s turn by itself, after 5 seconds', t);
-    ok(!(await g.has('.sm-nums')) && (await g.has('.sm-back')), 'without Gus’s numbers on it, and Gus’s can still be taken back');
+    ok(!(await g.has('.sm-nums')) && (await g.has('.sm-back[data-action="sm-back"]')) && (await g.has('[data-action="sm-who"]')), 'without Gus’s numbers on it; Gus’s can still be taken back, and he can still be switched');
     // a ball hit before it's gone on is the next player's
     await g.hit(120, 'u-nate'); await g.down();
-    ok(await g.until(async () => /Leo’s up next/.test(await g.foot())), 'Nate’s down: Leo’s next', await g.foot());
+    ok(await g.until(async () => /Leo’s up next/.test(await g.foot())), 'Nate’s down: Leo’s next, with everybody to tee off first', await g.foot());
     await g.screen('show', g.ball(131));
     ok(await g.until(async () => (await card('u-leo')).strokes === 1, 12000) && (await g.log('u-leo')).length === 1 && (await g.log('u-nate')).length === 1, 'a ball hit before the 5 seconds are up is Leo’s', [await g.log('u-leo'), await g.log('u-nate')]);
     await g.down();
-    ok(await g.until(async () => /Gus’s up next(In|On) .*to the (pin|hole)\. The next ball is Gus’s\./.test(await g.foot())), 'and round again to Gus, from wherever his ball is', await g.foot());
+    ok(await g.until(async () => /Gus’s up next(In|On) .*\d+ yds to the pin, the furthest away\. The next ball is Gus’s\./.test(await g.foot())) && (await far()) === 'u-gus', 'then it’s Gus’s, who has the farthest to go', [await g.foot(), (await g.match()).players.map((p) => p.round.cards[0].shots.map((s) => s.left))]);
     // taken back once it's the next one's turn
-    await g.act('sm-go'); await g.run(2);
-    ok(await g.until(() => up('u-gus')), 'Gus’s turn', await g.text('.gm-status'));
+    await turn('u-gus');
     await g.act('sm-back'); await g.run(2);
     ok((await whose(g)) === 'u-leo' && !(await card('u-leo')).strokes && (await g.log('u-leo'))[0].back, 'Leo’s, taken back after that, is Leo’s to hit again', await g.text('.gm-status'));
     await g.hit(128, 'u-leo'); await g.down();
-    // somebody goes out of turn: a tap on his name, and then it's the one who's had fewer
-    await g.until(async () => /Gus’s up next/.test(await g.foot()));
+    // still the furthest after his next one: he goes again, and it says so, or somebody else would hit
+    await turn('u-gus');
+    await g.hit(9, 'u-gus'); await g.down();
+    ok(await g.until(async () => /Gus goes again.*the furthest away\. The next ball is Gus’s\./.test(await g.foot())) && (await far()) === 'u-gus' && (await on()) === 'Gus', 'hit a short one and he’s the furthest still: it says he goes again', await g.foot());
+    await sizes(g, 'the same one again');
+    ok(await g.until(() => up('u-gus'), 12000) && (await g.has('.sm-nums')), 'and it’s his turn by itself, with his last one’s numbers up', await g.foot());
+    // he can't hit just now: Switch player, a name, and the others go on without him
+    await g.act('sm-who');
+    ok(!(await g.has('.sm-nums')) && /Gus\d+ yds · 2 strokes/.test(await names()), 'Switch player has everybody’s names, and how far each has left', await names());
+    await sizes(g, 'who to switch to');
     await g.click('.sm-who [data-v="u-nate"]'); await g.run(2);
-    ok(await g.until(() => up('u-nate')) && (await on()) === 'Nate', 'a tap on Nate’s name and it’s Nate’s turn', await g.text('.gm-status'));
+    ok(await g.until(() => up('u-nate')) && !(await g.has('.sm-who')), 'a tap on Nate’s name and it’s Nate’s turn', await g.text('.gm-status'));
     await g.hit(8, 'u-nate'); await g.down();   // (short of the green)
-    ok(await g.until(async () => /Gus’s up next/.test(await g.foot())), 'and then Gus’s, who’s had fewer', await g.foot());
-    // out of the big screen, a ball's still the next player's
+    ok(await g.until(async () => /(Leo’s up next|Nate goes again)/.test(await g.foot())) && /GusSkipped · 2 strokes/.test(await names()) && (await far()) === 'u-gus', 'and then one of the other two, though Gus has the farthest to go: he’s skipped', [await g.foot(), await names()]);
+    await sizes(g, 'somebody skipped');
+    await g.click('.sm-who [data-v="u-gus"]'); await g.run(2);
+    ok(await g.until(() => up('u-gus')), 'a tap on his name brings him back', await g.text('.gm-status'));
+    await g.act('sm-who');
+    ok(!/Skipped/.test(await names()) && /Gus\d+ yds/.test(await names()), 'with nobody else skipped for it', await names());
+    await g.act('sm-who');
+    // out of the big screen, a ball's still the one's whose turn it is
     await g.act('sm-close'); await g.run(2);
-    ok((await g.text('[data-action="tg-turn"]')) === 'Gus’s turn' && /Whose turn/.test(await g.text('.gm-controls')) && /Ready/.test(await g.card()), 'closed, the page has a button for whose turn it is, and it’s still reading', await g.text('.gm-hit'));
+    ok((await g.text('.gm-who')) === 'Gus' && /Whose turnTap a name to switch ?Gus\d+ yds/.test(await g.text('.gm-controls')) && /Ready/.test(await g.card()), 'closed, the page has everybody’s names to switch to as well, and it’s still reading', await g.text('.gm-controls'));
+    const was = (await g.log('u-gus')).length;
     await g.screen('show', g.ball(21));
-    ok(await g.until(async () => (await card('u-gus')).strokes === 2, 12000) && (await g.log('u-gus')).length === 3, 'and the next ball is Gus’s there too', [(await card('u-gus')).strokes, await g.text('.gm-who')]);
+    ok(await g.until(async () => (await card('u-gus')).strokes === 3, 12000) && (await g.log('u-gus')).length === was + 1, 'and the next ball is Gus’s there too', [(await card('u-gus')).strokes, await g.text('.gm-who')]);
     await g.done();
   },
 
@@ -915,11 +940,14 @@ const CHECKS = {
     await g.watch('screen');
     await g.until(g.big, 15000);
     const order = await playOn(g, /See the results/), m = await g.match(), cards = m.players.map((p) => p.round.cards[0]);
-    ok(/See the results/.test(await g.foot()) && order.slice(0, 3).join() === 'u-gus,u-nate,u-leo' && cards.every((c) => c.done && c.shots.some((x) => x.kind === 'putt')), 'round and round until everyone’s in, their putts counted on their own turn', [order, await g.foot(), cards.map((c) => c.shots.map((x) => x.kind || x.club))]);
+    ok(/See the results/.test(await g.foot()) && order.slice(0, 3).join() === 'u-gus,u-nate,u-leo' && cards.every((c) => c.done && c.shots.some((x) => x.kind === 'putt')), 'everybody off the tee, then on until everyone’s in, their putts counted on their own turn', [order, await g.foot(), cards.map((c) => c.shots.map((x) => x.kind || x.club))]);
+    ok(!order.nearer.length, 'and never a turn for anybody when somebody else had farther to go', order.nearer);
     ok(await g.until(async () => !(await g.big()) && /Play again/.test(await g.text('#view-game')), 14000) && free(await g.itself()), 'then the results, out of the big screen', await g.itself());
     const [a, b, c] = [await g.log('u-gus'), await g.log('u-nate'), await g.log('u-leo')];
     ok(a.length && b.length && c.length && a.concat(b, c).every((x) => x.played && x.in) && new RegExp(`Balls in everyone’s sessions: Gus ${a.length}, Nate ${b.length} and Leo ${c.length}\\.`).test(await g.text('.gm-lv-over')), 'each player’s shots are his own, and the results say they’re in everyone’s sessions', [a.length, b.length, c.length, await g.text('.gm-lv-over')]);
     await g.snap('together-over');
+    const mark = (c) => { const d = c.score - c.par; return `${c.score} ${d < -1 ? 'eagle' : d < 0 ? 'birdie' : d > 1 ? 'double' : d ? 'bogey' : 'par'}`; }, marks = await g.p.evaluate(() => Array.from(document.querySelectorAll('.tg-over .tg-card tbody td .bk-s, #view-game .tg-sc tbody td .bk-s'), (e) => e.textContent + ' ' + e.className.replace('bk-s ', '')));
+    ok(marks.length >= 3 && marks.slice(0, 3).join() === cards.map(mark).join(), 'on the card, a circle round a birdie and a square round a bogey, two past that', [marks, cards.map(mark)]);
     // onto each player's own page, from this phone (they've shared theirs with him)
     const all = () => holds(onPage(h, 'gus'), a) && holds(onPage(h, 'nate'), b) && holds(onPage(h, 'leo'), c);
     ok(await g.until(all, 20000) && h.puts.length === 3 && h.puts.every((x) => x.by === 'gus') && ['gus', 'nate', 'leo'].every((id) => !trouble(onPage(h, id))), 'and each of them has every one in their own account, with its own numbers', [h.puts, ['gus', 'nate', 'leo'].map((id) => trouble(onPage(h, id)))]);
@@ -1060,7 +1088,8 @@ const CHECKS = {
     const game = [...h.g.docs.entries()].find(([n]) => /\/games\//.test(n)), id = game[0].split('/games/')[1], f = (k) => { const x = h.g.docs.get(game[0]).fields[k]; return x ? Object.values(x)[0] : undefined; };
     const seats = [0, 1, 2].map((k) => f('n' + k)), card = (n) => (GROUP.readCard(f('c' + seats.indexOf(n))).h[0] || {});
     await g.watch('screen');
-    ok(await g.until(g.big, 15000) && (await whose(g)) === 'u-nate' && (await g.text('.sm-who')) === 'NateOn teeLeoOn tee', 'the big screen opens for Nate, with who’s here to take turns with', await g.text('.sm-who'));
+    ok(await g.until(g.big, 15000) && (await whose(g)) === 'u-nate' && (await g.act('sm-who')) && (await g.text('.sm-who')) === 'NateOn teeLeoOn tee', 'the big screen opens for Nate, with who’s here to switch to', await g.text('.sm-who'));
+    await g.act('sm-who');
     await g.hit(120, 'u-nate'); await g.down();
     ok(await g.until(async () => /Leo’s up next/.test(await g.foot())), 'Leo’s next: Ray, at home, isn’t waited for', await g.foot());
     ok(await g.until(() => card('Nate').s === 1 && !card('Nate').d, 9000), 'his stroke goes up', [seats, f('c0'), f('c1'), f('c2')]);
@@ -1107,7 +1136,7 @@ const CHECKS = {
     await g.act('sm-stay');
     await sizes(g, 'a hole over, online');
     await g.act('sm-go');
-    ok(await g.until(async () => (await g.big()) && /Hit your/.test(await g.foot()), 14000), 'on to it', [await g.text('.gm-status'), await g.foot()]);
+    ok(await g.until(async () => (await g.big()) && /hit your/i.test(await g.foot()), 14000), 'on to it', [await g.text('.gm-status'), await g.foot()]);
     ok(!!(await g.hit(171, 'u-nate')), 'and plays on');
     await g.p.waitForTimeout(400);
     await ray.acc.play(id, { over: true });

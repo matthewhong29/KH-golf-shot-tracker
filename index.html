@@ -33,14 +33,14 @@
 <script defer src="js/review.js?v=c7bf5c85"></script>
 <script defer src="js/flight.js?v=1ad60c76"></script>
 <script defer src="js/courses.js?v=83189c9d"></script>
-<script defer src="js/game.js?v=b94aa659"></script>
+<script defer src="js/game.js?v=acdb9acd"></script>
 <script defer src="js/group.js?v=18819393"></script>
 <script defer src="js/book.js?v=3ecb9f44"></script>
 <script defer src="js/goals.js?v=031ce996"></script>
 <script defer src="js/year.js?v=d0a469e9"></script>
 <script defer src="js/wind.js?v=afa09bbe"></script>
 <script defer src="js/shape.js?v=4a685ab7"></script>
-<script defer src="js/app.js?v=6c1611d8"></script>
+<script defer src="js/app.js?v=6aa9892e"></script>
 <!-- The big ones, which most visits don't use: a browser leaves these alone, and app.js loads each the first time
      it's wanted ("The big parts"). The second hash is of the whole file, so that a page opened before an update
      never runs a newer one. -->
@@ -796,12 +796,14 @@ body.sm-on .lv-got i{width:1.5em;height:1.5em;border-width:.2em}
 .gm-done .s{display:block;color:var(--ink-2);margin-top:6px}
 .gm-done .btn{margin-top:14px}
 .gm-sc{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin-top:12px}
-.gm-sc .h{border:1px solid var(--line);border-radius:14px;padding:8px 10px;background:var(--surface-2);min-width:0}
+.gm-sc .h{--gap:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:8px 6px;background:var(--surface-2);min-width:0;text-align:center}
 .gm-sc .n{display:block;font-size:16px;font-weight:650;color:var(--muted)}
-.gm-sc .s{display:block;font-size:1.5rem;font-weight:800;line-height:1.2;color:var(--ink);font-variant-numeric:tabular-nums}
+.gm-sc .s{display:flex;align-items:center;justify-content:center;height:50px;font-size:1.5rem;font-weight:800;line-height:1.2;color:var(--ink);font-variant-numeric:tabular-nums}
+.gm-sc .bk-s{width:42px;height:42px;font-weight:800}
+.gm-sc .bk-s.eagle,.gm-sc .bk-s.double{width:38px;height:38px}
 .gm-sc .p{display:block;font-size:16px;color:var(--ink-2)}
 .gm-sc .h.cur{border-color:var(--g500);background:var(--surface);box-shadow:0 0 0 3px var(--g150)}
-.gm-sc .h.under{background:var(--accent-soft);border-color:var(--accent-line)}
+.gm-sc .h.under{--gap:var(--accent-soft);background:var(--accent-soft);border-color:var(--accent-line)}
 .gm-sc .h.under .s{color:var(--g700)}
 .gm-sc-sum{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:12px;font-weight:700}
 .gm-courses{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:6px 0 12px}
@@ -896,11 +898,15 @@ ul.tg-list li{display:flex;flex-wrap:wrap;align-items:center;justify-content:spa
 ul.tg-won li{padding:8px 14px;border:0;border-radius:var(--r-sm);background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-line)}
 .tg-card{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin-top:8px}
 .tg-card th,.tg-card td{padding:4px 6px;text-align:center;border-bottom:1px solid var(--line)}
+.tg-card tbody td{height:41px;padding-top:2px;padding-bottom:2px}
+@media (max-width:379px){.tg-card th,.tg-card td{padding-left:2px;padding-right:2px}}
 .tg-card thead th{font-size:16px;color:var(--muted);font-weight:600}
 .tg-card tbody th{font-weight:650}
-.tg-card tr.cur{background:var(--surface-2)}
-.tg-card td.won{background:var(--accent-soft);color:var(--accent-ink);font-weight:750}
+.tg-card tr.cur{--gap:var(--surface-2);background:var(--surface-2)}
+.tg-card td.won{--gap:var(--accent-soft);background:var(--accent-soft);color:var(--accent-ink);font-weight:750}
 .tg-card .dot{color:var(--g700);margin-left:2px;letter-spacing:-.1em}
+.tg-card .bk-s+.dot{margin-left:6px}
+.tg-tab .bk-s{margin:3px 6px 3px 4px}
 .tg-card tfoot th,.tg-card tfoot td{font-weight:800;border-bottom:0}
 .tg-ps{display:block;width:100%;color:var(--muted);font-size:16px}
 .tg-sc{position:relative;margin-top:4px;overflow-x:auto}
@@ -1883,6 +1889,8 @@ body.sm-on .toast{left:50%;bottom:calc(var(--sm-foot,170px) + 12px)}
 .sm-who .n,.sm-who .v{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sm-who .n{font-weight:750}
 .sm-who button:disabled{background:rgba(255,255,255,.07);color:#c9d8cf;cursor:default}
+@media (max-width:699px){.sm-turns .t{display:none}}
+@media (max-width:379px){.sm-turns{flex-wrap:wrap}.sm-turns button:first-child:nth-last-child(4),.sm-turns button:first-child:nth-last-child(4)~button{flex-basis:calc(50% - 4px)}}
 @media (max-width:359px){.sm-who button{padding:6px 4px}.sm-row .btn{padding-left:12px;padding-right:12px}}
 /* (a small phone hasn't the height for the last shot's numbers as well: how far it went is in the message; nor for the message, while he putts) */
 @media (max-width:559px) and (max-height:700px){.sm-nums,.sim>.gm-hit:not(:empty)~.gm-msg{display:none}}
@@ -2236,15 +2244,15 @@ button.cp-l{cursor:pointer}
 .bk-sc .bk-sc-h>th:not([scope]){background:var(--soft)}
 .bk-s{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;font-weight:750;line-height:1}
 .bk-s.birdie{border:2px solid var(--g500);border-radius:50%;color:var(--g700)}
-.bk-s.eagle{border:2px solid var(--g500);border-radius:50%;box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--g500);color:var(--g700)}
+.bk-s.eagle{border:2px solid var(--g500);border-radius:50%;box-shadow:0 0 0 2px var(--gap,var(--surface)),0 0 0 4px var(--g500);color:var(--g700)}
 .bk-s.bogey{border:2px solid var(--nw-border);border-radius:5px;color:var(--nw-ink)}
-.bk-s.double{border:2px solid var(--nw-border);border-radius:5px;box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--nw-border);color:var(--nw-ink)}
+.bk-s.double{border:2px solid var(--nw-border);border-radius:5px;box-shadow:0 0 0 2px var(--gap,var(--surface)),0 0 0 4px var(--nw-border);color:var(--nw-ink)}
 .bk-hit{color:var(--g600);font-weight:800}
 .bk-miss{color:var(--nw-ink);font-weight:800}
 .bk-na{background:var(--soft)}
 .bk-sc-key{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .bk-sc-key .bk-s{width:26px;height:26px;margin:4px}
-.bk-k{display:inline-flex;align-items:center;gap:2px;margin-right:6px}
+.bk-k{display:inline-flex;align-items:center;gap:4px;margin-right:2px}
 /* One phone keeping everyone's cards: each player's score and putts on a hole, whose tees, and the
    card with all of them */
 .bk-said{border-top:1px solid var(--line);padding:10px 0 16px}

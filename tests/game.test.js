@@ -241,41 +241,61 @@ section('Game: playing together (pass the phone, each player with their own club
 
 section('Game: taking turns on every shot');
 {
-  // whose turn it is, from the cards on this screen, in the order they go
-  const card = (n, more) => Object.assign({ shots: Array.from({ length: n }, () => ({ kind: 'swing' })), done: false }, more || {});
-  const list = (...cards) => cards.map((c, i) => ({ id: 'abcd'[i], card: c })), turn = GG.turnOf;
-  eq([turn(list(card(0), card(0), card(0))), turn(list(card(1), card(0), card(0))), turn(list(card(1), card(1), card(0))), turn(list(card(1), card(1), card(1)))], [0, 1, 2, 0], 'a shot each, round and round, in the order they were picked');
-  eq([turn(list(card(2), card(1), card(3))), turn(list(card(2), card(3), card(2)))], [1, 0], 'whoever’s hit the fewest is up, the first of them when it’s level');
-  const putting = (n) => card(n, { shots: card(n - 1).shots.concat({ kind: 'putt' }) });
-  eq([turn(list(card(1), putting(3), card(1))), turn(list(card(2), card(2), putting(2)))], [1, 2], 'on the green he putts out: it stays his turn however many he’s had');
-  eq([turn(list(card(2, { done: true }), card(4), card(3))), turn(list(card(2, { done: true }), putting(4), card(3)))], [2, 1], 'somebody who’s holed out is done, and the rest carry on');
-  eq([turn(list(card(1), card(0), card(0)), 'c'), turn(list(card(1), putting(2), card(1)), 'a')], [2, 0], 'somebody told to go goes, whoever’s turn it was');
-  eq([turn(list(card(1), card(0, { done: true })), 'b'), turn(list(card(1), card(0)), 'z'), turn(list(card(1), card(0)), null)], [0, 1, 1], 'unless he’s finished, or isn’t playing');
-  eq([turn(list(card(3, { done: true }), card(4, { done: true }))), turn([]), turn(list(card(2)))], [-1, -1, 0], 'nobody once the hole’s over; one player alone just plays on');
-  // a whole hole of it: everybody gets there, nobody hits twice in a row while the others are still coming, and it ends
+  // whose turn it is, from the cards on this screen, in the order they tee off. A card here: how far each shot left him (yds), a putt as 'p12'
+  const card = (...left) => ({ shots: left.map((x) => (typeof x === 'string' ? { kind: 'putt', left: +x.slice(1) } : { kind: 'real', left: x })), done: false }), done = (...left) => Object.assign(card(...left), { done: true }), off = (c) => Object.assign(c, { off: true });
+  const list = (...cards) => cards.map((c, i) => ({ id: 'abcd'[i], card: c, off: !!c.off })), turn = GG.turnOf;
+  eq([turn(list(card(), card(), card())), turn(list(card(150), card(), card())), turn(list(card(150), card(90), card()))], [0, 1, 2], 'everybody tees off, in the order they were picked');
+  eq([turn(list(card(150), card(182.4), card(90))), turn(list(card(150), card(182.4, 31), card(90))), turn(list(card(150, 4), card(182.4, 31), card(90)))], [1, 0, 2], 'then it’s whoever’s furthest from the hole');
+  eq([turn(list(card(150), card(182.4, 170), card(90))), turn(list(card(150), card(182.4, 170, 160.1), card(90)))], [1, 1], 'the same one again, when he’s still the furthest');
+  eq([turn(list(card(310), card(), card())), turn(list(card(341.2), card(200), card(190)))], [1, 0], 'one that goes out of bounds is hit again once the others have teed off');
+  eq([turn(list(card(150, 6.7), card(182, 4.1), card(90))), turn(list(card(150, 6.7), card(182, 4.1), card(90, 9))), turn(list(card(150, 6.7, 'p2.3'), card(182, 4.1), card(90, 'p1.1')))], [2, 2, 1], 'on the green it goes the same way, putts too');
+  eq([turn(list(card(150, 6.7, 'p0.4'), card(182, 4.1), card(90, 9))), turn(list(card(150, 6.7, 'p0.6'), card(182, 4.1), card(90, 9))), turn(list(card(150, 0.3), card(182, 4.1), card(90, 9)))], [0, 2, 2], 'but one who’s putted up to a tap-in finishes (not one who’s chipped it that close: he can mark it)');
+  eq([turn(list(card(150, 120), card(120), card(90))), turn(list(card(120), card(120), card(90))), turn(list(card(90), card(120, 120), card(150, 120, 120)))], [1, 0, 1], 'level, it’s whoever’s hit the fewest, then the order');
+  eq([turn(list(done(150, 5), card(140, 130, 90), card(190, 100))), turn(list(done(4), done(3), card(60)))], [2, 2], 'somebody who’s holed out is done, and the rest carry on');
+  eq([turn(list(card(150), card(182), card(90)), 'c'), turn(list(card(), card(), card()), 'b')], [2, 1], 'somebody told to go goes, whoever’s turn it was');
+  eq([turn(list(card(150), done(3)), 'b'), turn(list(card(150), card()), 'z'), turn(list(card(150), card()), null)], [0, 1, 1], 'unless he’s finished, or isn’t playing');
+  eq([turn(list(done(3), done(4))), turn([]), turn(list(card(150, 60)))], [-1, -1, 0], 'nobody once the hole’s over; one player alone just plays on');
+  // somebody who can't hit just now
+  eq([turn(list(card(150), off(card(182)), card(90))), turn(list(off(card()), card(), card())), turn(list(off(card(150)), off(card(182)), card(90)))], [0, 1, 2], 'the others go on without one who can’t hit just now');
+  eq([turn(list(done(4), off(card(182)), done(3))), turn(list(done(4), off(card(182)), off(card(190)))), turn(list(card(150), off(card(182)), card(90)), 'b')], [1, 2, 1], 'until they’re all in, or he’s told to go');
+  eq([turn([{ id: 'a', card: { shots: [{ kind: 'putt' }], done: false } }, { id: 'b', card: card(90) }]), turn([{ id: 'a', card: { shots: [{ kind: 'real' }], done: false } }, { id: 'b', card: card(90) }])], [0, 1], 'and a game from before that was kept with each shot carries on');
+  // a whole hole of it: everybody tees off in turn, nobody hits while somebody who can is farther away, and everybody gets there
   let state = 12345;
   const rnd = () => { state = (state * 1103515245 + 12345) % 2147483648; return state / 2147483648; };
-  let fair = true, over = true;
-  for (let game = 0; game < 200; game++) {
-    const l = list(...Array.from({ length: 2 + game % 3 }, () => card(0))), need = l.map(() => 1 + Math.floor(rnd() * 5)), putts = l.map(() => 1 + Math.floor(rnd() * 3));
-    let last = -1, n = 0;
-    for (let i; (i = turn(l)) >= 0 && n < 100; n++) {
-      const c = l[i].card, full = c.shots.length < need[i];
-      if (full && i === last && l.some((p, k) => k !== i && !p.card.done && p.card.shots.length < c.shots.length)) fair = false;
-      c.shots.push({ kind: full ? 'swing' : 'putt' });
-      c.done = c.shots.length === need[i] + putts[i];
+  let fair = true, over = true, again = 0;
+  for (let game = 0; game < 300; game++) {
+    const l = list(...Array.from({ length: 2 + game % 3 }, () => card())), away = (i) => GG.farOf(l[i].card);
+    let n = 0, last = -1;
+    for (let i; (i = turn(l)) >= 0 && n < 200; n++) {
+      const c = l[i].card, was = c.shots[c.shots.length - 1], far = away(i), up = l.filter((p) => !p.card.done && !p.off);
+      if (was && was.kind === 'putt' && was.left < 0.57) { /* (a tap-in) */ } else if (up.length && (l[i].off || up.some((p) => GG.farOf(p.card) > far))) fair = false;
+      if (!c.shots.length && l.slice(0, i).some((p) => !p.card.shots.length && !p.off)) fair = false;
+      again += i === last && up.length > 1 ? 1 : 0;
       last = i;
+      const from = Math.min(far, 400), putt = from <= 12, left = putt ? (rnd() < 0.5 ? 0 : from * rnd() * 0.3) : Math.round(from * (0.05 + rnd() * 0.9) * 10) / 10;
+      c.shots.push({ kind: putt ? 'putt' : 'real', left });
+      c.done = putt && left < 0.05;
+      l.forEach((p) => { p.off = rnd() < 0.15 ? !p.off : p.off; });   // (people come and go)
     }
-    if (!l.every((p, i) => p.card.done && p.card.shots.length === need[i] + putts[i])) over = false;
+    if (!l.every((p) => p.card.done)) over = false;
   }
-  ok(fair && over, 'over 200 made-up holes everyone finishes, and nobody goes again while somebody’s had fewer');
+  ok(fair && over && again > 100, 'over 300 made-up holes everyone finishes, and it’s always the furthest away of whoever can hit', { fair, over, again });
   // the page
   const app = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
   const fn = (name) => { const a = app.indexOf(`  function ${name}(`), line = app.slice(a, app.indexOf('\n', a)); return /\}$/.test(line) && (line.match(/\{/g) || []).length === (line.match(/\}/g) || []).length ? line : app.slice(a, app.indexOf('\n  }\n', a)); };
   const act = (name) => { const a = app.indexOf(`    '${name}'(`), line = app.slice(a, app.indexOf('\n', a)); return /\},?$/.test(line) ? line : app.slice(a, app.indexOf('\n    },', a)); };
   ok(/return m\.turns !== 'hole';/.test(fn('tgShots')) && /turns: t\.last && t\.last\.turns === 'hole' \? 'hole' : 'shot'/.test(fn('tgStart')), 'a shot each unless he picks a hole each');
-  ok(/if \(m\) m\.up = null;/.test(fn('gmCommit')) && /m\.up = p\.id;/.test(act('tg-up')) && /m\.ready = m\.up = null/.test(act('tg-next')), 'somebody told to go has one shot, then it goes on as it was');
-  ok(/if \(tgShots\(m\)\) return m\.order;/.test(fn('tgOrder')), 'the order’s the same all game, so everyone knows who they follow');
+  ok(/if \(m\) Object\.assign\(m, \{ up: null, off: .*filter\(\(id\) => id !== gm\.who\.id\) \}\);/.test(fn('gmCommit')) && /tgPut\(m, p\);/.test(act('tg-up')) && /m\.ready = m\.up = null; m\.off = \[\];/.test(act('tg-next')), 'somebody told to go has one shot, then it goes on as it was; and nobody sits out the next hole');
+  // putting somebody else up: whoever's turn it was sits out until he's brought back, and bringing him back sits nobody else out
+  const put = new Function('tgHere', 'tgShots', 'GM', `${fn('tgCurrent')}\n  }\n${fn('tgOff')}\n${fn('tgPut')}\n  }\nreturn { tgPut, tgCurrent };`)(() => true, () => true, GG);
+  const m = { order: [0, 1, 2], hole: 0, up: null, players: ['a', 'b', 'c'].map((id, i) => ({ id, round: { cards: [card([150, 182, 90][i])] } })) }, now = () => put.tgCurrent(m).id, hit = (id) => { m.up = null; m.off = (m.off || []).filter((x) => x !== id); };
+  const went = [now()];
+  put.tgPut(m, m.players[0]); went.push(now(), m.off.join()); hit('a'); went.push(now());   // (b can't: a hits, and then it isn't b's)
+  put.tgPut(m, m.players[2]); went.push(now(), m.off.join()); hit('c'); went.push(now());   // (nor can a)
+  put.tgPut(m, m.players[1]); went.push(now(), m.off.join()); hit('b'); went.push(now());   // (b's back: c, whose turn it was, isn't left out)
+  eq(went, ['b', 'a', 'b', 'a', 'c', 'b,a', 'c', 'b', 'a', 'b'], 'whoever can’t hit just now is left out until a tap on his name');
+  ok(/if \(tgShots\(m\)\) return m\.order;/.test(fn('tgOrder')), 'they tee off in the same order all game');
+  ok(/hit && gm\.big && tgPlaying\(m\)\.length > 1/.test(fn('gmNextUp')) && (app.match(/gmNewSpot\(true\);/g) || []).length === 2, 'on the big screen it says so when the same one goes again, so that nobody else hits');
   ok(/if \(gm\.next\) gm\.phase = 'pass';/.test(fn('gmNewSpot')) && /gm\.phase === 'pass'\) return;/.test(act('gm-pickup')), 'between turns the hole shows with everybody’s ball, and there’s nothing to swing or pick up');
   ok(/if \(gmOnward\(\)\) \{ smGo\(\); return smTheirs\(rd\); \}/.test(fn('smAhead')) && /return !gm\.tr && \(!!gmOnward\(\) \|\|/.test(fn('smAheadOn')), 'a ball hit between turns is the next player’s, on the big screen or off it (at targets there’s nothing between turns: the next target’s up as soon as a ball’s down)');
   ok(/if \(m\) m\.up = u\.who;/.test(fn('smBack')) && /q\.id === u\.who/.test(fn('smBackTo')), 'and one taken back is whoever hit it’s to hit again, even after the turn’s moved on');

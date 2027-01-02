@@ -9461,7 +9461,7 @@
       const n = `<span class="n">${c.n} · par ${c.par}</span>`;
       if (!c.done && !cur) return `<div class="h">${n}<span class="p">${c.yds} yds</span></div>`;
       return `<div class="h${cur ? ' cur' : ''}${c.done && c.score < c.par ? ' under' : ''}">${n}
-        <span class="s">${c.done ? c.score : c.strokes || '–'}</span>
+        <span class="s">${c.done ? bkScoreMark(c.score, c.par, true) : c.strokes || '–'}</span>
         <span class="p">${c.done ? esc(c.picked ? 'Picked up' : GM.scoreName(c.score, c.par)) : 'Playing'}</span></div>`;
     }).join('')}</div>
       <p class="gm-sc-sum"><span>${t.played} of ${plural(t.holes, 'hole')}</span><span>${plural(t.strokes, 'stroke')}</span><span>${GM.toParText(t.toPar)}</span></p>`;
@@ -9655,7 +9655,7 @@
     return gm.shapes.get(k);
   }
   // A new spot for the ball (a new hole, or after a shot): pick the club and the view.
-  function gmNewSpot() {
+  function gmNewSpot(hit) {
     gmFade();
     gm.face = null;
     gm.aim = null;
@@ -9666,7 +9666,7 @@
     gm.shot = null;   // every shot starts as his plain one
     gm.suggClub = gm.club;
     gm.phase = gmPutting() ? 'putt' : 'aim';
-    gm.next = gmNextUp();
+    gm.next = gmNextUp(hit);
     if (gm.next) gm.phase = 'pass';
     gmView();
     gmControls();
@@ -9674,10 +9674,11 @@
     gmClipWarm();
   }
   // Taking turns, whoever's go it is now, once it isn't his any more; then the hole shows from above with everybody's
-  // ball on it, and a button for whose turn it is (gm.phase 'pass'). On the big screen his putts are counted first.
-  function gmNextUp() {
+  // ball on it, and a button for whose turn it is (gm.phase 'pass'). On the big screen his putts are counted first, and
+  // that comes up when he's the one to go again too (hit: he's just had a shot), or somebody else would hit.
+  function gmNextUp(hit) {
     const m = gmTurns(), up = m && tgCurrent(m);
-    return up && up.id !== gm.who.id && !(gm.big && gm.phase === 'putt') ? up : null;
+    return up && (up.id !== gm.who.id || (hit && gm.big && tgPlaying(m).length > 1)) && !(gm.big && gm.phase === 'putt') ? up : null;
   }
   // Whoever goes next on this hole, once this player's ball is down (or in).
   function gmOnward() { const m = gm && (gm.phase === 'pass' || gm.phase === 'holed') ? gmTurns() : null; return m ? tgCurrent(m) : null; }
@@ -9692,12 +9693,17 @@
     }
     return gm.theirs.list;
   }
-  // Whose turn it is, to put right when somebody goes out of turn: everybody playing on this screen.
+  // Whose turn it is, and everybody playing on this screen, to switch to when somebody can't hit just now.
   function gmTurnHtml() {
     const m = gmTurns(), here = m ? m.order.map((k) => m.players[k]).filter((p) => tgHere(m, p)) : [], up = gm.next ? gm.next.id : gm.phase === 'holed' ? '' : gm.who && gm.who.id;
     if (here.length < 2) return '';
-    return `<div class="gm-label"><span id="gmTurnL">Whose turn</span></div>
-      <div class="chips gm-turn" role="group" aria-labelledby="gmTurnL">${here.map((p) => { const c = p.round.cards[m.hole]; return `<button type="button" class="chip" data-action="tg-up" data-v="${esc(p.id)}" aria-pressed="${p.id === up}"${c.done ? ' disabled' : ''}>${esc(p.name)}<span class="cd">${c.done ? `made ${c.score}` : c.strokes || ''}</span></button>`; }).join('')}</div>`;
+    return `<div class="gm-label"><span id="gmTurnL">Whose turn</span><span class="sg">Tap a name to switch</span></div>
+      <div class="chips gm-turn" role="group" aria-labelledby="gmTurnL">${here.map((p) => { const c = p.round.cards[m.hole], v = gmFarSay(m, p); return `<button type="button" class="chip" data-action="tg-up" data-v="${esc(p.id)}" aria-pressed="${p.id === up}"${c.done ? ' disabled' : ''}>${esc(p.name)}${v ? `<span class="cd">${esc(v)}</span>` : ''}</button>`; }).join('')}</div>`;
+  }
+  // Where somebody's got to on the hole, beside his name: how far he has left, or what he made.
+  function gmFarSay(m, p) {
+    const c = p.round.cards[m.hole], b = p.round.ball;
+    return c.done ? `made ${c.score}` : tgOff(m, p) ? 'skipped' : !c.strokes || !b ? '' : b.lie === 'green' ? gmFtText(GM.dist(b, gm.pin) * 3) : gmYds(GM.dist(b, gm.pin));
   }
   // On to them: the hole again, from their ball, with their clubs.
   function gmTurnGo() {
@@ -9920,7 +9926,7 @@
     gmFlag(ctx, cam, gm.pin);
     const others = gmOthers(), mine = gm.ballHidden ? null : gmDot(ctx, cam, b.x, b.z, 5.5, '#ffffff', 'rgba(0,0,0,0.6)');
     const names = others.map((o) => { const q = gmDot(ctx, cam, o.x, o.z, 5.5, '#ffffff', 'rgba(0,0,0,0.6)'); return q && { x: q.x, y: q.y, name: o.name, up: o.up }; }).filter(Boolean);
-    if (mine && gm.phase === 'pass') names.push({ x: mine.x, y: mine.y, name: gm.who.name });
+    if (mine && gm.phase === 'pass') names.push({ x: mine.x, y: mine.y, name: gm.who.name, up: !!gm.next && gm.next.id === gm.who.id });
     if (names.length) gmNames(ctx, cam, names, gm.phase === 'pass' ? on : on.concat(mine));
   }
   // Whose ball each one is, on a label beside it: on whichever side there's room, clear of the others, the balls and what's
@@ -12071,10 +12077,10 @@
   // The hole fills the screen, to see from where he's hitting. Each ball plays as its numbers come up; his
   // putts are counted for him (GolfGame.autoPutts: a launch monitor doesn't see them), unless he'd rather
   // putt; and it goes on to the next player, or the next hole, by itself. Taking turns, that's after every
-  // ball, so each one hit is the next player's, as at a driving range's games. sm, while it's up: { panel (the
-  // reader's card is open: true, or 'auto' when it opened by itself), wait (what's coming up by itself:
-  // { kind, ms, timer }), putts (how many are left to count here), mine (he's putting this green himself),
-  // stay (it waits for him on this hole) }.
+  // ball, whoever's furthest from the hole next. sm, while it's up: { panel (the
+  // reader's card is open: true, or 'auto' when it opened by itself), who (everybody's names are up, to switch to
+  // one), wait (what's coming up by itself: { kind, ms, timer }), putts (how many are left to count here), mine (he's
+  // putting this green himself), stay (it waits for him on this hole) }.
   let sm = null;
   const SM_WAIT = { green: 3200, putt: 500, pass: 5000, next: 8000 };
   function smOpen() {
@@ -12153,7 +12159,7 @@
   // they're taking turns on the same hole.
   function smGo() {
     smHold();
-    if (sm) Object.assign(sm, { putts: null, mine: false, stay: false });
+    if (sm) Object.assign(sm, { putts: null, mine: false, stay: false, who: false });
     const turns = gmTurns();
     if (turns && tgCurrent(turns)) { gmTurnGo(); return; }
     if (lv) lv.undo = null;
@@ -12220,7 +12226,7 @@
     gmStore(gm.st);
     lvLogSet(u.who, u.id, { back: true });
     lv.undo = null;
-    if (sm) Object.assign(sm, { putts: null, mine: false, stay: false });
+    if (sm) Object.assign(sm, { putts: null, mine: false, stay: false, who: false });
     if (own) { gm.ball = u.ball; gmNewSpot(); } else gmTurnGo();
     if (gm) gmMsg('Taken back', `${gm.who && !gm.who.own ? `${gm.who.name}, hit` : 'Hit'} it again. The ball you hit still counts in ${gm.who && !gm.who.own ? 'their' : 'your'} sessions, so delete it there if it was read wrong.`);
   }
@@ -12256,7 +12262,7 @@
     const look = lv.reader.small() ? ` The screen’s words look small: ${lvBigger()}.` : '';
     if (gm.tr) return `${gm.who.own ? 'Hit' : `${gm.who.name}, hit`} your ${trClubName(gm.club, gm.who)} at the ${gm.tr.t.yds}.${look}`;
     const lie = gmLie(), f = GM.LIE[lie], short = f && f.dist < 1 ? ` From the ${lie === 'trees' ? 'trees it’s a low punch, about 40%' : lie === 'bunker' ? 'sand it goes about 20%' : 'rough it goes about 10%'} shorter.` : '';
-    return `Hit your ${C.clubName(gm.club, gmD().clubs).toLowerCase()}.${short}${look}`;
+    return `${gmTurns() ? `${gm.who.name}, hit` : 'Hit'} your ${C.clubName(gm.club, gmD().clubs).toLowerCase()}.${short}${look}`;
   }
   // The last shot's numbers, big enough to read from where he's standing.
   const SM_NAMES = { carry: 'Carry', total: 'Total', side: 'Side', sidecarry: 'Side carry', speed: 'Ball speed', launch: 'Launch', club: 'Club speed', apex: 'Height', smash: 'Smash', spin: 'Spin', descent: 'Descent', start: 'Start line', hang: 'Hang time' };
@@ -12271,11 +12277,16 @@
     return `<p class="sm-hint" aria-live="polite"><span id="smHint">${esc(smHint())}</span>${lv && lv.first && lv.state !== 'look' ? ' <button type="button" class="btn small" data-action="lv-first">Play that one</button>' : ''}</p>
       <div class="sm-row"><div class="sm-club"><button type="button" class="sm-b" data-action="sm-club" data-d="-1" aria-label="A shorter club">−</button>${gmClubSel()}<button type="button" class="sm-b" data-action="sm-club" data-d="1" aria-label="A longer club">+</button></div>
         ${gmAims() ? '<div class="gm-aimrow"><button type="button" class="sm-b" data-action="gm-nudge" data-d="-1" aria-label="Aim a little left">◀</button><p class="gm-aimtext" aria-live="polite"></p><button type="button" class="sm-b" data-action="gm-nudge" data-d="1" aria-label="Aim a little right">▶</button></div>' : ''}
-        ${smCanBack() ? `<button type="button" class="btn small ghost sm-back" data-action="sm-back">${icon('undo')}<span>Take it back</span></button>` : ''}</div>`;
+        ${smSwitchHtml()}${smCanBack() ? `<button type="button" class="btn small ghost sm-back" data-action="sm-back">${icon('undo')}<span>Take it back</span></button>` : ''}</div>`;
+  }
+  // Somebody else's turn instead, whenever whoever's up can't hit just now: it opens everybody's names.
+  function smSwitchHtml() {
+    const m = gmTurns();
+    return m && tgPlaying(m).length > 1 ? `<button type="button" class="btn small ghost sm-back" data-action="sm-who" aria-expanded="${!!sm.who}">${icon('people')}<span>Switch player</span></button>` : '';
   }
   function smPuttHtml() {
     const ft = GM.dist(gm.ball, gm.pin) * 3, n = sm.putts || GM.autoPutts(ft), begun = sm.putts != null;
-    if (sm.mine) return `<div class="sm-row"><p class="sm-hint">${gmFtText(ft)} to the hole. ${ft <= GM.TAP_IN ? '' : 'Tap to start your putt, and again on the green line.'}</p><button type="button" class="btn small ghost" data-action="sm-auto">Count my putts for me</button></div>`;
+    if (sm.mine) return `<div class="sm-row"><p class="sm-hint">${gmFtText(ft)} to the hole. ${ft <= GM.TAP_IN ? '' : 'Tap to start your putt, and again on the green line.'}</p><button type="button" class="btn small ghost" data-action="sm-auto">Count my putts for me</button>${smSwitchHtml()}</div>`;
     return `<div class="sm-row"><p class="sm-hint">${begun ? `${gmFtText(ft)} left.` : `${GM_WHERE[gmLie()] || 'On the green'}, ${gmFtText(ft)} from the hole: <strong>${n === 1 ? 'one putt' : n === 2 ? 'two putts' : 'three putts'}</strong>.`}</p>
       ${begun ? '' : `<button type="button" class="btn small" data-action="sm-mine">Putt it myself</button>${gmLie() === 'fringe' ? `<span class="sm-club">${gmClubSel()}</span>` : ''}`}
       ${!begun && smCanBack() ? `<button type="button" class="btn small ghost sm-back" data-action="sm-back">${icon('undo')}<span>Take it back</span></button>` : ''}</div>${smBar()}`;
@@ -12293,16 +12304,16 @@
   // Between turns: who's up next and where their ball is, big enough to read from the mat.
   function smPassHtml() {
     const p = gm.next, c = p.round.cards[gm.round.idx], b = p.round.ball, m = gmTurns(), green = b && b.lie === 'green', far = b && c.strokes ? GM.dist(b, gm.pin) : null;
-    const where = far === null ? 'On the tee' : `${GM_WHERE[b.lie] || GM.LIE_WORDS[b.lie] || 'In play'}, ${green ? `${gmFtText(far * 3)} from the hole` : `${gmYds(far)} to the pin`}`;
-    return `<div class="sm-done"><p class="big">${esc(p.name)}’s up next</p><p class="s">${esc(where)}. The next ball is ${esc(p.name)}’s.</p></div>
+    const where = far === null ? 'On the tee' : `${GM_WHERE[b.lie] || GM.LIE_WORDS[b.lie] || 'In play'}, ${green ? `${gmFtText(far * 3)} from the hole` : `${gmYds(far)} to the pin`}${m && tgFurthest(m, p) ? ', the furthest away' : ''}`;
+    return `<div class="sm-done"><p class="big">${esc(p.name)}${p.id === gm.who.id ? ' goes again' : '’s up next'}</p><p class="s">${esc(where)}. The next ball is ${esc(p.name)}’s.</p></div>
       <div class="sm-row"><button type="button" class="btn" data-action="sm-go">${esc(p.name)}’s turn</button>
         ${smCanBack() ? `<button type="button" class="btn small ghost sm-back" data-action="sm-back">${icon('undo')}<span>Take it back</span></button>` : ''}</div>${m ? smWhoHtml(m) : ''}${smBar()}`;
   }
-  // Everybody on this hole, whose turn it is, and what they've had: tap one who's gone (or going) out of turn.
+  // Everybody on this hole, whose turn it is, how far they have left and what they've had: a tap puts one of them up instead.
   function smWhoHtml(m) {
     const here = m.order.map((k) => m.players[k]).filter((p) => tgHere(m, p)), up = gm.next ? gm.next.id : gm.phase === 'holed' ? '' : gm.who.id;
     if (here.length < 2) return '';
-    return `<div class="sm-who" role="group" aria-label="Whose turn">${here.map((p) => { const c = p.round.cards[m.hole]; return `<button type="button" data-action="tg-up" data-v="${esc(p.id)}" aria-pressed="${p.id === up}"${c.done ? ' disabled' : ''}><span class="n">${esc(p.name)}</span><span class="v">${c.done ? `Made ${c.score}` : c.strokes ? plural(c.strokes, 'stroke') : 'On tee'}</span></button>`; }).join('')}</div>`;
+    return `<div class="sm-who sm-turns" role="group" aria-label="Whose turn">${here.map((p) => { const c = p.round.cards[m.hole]; return `<button type="button" data-action="tg-up" data-v="${esc(p.id)}" aria-pressed="${p.id === up}"${c.done ? ' disabled' : ''}><span class="n">${esc(p.name)}</span><span class="v">${esc(cap(gmFarSay(m, p) || 'on tee'))}${!c.done && c.strokes ? `<span class="t"> · ${plural(c.strokes, 'stroke')}</span>` : ''}</span></button>`; }).join('')}</div>`;
   }
   function smPanelHtml() {
     const full = !document.fullscreenElement && document.documentElement.requestFullscreen, m = gm.who ? tgMatch(gm.st) : null;
@@ -12316,6 +12327,7 @@
   function smControls(hit, box) {
     const ph = gm.phase, me = gm, own = ph === 'putt' && sm.mine, ft = GM.dist(gm.ball, gm.pin) * 3;
     if (ph === 'aim') Object.assign(sm, { putts: null, mine: false, stay: false });
+    if (ph !== 'aim' && !own) sm.who = false;
     // what it does by itself from here
     if (ph === 'putt' && !sm.mine && !(lv && lv.queued)) smLater('putt', sm.putts != null ? SM_WAIT.putt : SM_WAIT.green * (gmLie() === 'fringe' ? 2 : 1), () => smPutt(false));
     else if ((ph === 'holed' || ph === 'pass') && !sm.stay && !gm.tr) { const m = gmTurns(); smLater('next', m && tgCurrent(m) ? SM_WAIT.pass : SM_WAIT.next, smGo); }
@@ -12324,7 +12336,7 @@
     box.innerHTML = `<div class="sm-top"><button type="button" class="sm-pill" data-action="sm-panel" aria-expanded="${!!sm.panel}" aria-controls="smPanel"><canvas id="smPic" width="176" height="110" aria-hidden="true"></canvas><span id="smSay"></span><span class="sr">What it’s reading, and ${gm.tr ? 'the points' : 'the scorecard'}</span></button>
         <button type="button" class="sm-x" data-action="sm-close" aria-label="Close the big screen">${icon('close')}</button></div>
       ${smPanelHtml()}
-      <div class="sm-foot">${gm.tr ? trFootHtml() : `${smNumsHtml() || (ph === 'aim' && gmTurns() ? smWhoHtml(gmTurns()) : '')}${ph === 'holed' ? smHoledHtml() : ph === 'pass' ? smPassHtml() : ph === 'putt' ? smPuttHtml() : smAimHtml()}`}</div>`;
+      <div class="sm-foot">${gm.tr ? trFootHtml() : `${sm.who && gmTurns() ? smWhoHtml(gmTurns()) : smNumsHtml()}${ph === 'holed' ? smHoledHtml() : ph === 'pass' ? smPassHtml() : ph === 'putt' ? smPuttHtml() : smAimHtml()}`}</div>`;
     if (own && ft > GM.TAP_IN) gmMeterSetup('putt');
     gmAimText();
     smPill();
@@ -12393,7 +12405,7 @@
     else if (card.strokes >= GM.MAX_OVER * card.par) Object.assign(card, { done: true, picked: true, score: GM.MAX_OVER * card.par });
     r.ball = card.done ? null : next;
     const m = gmTurns();
-    if (m) m.up = null;   // (whoever was told to go has gone)
+    if (m) Object.assign(m, { up: null, off: (Array.isArray(m.off) ? m.off : []).filter((id) => id !== gm.who.id) });   // (whoever was told to go has gone)
     if (card.done && r.cards.every((c) => c.done)) gmFinish(r);
     gmStore(gm.st);
   }
@@ -12640,7 +12652,7 @@
       gmMsgHtml(title, line, gmSwingReportHtml(info.rep), kind);
       if (card.done) { gm.phase = 'holed'; gm.ballHidden = res.result === 'holed'; if (res.next) gm.ball = res.next; gmView(); gmControls(); gmDraw(); return; }
       gm.ball = res.next;
-      gmNewSpot();
+      gmNewSpot(true);
       return;
     }
     let sub = '';
@@ -12662,7 +12674,7 @@
     else gmMsg(title, line, sub, kind);
     if (card.done) { gm.phase = 'holed'; gm.ballHidden = res.result === 'holed'; if (res.next) gm.ball = res.next; gmView(); gmControls(); gmDraw(); return; }
     gm.ball = res.next;
-    gmNewSpot();
+    gmNewSpot(true);
   }
 
   // ----- Putting -----
@@ -13263,9 +13275,9 @@
 
   // ----- Playing together: taking turns on one screen -----
   // Two to four players play the course, tees and holes picked, each with his own clubs (his range
-  // shots, his bag, the way he swings). On one screen they take turns a shot at a time, as at a driving
-  // range's games (GolfGame.turnOf): after each shot it's the next player's go, from wherever his ball
-  // lies. Or, if they'd rather, a hole at a time, passing the phone. Or each plays on his own ("Playing
+  // shots, his bag, the way he swings). On one screen they take turns a shot at a time: everybody tees off,
+  // then whoever's furthest from the hole goes, from wherever his ball lies (GolfGame.turnOf). Or, if
+  // they'd rather, a hole at a time, passing the phone. Or each plays on his own ("Playing
   // together, each on his own phone", below), which goes by the same pages. Each has a round of his own
   // (the cards a round alone has) on the same pins, and GolfGame.matchOf sums them up: stroke play or
   // skins, the strokes each player gets (by the card's handicap row), closest to the pin on the par 3s
@@ -13273,8 +13285,8 @@
   // The game is this phone's, not one player's: LS.together = { tg: 1, last (the setup), match,
   // history }. match: { v: 1, course, tee, label, game, turns ('hole': a hole each; a shot each if not),
   // players: [{ id, name, hand, strokes, round }], order (the order they go in; a hole each, the honour
-  // first), hole (its card's index), up (somebody told to go now), ready (the player whose turn came up
-  // last, or who took the phone), over, saved }. Another player's clubs come from their page as this
+  // first), hole (its card's index), up (somebody told to go now), off (whoever can't hit just now, on this
+  // hole: tgPut), ready (the player whose turn came up last, or who took the phone), over, saved }. Another player's clubs come from their page as this
   // phone last had it (read, never written), when it's one he can open, or else from the copy they share (frData).
   const TG_KEY = LS + '.together', TG_MAX = 4;
   const TG_GAMES = [['stroke', 'Stroke play'], ['skins', 'Skins']], TG_TURNS = [['shot', 'A shot each'], ['hole', 'A hole each']];
@@ -13324,11 +13336,23 @@
   function tgSum(m) { return GM.matchOf(m.players, gmCourse(m.course)); }
   // Whose turn it is on the hole (nobody's once everyone here has finished it): a shot each, or a hole each.
   function tgCurrent(m) {
-    const here = m.order.map((k) => m.players[k]).filter((p) => tgHere(m, p)), list = here.map((p) => ({ id: p.id, card: p.round.cards[m.hole] }));
+    const here = m.order.map((k) => m.players[k]).filter((p) => tgHere(m, p)), list = here.map((p) => ({ id: p.id, card: p.round.cards[m.hole], off: tgOff(m, p) }));
     return here[tgShots(m) ? GM.turnOf(list, m.up) : list.findIndex((x) => !x.card.done)] || null;
   }
-  // The order they go in on the next hole. A shot each, it's the same all game, so everyone knows who they follow; a
-  // hole each, it's by what they made on this one: the players on this phone, then the rest.
+  function tgOff(m, p) { return Array.isArray(m.off) && m.off.indexOf(p.id) >= 0; }
+  // Puts somebody up now. Whoever's turn it was can't hit just then, so the others go on without him until they're all in,
+  // or a tap on his name brings him back (which sits nobody else out).
+  function tgPut(m, p) {
+    const was = tgCurrent(m), off = (Array.isArray(m.off) ? m.off : []).filter((id) => id !== p.id);
+    m.off = was && was !== p && !tgOff(m, p) ? off.concat(was.id) : off;
+    m.up = p.id;
+  }
+  // Everybody on this screen with this hole still to finish.
+  function tgPlaying(m) { return m.players.filter((p) => tgHere(m, p) && !p.round.cards[m.hole].done); }
+  // Whether he's the furthest from the hole, off the tee: why it's his turn.
+  function tgFurthest(m, p) { const far = GM.farOf(p.round.cards[m.hole]); return far < Infinity && tgPlaying(m).every((q) => q === p || GM.farOf(q.round.cards[m.hole]) < far); }
+  // The order they tee off in on the next hole. A shot each, it's the same all game; a hole each, it's by what they
+  // made on this one: the players on this phone, then the rest.
   function tgOrder(m) {
     if (tgShots(m)) return m.order;
     const gross = m.players.map((p) => p.round.cards[m.hole].score), here = m.order.filter((i) => tgHere(m, m.players[i]));
@@ -13452,7 +13476,7 @@
     if (ids.length < 2) return !me ? `Just ${nm[0]}, with ${nm[0]}’s own clubs and shots.` : tgPeople().length < 2 ? 'Just you. To play with somebody, tap Someone else and text them a link.' : 'Just you. Tap anyone who’s playing with you.';
     const gets = ids.map((id, k) => (strokes[k] ? `${nm[k]} gets ${plural(strokes[k], 'stroke')}` : '')).filter(Boolean), won = t.last.game === 'skins' ? 'the low score on a hole wins its skin' : 'the fewest strokes wins';
     return (tgOwn(t) ? 'You each play on your own phone or computer, at the range or at home. The scores show on all of them as you play, and '
-      : `${me ? 'You' : 'They'} take turns on this screen, ${t.last.turns === 'hole' ? 'a hole' : 'a shot'} each: ${nm.join(', then ')}. Everyone has their own clubs, and `) + won + `.${gets.length ? ` ${andList(gets)}.` : ''}`;
+      : `${me ? 'You' : 'They'} take turns on this screen, ${t.last.turns === 'hole' ? 'a hole' : 'a shot'} each: ${nm.join(', then ')}${t.last.turns === 'hole' ? '' : ' off the tee, then whoever’s furthest from the hole'}. Everyone has their own clubs, and `) + won + `.${gets.length ? ` ${andList(gets)}.` : ''}`;
   }
   // The first card on the setup: who's playing, and, once there's more than one, how.
   function tgSetupHtml(t, set, course) {
@@ -13488,7 +13512,7 @@
     }).join('');
     return `${own ? '' : `<div class="field"><span class="label" id="tgTurnsL">Turns</span>
           <div class="chips" role="group" aria-labelledby="tgTurnsL">${pick('tg-turns', TG_TURNS, turns)}</div>
-          <p class="hint">${turns === 'hole' ? 'Each player plays a whole hole, then hands the phone on. The lowest score goes first on the next.' : 'After each shot it’s the next player’s turn, from wherever their ball is. On the green, you putt out.'} You go in the order you tapped the names: tap one off and on again to put them last.</p></div>`}
+          <p class="hint">${turns === 'hole' ? 'Each player plays a whole hole, then hands the phone on. The lowest score goes first on the next.' : 'Once everybody’s teed off, whoever’s furthest from the hole goes next, on the green too. If somebody can’t hit just then, tap another name on the hole: the rest of you go on, and a tap on theirs brings them back.'} You ${turns === 'hole' ? 'go' : 'tee off'} in the order you tapped the names: tap one off and on again to put them last.</p></div>`}
         <div class="field"><span class="label" id="tgGameL">Game</span>
           <div class="chips" role="group" aria-labelledby="tgGameL">${pick('tg-game', TG_GAMES, game)}</div>
           <p class="hint">${game === 'skins' ? 'Each hole is worth a skin, won by the one lowest score. A tie carries it on to the next hole.' : 'The fewest strokes wins, after taking off the strokes each player gets.'}</p></div>
@@ -13688,7 +13712,7 @@
       const h = sum.holes[i];
       return `<tr${i === m.hole && !m.over ? ' class="cur"' : ''}><th scope="row">${c0.n}</th><td>${c0.par}</td>${cards.map((cs, k) => {
         const c = cs[i], got = sum.gets[k][c0.n] || 0, won = !!h && skins && h.skin.to === k;
-        const v = c.done ? String(c.score) : c.strokes ? `${c.strokes}…` : '–';
+        const v = c.done ? bkScoreMark(c.score, c.par) : c.strokes ? `${c.strokes}…` : '–';
         return `<td${won ? ' class="won"' : ''}>${v}${got ? `<span class="dot" aria-hidden="true">${'•'.repeat(Math.min(got, 3))}</span><span class="sr"> (${plural(got, 'stroke')} given)</span>` : ''}${won ? '<span class="sr"> (won the skin)</span>' : ''}</td>`;
       }).join('')}</tr>`;
     }).join('');
@@ -13697,7 +13721,7 @@
     const foot = m.on && part ? { say: 'So far', par: '', all: cards.map((cs) => cs.reduce((a, c) => a + (c.done ? c.score : 0), 0) || '–') } : !sum.holes.length ? null : { say: part ? `${sum.holes.length} holes` : 'Total', par, all: sum.totals.map((t) => t.gross) };
     return `<table class="tg-card"><thead><tr><th scope="col">Hole</th><th scope="col">Par</th>${m.players.map((p) => `<th scope="col">${esc(p.name)}</th>`).join('')}</tr></thead>
       <tbody>${rows}</tbody>
-      ${foot ? `<tfoot><tr><th scope="row">${foot.say}</th><td>${foot.par}</td>${foot.all.map((v) => `<td>${v}</td>`).join('')}</tr></tfoot>` : ''}</table>
+      ${foot ? `<tfoot><tr><th scope="row">${foot.say}</th><td>${foot.par}</td>${foot.all.map((v) => `<td>${v}</td>`).join('')}</tr></tfoot>` : ''}</table>${cards.some((cs) => cs.some((c) => c.done && c.score !== c.par)) ? BK_SC_KEY : ''}
       ${given || skins ? `<p class="hint">${[given ? 'A dot is a stroke given on that hole.' : '', skins ? 'The green score won the skin.' : ''].filter(Boolean).join(' ')}</p>` : ''}`;
   }
   // A hole everyone has finished: the scores, the skin, closest to the pin or the longest drive.
@@ -13708,7 +13732,7 @@
     const order = m.players.map((p, i) => i).sort((a, b) => h.net[a] - h.net[b] || h.gross[a] - h.gross[b] || m.order.indexOf(a) - m.order.indexOf(b));
     const rows = order.map((i) => {
       const c = m.players[i].round.cards[m.hole];
-      return `<tr${skins && h.skin.to === i ? ' class="cur"' : ''}><th scope="row">${esc(m.players[i].name)}</th><td>${h.gross[i]} <span class="tp">${esc(c.picked ? 'Picked up' : GM.scoreName(h.gross[i], h.par))}</span></td>${net ? `<td>${h.net[i]}${h.strokes[i] ? ` <span class="tp">(${plural(h.strokes[i], 'stroke')})</span>` : ''}</td>` : ''}</tr>`;
+      return `<tr${skins && h.skin.to === i ? ' class="cur"' : ''}><th scope="row">${esc(m.players[i].name)}</th><td>${bkScoreMark(h.gross[i], h.par, true)} <span class="tp">${esc(c.picked ? 'Picked up' : GM.scoreName(h.gross[i], h.par))}</span></td>${net ? `<td>${h.net[i]}${h.strokes[i] ? ` <span class="tp">(${plural(h.strokes[i], 'stroke')})</span>` : ''}</td>` : ''}</tr>`;
     }).join('');
     const lines = tgHoleWon(m, sum);
     const up = last ? null : m.players[tgOrder(m)[0]].name;
@@ -14054,7 +14078,7 @@
     }
     const net = m.players.some((p, i) => (sum.gets[i][c0.n] || 0) > 0), rows = m.players.map((p, i) => ({ p, c: p.round.cards[m.hole], got: sum.gets[i][c0.n] || 0, i }))
       .sort((a, b) => (b.c.done ? 1 : 0) - (a.c.done ? 1 : 0) || (a.c.done ? a.c.score - a.got - b.c.score + b.got : 0) || a.i - b.i)
-      .map(({ p, c, got }) => `<tr${p.id === playerId ? ' class="cur"' : ''}><th scope="row">${esc(p.name)}</th><td>${c.done ? `${c.score} <span class="tp">${esc(c.picked ? 'Picked up' : GM.scoreName(c.score, c.par))}</span>` : `<span class="tp">${c.strokes ? `${plural(c.strokes, 'stroke')} so far` : 'Not there yet'}</span>`}</td>${net ? `<td>${c.done ? c.score - got : '–'}${got ? ` <span class="tp">(${plural(got, 'stroke')})</span>` : ''}</td>` : ''}</tr>`).join('');
+      .map(({ p, c, got }) => `<tr${p.id === playerId ? ' class="cur"' : ''}><th scope="row">${esc(p.name)}</th><td>${c.done ? `${bkScoreMark(c.score, c.par, true)} <span class="tp">${esc(c.picked ? 'Picked up' : GM.scoreName(c.score, c.par))}</span>` : `<span class="tp">${c.strokes ? `${plural(c.strokes, 'stroke')} so far` : 'Not there yet'}</span>`}</td>${net ? `<td>${c.done ? c.score - got : '–'}${got ? ` <span class="tp">(${plural(got, 'stroke')})</span>` : ''}</td>` : ''}</tr>`).join('');
     const up = tgAlone(m) ? null : m.players[tgOrder(m)[0]];
     return `<div class="gm-top"><div class="gm-title"><h2>Hole ${c0.n} <span class="gm-par">· par ${c0.par}</span></h2><span class="gm-total">${tgGameName(m.game)}</span></div></div>
       <div class="card tg-hole">
@@ -18205,11 +18229,12 @@
   }
 
   // ----- A round's card and what it says -----
-  // A score as cards mark it: a circle round a birdie, a square round a bogey, two of them past that.
-  function bkScoreMark(score, par) {
+  // A score as cards mark it, here and in the Game: a circle round a birdie, a square round a bogey, two of them past that.
+  // said: the word for it is beside it already.
+  function bkScoreMark(score, par, said) {
     if (!C.isNum(score)) return '';
     const d = score - par, cls = d <= -2 ? 'eagle' : d === -1 ? 'birdie' : d === 1 ? 'bogey' : d >= 2 ? 'double' : 'par';
-    return `<span class="bk-s ${cls}">${score}</span>`;
+    return `<span class="bk-s ${cls}"${said || !d ? '' : ` role="img" aria-label="${score}, ${esc(GM.scoreName(score, par).toLowerCase())}"`}>${score}</span>`;
   }
   const BK_SC_KEY = `<p class="hint bk-sc-key">${[['eagle', 2, 'eagle or better'], ['birdie', 3, 'birdie'], ['bogey', 5, 'bogey'], ['double', 6, 'double bogey or worse']].map(([k, v, l]) => `<span class="bk-k"><span class="bk-s ${k}">${v}</span>${l}</span>`).join(' ')}</p>`;
   function bkCardHtml(r) {
@@ -19122,11 +19147,13 @@
     },
     'tg-start'() { tgStart(); },
     'tg-turn'() { if (gm && gm.phase === 'pass' && !gm.busy) gmTurnGo(); },
-    // somebody goes out of turn: it's theirs now (the one it was goes next, having hit fewer)
+    // somebody goes instead of whoever's turn it is, who can't hit just now
     'tg-up'(b) {
       const m = gm && !gm.busy && !gmSwinging() ? gmTurns() : null, p = m && m.players.find((q) => q.id === b.dataset.v);
-      if (!p || !tgHere(m, p) || p.round.cards[m.hole].done || (p.id === gm.who.id && !gm.next)) return;
-      m.up = p.id;
+      if (!p || !tgHere(m, p) || p.round.cards[m.hole].done) return;
+      if (sm) sm.who = false;
+      if (p.id === gm.who.id && !gm.next) { if (sm) gmControls(); return; }   // (his already)
+      tgPut(m, p);
       if (p.id === gm.who.id) { gmStore(gm.st); gmNewSpot(); } else gmTurnGo();
     },
     'tg-go'() {
@@ -19141,7 +19168,7 @@
     'tg-next'() {
       const t = tgNow(), m = tgMatch(t);
       if (!m || m.over || tgCurrent(m)) return;
-      if (m.hole < m.players[0].round.cards.length - 1) { m.order = tgOrder(m); m.hole++; m.ready = m.up = null; }
+      if (m.hole < m.players[0].round.cards.length - 1) { m.order = tgOrder(m); m.hole++; m.ready = m.up = null; m.off = []; }
       else if (!m.on) { tgSave(t, m); m.over = true; }   // (on several phones it's over when everybody's done: ogOpened)
       tgStore(t);
       Object.assign(ui.game, { card: false, tg: tgTag(t) });   // the results show even after a reload
@@ -19261,6 +19288,7 @@
     'sm-go'() { if (sm && gm && !gm.busy && (gm.phase === 'holed' || gm.phase === 'pass')) smGo(); },
     'sm-stay'() { if (!sm) return; smHold(); sm.stay = true; gmControls(); },
     'sm-mine'() { if (!sm || !gm || gm.busy || gm.phase !== 'putt') return; smHold(); sm.mine = true; gmControls(); gmDraw(); },
+    'sm-who'() { if (!sm || !gm || gm.busy || gmSwinging()) return; sm.who = !sm.who; gmControls(); gmDraw(); },
     'sm-auto'() { if (!sm || !gm || gm.busy || gmSwinging()) return; sm.mine = false; gmControls(); gmDraw(); },
     'sm-back'() { smBack(); },
     'sm-club'(b) { smClub(+b.dataset.d); },

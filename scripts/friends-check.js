@@ -192,7 +192,7 @@ const CHECKS = {
     await picture(m, 'one-phone-alone');
     ok(await until(async () => !(await m.locator('#tgBox ' + A('tg-who') + '[disabled]').count())), 'everyone’s clubs are here', await text(m, '#tgBox'));
     await m.click(`#tgBox ${A('tg-who')}:text-is("Ray")`);
-    ok(/You take turns on this screen, a shot each: Nate, then Ray\./.test(await text(m, '#tgBox .note')) && await text(m, '#tgGo') === 'Tee off together' && (await pressed(m, A('tg-how'))).join() === 'All on this screen' && !(await shown(m, A('tg-here'))), 'one tap, and it says how it goes, on this screen', [await text(m, '#tgBox'), await text(m, '#tgGo')]);
+    ok(/You take turns on this screen, a shot each: Nate, then Ray off the tee, then whoever’s furthest from the hole\./.test(await text(m, '#tgBox .note')) && await text(m, '#tgGo') === 'Tee off together' && (await pressed(m, A('tg-how'))).join() === 'All on this screen' && !(await shown(m, A('tg-here'))), 'one tap, and it says how it goes, on this screen', [await text(m, '#tgBox'), await text(m, '#tgGo')]);
     await picture(m, 'one-phone');
     const his = GM.playPools(file.sessions, null, null, (l) => C.recentSessions(l)), n = Object.keys(his).length;
     await rules(m);
@@ -211,11 +211,20 @@ const CHECKS = {
     ok(want.length === n && want.every(([c, y]) => clubs.some((t) => (t.indexOf(c) === 0 || t.indexOf(C.clubName(c)) === 0) && t.slice(c.length).indexOf(y) >= 0)), 'with his own clubs, and how far he hits each', [want, clubs]);
     await picture(m, 'one-phone-ray');
     await swing(m);
-    ok(await until(() => shown(m, A('tg-turn')), 15000) && await text(m, A('tg-turn')) === 'Nate’s turn', 'then it’s back to Nate', await page(m));
-    // Leo's not in it, and somebody goes out of turn: a tap on his name puts it right
-    ok((await all(m, A('tg-up'))).join() === 'Nate1,Ray1', 'whose turn: only who’s playing, with their strokes', await all(m, A('tg-up')));
-    await m.click(A('tg-up', { v: rid }));
-    ok(await until(async () => await up(m) === 'Ray'), 'Ray goes first', await page(m));
+    // both off the tee: whoever's the furthest from the hole (the same one again has no button: he's up already)
+    const far = async () => { const t = JSON.parse(await m.evaluate((k) => localStorage.getItem(k), LS + '.together')).match; return t.players.map((q) => ({ name: q.name, far: (q.round.cards[t.hole].shots.slice(-1)[0] || {}).left })); };
+    ok(await until(async () => (await far()).every((x) => x.far > 0) && (await shown(m, A('tg-turn')) || await shown(m, '.gm-pad-c')), 15000), 'both of them are off the tee', await far());
+    const [a, c] = await far(), next = c.far > a.far ? 'Ray' : 'Nate', on = async () => await shown(m, A('tg-turn')) ? (await text(m, A('tg-turn'))).replace('’s turn', '') : await up(m);
+    ok(await on() === next, 'then it’s whoever has the farthest to go', [await far(), await on()]);
+    // Leo's not in it, and somebody can't hit just now: a tap on the other's name
+    ok(/^Nate\d+ (yds|ft),Ray\d+ (yds|ft)$/.test((await all(m, A('tg-up'))).join()) && /Tap a name to switch/.test(await text(m, '.gm-controls')), 'whose turn: only who’s playing, with how far each has left', await all(m, A('tg-up')));
+    const [first, other] = next === 'Ray' ? [rid, 'u-nate'] : ['u-nate', rid], called = (id) => (id === rid ? 'Ray' : 'Nate'), chips = async () => (await all(m, A('tg-up'))).join();
+    await m.click(A('tg-up', { v: other }));
+    ok(await until(async () => await up(m) === called(other) && !(await shown(m, A('tg-turn')))) && new RegExp(called(first) + 'skipped').test(await chips()), 'a tap on the other’s name and it’s theirs, with whoever it was skipped', [await chips(), await page(m)]);
+    await m.click(A('tg-up', { v: first }));
+    ok(await until(async () => await up(m) === called(first)) && !/skipped/.test(await chips()), 'a tap on that one brings them back, with nobody skipped', [await chips(), await page(m)]);
+    if (first !== rid) await m.click(A('tg-up', { v: rid }));
+    ok(await until(async () => await up(m) === 'Ray'), 'Ray’s turn', await page(m));
     await m.click(A('gm-pickup'));
     ok(await until(async () => /Nate/.test(await text(m, A('gm-next')))), 'he picks up, and it’s Nate’s', await text(m, '.gm-controls'));
     await m.click(A('gm-next'));
